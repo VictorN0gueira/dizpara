@@ -6,6 +6,7 @@ export interface SelectOption {
   value: string
   label: string
   sublabel?: string
+  disabled?: boolean
 }
 
 interface CustomSelectProps {
@@ -72,6 +73,7 @@ export function CustomSelect({
               <SelectPrimitive.Item
                 key={opt.value}
                 value={opt.value}
+                disabled={opt.disabled}
                 className={cn(
                   'group relative flex w-full cursor-pointer select-none items-center rounded-lg outline-none',
                   'transition-colors',

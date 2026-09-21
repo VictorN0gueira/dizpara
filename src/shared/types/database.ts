@@ -61,6 +61,16 @@ export interface DbOrganization {
   business_subsegments: string[] | null
   business_subsegment_custom: string | null
   business_description: string | null
+  // Kill-switch do canal oficial da Meta (migration 522, Bloco E) — bloqueio
+  // administrativo que barra só o ENVIO (checkOfficialWhatsAppEligibility),
+  // nunca a conexão em si. Adicionado à interface pro frontend do usuário
+  // comum poder avisar o bloqueio ANTES de tentar disparar, em vez de só
+  // descobrir depois pelo error_kind='meta_org_blocked' no destinatário
+  // falho — RLS de organizations já libera leitura da própria org
+  // (org_isolation_read: id = my_org_id()), e get_my_org_context() já
+  // devolve a linha inteira via to_jsonb(o), então não precisou de RPC nova.
+  official_whatsapp_blocked: boolean
+  official_whatsapp_blocked_reason: string | null
 }
 
 export interface DbPlatformAdmin {

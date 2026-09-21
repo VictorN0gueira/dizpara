@@ -34,6 +34,7 @@ import {
   ArrowsDownUp,
   Trash,
   ShieldCheck,
+  ShieldWarning,
   ChatsCircle,
   At,
   Repeat,
@@ -705,6 +706,13 @@ export function CampaignCreateModal({
           ? instanceSplitEntries.some(e => metaOfficialInstanceIds.has(e.instance_id))
           : metaOfficialInstanceIds.has(_selectedInstanceId)
       )
+
+  // Kill-switch (Bloco E) -- reusa a mesma detecção acima (cobre split e
+  // sequência) pra impedir a CRIAÇÃO da campanha, não só avisar. Achado ao
+  // vivo (teste de validação, 2026-09-21): sem isso, o usuário conseguia
+  // criar a campanha normalmente e só descobria o bloqueio depois, pelo
+  // destinatário falho com error_kind='meta_org_blocked'.
+  const blockedByOfficialKillSwitch = usesMetaOfficialInstance && !!org?.official_whatsapp_blocked
 
   // Grupo de WhatsApp: disponível em campanha simples de marketing (sem split) ou
   // em qualquer sequência (campaignType não existe/é ignorado em sequência —
@@ -2419,6 +2427,10 @@ export function CampaignCreateModal({
                                     value: inst.id,
                                     label: getWaInstanceDisplayName(inst),
                                     sublabel: (inst.provider === 'meta_official' ? inst.display_phone_number : inst.phone_number) ?? undefined,
+                                    // Kill-switch (Bloco E) -- desabilita a instância oficial
+                                    // aqui em vez de deixar o usuário só descobrir depois pelo
+                                    // destinatário falho (error_kind='meta_org_blocked').
+                                    disabled: inst.provider === 'meta_official' && !!org?.official_whatsapp_blocked,
                                   }))}
                                 />
                               ) : (
@@ -2757,6 +2769,9 @@ export function CampaignCreateModal({
                                   value: i.id,
                                   label: getWaInstanceDisplayName(i),
                                   sublabel: (i.provider === 'meta_official' ? i.display_phone_number : i.phone_number) ?? undefined,
+                                  // Kill-switch (Bloco E) -- ver comentário na mesma opção
+                                  // do seletor de sequência, acima neste arquivo.
+                                  disabled: i.provider === 'meta_official' && !!org?.official_whatsapp_blocked,
                                 }))}
                               />
                             </div>
@@ -2772,6 +2787,12 @@ export function CampaignCreateModal({
                           </div>
                           {whatsappInstances?.length === 0 && (
                             <p className="text-xs text-amber-600">Nenhuma instância conectada. Configure em Conexões.</p>
+                          )}
+                          {selectedInstance?.provider === 'meta_official' && org?.official_whatsapp_blocked && (
+                            <p className="text-xs text-destructive">
+                              Canal oficial bloqueado administrativamente
+                              {org.official_whatsapp_blocked_reason ? ` (${org.official_whatsapp_blocked_reason})` : ''} — escolha outra conexão ou contate o suporte.
+                            </p>
                           )}
                           {errors.whatsapp_instance_id && (
                             <p className="text-xs text-destructive">{errors.whatsapp_instance_id.message}</p>
@@ -3668,6 +3689,19 @@ export function CampaignCreateModal({
                     )
                   })()}
 
+                  {/* Kill-switch (Bloco E) -- bloqueia a CRIAÇÃO (ver
+                      blockedByOfficialKillSwitch no botão final), este aviso
+                      só explica o motivo no passo de revisão. */}
+                  {blockedByOfficialKillSwitch && (
+                    <div className="rounded-xl border-2 border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-950/30 px-3.5 py-2.5 mt-2 flex items-start gap-2">
+                      <ShieldWarning size={16} weight="fill" className="text-red-600 flex-shrink-0 mt-0.5" />
+                      <p className="text-xs text-red-700 dark:text-red-400 leading-snug">
+                        <strong className="text-red-800 dark:text-red-300">Canal oficial bloqueado administrativamente</strong>
+                        {org?.official_whatsapp_blocked_reason ? ` (motivo: ${org.official_whatsapp_blocked_reason})` : ''} — não é possível criar esta campanha enquanto o bloqueio estiver ativo. Escolha outra conexão ou contate o suporte.
+                      </p>
+                    </div>
+                  )}
+
                   {/* Aviso de custo estimado — API oficial da Meta (Bloco F,
                       Task 3). Sem vínculo campanha↔template (decisão do Bloco
                       C: editar um template aprovado cria um novo em vez de
@@ -4393,7 +4427,7 @@ export function CampaignCreateModal({
               ) : (
                 <Button
                   type="button"
-                  disabled={loading || isUploading || (scheduleMode && !scheduledAt)}
+                  disabled={loading || isUploading || (scheduleMode && !scheduledAt) || blockedByOfficialKillSwitch}
                   onClick={goNext}
                   className="btn-shimmer"
                 >

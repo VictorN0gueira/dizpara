@@ -2104,6 +2104,33 @@ function WhatsAppSection() {
 
               {isMetaOfficial && (
                 <div className="px-3.5 pb-3.5 -mt-1 space-y-2">
+                  {/* Kill-switch administrativo (Bloco E) -- bloqueio é por
+                      ORG, não por instância, mas exibido aqui porque é onde
+                      o usuário escolhe a instância pra campanha. Achado ao
+                      vivo (teste de validação, 2026-09-21): o bloqueio já
+                      barrava o envio de verdade no backend
+                      (checkOfficialWhatsAppEligibility), mas o usuário só
+                      descobria DEPOIS de criar a campanha e ver o
+                      destinatário falhar com meta_org_blocked -- este aviso
+                      mostra o bloqueio ANTES, no mesmo lugar onde a conexão
+                      é gerenciada. Prioridade mais alta que qualidade RED
+                      (bloqueio administrativo da plataforma > qualidade). */}
+                  {org?.official_whatsapp_blocked && (
+                    <div className="flex items-start gap-2.5 rounded-xl border-2 border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-950/30 px-3.5 py-2.5">
+                      <ShieldWarning size={16} weight="fill" className="text-red-600 flex-shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-xs font-bold text-red-800 dark:text-red-300">
+                          Canal oficial bloqueado administrativamente
+                        </p>
+                        <p className="text-[11px] text-red-700 dark:text-red-400 mt-0.5 leading-snug">
+                          A plataforma bloqueou o envio pelo canal oficial desta organização
+                          {org.official_whatsapp_blocked_reason ? ` — motivo: ${org.official_whatsapp_blocked_reason}` : ''}.
+                          Nenhuma mensagem sai por aqui até o bloqueio ser removido. Entre em contato com o suporte.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Destaque forte pra qualidade crítica -- o backend (Bloco
                       E) já pausa campanhas automaticamente neste número; o
                       frontend só precisa deixar isso bem visível, sem
