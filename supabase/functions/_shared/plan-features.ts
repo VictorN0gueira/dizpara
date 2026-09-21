@@ -19,7 +19,7 @@
 // compartilhada) -- aceitável aqui por ser um único valor booleano por
 // plano, não um dado que muda com frequência.
 
-const ELIGIBLE_PLANS = new Set(['pro', 'business'])
+const ELIGIBLE_PLANS = new Set(['inicial', 'pro', 'business'])
 
 export function canUseOfficialWhatsApp(plan: string | null | undefined): boolean {
   if (!plan) return false

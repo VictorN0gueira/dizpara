@@ -4,12 +4,16 @@
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
 import { canUseOfficialWhatsApp } from './plan-features.ts'
 
-Deno.test('canUseOfficialWhatsApp - false para básico e inicial', () => {
+Deno.test('canUseOfficialWhatsApp - false só para básico', () => {
   assertEquals(canUseOfficialWhatsApp('basico'), false)
-  assertEquals(canUseOfficialWhatsApp('inicial'), false)
 })
 
-Deno.test('canUseOfficialWhatsApp - true só para pro e business', () => {
+Deno.test('canUseOfficialWhatsApp - true para inicial, pro e business', () => {
+  // Fase 2 Bloco 1 (Task 2/3, 2026-09-21) liberou o Starter no canal
+  // oficial -- espelho do mesmo teste em
+  // src/shared/lib/__tests__/planFeatures.test.ts (agora só bloqueia
+  // Básico, igual ao padrão de canUseAiQualify).
+  assertEquals(canUseOfficialWhatsApp('inicial'), true)
   assertEquals(canUseOfficialWhatsApp('pro'), true)
   assertEquals(canUseOfficialWhatsApp('business'), true)
 })
