@@ -210,6 +210,15 @@ CREATE TRIGGER trg_enforce_official_instance_limit
 -- uuid", quebrando QUALQUER insert/update de automação com esse campo vazio,
 -- inclusive as que não usam WhatsApp. Comparar como TEXTO
 -- (wi.id::text = ...->>'instance_id') em vez de castar o lado do JSON.
+--
+-- ARMADILHA 2 (achado em revisão de qualidade antes de aplicar em produção):
+-- recalcular v_uses_meta em QUALQUER UPDATE (mesmo um que só mude enabled/name)
+-- e recontar do zero causa self-lockout -- uma org que já excedeu o limite
+-- (por downgrade, por exemplo) não conseguiria nem desabilitar a automação
+-- excedente, porque o próprio UPDATE de enabled=false disparava o mesmo
+-- bloqueio. Fix: só validar quando a linha está ENTRANDO em uso de instância
+-- oficial agora (OLD não usava Meta, NEW usa) -- calcular v_old_uses_meta com
+-- a MESMA subquery usando OLD, e pular a validação quando OLD já usava Meta.
 CREATE OR REPLACE FUNCTION public.enforce_official_automations_limit()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -217,10 +226,11 @@ SECURITY DEFINER
 SET search_path TO 'public'
 AS $function$
 declare
-  v_plan      text;
-  v_limit     integer;
-  v_count     integer;
-  v_uses_meta boolean;
+  v_plan          text;
+  v_limit         integer;
+  v_count         integer;
+  v_uses_meta     boolean;
+  v_old_uses_meta boolean := false;
 begin
   select exists (
     select 1
@@ -238,7 +248,29 @@ begin
       )
   ) into v_uses_meta;
 
-  if not v_uses_meta then
+  if TG_OP = 'UPDATE' then
+    select exists (
+      select 1
+      from public.whatsapp_instances wi
+      where wi.org_id = OLD.org_id
+        and wi.provider = 'meta_official'
+        and (
+          (OLD.action_type = 'send_whatsapp' and OLD.action_payload->>'instance_id' = wi.id::text)
+          or exists (
+            select 1
+            from jsonb_array_elements(coalesce(OLD.actions, '[]'::jsonb)) elem
+            where elem->>'action_type' = 'send_whatsapp'
+              and elem->'action_payload'->>'instance_id' = wi.id::text
+          )
+        )
+    ) into v_old_uses_meta;
+  end if;
+
+  -- Só valida quando a linha está ENTRANDO em uso de instância oficial agora
+  -- (INSERT novo já usando Meta, ou UPDATE que trocou de outra coisa pra
+  -- Meta). Editar/desabilitar uma automação que já usava Meta, ou uma que
+  -- nunca usou, nunca bloqueia.
+  if not v_uses_meta or v_old_uses_meta then
     return NEW;
   end if;
 
@@ -294,6 +326,13 @@ CREATE TRIGGER trg_enforce_official_automations_limit
 -- Formato real confirmado em flow-editor/FlowConfigPanel.tsx:1328-1329 e
 -- nodeValidation.ts:20: cada elemento de `nodes` guarda a instância em
 -- data.payload.instance_id. Mesma armadilha do cast pra uuid evitada aqui.
+--
+-- ARMADILHA 2 (mesma do Trigger 3a, achada em revisão de qualidade antes de
+-- aplicar em produção): recalcular v_uses_meta em QUALQUER UPDATE causa
+-- self-lockout -- ver comentário completo acima de
+-- enforce_official_automations_limit. Mesmo fix aqui: v_old_uses_meta com a
+-- MESMA subquery usando OLD.nodes, só valida quando a linha está ENTRANDO em
+-- uso de instância oficial agora.
 CREATE OR REPLACE FUNCTION public.enforce_official_flow_automations_limit()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -301,10 +340,11 @@ SECURITY DEFINER
 SET search_path TO 'public'
 AS $function$
 declare
-  v_plan      text;
-  v_limit     integer;
-  v_count     integer;
-  v_uses_meta boolean;
+  v_plan          text;
+  v_limit         integer;
+  v_count         integer;
+  v_uses_meta     boolean;
+  v_old_uses_meta boolean := false;
 begin
   select exists (
     select 1
@@ -315,7 +355,22 @@ begin
      and wi.id::text = elem->'data'->'payload'->>'instance_id'
   ) into v_uses_meta;
 
-  if not v_uses_meta then
+  if TG_OP = 'UPDATE' then
+    select exists (
+      select 1
+      from jsonb_array_elements(coalesce(OLD.nodes, '[]'::jsonb)) elem
+      join public.whatsapp_instances wi
+        on wi.org_id = OLD.org_id
+       and wi.provider = 'meta_official'
+       and wi.id::text = elem->'data'->'payload'->>'instance_id'
+    ) into v_old_uses_meta;
+  end if;
+
+  -- Só valida quando a linha está ENTRANDO em uso de instância oficial agora
+  -- (INSERT novo já usando Meta, ou UPDATE que trocou de outra coisa pra
+  -- Meta). Editar/desabilitar um fluxo que já usava Meta, ou um que nunca
+  -- usou, nunca bloqueia.
+  if not v_uses_meta or v_old_uses_meta then
     return NEW;
   end if;
 
