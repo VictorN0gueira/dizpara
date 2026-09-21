@@ -1,7 +1,7 @@
 import {
   XCircle, PhoneSlash, WifiSlash, Lock, Clock, EnvelopeOpen,
   ShieldWarning, Warning, CloudSlash, Question, UserMinus,
-  Prohibit, Database, CalendarX,
+  Prohibit, Database, CalendarX, CreditCard,
 } from '@phosphor-icons/react'
 import type { RecipientErrorKind } from '@/shared/types/database'
 
@@ -81,6 +81,16 @@ const META: Record<RecipientErrorKind, ErrorMeta> = {
     Icon: Warning,
     tone: ZINC,
     actionHint: 'Não é uma falha de entrega — o lead recebeu o conteúdo em formato de texto.',
+  },
+  // API oficial da Meta (Bloco F, Task 2) -- cliente não configurou método
+  // de pagamento na própria WABA. Bloqueia TODO envio faturável até resolver
+  // (não é falha pontual de um destinatário só).
+  billing_not_configured: {
+    label: 'Pagamento pendente',
+    fullLabel: 'Pagamento não configurado no WhatsApp Manager da Meta',
+    Icon: CreditCard,
+    tone: RED,
+    actionHint: 'Configure um método de pagamento no WhatsApp Manager da Meta para esta WABA — sem isso, nenhum envio faturável é entregue.',
   },
 
   // ─ Email ───────────────────────────────────────────────────────────────

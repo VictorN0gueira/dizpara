@@ -465,6 +465,16 @@ export type RecipientErrorKind =
   | 'network'
   | 'deduped_today'
   | 'unknown'
+  // API oficial da Meta (WhatsAppErrorKind em _shared/send-errors.ts) --
+  // só este valor foi espelhado aqui (Bloco F, Task 2: card de conexão
+  // precisa consultar 'billing_not_configured' com tipagem correta).
+  // Achado real: o backend também grava 'group_unavailable',
+  // 'outside_24h_window', 'template_invalid', 'meta_quality_red',
+  // 'meta_org_blocked' e 'meta_plan_ineligible' em campaign_recipients.error_kind,
+  // NENHUM desses ainda espelhado aqui -- gap conhecido e rastreado
+  // separadamente (ver memory project_group_unavailable_frontend_mirror_gap_2026_09_20
+  // e Task 4 do plano do Bloco F, que reconcilia o breakdown de erro inteiro).
+  | 'billing_not_configured'
 
 export interface DbCampaignRecipient {
   id: string
@@ -705,6 +715,23 @@ export interface DbWhatsAppConversationPrice {
   price_usd: number
   effective_from: string
   source: string | null
+  created_at: string
+}
+
+// Metering de custo real da API oficial (migration 516) -- gravado só pelo
+// service_role (webhook da Meta), leitura liberada pra própria org OU
+// platform admin. org_id/instance_id são nullable (ON DELETE SET NULL) --
+// uma linha histórica sobrevive à exclusão da instância/org.
+// Usado pelo Bloco F (Task 2, card de conexão) pra somar custo do ciclo.
+export interface DbWhatsAppOfficialUsageLog {
+  id: string
+  org_id: string | null
+  instance_id: string | null
+  conversation_id: string | null
+  category: WhatsAppUsageCategory
+  country: string | null
+  cost_usd: number
+  billable: boolean
   created_at: string
 }
 
@@ -1117,6 +1144,17 @@ export interface Database {
         DbWhatsAppConversationPrice,
         Partial<Omit<DbWhatsAppConversationPrice, 'id' | 'created_at'>>,
         Partial<Omit<DbWhatsAppConversationPrice, 'id' | 'created_at'>>
+      >
+      // Bloco F (Task 2) -- registrado pra .from('whatsapp_official_usage_log')
+      // tipar o select do card de custo do ciclo; tabela é só-leitura pro
+      // frontend (sem policy de INSERT/UPDATE/DELETE pra authenticated), mas
+      // sem o registro aqui o Insert/Update caem no fallback `never` mesmo
+      // assim -- mantém o mesmo Row pros três só por consistência com as
+      // outras TableDef desta interface.
+      whatsapp_official_usage_log: TableDef<
+        DbWhatsAppOfficialUsageLog,
+        Partial<Omit<DbWhatsAppOfficialUsageLog, 'id' | 'created_at'>>,
+        Partial<Omit<DbWhatsAppOfficialUsageLog, 'id' | 'created_at'>>
       >
       leads: TableDef<
         DbLead,

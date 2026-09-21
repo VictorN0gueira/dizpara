@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { Link as RouterLink } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
@@ -13,6 +14,7 @@ import {
   QrCode,
   Warning,
   ShieldCheck,
+  ShieldWarning,
   Link,
   LinkBreak,
   SignOut,
@@ -26,6 +28,10 @@ import {
   Check,
   X,
   DeviceMobile,
+  Gauge,
+  CreditCard,
+  FileText,
+  CurrencyCircleDollar,
 } from '@phosphor-icons/react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -35,6 +41,7 @@ import { useOrg } from '@/app/providers/OrgContext'
 import { invalidateWhatsappInstances } from '@/shared/lib/invalidate'
 import { getWaInstanceDisplayName } from '@/shared/lib/wa-instance-display'
 import { canUseOfficialWhatsApp } from '@/shared/lib/planFeatures'
+import { formatBRL } from '@/shared/lib/currency'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
@@ -44,6 +51,86 @@ import { useAlertDialog } from '@/shared/ui/alert-dialog'
 import type { DbEmailConfig, DbWhatsAppInstance } from '@/shared/types/database'
 import { InstanceHealthBadge } from '@/features/whatsapp/components/InstanceHealthBadge'
 import { CoexistenceSyncStatus } from '@/features/whatsapp/components/CoexistenceSyncStatus'
+
+// ─── WhatsApp Oficial (Meta) — badges de qualidade/limite (Bloco F, Task 2) ────
+
+// Valores documentados pela Meta pra quality_rating: 'GREEN'/'YELLOW'/'RED'
+// mais o próprio literal 'UNKNOWN' (quando a Meta ainda não calculou uma
+// classificação, ex. número recém-conectado) — confirmado AO VIVO no teste
+// visual desta task (instância real em produção veio com quality_rating =
+// "UNKNOWN"), o que valida que o payload de account_update usa esse literal
+// de verdade e não é só hipótese de documentação. Qualquer outro valor fora
+// desses 4 cai no fallback neutro em getQualityBadgeConfig em vez de quebrar
+// a tela ou ficar em branco.
+type MetaQualityRating = 'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN'
+
+interface QualityBadgeConfig {
+  label: string
+  hint: string
+  className: string
+  icon: React.ReactNode
+}
+
+const QUALITY_RATING_CONFIG: Record<MetaQualityRating, QualityBadgeConfig> = {
+  GREEN: {
+    label: 'Qualidade alta',
+    hint: 'A Meta considera a qualidade deste número boa — sem restrição de envio.',
+    className: 'text-green-700 bg-green-50 dark:bg-green-950/30 border-green-200 dark:border-green-800',
+    icon: <ShieldCheck size={11} weight="fill" />,
+  },
+  YELLOW: {
+    label: 'Qualidade em atenção',
+    hint: 'A Meta sinalizou queda de qualidade neste número — evite aumentar o volume de disparo até melhorar.',
+    className: 'text-amber-700 bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800',
+    icon: <Warning size={11} weight="fill" />,
+  },
+  RED: {
+    label: 'Qualidade crítica',
+    hint: 'A Meta considera a qualidade deste número crítica. O sistema já pausa campanhas automaticamente neste número até a situação melhorar.',
+    className: 'text-red-700 bg-red-100 dark:bg-red-950/50 border-red-300 dark:border-red-700 ring-1 ring-red-400/60',
+    icon: <ShieldWarning size={11} weight="fill" />,
+  },
+  UNKNOWN: {
+    label: 'Qualidade ainda não avaliada',
+    hint: 'A Meta ainda não calculou uma classificação de qualidade para este número — comum logo após conectar.',
+    className: 'text-muted-foreground bg-muted/50 border-border',
+    icon: <Gauge size={11} weight="fill" />,
+  },
+}
+
+function getQualityBadgeConfig(rating: string): QualityBadgeConfig {
+  if (rating === 'GREEN' || rating === 'YELLOW' || rating === 'RED' || rating === 'UNKNOWN') {
+    return QUALITY_RATING_CONFIG[rating]
+  }
+  // Fallback pra qualquer valor fora dos 4 conhecidos (payload ainda não
+  // confirmado por completo) — nunca esconde o dado bruto.
+  return {
+    label: `Qualidade: ${rating}`,
+    hint: 'Valor de qualidade recebido da Meta em formato não mapeado por esta tela.',
+    className: 'text-muted-foreground bg-muted/50 border-border',
+    icon: <Gauge size={11} weight="fill" />,
+  }
+}
+
+// Níveis de messaging_limit_tier documentados pela Meta (limite de
+// conversas iniciadas por dia da Cloud API) — mesma ressalva acima: o
+// payload real nunca foi confirmado neste projeto, então qualquer valor
+// fora deste mapa é mostrado como texto bruto em vez de escondido. Sem uma
+// contagem real de "conversas iniciadas este mês" disponível ainda (não
+// fazia parte de nenhum bloco anterior), mostramos só o tier — não dá pra
+// montar barra de progresso sem o numerador real.
+const MESSAGING_LIMIT_TIER_LABELS: Record<string, string> = {
+  TIER_50: 'até 50 conversas/dia',
+  TIER_250: 'até 250 conversas/dia',
+  TIER_1K: 'até 1 mil conversas/dia',
+  TIER_10K: 'até 10 mil conversas/dia',
+  TIER_100K: 'até 100 mil conversas/dia',
+  TIER_UNLIMITED: 'sem limite diário',
+}
+
+function formatMessagingLimitTier(tier: string): string {
+  return MESSAGING_LIMIT_TIER_LABELS[tier] ?? tier
+}
 
 // Traduz erro do trigger SQL de limite (migration 031) em mensagem amigavel.
 // O trigger usa hint='plan_limit_exceeded:<resource>' e mensagem em portugues.
@@ -986,6 +1073,56 @@ function WhatsAppSection() {
     refetchInterval: 5 * 60_000,
   })
 
+  // Bloco F (Task 2): custo do ciclo + aviso de pagamento pra instâncias
+  // meta_official. Decisão de arquitetura do plano do Bloco F: sem RPC nova
+  // (volume baixíssimo, canal pré-lançamento) — agrega client-side sobre
+  // whatsapp_official_usage_log (RLS já libera SELECT pra própria org).
+  const metaInstanceIds = (instances ?? []).filter(i => i.provider === 'meta_official').map(i => i.id)
+  const { data: metaOfficialExtra } = useQuery<{
+    costUsdByInstance: Record<string, number>
+    billingIssueByInstance: Record<string, boolean>
+  }>({
+    queryKey: ['whatsapp-meta-official-extra', org?.id, ...metaInstanceIds],
+    queryFn: async () => {
+      const now = new Date()
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
+      const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString()
+
+      const [usageResult, billingResult] = await Promise.all([
+        supabase
+          .from('whatsapp_official_usage_log')
+          .select('instance_id, cost_usd')
+          .in('instance_id', metaInstanceIds)
+          .gte('created_at', startOfMonth),
+        // error_kind='billing_not_configured' só é gravado em campaign_recipients
+        // (única tabela com essa coluna — confirmado por pesquisa, migration
+        // 029) — envios avulsos fora de campanha não têm onde esse erro ficar
+        // registrado hoje, limitação real desta detecção.
+        supabase
+          .from('campaign_recipients')
+          .select('whatsapp_instance_id')
+          .in('whatsapp_instance_id', metaInstanceIds)
+          .eq('error_kind', 'billing_not_configured')
+          .gte('created_at', sevenDaysAgo),
+      ])
+      if (usageResult.error) throw usageResult.error
+      if (billingResult.error) throw billingResult.error
+
+      const costUsdByInstance: Record<string, number> = {}
+      for (const row of usageResult.data ?? []) {
+        if (!row.instance_id) continue
+        costUsdByInstance[row.instance_id] = (costUsdByInstance[row.instance_id] ?? 0) + Number(row.cost_usd ?? 0)
+      }
+      const billingIssueByInstance: Record<string, boolean> = {}
+      for (const row of billingResult.data ?? []) {
+        if (row.whatsapp_instance_id) billingIssueByInstance[row.whatsapp_instance_id] = true
+      }
+      return { costUsdByInstance, billingIssueByInstance }
+    },
+    enabled: metaInstanceIds.length > 0,
+    staleTime: 60_000,
+  })
+
   // Reconciliação automática: ao carregar a página, pra cada instância
   // marcada como 'connected' ou 'qr_pending' no banco, perguntamos pra
   // Evolution o estado REAL. Se ela diz que caiu (ou foi excluída lá),
@@ -1714,6 +1851,12 @@ function WhatsAppSection() {
           // Bloco D: instância em modo coexistência confirmado -- mostra selo +
           // progresso de sync abaixo do card (CoexistenceSyncStatus).
           const showCoexistenceStatus = inst.provider === 'meta_official' && inst.is_on_biz_app === true
+          // Bloco F (Task 2): qualidade/limite/custo/pagamento só existem pro
+          // canal oficial -- Evolution não tem nenhum desses conceitos.
+          const isMetaOfficial = inst.provider === 'meta_official'
+          const qualityBadge = isMetaOfficial && inst.quality_rating ? getQualityBadgeConfig(inst.quality_rating) : null
+          const costUsdThisCycle = metaOfficialExtra?.costUsdByInstance[inst.id] ?? 0
+          const hasBillingIssue = isMetaOfficial && (metaOfficialExtra?.billingIssueByInstance[inst.id] ?? false)
           return (
             <div key={inst.id} className="border rounded-xl hover:bg-muted/20 transition-colors group overflow-hidden">
             <div className="flex items-center gap-3 p-3.5">
@@ -1802,6 +1945,36 @@ function WhatsAppSection() {
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border text-sky-700 bg-sky-50 dark:bg-sky-950/30 border-sky-200 dark:border-sky-800">
                   <DeviceMobile size={11} weight="fill" />
                   Também no celular
+                </span>
+              )}
+
+              {/* Badge de qualidade (Bloco F, Task 2) -- semáforo da Meta pra
+                  este número. RED já é reagido automaticamente pelo backend
+                  (Bloco E pausa campanhas nesse número); aqui só deixamos
+                  visível, sem lógica nova -- ver banner de destaque forte
+                  abaixo do card pra RED especificamente. */}
+              {qualityBadge && (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border ${qualityBadge.className}`}
+                  title={qualityBadge.hint}
+                >
+                  {qualityBadge.icon}
+                  {qualityBadge.label}
+                </span>
+              )}
+
+              {/* Nível de limite de mensagens (Bloco F, Task 2) -- só o tier
+                  atual como texto/badge; sem numerador real de "conversas
+                  iniciadas este mês" disponível ainda, não dá pra montar
+                  barra de progresso sem inventar um número (decisão de
+                  escopo do plano do Bloco F). */}
+              {isMetaOfficial && inst.messaging_limit_tier && (
+                <span
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border text-slate-700 bg-slate-100 dark:bg-slate-900/40 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                  title="Nível de limite de mensagens definido pela Meta para este número — sem contagem de uso disponível ainda"
+                >
+                  <Gauge size={11} weight="fill" />
+                  Limite: {formatMessagingLimitTier(inst.messaging_limit_tier)}
                 </span>
               )}
 
@@ -1929,9 +2102,81 @@ function WhatsAppSection() {
               </div>
             </div>
 
-              {showCoexistenceStatus && (
-                <div className="px-3.5 pb-3.5 -mt-1">
-                  <CoexistenceSyncStatus instanceId={inst.id} />
+              {isMetaOfficial && (
+                <div className="px-3.5 pb-3.5 -mt-1 space-y-2">
+                  {/* Destaque forte pra qualidade crítica -- o backend (Bloco
+                      E) já pausa campanhas automaticamente neste número; o
+                      frontend só precisa deixar isso bem visível, sem
+                      implementar lógica nova. */}
+                  {inst.quality_rating === 'RED' && (
+                    <div className="flex items-start gap-2.5 rounded-xl border-2 border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-950/30 px-3.5 py-2.5">
+                      <ShieldWarning size={16} weight="fill" className="text-red-600 flex-shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-xs font-bold text-red-800 dark:text-red-300">
+                          Qualidade crítica na Meta — campanhas pausadas automaticamente
+                        </p>
+                        <p className="text-[11px] text-red-700 dark:text-red-400 mt-0.5 leading-snug">
+                          A Meta classificou este número como qualidade RED. O sistema já bloqueia novos disparos por este número até a classificação melhorar — reduza o volume de envio e aguarde.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Aviso de pagamento (Bloco F, Task 2) -- detectado por
+                      destinatário recente de campanha com
+                      error_kind='billing_not_configured'. Limitação de
+                      escopo real: campaign_recipients é a única tabela com
+                      essa coluna (migration 029) -- um eventual envio avulso
+                      fora de campanha não tem onde esse erro ficar
+                      registrado hoje, então este aviso pode não aparecer
+                      nesse caso. */}
+                  {hasBillingIssue && (
+                    <div className="flex items-start gap-2.5 rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/20 px-3.5 py-2.5">
+                      <CreditCard size={16} weight="fill" className="text-red-600 flex-shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-xs font-bold text-red-800 dark:text-red-300">
+                          Pagamento não configurado no WhatsApp Manager
+                        </p>
+                        <p className="text-[11px] text-red-700 dark:text-red-400 mt-0.5 leading-snug">
+                          Detectamos envios recentes recusados por falta de método de pagamento na sua WABA. Configure um cartão no{' '}
+                          <a
+                            href="https://business.facebook.com/wa/manage/home/"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="underline font-semibold"
+                          >
+                            WhatsApp Manager da Meta
+                          </a>{' '}
+                          para voltar a enviar mensagens faturáveis por este número.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {showCoexistenceStatus && <CoexistenceSyncStatus instanceId={inst.id} />}
+
+                  {/* Custo estimado do ciclo + atalho pro estúdio de
+                      templates (Bloco F, Tasks 1 e 2). */}
+                  <div className="flex items-center justify-between gap-3 flex-wrap rounded-xl border border-border bg-muted/20 px-3.5 py-2.5">
+                    <div
+                      className="flex items-center gap-1.5 text-xs text-muted-foreground"
+                      title="Estimativa client-side somando whatsapp_official_usage_log deste mês — câmbio USD→BRL aproximado, não é cotação em tempo real"
+                    >
+                      <CurrencyCircleDollar size={14} className="flex-shrink-0" />
+                      <span>
+                        ≈ <span className="font-semibold text-foreground">{formatBRL(costUsdThisCycle)}</span> este ciclo
+                        <span className="opacity-70"> (estimativa)</span>
+                      </span>
+                    </div>
+                    <RouterLink
+                      to="/connections/templates"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand-blue hover:underline flex-shrink-0"
+                    >
+                      <FileText size={13} />
+                      Gerenciar templates
+                      <CaretRight size={11} />
+                    </RouterLink>
+                  </div>
                 </div>
               )}
             </div>
