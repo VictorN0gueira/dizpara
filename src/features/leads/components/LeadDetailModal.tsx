@@ -726,7 +726,11 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
         </div>
 
         {/* Conteúdo */}
-        <div className="flex-1 overflow-y-auto px-6 pb-5 space-y-5">
+        {/* min-h-0 é obrigatório aqui: um filho flex-1 sem isso não encolhe
+            abaixo da altura do próprio conteúdo (default min-height: auto do
+            flexbox), então o overflow-y-auto nunca era acionado de verdade e
+            o card inteiro esticava pra caber tudo em vez de rolar por dentro. */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-6 pb-5 space-y-5">
 
           {/* Ações individuais (Fase 4 do plano) — mesmas ações disponíveis
               em massa na lista de Leads, aqui pra 1 lead só. */}
