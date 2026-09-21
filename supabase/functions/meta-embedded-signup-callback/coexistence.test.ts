@@ -5,6 +5,8 @@ import {
   validateWabaOwnership,
   shouldCallRegister,
   resolveIsOnBizApp,
+  pickCoexistencePhoneNumber,
+  resolveCoexistencePhoneNumberId,
   findDuplicateCandidate,
   classifyDuplicateInstance,
   type DuplicateInstanceCandidate,
@@ -177,6 +179,85 @@ Deno.test('resolveIsOnBizApp - erro de rede assume false (fail-safe)', async () 
     const result = await resolveIsOnBizApp('https://graph.example', '55511', 'tok')
     assertEquals(result.isOnBizApp, false)
     assertEquals(result.platformType, null)
+  } finally {
+    restore()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// pickCoexistencePhoneNumber / resolveCoexistencePhoneNumberId -- Task 3,
+// Step 3: resolver phone_number_id do lado do backend quando o frontend só
+// manda waba_id (fluxo de coexistência).
+// ---------------------------------------------------------------------------
+
+Deno.test('pickCoexistencePhoneNumber - único número da WABA é escolhido direto', () => {
+  assertEquals(pickCoexistencePhoneNumber([{ id: '111', status: 'CONNECTED' }]), '111')
+})
+
+Deno.test('pickCoexistencePhoneNumber - múltiplos números: prefere o primeiro CONNECTED', () => {
+  const numbers = [{ id: '111', status: 'DISCONNECTED' }, { id: '222', status: 'CONNECTED' }, { id: '333', status: 'CONNECTED' }]
+  assertEquals(pickCoexistencePhoneNumber(numbers), '222')
+})
+
+Deno.test('pickCoexistencePhoneNumber - múltiplos números sem nenhum CONNECTED: usa o primeiro', () => {
+  const numbers = [{ id: '111', status: 'DISCONNECTED' }, { id: '222', status: 'FLAGGED' }]
+  assertEquals(pickCoexistencePhoneNumber(numbers), '111')
+})
+
+Deno.test('pickCoexistencePhoneNumber - lista vazia retorna null', () => {
+  assertEquals(pickCoexistencePhoneNumber([]), null)
+})
+
+Deno.test('resolveCoexistencePhoneNumberId - resolve o único número da WABA', async () => {
+  const restore = stubFetch(200, JSON.stringify({ data: [{ id: '555511', status: 'CONNECTED' }] }))
+  try {
+    const result = await resolveCoexistencePhoneNumberId('https://graph.example', '999', 'tok')
+    assertEquals(result.ok, true)
+    assertEquals(result.phoneNumberId, '555511')
+  } finally {
+    restore()
+  }
+})
+
+Deno.test('resolveCoexistencePhoneNumberId - WABA sem número retorna reason no_numbers', async () => {
+  const restore = stubFetch(200, JSON.stringify({ data: [] }))
+  try {
+    const result = await resolveCoexistencePhoneNumberId('https://graph.example', '999', 'tok')
+    assertEquals(result.ok, false)
+    assertEquals(result.reason, 'no_numbers')
+  } finally {
+    restore()
+  }
+})
+
+Deno.test('resolveCoexistencePhoneNumberId - id resolvido não-numérico retorna reason invalid_id', async () => {
+  const restore = stubFetch(200, JSON.stringify({ data: [{ id: 'nao-numerico', status: 'CONNECTED' }] }))
+  try {
+    const result = await resolveCoexistencePhoneNumberId('https://graph.example', '999', 'tok')
+    assertEquals(result.ok, false)
+    assertEquals(result.reason, 'invalid_id')
+  } finally {
+    restore()
+  }
+})
+
+Deno.test('resolveCoexistencePhoneNumberId - resposta HTTP nao-ok retorna reason http_error', async () => {
+  const restore = stubFetch(500, 'erro interno')
+  try {
+    const result = await resolveCoexistencePhoneNumberId('https://graph.example', '999', 'tok')
+    assertEquals(result.ok, false)
+    assertEquals(result.reason, 'http_error')
+  } finally {
+    restore()
+  }
+})
+
+Deno.test('resolveCoexistencePhoneNumberId - erro de rede retorna reason fetch_failed', async () => {
+  const restore = stubFetchThrows('network down')
+  try {
+    const result = await resolveCoexistencePhoneNumberId('https://graph.example', '999', 'tok')
+    assertEquals(result.ok, false)
+    assertEquals(result.reason, 'fetch_failed')
   } finally {
     restore()
   }

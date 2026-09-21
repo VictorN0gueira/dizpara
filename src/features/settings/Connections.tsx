@@ -1189,7 +1189,11 @@ function WhatsAppSection() {
         const data = JSON.parse(event.data)
         if (data.type !== 'WA_EMBEDDED_SIGNUP') return
         lastSignupEvent = { type: data.event, errorMessage: data.data?.error_message }
-        if (data.event === 'FINISH') {
+        // Bloco D: FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING (coexistência)
+        // também precisa capturar o waba_id aqui -- é o único evento onde
+        // ele chega (a Meta nunca manda phone_number_id nesse evento, só no
+        // FINISH normal).
+        if (data.event === 'FINISH' || data.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING') {
           pendingData = { phone_number_id: data.data?.phone_number_id, waba_id: data.data?.waba_id }
         }
       } catch {
@@ -1227,14 +1231,43 @@ function WhatsAppSection() {
       FB.login((response) => {
         const code = response.authResponse?.code
 
-        // Coexistência (v4): o evento garante só waba_id, nunca
-        // phone_number_id -- esta versão do sistema ainda não processa
-        // esse fluxo de ponta a ponta (Bloco D do plano da API oficial),
-        // então avisa claramente em vez de cair no erro genérico de
-        // "incompleta", que sugeriria que algo deu errado por acidente.
+        // Coexistência (v4, Bloco D): o evento garante só waba_id, nunca
+        // phone_number_id -- a Meta não manda o número direto nesse evento,
+        // diferente do FINISH normal. O backend resolve o phone_number_id
+        // sozinho (GET /{waba_id}/phone_numbers, Task 3 do plano) quando
+        // recebe is_coexistence_signup=true.
         if (lastSignupEvent?.type === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING') {
-          cleanup()
-          toast.error('Conectar um número que já está ativo no WhatsApp Business App (coexistência) ainda não é suportado nesta versão. Em breve.')
+          const wabaId = pendingData.waba_id
+          if (!code || !wabaId) {
+            cleanup()
+            toast.error('Não foi possível identificar a conta do WhatsApp Business. Tente novamente.')
+            return
+          }
+          callEdge('meta-embedded-signup-callback', {
+            code,
+            waba_id: wabaId,
+            is_coexistence_signup: true,
+          })
+            .then(() => {
+              toast.success('WhatsApp conectado em modo coexistência -- você continua usando o WhatsApp Business App normalmente no celular.')
+              invalidateWhatsappInstances(qc)
+            })
+            .catch((err: unknown) => {
+              const msg = err instanceof Error ? err.message : ''
+              // Mesmo tratamento de "Failed to fetch" do fluxo FINISH normal
+              // logo abaixo -- é o texto genérico que o navegador lança
+              // quando a conexão cai antes de qualquer resposta chegar.
+              if (!msg || msg === 'Failed to fetch' || msg.toLowerCase().includes('networkerror')) {
+                toast.error('Conexão com a Meta caiu no meio do fluxo', {
+                  description: 'Tente novamente em alguns instantes.',
+                  duration: 10000,
+                })
+              } else {
+                const detail = (err as Error & { detail?: string })?.detail
+                toast.error(msg, { description: detail, duration: 10000 })
+              }
+            })
+            .finally(cleanup)
           return
         }
 

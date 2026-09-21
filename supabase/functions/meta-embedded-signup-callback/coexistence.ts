@@ -160,6 +160,78 @@ export async function resolveIsOnBizApp(
 }
 
 // ---------------------------------------------------------------------------
+// Task 3, Step 3: resolver phone_number_id quando o frontend só manda
+// waba_id (fluxo de coexistência -- o evento FINISH_WHATSAPP_BUSINESS_APP_
+// ONBOARDING do postMessage da Meta nunca inclui phone_number_id, diferente
+// do FINISH normal).
+// ---------------------------------------------------------------------------
+//
+// Payload real de GET /{waba_id}/phone_numbers nunca foi visto ao vivo neste
+// projeto (mesma incerteza documentada no cabeçalho do plano do Bloco D) --
+// tolerante a shape inesperado, nunca lança.
+
+export interface PhoneNumberCandidate {
+  id?: string
+  status?: string
+}
+
+// Pura: escolhe o phone_number_id certo a partir da lista de números da
+// WABA -- o único, ou o primeiro com status=CONNECTED se houver mais de um.
+// Ambiguidade real (múltiplos números) NUNCA trava o fluxo aqui -- é
+// responsabilidade da chamadora (resolveCoexistencePhoneNumberId) logar o
+// aviso antes de chamar esta função.
+export function pickCoexistencePhoneNumber(numbers: PhoneNumberCandidate[]): string | null {
+  if (numbers.length === 0) return null
+  const connected = numbers.find((n) => n.status === 'CONNECTED')
+  return (connected ?? numbers[0])?.id ?? null
+}
+
+export type CoexistencePhoneResolutionFailureReason = 'fetch_failed' | 'http_error' | 'no_numbers' | 'invalid_id'
+
+export interface CoexistencePhoneResolutionResult {
+  ok: boolean
+  phoneNumberId?: string
+  reason?: CoexistencePhoneResolutionFailureReason
+}
+
+// Consulta GET /{waba_id}/phone_numbers com o access_token já validado
+// (validateWabaOwnership confirmou que este token gerencia esta WABA) e
+// resolve o phone_number_id pra coexistência. Nunca lança -- toda falha vira
+// um `reason` pra chamadora decidir a mensagem/status HTTP certos.
+export async function resolveCoexistencePhoneNumberId(
+  graphBase: string,
+  wabaId: string,
+  accessToken: string,
+): Promise<CoexistencePhoneResolutionResult> {
+  let res: Response
+  try {
+    res = await fetch(
+      `${graphBase}/${encodeURIComponent(wabaId)}/phone_numbers?fields=id,status`,
+      { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(15_000) },
+    )
+  } catch (e) {
+    console.error('[meta-embedded-signup-callback] erro de rede ao resolver phone_number_id da coexistência:', e instanceof Error ? e.message : String(e))
+    return { ok: false, reason: 'fetch_failed' }
+  }
+  if (!res.ok) {
+    console.error('[meta-embedded-signup-callback] falha ao consultar phone_numbers da WABA (coexistência):', await res.text())
+    return { ok: false, reason: 'http_error' }
+  }
+  const json = await res.json().catch(() => null) as { data?: PhoneNumberCandidate[] } | null
+  const numbers = json?.data ?? []
+  if (numbers.length === 0) return { ok: false, reason: 'no_numbers' }
+  if (numbers.length > 1) {
+    console.warn(`[meta-embedded-signup-callback] WABA ${wabaId} tem ${numbers.length} números -- ambiguidade real na resolução de coexistência, preferindo o primeiro com status=CONNECTED (Bloco D)`)
+  }
+  const phoneNumberId = pickCoexistencePhoneNumber(numbers)
+  if (!phoneNumberId || !/^\d+$/.test(phoneNumberId)) {
+    console.error('[meta-embedded-signup-callback] phone_number_id resolvido da coexistência veio ausente/inválido -- payload real:', JSON.stringify(json).slice(0, 500))
+    return { ok: false, reason: 'invalid_id' }
+  }
+  return { ok: true, phoneNumberId }
+}
+
+// ---------------------------------------------------------------------------
 // Step 6: duplicate-phone -- distinguir reconexão de duplicata real
 // ---------------------------------------------------------------------------
 

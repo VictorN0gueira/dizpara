@@ -7,6 +7,7 @@ import { canUseOfficialWhatsApp } from '../_shared/plan-features.ts'
 import {
   validateWabaOwnership,
   resolveIsOnBizApp,
+  resolveCoexistencePhoneNumberId,
   shouldCallRegister,
   findDuplicateCandidate,
   classifyDuplicateInstance,
@@ -130,7 +131,7 @@ Deno.serve(async (req) => {
   }
 
   // Parsear o body e trocar code por access_token.
-  let body: { code?: string; phone_number_id?: string; waba_id?: string }
+  let body: { code?: string; phone_number_id?: string; waba_id?: string; is_coexistence_signup?: boolean }
   try {
     body = await req.json()
   } catch {
@@ -138,8 +139,16 @@ Deno.serve(async (req) => {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
-  const { code, phone_number_id, waba_id } = body
-  if (!code || !phone_number_id || !waba_id) {
+  const { code, waba_id, is_coexistence_signup } = body
+  // Bloco D (Task 3): o evento FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING do
+  // postMessage da Meta garante só waba_id -- ela nunca manda
+  // phone_number_id nesse evento específico, diferente do FINISH normal.
+  // Por isso phone_number_id vira opcional aqui e é resolvido mais abaixo
+  // (GET /{waba_id}/phone_numbers, já com o access_token em mãos) só quando
+  // is_coexistence_signup=true; fora desse caso continua obrigatório no
+  // body, igual ao comportamento pré-Bloco-D.
+  let phone_number_id: string | null = body.phone_number_id ?? null
+  if (!code || !waba_id || (!phone_number_id && !is_coexistence_signup)) {
     return new Response(JSON.stringify({ error: 'Dados incompletos do Embedded Signup' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
@@ -149,7 +158,9 @@ Deno.serve(async (req) => {
   // em connect-whatsapp/index.ts (Fase 5 da mega-auditoria: instanceName sem
   // encodeURIComponent = path traversal real); aqui reforçamos com
   // whitelist de formato além do encodeURIComponent em cada interpolação.
-  if (!/^\d+$/.test(phone_number_id) || !/^\d+$/.test(waba_id)) {
+  // phone_number_id só é validado quando já veio no body (coexistência ainda
+  // não tem valor aqui -- será resolvido e validado pela própria Graph API).
+  if ((phone_number_id && !/^\d+$/.test(phone_number_id)) || !/^\d+$/.test(waba_id)) {
     return new Response(JSON.stringify({ error: 'Dados incompletos do Embedded Signup' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
@@ -208,6 +219,42 @@ Deno.serve(async (req) => {
     }
     return new Response(JSON.stringify({ error: 'Não foi possível validar a conexão com a Meta. Tente novamente.' }), {
       status: 502, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Bloco D (Task 3): resolve phone_number_id do lado do backend quando o
+  // frontend só mandou waba_id (fluxo de coexistência) -- GET
+  // /{waba_id}/phone_numbers já com o access_token validado acima
+  // (wabaOwnership confirmou que este token realmente gerencia esta WABA).
+  // Lógica pura em coexistence.ts (mesmo motivo de proveniência/teste que as
+  // demais funções deste arquivo importadas do mesmo módulo) -- ambiguidade
+  // real (WABA com múltiplos números) só gera um aviso no log lá dentro,
+  // nunca trava o fluxo (decisão explícita da Task 3: não é motivo pra
+  // bloquear a conexão).
+  if (!phone_number_id && is_coexistence_signup) {
+    const resolution = await resolveCoexistencePhoneNumberId(GRAPH_BASE, waba_id, accessToken)
+    if (!resolution.ok) {
+      if (resolution.reason === 'fetch_failed' || resolution.reason === 'http_error') {
+        return new Response(JSON.stringify({ error: 'Não foi possível identificar o número de telefone desta conta do WhatsApp Business.' }), {
+          status: 502, headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+      // 'no_numbers' | 'invalid_id' -- resposta da Meta chegou ok, mas o
+      // conteúdo não deu pra usar (WABA sem número, ou shape inesperado).
+      return new Response(JSON.stringify({ error: 'Não foi possível identificar o número de telefone desta conta do WhatsApp Business.' }), {
+        status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+    phone_number_id = resolution.phoneNumberId ?? null
+  }
+  if (!phone_number_id) {
+    // Defensivo: nunca deveria chegar aqui (a validação de body já barra
+    // !phone_number_id && !is_coexistence_signup, e o bloco acima resolve ou
+    // retorna cedo pro caso de coexistência) -- mas TypeScript não sabe
+    // disso estaticamente, e um 400 claro é melhor que um erro de runtime
+    // mais abaixo se algum caminho novo escapar dessa garantia no futuro.
+    return new Response(JSON.stringify({ error: 'Dados incompletos do Embedded Signup' }), {
+      status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
 
