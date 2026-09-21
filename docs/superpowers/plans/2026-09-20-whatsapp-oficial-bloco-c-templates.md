@@ -1263,14 +1263,18 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 
 **Files:** nenhum novo — só verificação.
 
-- [ ] **Step 1: Rodar a suíte completa**
+- [x] **Step 1: Rodar a suíte completa**
+
+Confirmado (2026-09-20): `522 passed | 0 failed` — bate com o esperado (521 no fim da Task 6 + 1 teste novo de fail-open em `window-check.test.ts` adicionado após o achado MEDIUM da revisão da Task 6).
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read --permit-no-files supabase/functions
 ```
 Expected: nenhum teste quebrado em relação ao baseline conhecido (495 no fim do Bloco A + os novos testes das Tasks 2-5 deste bloco).
 
-- [ ] **Step 2: `deno check` de todos os arquivos novos/modificados deste bloco**
+- [x] **Step 2: `deno check` de todos os arquivos novos/modificados deste bloco**
+
+Confirmado: os 5 arquivos abaixo — 0 erros cada. `send-whatsapp/index.ts` — 16 erros, idêntico ao baseline pré-existente já confirmado durante a revisão da Task 6 (mesmos 16 erros, nenhum novo).
 
 ```bash
 deno check --config supabase/functions/deno.json \
@@ -1291,7 +1295,9 @@ diff /tmp/baseline_count.txt /tmp/after_count.txt
 ```
 Expected: sem diferença (`send-whatsapp/index.ts` é grande, com baseline de erro conhecido).
 
-- [ ] **Step 3: Se algo quebrou, corrigir antes de prosseguir**
+- [x] **Step 3: Se algo quebrou, corrigir antes de prosseguir**
+
+Nada quebrou — sem commit de código nesta task, só verificação.
 
 Não há commit nesta task se tudo já estiver verde — é checagem, não mudança de código. Se algo precisar de correção, faça o fix e commite normalmente descrevendo o que quebrou.
 
