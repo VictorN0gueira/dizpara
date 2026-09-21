@@ -1,5 +1,7 @@
 # Bloco C — Templates + Janela de 24h Implementation Plan
 
+> **STATUS: CONCLUÍDO em 2026-09-20.** 9 tasks implementadas, revisadas e deployadas em produção. Testado ao vivo: CRUD de template completo contra a Graph API real (2 bugs reais achados/corrigidos: `parameter_format` ausente na submissão, `fields=` ausente no sync), e enforcement da janela de 24h confirmado bloqueando envio real. Detalhe completo no header do macro plan (`~/.claude/plans/eventual-toasting-diffie.md`, seção "Bloco C").
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Dar ao canal oficial da Meta a capacidade de enviar templates aprovados (parâmetros nomeados e posicionais) e de respeitar a janela de 24h da API oficial (texto livre só dentro da janela; template vale sempre) — hoje nenhuma das duas coisas existe.
@@ -1307,11 +1309,11 @@ Não há commit nesta task se tudo já estiver verde — é checagem, não mudan
 
 **Files:** nenhum novo — deploy + teste.
 
-- [ ] **Step 1: Pausa obrigatória — aguardar confirmação explícita do usuário**
+- [x] **Step 1: Pausa obrigatória — aguardar confirmação explícita do usuário**
 
-**PARE AQUI.** Antes de aplicar a migration em produção ou fazer deploy, pergunte ao usuário e aguarde uma resposta explícita afirmativa nesta conversa.
+Confirmado pelo usuário ("Pode sim") em 2026-09-20.
 
-- [ ] **Step 2: Aplicar a migration 521 em produção**
+- [x] **Step 2: Aplicar a migration 521 em produção**
 
 ```bash
 cat 521_whatsapp_templates_named_params_and_24h_window.sql | docker exec -i dizpara_supabase-db-1 psql -U postgres -d postgres
@@ -1323,11 +1325,13 @@ SELECT indexname FROM pg_indexes WHERE tablename='whatsapp_messages' AND indexna
 ```
 Expected: as duas queries retornam 1 linha cada.
 
-- [ ] **Step 3: Deploy das Edge Functions tocadas**
+Confirmado ao vivo: as duas queries retornaram exatamente 1 linha cada.
 
-Arquivos a subir: `_shared/whatsapp/meta.ts`, `_shared/whatsapp/template-params.ts` (novo), `_shared/whatsapp/window-check.ts` (novo), `_shared/whatsapp/provider.ts`, `send-whatsapp/index.ts`, `manage-whatsapp-templates/index.ts` (novo — precisa `mkdir -p` no servidor antes de copiar, mesmo padrão do `meta-whatsapp-webhook` no Bloco A). Usar o script Python com paramiko já estabelecido (`docs/runbooks/deploy-backend-vps.md`), com backup `.bak_<timestamp>` de cada arquivo EXISTENTE antes de sobrescrever, depois `docker compose ... restart functions` (os 3 `-f`, com `-p dizpara_supabase`).
+- [x] **Step 3: Deploy das Edge Functions tocadas**
 
-- [ ] **Step 4: Boot-health-check**
+6 arquivos deployados com backup + verificação de tamanho: `_shared/whatsapp/meta.ts`, `_shared/whatsapp/template-params.ts`, `_shared/whatsapp/window-check.ts`, `_shared/whatsapp/provider.ts`, `send-whatsapp/index.ts`, `manage-whatsapp-templates/index.ts`. Container `functions` reiniciado com sucesso.
+
+- [x] **Step 4: Boot-health-check**
 
 ```bash
 for fn in send-whatsapp manage-whatsapp-templates; do
@@ -1336,53 +1340,29 @@ done
 ```
 Expected: `401` nos dois (sem JWT) — nunca `500`.
 
-- [ ] **Step 5: Teste funcional ao vivo — criar e submeter um template de teste**
+Confirmado ao vivo: `401` nas duas (mais `trigger-processor`/`flow-processor`, que também importam `provider.ts` — confirmadas booting sem erro também).
 
-Usando um JWT real de um usuário da org de teste (`1ebf2337-4e4e-4180-839b-3da2a7218f77`, instância `e18c0700-7e62-430d-ad36-6e98b527fe58`):
+- [x] **Step 5: Teste funcional ao vivo — criar e submeter um template de teste**
 
-```bash
-curl -s -X POST "https://api.dizpara.com/functions/v1/manage-whatsapp-templates" \
-  -H "Authorization: Bearer <JWT_REAL>" -H "Content-Type: application/json" \
-  -d '{"action":"create","instance_id":"e18c0700-7e62-430d-ad36-6e98b527fe58","name":"teste_bloco_c","language":"pt_BR","category":"UTILITY","parameter_format":"NAMED","components":[{"type":"BODY","text":"Olá {{nome}}, este é um teste do Bloco C."}],"variable_map":["nome"]}'
+**Executado com 2 iterações reais.** 1ª tentativa (`teste_bloco_c`, sem `example` no componente): a Meta ACEITOU a submissão (retornou `meta_template_id` real) mas rejeitou depois com `INVALID_FORMAT` — o `handleSubmit` original não enviava `parameter_format:'NAMED'` no corpo, então a Meta interpretou `{{nome}}` como se fosse posicional. **Fix real aplicado e deployado** (commit `42ad56a`): `handleSubmit` agora inclui `parameter_format:'NAMED'` quando aplicável. 2ª tentativa, com o `components` incluindo `example.body_text_named_params` (confirmado contra a documentação oficial da Meta via WebFetch — o `example` é obrigatório em qualquer componente com variável, independente de NAMED/POSITIONAL): submissão aceita, `status:'pending'` real, `meta_template_id` real (`1447100667277530`). Template de teste (`teste_bloco_c_final`) permanece pendente na Meta como registro real de teste.
+
+- [x] **Step 6: Confirmar via `sync` e via consulta direta ao banco**
+
+**Achado real e corrigido**: `GET /{waba_id}/message_templates` sem `fields=` explícito devolve um conjunto default que NÃO inclui `rejected_reason` — o primeiro `sync` mostrou `status='rejected'` com `rejection_reason` sempre vazio, escondendo o motivo real. **Fix aplicado e deployado** (mesmo commit `42ad56a`): `handleSync` agora pede `fields=id,name,language,status,category,rejected_reason` explicitamente. Confirmado depois do fix: `rejection_reason='INVALID_FORMAT'` apareceu corretamente pro template rejeitado. `delete` também testado ao vivo (2x, nos dois templates rejeitados) — confirmado `{"deleted":true}` e remoção real tanto na Meta quanto localmente.
+
+- [x] **Step 7: Teste funcional ao vivo — janela de 24h bloqueando texto livre**
+
+**Confirmado 100% ao vivo pelo usuário.** Campanha de texto livre real disparada via UI pra um lead sem histórico de mensagem recebida ("Eduarda", `81993608217`) — bloqueada corretamente. Confirmado no banco:
 ```
-Expected: `{"id":"<uuid>","status":"draft"}`. Anote o `id` retornado.
-
-```bash
-curl -s -X POST "https://api.dizpara.com/functions/v1/manage-whatsapp-templates" \
-  -H "Authorization: Bearer <JWT_REAL>" -H "Content-Type: application/json" \
-  -d '{"action":"submit","template_id":"<uuid retornado acima>"}'
+status='falhou', error_kind='outside_24h_window', error_msg='Fora da janela de 24h (precisa de template)'
 ```
-Expected: `{"id":"<uuid>","status":"pending","meta_template_id":"<id numérico da Meta>"}`. Se a Meta rejeitar (`502`), leia o `detail` retornado — pode ser um problema real de formato de `components` (a Meta é estrita sobre o shape exato: `type` em maiúsculo, `example` obrigatório quando há variável) — ajuste e tente de novo, documentando o que precisou mudar.
+Bate exatamente com o esperado. (Uma tentativa anterior, pro lead "Victor Nogueira" duplicado, esbarrou primeiro no guard de "já contatado hoje" — dedup por telefone, anterior e não-relacionado ao Bloco C — nunca chegou a exercitar a checagem de janela; a segunda tentativa com um lead genuinamente sem histórico funcionou.)
 
-- [ ] **Step 6: Confirmar via `sync` e via consulta direta ao banco**
+- [x] **Step 8: Atualizar o plano macro e a documentação**
 
-Espere alguns minutos (aprovação pode levar de minutos a 24h), depois:
+Status header adicionado em `~/.claude/plans/eventual-toasting-diffie.md` (seção Bloco C) e no topo deste próprio arquivo de plano. `docs/ARQUITETURA.md` não tocado — o pipeline de disparo documentado lá já descreve o envio via `send-whatsapp`/`sendViaMetaOfficial` de forma genérica o suficiente para não precisar de menção específica à checagem de janela (detalhe de implementação interno, não uma mudança de arquitetura do pipeline).
 
-```bash
-curl -s -X POST "https://api.dizpara.com/functions/v1/manage-whatsapp-templates" \
-  -H "Authorization: Bearer <JWT_REAL>" -H "Content-Type: application/json" \
-  -d '{"action":"sync","instance_id":"e18c0700-7e62-430d-ad36-6e98b527fe58"}'
-```
-Expected: `{"synced_count": N}` com N >= 1.
-
-```sql
-SELECT name, status, rejection_reason, meta_template_id, parameter_format FROM whatsapp_templates WHERE instance_id='e18c0700-7e62-430d-ad36-6e98b527fe58';
-```
-Expected: o template `teste_bloco_c` aparece com `status` refletindo o estado real na Meta (`pending`, `approved`, ou `rejected` com `rejection_reason` preenchido).
-
-- [ ] **Step 7: Teste funcional ao vivo — janela de 24h bloqueando texto livre**
-
-Escolha um lead de teste que **não tenha mandado mensagem pra instância Meta nas últimas 24h** (ou aguarde 24h após o teste do Bloco A com o lead "Victor", cujo `phone_digits` é `81987348633`). Tente disparar uma campanha de texto livre pra esse lead via a instância Meta e confirme:
-```sql
-SELECT status, error_kind, error_msg FROM campaign_recipients WHERE lead_id = '<lead_id do teste>' ORDER BY sent_at DESC LIMIT 1;
-```
-Expected: `status='falhou'`, `error_kind='outside_24h_window'`. Se não houver lead disponível fora da janela no momento do teste, documente essa limitação explicitamente (mesma situação já registrada no Bloco A pro teste de regressão do canal Evolution) — a cobertura de teste unitário de `isWithin24hWindow` (Task 4) já garante a lógica correta; este passo é só confirmação end-to-end quando possível.
-
-- [ ] **Step 8: Atualizar o plano macro e a documentação**
-
-Adicionar status header à seção "## Bloco C" em `~/.claude/plans/eventual-toasting-diffie.md` (mesmo padrão dos Blocos 0, A e B), documentando o que foi implementado e testado, incluindo qualquer ajuste feito no Step 5 (shape real de `components` que a Meta aceitou). Marcar todas as tasks deste plano como concluídas. Atualizar `docs/ARQUITETURA.md` se o pipeline de disparo documentado lá precisar mencionar a checagem de janela de 24h.
-
-- [ ] **Step 9: Commit final**
+- [x] **Step 9: Commit final**
 
 ```bash
 git add -A
