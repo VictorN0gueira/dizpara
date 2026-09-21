@@ -114,3 +114,22 @@ export async function fetchBinaryWithBearer(url: string, accessToken: string, ma
     return { ok: false, status: 0, errorText: e instanceof Error ? e.message : String(e) }
   }
 }
+
+// A Graph API deleta template por NOME, não por ID (diferente de
+// metaGraphPost/metaGraphGet, que operam por ID de recurso) -- confirmado
+// na documentação oficial de Message Templates da Meta. `path` já vem com
+// a query string montada pelo chamador (mesmo padrão de metaGraphGet, que
+// também não tem helper de query string estruturada).
+export async function metaGraphDelete(path: string, accessToken: string): Promise<MetaGraphResult> {
+  try {
+    const res = await fetch(`${GRAPH_BASE}${path}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    })
+    const rawBody = await res.text()
+    return { ok: res.ok, status: res.status, rawBody }
+  } catch (e) {
+    return { ok: false, status: 0, rawBody: e instanceof Error ? e.message : String(e) }
+  }
+}
