@@ -17,6 +17,7 @@ import { logError } from '../_shared/log-error.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { extractMessageBody, extractMediaInfo, isStructuredReply, type MetaMessage, type MetaStatus } from './extract-meta.ts'
 import { handleAccountUpdate } from './account-update.ts'
+import { logOfficialWhatsAppUsage } from '../_shared/whatsapp/usage-log.ts'
 import { metaGraphGet, fetchBinaryWithBearer } from '../_shared/whatsapp/meta.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
@@ -270,9 +271,25 @@ async function handleTemplateStatusUpdate(supabase: any, value: Record<string, u
 // (handleMessagesUpdate não trata falha alguma -- a Meta reporta falha
 // assíncrona de um jeito que a Evolution não tem equivalente direto).
 // deno-lint-ignore no-explicit-any
-async function handleStatuses(supabase: any, statuses: MetaStatus[], orgId: string): Promise<void> {
+async function handleStatuses(supabase: any, statuses: MetaStatus[], orgId: string, instanceId: string): Promise<void> {
   for (const st of statuses) {
     if (!st.id || !st.status) continue
+
+    // ─── Metering de custo (Bloco E, Task 3) -- fire-and-forget: nunca
+    // deve atrasar/bloquear o resto do processamento do batch de statuses[]
+    // (a inserção em whatsapp_official_usage_log é auxiliar, não crítica
+    // pro fluxo de delivered_at/read_at/failed abaixo). st.pricing só vem
+    // preenchido em status faturável -- logOfficialWhatsAppUsage já trata a
+    // ausência como "não cobrar" (ver _shared/whatsapp/usage-log.ts). ───
+    if (st.pricing) {
+      logOfficialWhatsAppUsage({
+        supabase,
+        orgId,
+        instanceId,
+        wamid: st.id,
+        pricing: st.pricing,
+      }).catch((e: unknown) => console.error('[meta-whatsapp-webhook] logOfficialWhatsAppUsage falhou:', e))
+    }
 
     // Envolvido em try/catch por item, mesmo padrão de
     // whatsapp-webhook/index.ts:216-234 (handleMessagesUpdate) -- uma
@@ -627,7 +644,7 @@ async function routeChange(supabase: any, instanceId: string, orgId: string, pho
     await handleMessages(supabase, value.messages as MetaMessage[], instanceId, orgId, phoneNumberId)
   }
   if (Array.isArray(value.statuses) && value.statuses.length > 0) {
-    await handleStatuses(supabase, value.statuses as MetaStatus[], orgId)
+    await handleStatuses(supabase, value.statuses as MetaStatus[], orgId, instanceId)
   }
 }
 

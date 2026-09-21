@@ -40,12 +40,25 @@ export interface MetaMessage {
   interactive?: MetaInteractive
 }
 
+// `pricing` só vem preenchido em status de mensagem que a Meta considera
+// faturável (não é todo `status` que traz -- ver Bloco E, Task 3,
+// _shared/whatsapp/usage-log.ts, que trata a ausência como "não cobrar").
+// `category` chega em minúsculas no payload real ('marketing', 'utility',
+// etc.) -- normalizado pra maiúsculas só dentro de usage-log.ts, pra bater
+// com o CHECK de whatsapp_conversation_prices.category.
+export interface MetaStatusPricing {
+  billable?: boolean
+  pricing_model?: string
+  category?: string
+}
+
 export interface MetaStatus {
   id: string
   status: 'sent' | 'delivered' | 'read' | 'failed'
   timestamp: string
   recipient_id: string
   errors?: Array<{ code?: number; title?: string; message?: string }>
+  pricing?: MetaStatusPricing
 }
 
 /**
