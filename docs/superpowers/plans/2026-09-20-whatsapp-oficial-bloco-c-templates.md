@@ -57,7 +57,7 @@ Branch de decisão hoje é binário (mídia OU texto, nunca template) — confir
 **Files:**
 - Create: `supabase/migrations/521_whatsapp_templates_named_params_and_24h_window.sql`
 
-- [ ] **Step 1: Escrever a migration**
+- [x] **Step 1: Escrever a migration**
 
 ```sql
 -- Migration 521 — Bloco C (Templates + janela de 24h) da integração com a
@@ -88,14 +88,14 @@ CREATE INDEX idx_whatsapp_messages_instance_phone_inbound
   WHERE direction = 'inbound';
 ```
 
-- [ ] **Step 2: Dry-run em transação via SSH**
+- [x] **Step 2: Dry-run em transação via SSH**
 
 ```bash
 (echo "BEGIN;"; cat 521_whatsapp_templates_named_params_and_24h_window.sql; echo "ROLLBACK;") | docker exec -i dizpara_supabase-db-1 psql -U postgres -d postgres
 ```
 Expected: `ALTER TABLE`, `CREATE INDEX`, sem erro, termina em `ROLLBACK`. Confirme no output que realmente chegou em `ROLLBACK` (armadilha já documentada no CLAUDE.md: `ADD COLUMN`/`CREATE INDEX` não são garantidos idempotentes se o dry-run rodar por engano fora da transação).
 
-- [ ] **Step 3: Commit (a aplicação de verdade em produção fica pra Task 9, junto do deploy)**
+- [x] **Step 3: Commit (a aplicação de verdade em produção fica pra Task 9, junto do deploy)**
 
 ```bash
 git add supabase/migrations/521_whatsapp_templates_named_params_and_24h_window.sql
