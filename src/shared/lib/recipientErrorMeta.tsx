@@ -1,7 +1,7 @@
 import {
   XCircle, PhoneSlash, WifiSlash, Lock, Clock, EnvelopeOpen,
   ShieldWarning, Warning, CloudSlash, Question, UserMinus,
-  Prohibit, Database, CalendarX, CreditCard,
+  Prohibit, Database, CalendarX, CreditCard, UsersThree, FileX,
 } from '@phosphor-icons/react'
 import type { RecipientErrorKind } from '@/shared/types/database'
 
@@ -91,6 +91,53 @@ const META: Record<RecipientErrorKind, ErrorMeta> = {
     Icon: CreditCard,
     tone: RED,
     actionHint: 'Configure um método de pagamento no WhatsApp Manager da Meta para esta WABA — sem isso, nenhum envio faturável é entregue.',
+  },
+  // Os 6 abaixo (Bloco F, Task 4) fecham o gap rastreado em
+  // project_group_unavailable_frontend_mirror_gap_2026_09_20 -- o backend
+  // (_shared/send-errors.ts) já gravava esses error_kind há vários blocos,
+  // mas sem entrada aqui todos caíam no fallback genérico de getErrorMeta()
+  // ("Erro desconhecido"), escondendo o motivo real na UI.
+  group_unavailable: {
+    label: 'Removido do grupo',
+    fullLabel: 'Número removido deste grupo ou grupo não existe mais',
+    Icon: UsersThree,
+    tone: ZINC,
+    actionHint: 'Permanente — o número não é mais participante deste grupo ou o grupo deixou de existir. Não adianta reenviar.',
+  },
+  outside_24h_window: {
+    label: 'Fora da janela de 24h',
+    fullLabel: 'Fora da janela de atendimento de 24h — precisa de template aprovado',
+    Icon: Clock,
+    tone: AMBER,
+    actionHint: 'Mensagem de texto livre só é entregue dentro de 24h da última resposta do lead. Envie um template aprovado pela Meta para reabrir a conversa.',
+  },
+  template_invalid: {
+    label: 'Template inválido',
+    fullLabel: 'Template rejeitado, pausado ou com parâmetro inválido',
+    Icon: FileX,
+    tone: ORANGE,
+    actionHint: 'Revise o template no Estúdio de Templates — pode estar rejeitado/pausado pela Meta ou com uma variável sem valor de fallback.',
+  },
+  meta_quality_red: {
+    label: 'Qualidade Baixa (Meta)',
+    fullLabel: 'Instância com classificação de qualidade Baixa (RED) na Meta',
+    Icon: ShieldWarning,
+    tone: RED,
+    actionHint: 'Envios bloqueados preventivamente pela qualidade baixa do número na Meta. Aguarde a reclassificação ou reduza o volume de disparo.',
+  },
+  meta_org_blocked: {
+    label: 'Canal oficial bloqueado',
+    fullLabel: 'Canal oficial da Meta bloqueado administrativamente',
+    Icon: Prohibit,
+    tone: RED,
+    actionHint: 'Bloqueio administrativo (kill-switch) ativo para o canal oficial desta organização. Contate o suporte.',
+  },
+  meta_plan_ineligible: {
+    label: 'Fora do plano',
+    fullLabel: 'Plano da organização não inclui o canal oficial da Meta',
+    Icon: Lock,
+    tone: AMBER,
+    actionHint: 'O canal oficial da Meta é exclusivo dos planos Pro e Business. Faça upgrade para continuar enviando por este número.',
   },
 
   // ─ Email ───────────────────────────────────────────────────────────────

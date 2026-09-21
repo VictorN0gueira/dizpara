@@ -465,16 +465,19 @@ export type RecipientErrorKind =
   | 'network'
   | 'deduped_today'
   | 'unknown'
-  // API oficial da Meta (WhatsAppErrorKind em _shared/send-errors.ts) --
-  // só este valor foi espelhado aqui (Bloco F, Task 2: card de conexão
-  // precisa consultar 'billing_not_configured' com tipagem correta).
-  // Achado real: o backend também grava 'group_unavailable',
-  // 'outside_24h_window', 'template_invalid', 'meta_quality_red',
-  // 'meta_org_blocked' e 'meta_plan_ineligible' em campaign_recipients.error_kind,
-  // NENHUM desses ainda espelhado aqui -- gap conhecido e rastreado
-  // separadamente (ver memory project_group_unavailable_frontend_mirror_gap_2026_09_20
-  // e Task 4 do plano do Bloco F, que reconcilia o breakdown de erro inteiro).
+  // API oficial da Meta (WhatsAppErrorKind em _shared/send-errors.ts).
+  // 'billing_not_configured' foi espelhado primeiro (Bloco F, Task 2: card de
+  // conexão precisa consultar com tipagem correta). Os 6 restantes foram
+  // reconciliados na Task 4 (bloco de custo real + breakdown de erro do
+  // CampaignDetail) -- fecha o gap rastreado em
+  // project_group_unavailable_frontend_mirror_gap_2026_09_20.
   | 'billing_not_configured'
+  | 'group_unavailable'
+  | 'outside_24h_window'
+  | 'template_invalid'
+  | 'meta_quality_red'
+  | 'meta_org_blocked'
+  | 'meta_plan_ineligible'
 
 export interface DbCampaignRecipient {
   id: string

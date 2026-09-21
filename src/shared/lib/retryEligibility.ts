@@ -24,6 +24,19 @@ export const PERMANENT_ERROR_KINDS = new Set([
   'invalid_phone',
   'group_unavailable',
   'unsupported_by_provider',
+  // Bloco F (Task 4): os 5 abaixo já eram tratados como PERMANENT_ERRORS em
+  // _shared/retry-policy.ts desde os Blocos B/C/E, mas nunca tinham sido
+  // espelhados aqui -- sem isso, "Reenviar falhas" (retry em lote) incluía
+  // esses destinatários no `.or(...)` de reenvio (CampaignDetail.tsx) mesmo
+  // sabendo que vão falhar de novo pelo mesmo motivo permanente (fora da
+  // janela de 24h, template inválido, qualidade RED, bloqueio administrativo
+  // ou plano inelegível) -- retry inútil, não duplicação de envio (nenhum
+  // desses chegou a ser entregue).
+  'outside_24h_window',
+  'template_invalid',
+  'meta_quality_red',
+  'meta_org_blocked',
+  'meta_plan_ineligible',
 ])
 
 // 'send_timeout' não é permanente (pode ter sido entregue) nem seguro pra

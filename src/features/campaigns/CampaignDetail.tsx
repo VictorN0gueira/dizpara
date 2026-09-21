@@ -36,9 +36,11 @@ import {
   Printer,
   ChatsCircle,
   CalendarX,
+  CurrencyCircleDollar,
 } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { invalidateCampaigns } from '@/shared/lib/invalidate'
+import { formatBRL } from '@/shared/lib/currency'
 import { useOrg } from '@/app/providers/OrgContext'
 import { Button } from '@/shared/ui/button'
 import { Badge } from '@/shared/ui/badge'
@@ -802,6 +804,69 @@ export default function CampaignDetailPage() {
     enabled: !!id && failedCount > 0,
   })
 
+  // Bloco F (Task 4): custo real do canal oficial nesta campanha. Mesma
+  // decisão de arquitetura do resto do Bloco F — sem RPC nova, agrega
+  // client-side sobre whatsapp_official_usage_log (RLS já libera SELECT pra
+  // própria org). IMPORTANTE: essa tabela não tem campaign_id (a Meta cobra
+  // por conversa, não por campanha) — então isto é uma APROXIMAÇÃO por
+  // instância + período de envio, não um vínculo exato campanha→linha de
+  // custo. Se a mesma instância meta_official foi usada por OUTRA campanha
+  // (ou por um envio avulso fora de campanha) dentro da mesma janela, o
+  // custo mostrado aqui inclui esse gasto também — documentado na própria UI,
+  // não escondido atrás de um número que pareça exato.
+  //
+  // Detecção de instância(s) usada(s): cobre campanha simples
+  // (whatsapp_instance_id), split multi-instância (instanceConfigs, já
+  // carregado acima) e sequência (cada recipient carrega o
+  // whatsapp_instance_id real usado pra ele, inclusive quando o step tem
+  // split próprio) — união das três fontes.
+  const { data: metaOfficialCost } = useQuery<{ totalUsd: number; instanceCount: number } | null>({
+    queryKey: [
+      'campaign-meta-official-cost',
+      id,
+      campaign?.whatsapp_instance_id,
+      campaign?.started_at,
+      campaign?.completed_at,
+      campaign?.status,
+      (instanceConfigs ?? []).map(c => c.instance_id).join(','),
+      recipients?.length,
+    ],
+    queryFn: async () => {
+      // Sem started_at a campanha nunca começou a enviar de verdade — não
+      // há período de envio pra somar custo, então nem vale consultar.
+      if (!campaign?.started_at) return null
+
+      const candidateIds = new Set<string>()
+      if (campaign.whatsapp_instance_id) candidateIds.add(campaign.whatsapp_instance_id)
+      for (const cfg of instanceConfigs ?? []) candidateIds.add(cfg.instance_id)
+      for (const r of recipients ?? []) if (r.whatsapp_instance_id) candidateIds.add(r.whatsapp_instance_id)
+      if (candidateIds.size === 0) return null
+
+      const { data: metaInstances, error: instErr } = await supabase
+        .from('whatsapp_instances')
+        .select('id')
+        .eq('provider', 'meta_official')
+        .in('id', Array.from(candidateIds))
+      if (instErr) throw instErr
+      const metaInstanceIds = (metaInstances ?? []).map(i => i.id)
+      if (metaInstanceIds.length === 0) return null
+
+      // Janela de envio: do início ao fim (ou "agora", se ainda enviando).
+      const periodEnd = campaign.completed_at ?? new Date().toISOString()
+      const { data: usageRows, error: usageErr } = await supabase
+        .from('whatsapp_official_usage_log')
+        .select('cost_usd')
+        .in('instance_id', metaInstanceIds)
+        .gte('created_at', campaign.started_at)
+        .lte('created_at', periodEnd)
+      if (usageErr) throw usageErr
+
+      const totalUsd = (usageRows ?? []).reduce((acc, row) => acc + Number(row.cost_usd ?? 0), 0)
+      return { totalUsd, instanceCount: metaInstanceIds.length }
+    },
+    enabled: !isEmail && !!campaign,
+  })
+
   // Fase 8 da feature de interativas — pré-requisito de lançamento: sem isto
   // não há como saber quem clicou, nem distinguir degradação (não é falha,
   // por isso separado de campaign_error_breakdown acima) de falha real.
@@ -1242,6 +1307,24 @@ export default function CampaignDetailPage() {
           </div>
         ))}
       </div>
+
+      {/* Custo real do canal oficial (Bloco F, Task 4) — só aparece quando
+          a campanha de fato usou alguma instância meta_official. Ver
+          comentário da query `metaOfficialCost` acima pra entender por que é
+          uma aproximação por instância+período, não um vínculo exato. */}
+      {metaOfficialCost && (
+        <div
+          className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground"
+          title="Estimativa client-side somando whatsapp_official_usage_log no período de envio desta campanha — câmbio USD→BRL aproximado, não é cotação em tempo real. Se a mesma instância foi usada por outra campanha no mesmo período, o custo dela também entra nesta soma."
+        >
+          <CurrencyCircleDollar size={16} className="flex-shrink-0 text-brand-blue" />
+          <span>
+            Custo real (canal oficial da Meta): ≈{' '}
+            <span className="font-semibold text-foreground">{formatBRL(metaOfficialCost.totalUsd)}</span>
+            <span className="opacity-70"> (estimativa por instância + período — não é um vínculo exato desta campanha)</span>
+          </span>
+        </div>
+      )}
 
       {/* Breakdown por botão (Fase 8 da feature de interativas) — de onde a
           intenção declarada aparece: "Confirmar (interessado) 41 · Cancelar
