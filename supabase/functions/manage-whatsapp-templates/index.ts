@@ -223,9 +223,14 @@ async function handleSync(supabase: any, orgId: string, body: RequestBody): Prom
     for (const remote of parsed.data ?? []) {
       const mappedStatus = META_STATUS_MAP[remote.status] ?? null
       if (!mappedStatus) continue
+      // .eq('org_id', orgId) redundante por defesa em profundidade: o client
+      // aqui é service_role (bypassa RLS), então a policy de banco que
+      // amarra instance_id<->org_id não protege esta escrita -- nunca
+      // confiar só na consistência lógica de que instance_id já implica
+      // a org certa.
       const { error: upsertErr } = await supabase.from('whatsapp_templates')
         .update({ status: mappedStatus, rejection_reason: remote.rejected_reason ?? null, meta_template_id: remote.id, synced_at: new Date().toISOString() })
-        .eq('instance_id', instance_id).eq('name', remote.name).eq('language', remote.language)
+        .eq('org_id', orgId).eq('instance_id', instance_id).eq('name', remote.name).eq('language', remote.language)
       if (upsertErr) console.error(`[manage-whatsapp-templates] falha ao atualizar template ${remote.name}/${remote.language}:`, upsertErr.message)
       else syncedCount++
     }
