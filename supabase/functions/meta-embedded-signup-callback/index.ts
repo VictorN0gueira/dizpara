@@ -4,6 +4,13 @@ import { hasPermission } from '../_shared/permissions.ts'
 import { logError } from '../_shared/log-error.ts'
 import { phoneFingerprint } from '../_shared/wa-duplicate-phone.ts'
 import { canUseOfficialWhatsApp } from '../_shared/plan-features.ts'
+import {
+  validateWabaOwnership,
+  resolveIsOnBizApp,
+  shouldCallRegister,
+  findDuplicateCandidate,
+  classifyDuplicateInstance,
+} from './coexistence.ts'
 
 // Edge Function do Embedded Signup (WhatsApp API Oficial, Fase 1) -- recebe
 // o `code` do FB.login() + phone_number_id/waba_id do postMessage
@@ -179,6 +186,31 @@ Deno.serve(async (req) => {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
+
+  // Bloco D: valida que o waba_id recebido do frontend realmente pertence ao
+  // token que acabamos de trocar -- sem isso, um cliente mal-intencionado
+  // poderia mandar o waba_id de OUTRA empresa no body e a função aceitaria
+  // (até aqui só o formato numérico é checado, /^\d+$/, nunca pertencimento).
+  // App Access Token no formato "{app-id}|{app-secret}" -- formato padrão da
+  // Meta pra chamadas server-a-servidor como debug_token, sem precisar de env
+  // var nova (META_APP_ID/META_APP_SECRET já existem desde a Fase 1, ver
+  // docs/ENV.md). Lógica em coexistence.ts -- shape de
+  // debug_token.data.granular_scopes[] não confirmado contra resposta real
+  // da Meta nesta sessão, ver comentário lá.
+  const appAccessToken = `${META_APP_ID}|${META_APP_SECRET}`
+  const wabaOwnership = await validateWabaOwnership(GRAPH_BASE, accessToken, appAccessToken, waba_id)
+  if (!wabaOwnership.ok) {
+    console.error(`[meta-embedded-signup-callback] validação debug_token falhou (motivo=${wabaOwnership.reason}) pra waba_id=${waba_id} (Bloco D)`)
+    if (wabaOwnership.reason === 'waba_not_granted') {
+      return new Response(JSON.stringify({ error: 'waba_id não corresponde ao token autenticado.' }), {
+        status: 403, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+    return new Response(JSON.stringify({ error: 'Não foi possível validar a conexão com a Meta. Tente novamente.' }), {
+      status: 502, headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
   // Usa o expires_in real devolvido pela Meta em vez de hardcodar 60 dias --
   // mesmo motivo do fix já aplicado em meta-token-refresh (revisão de
   // segurança da Task 2): se a validade real vier menor que 60 dias, o cron
@@ -212,7 +244,7 @@ Deno.serve(async (req) => {
   // conseguir salvar mesmo.
   const { data: existing } = await supabase
     .from('whatsapp_instances')
-    .select('id, org_id, meta_register_pin')
+    .select('id, org_id, meta_register_pin, is_on_biz_app, platform_type')
     .eq('phone_number_id', phone_number_id)
     .maybeSingle()
 
@@ -250,18 +282,38 @@ Deno.serve(async (req) => {
     if (targetFp) {
       const { data: candidates } = await supabase
         .from('whatsapp_instances')
-        .select('id, instance_name, phone_number, display_phone_number')
+        .select('id, org_id, provider, instance_name, phone_number, display_phone_number')
         .eq('status', 'connected')
         .limit(5000)
-      const dup = (candidates ?? []).find((c: { id: string; phone_number: string | null; display_phone_number: string | null }) =>
-        c.id !== existing?.id && phoneFingerprint(c.phone_number ?? c.display_phone_number ?? '') === targetFp,
-      )
+      // Bloco D: findDuplicateCandidate exclui existing?.id dos candidatos --
+      // é isso que faz uma RECONEXÃO do mesmo phone_number_id/org (ex.:
+      // renovando onboarding, ou coexistência confirmada depois de uma
+      // tentativa anterior) NÃO ser tratada como duplicata: a própria
+      // instância já aparece como 'connected' com o mesmo fingerprint, mas
+      // não é uma duplicata de verdade. Só bloqueia duplicata real (outro
+      // id), com mensagem que distingue Evolution (mesma org, resolvível
+      // sozinho em Conexões) de outra organização (classifyDuplicateInstance).
+      const dup = findDuplicateCandidate(candidates ?? [], targetFp, existing?.id)
       if (dup) {
-        return new Response(JSON.stringify({
-          error: `O número ${displayJson.display_phone_number} já está conectado via WhatsApp Web nesta plataforma. Desconecte-o primeiro (em Conexões) ou use outro número.`,
-        }), { status: 409, headers: { ...CORS, 'Content-Type': 'application/json' } })
+        const { message } = classifyDuplicateInstance(dup, displayJson.display_phone_number, org.id)
+        return new Response(JSON.stringify({ error: message }), { status: 409, headers: { ...CORS, 'Content-Type': 'application/json' } })
       }
     }
+  }
+
+  // Bloco D: nunca chamar /register num número de coexistência confirmada --
+  // isso desconecta o WhatsApp do celular do cliente. Tri-state (coluna
+  // whatsapp_instances.is_on_biz_app, migration 523): true=coexistência
+  // confirmada (pula), false=Cloud API pura confirmada (registra, igual ao
+  // comportamento pré-Bloco-D), null=ainda não sabemos (consulta a Meta uma
+  // única vez -- reconexões futuras reusam o valor já persistido em
+  // `existing`, sem gastar outra chamada).
+  let isOnBizApp: boolean | null = existing?.is_on_biz_app ?? null
+  let platformType: string | null = existing?.platform_type ?? null
+  if (isOnBizApp === null) {
+    const bizAppResult = await resolveIsOnBizApp(GRAPH_BASE, phone_number_id, accessToken)
+    isOnBizApp = bizAppResult.isOnBizApp
+    platformType = bizAppResult.platformType
   }
 
   // Registrar o número com PIN gerado -- formato do body confirmado via
@@ -274,62 +326,73 @@ Deno.serve(async (req) => {
   // preciso reenviar o MESMO PIN já salvo (migration 517), nunca gerar um
   // novo, ou a chamada tende a falhar sem chance de recuperação. Só gera PIN
   // novo em conexão nova ou reconexão de linha legada sem PIN salvo.
-  const pin = (isReconnect && existing?.meta_register_pin) ? existing.meta_register_pin : generatePin()
-  let registerRes: Response
-  try {
-    registerRes = await fetch(`${GRAPH_BASE}/${encodeURIComponent(phone_number_id)}/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify({ messaging_product: 'whatsapp', pin }),
-      signal: AbortSignal.timeout(15_000),
-    })
-  } catch (e) {
-    await logError(supabase, { functionName: 'meta-embedded-signup-callback', error: e, orgId: org.id, context: { step: 'register_number' } })
-    console.error('[meta-embedded-signup-callback] erro de rede ao registrar número:', e instanceof Error ? e.message : String(e))
-    return new Response(JSON.stringify({ error: 'Não foi possível ativar o número na Meta. Tente novamente ou contate o suporte.' }), {
-      status: 502, headers: { ...CORS, 'Content-Type': 'application/json' },
-    })
-  }
-  if (!registerRes.ok) {
-    const errBody = await registerRes.text()
-    // "já registrado" não é falha real -- número pode já ter sido ativado
-    // pelo próprio fluxo do Embedded Signup antes de chegarmos aqui.
-    // ATENÇÃO: o includes('already') é uma heurística inicial não
-    // confirmada contra a resposta real da Meta (não achamos o texto/código
-    // numérico exato de "already registered" numa busca dedicada) -- validar
-    // no teste ponta a ponta real (Task 4 do plano) e ajustar se o texto ou
-    // error.code numérico divergir.
-    if (!errBody.toLowerCase().includes('already')) {
-      console.error('[meta-embedded-signup-callback] falha ao registrar número:', errBody)
-
-      // Código 133005 confirmado ao vivo em 2026-09-19: a Meta guarda o PIN
-      // de verificação em duas etapas do lado dela, vinculado ao NÚMERO
-      // FÍSICO -- se uma tentativa anterior já registrou com sucesso (mesmo
-      // que a linha tenha sido perdida depois, ex.: pelo bug do watchdog
-      // corrigido nesta mesma sessão), qualquer PIN novo gerado por
-      // generatePin() não bate mais e a Meta recusa. Sem isso, o usuário só
-      // via "Failed to fetch" no console -- a conexão cai no meio do
-      // caminho com uma frequência alta o suficiente pra justificar uma
-      // mensagem específica em vez do genérico "tente novamente" (que nunca
-      // resolveria sozinho, já que cada tentativa gera outro PIN aleatório
-      // diferente, igualmente rejeitado).
-      let metaErrorCode: number | undefined
-      try {
-        metaErrorCode = (JSON.parse(errBody) as { error?: { code?: number } })?.error?.code
-      } catch {
-        // corpo não-JSON -- segue com metaErrorCode undefined, cai no genérico
-      }
-      const message = metaErrorCode === 133005
-        ? 'A Meta recusou o PIN de verificação deste número'
-        : 'Não foi possível ativar o número na Meta'
-      const detail = metaErrorCode === 133005
-        ? 'Provavelmente já foi registrado antes com outro PIN. Redefina em WhatsApp Manager → esse número → Segurança, ou use outro número.'
-        : 'Tente novamente ou contate o suporte.'
-
-      return new Response(JSON.stringify({ error: message, error_detail: detail, meta_error_code: metaErrorCode }), {
+  // Bloco D: `pin` precisa existir no escopo externo pro instanceRow lá
+  // embaixo mesmo quando o /register é pulado (isOnBizApp=true) -- nesse
+  // caso preserva o PIN já persistido (existing?.meta_register_pin), nunca
+  // sobrescrevendo com um valor novo que nunca foi de fato enviado à Meta
+  // (evita perder o PIN real de uma conexão que só mudou de Cloud-API-pura
+  // pra coexistência depois de já ter sido registrada uma vez).
+  let registerRes: Response | null = null
+  let pin: string | null = existing?.meta_register_pin ?? null
+  if (shouldCallRegister(isOnBizApp)) {
+    pin = (isReconnect && existing?.meta_register_pin) ? existing.meta_register_pin : generatePin()
+    try {
+      registerRes = await fetch(`${GRAPH_BASE}/${encodeURIComponent(phone_number_id)}/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({ messaging_product: 'whatsapp', pin }),
+        signal: AbortSignal.timeout(15_000),
+      })
+    } catch (e) {
+      await logError(supabase, { functionName: 'meta-embedded-signup-callback', error: e, orgId: org.id, context: { step: 'register_number' } })
+      console.error('[meta-embedded-signup-callback] erro de rede ao registrar número:', e instanceof Error ? e.message : String(e))
+      return new Response(JSON.stringify({ error: 'Não foi possível ativar o número na Meta. Tente novamente ou contate o suporte.' }), {
         status: 502, headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }
+    if (!registerRes.ok) {
+      const errBody = await registerRes.text()
+      // "já registrado" não é falha real -- número pode já ter sido ativado
+      // pelo próprio fluxo do Embedded Signup antes de chegarmos aqui.
+      // ATENÇÃO: o includes('already') é uma heurística inicial não
+      // confirmada contra a resposta real da Meta (não achamos o texto/código
+      // numérico exato de "already registered" numa busca dedicada) -- validar
+      // no teste ponta a ponta real (Task 4 do plano) e ajustar se o texto ou
+      // error.code numérico divergir.
+      if (!errBody.toLowerCase().includes('already')) {
+        console.error('[meta-embedded-signup-callback] falha ao registrar número:', errBody)
+
+        // Código 133005 confirmado ao vivo em 2026-09-19: a Meta guarda o PIN
+        // de verificação em duas etapas do lado dela, vinculado ao NÚMERO
+        // FÍSICO -- se uma tentativa anterior já registrou com sucesso (mesmo
+        // que a linha tenha sido perdida depois, ex.: pelo bug do watchdog
+        // corrigido nesta mesma sessão), qualquer PIN novo gerado por
+        // generatePin() não bate mais e a Meta recusa. Sem isso, o usuário só
+        // via "Failed to fetch" no console -- a conexão cai no meio do
+        // caminho com uma frequência alta o suficiente pra justificar uma
+        // mensagem específica em vez do genérico "tente novamente" (que nunca
+        // resolveria sozinho, já que cada tentativa gera outro PIN aleatório
+        // diferente, igualmente rejeitado).
+        let metaErrorCode: number | undefined
+        try {
+          metaErrorCode = (JSON.parse(errBody) as { error?: { code?: number } })?.error?.code
+        } catch {
+          // corpo não-JSON -- segue com metaErrorCode undefined, cai no genérico
+        }
+        const message = metaErrorCode === 133005
+          ? 'A Meta recusou o PIN de verificação deste número'
+          : 'Não foi possível ativar o número na Meta'
+        const detail = metaErrorCode === 133005
+          ? 'Provavelmente já foi registrado antes com outro PIN. Redefina em WhatsApp Manager → esse número → Segurança, ou use outro número.'
+          : 'Tente novamente ou contate o suporte.'
+
+        return new Response(JSON.stringify({ error: message, error_detail: detail, meta_error_code: metaErrorCode }), {
+          status: 502, headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+    }
+  } else {
+    console.log(`[meta-embedded-signup-callback] coexistência confirmada (is_on_biz_app=true) pra phone_number_id=${phone_number_id} -- pulando /register (Bloco D)`)
   }
 
   // Assinar o app no webhook da WABA -- não-crítico, não aborta o fluxo. Uma
@@ -402,6 +465,12 @@ Deno.serve(async (req) => {
     phone_number_id,
     display_phone_number: displayJson.display_phone_number ?? null,
     quality_rating: displayJson.quality_rating ?? null,
+    // Bloco D: persiste o tri-state resolvido acima -- reconexões futuras
+    // reusam este valor (existing?.is_on_biz_app) em vez de reconsultar a
+    // Meta, e front-end/Task 7 usam is_on_biz_app pra mostrar o selo de
+    // coexistência.
+    is_on_biz_app: isOnBizApp,
+    platform_type: platformType,
     // meta_access_token dispara o trigger de Vault da migration 515
     // (trg_whatsapp_instance_meta_token_vault_sync) -- só o client
     // service_role (criado no topo desta função) tem permissão de escrever
