@@ -19,7 +19,7 @@
 **Files:**
 - Create: `supabase/migrations/522_whatsapp_official_quality_cost_gate.sql`
 
-- [ ] **Step 1: Ler os arquivos-fonte antes de escrever a migration**
+- [x] **Step 1: Ler os arquivos-fonte antes de escrever a migration**
 
 Ler inteiro `supabase/migrations/371_campaigns_pause_reason_org_suspended.sql` — ele contém o `ALTER TABLE campaigns ... DROP CONSTRAINT ... ADD CONSTRAINT ...` que adicionou `'org_suspended'` à lista de `pause_reason` válidos. Copiar o nome EXATO da constraint e a lista completa de valores atuais (pesquisa desta sessão confirmou que hoje são: `'user', 'daily_limit', 'rate_limit', 'error', 'no_engagement', 'org_suspended'` — mas o arquivo real é a fonte da verdade, não este texto).
 
@@ -27,7 +27,7 @@ Ler inteiro `supabase/migrations/516_whatsapp_official_tables.sql` (schema de `w
 
 Ler inteiro `supabase/migrations/307_whatsapp_interactive.sql` na região do `ADD COLUMN IF NOT EXISTS interactive_messages_enabled` — é o padrão de "boolean feature-flag por org" que este kill-switch replica.
 
-- [ ] **Step 2: Escrever a migration**
+- [x] **Step 2: Escrever a migration**
 
 ```sql
 -- Migration 522: Bloco E (Qualidade + Custo) da API oficial do WhatsApp.
@@ -97,7 +97,7 @@ COMMENT ON COLUMN public.organizations.official_whatsapp_blocked IS
   'Kill-switch administrativo do canal WhatsApp oficial (Meta). Não suspende a org inteira -- só bloqueia envio via provider=meta_official. Setado via admin-actions (ação setOfficialWhatsAppBlocked).';
 ```
 
-- [ ] **Step 3: Dry-run em transação via SSH**
+- [x] **Step 3: Dry-run em transação via SSH**
 
 ```bash
 ssh root@<host> "docker exec -i <postgres_container> psql -U postgres -d postgres" <<'EOF'
@@ -112,7 +112,7 @@ EOF
 
 Confirmar: 3 colunas novas em `organizations`, constraint com `'quality_degraded'` na lista, 4 linhas de preço inseridas. Só prosseguir pro apply real depois de confirmar visualmente a saída.
 
-- [ ] **Step 4: Aplicar de verdade e verificar**
+- [x] **Step 4: Aplicar de verdade e verificar**
 
 Aplicar via SSH (mesmo padrão de dry-run, sem o `ROLLBACK;` — trocar por `COMMIT;`). Depois, fora de transação, confirmar com uma nova conexão:
 
@@ -122,7 +122,7 @@ SELECT wamid FROM whatsapp_official_usage_log LIMIT 1;
 SELECT count(*) FROM whatsapp_conversation_prices WHERE country = 'BR';
 ```
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/migrations/522_whatsapp_official_quality_cost_gate.sql
@@ -139,11 +139,11 @@ git commit -m "feat(whatsapp): kill-switch, pause_reason quality_degraded e wami
 
 **Contexto:** `handleAccountUpdate(supabase, wabaId, value)` já resolve `qualityRating`/`messagingLimitTier` do payload e grava em `whatsapp_instances`. Falta: (a) se a qualidade for `YELLOW`, inserir notificação de aviso; (b) se for `RED`, inserir notificação de erro/destaque E pausar automaticamente as campanhas ativas que usam aquela instância — considerando que campanhas multi-instância (migration 199) não têm `campaigns.whatsapp_instance_id` preenchido, o vínculo real fica em `campaign_instance_configs`.
 
-- [ ] **Step 1: Ler a função `handleAccountUpdate` completa e a tabela `campaign_instance_configs`**
+- [x] **Step 1: Ler a função `handleAccountUpdate` completa e a tabela `campaign_instance_configs`**
 
 Confirmar contra o arquivo real: nome exato da função, como ela resolve `instanceId`/`orgId` (variáveis já existentes na função, reusar em vez de reconsultar). Ler o schema de `campaign_instance_configs` (grep pela migration que a criou, provavelmente na faixa 199-210) pra confirmar as colunas `campaign_id`/`instance_id`.
 
-- [ ] **Step 2: Adicionar a reação, dentro da mesma função, depois do UPDATE que já existe**
+- [x] **Step 2: Adicionar a reação, dentro da mesma função, depois do UPDATE que já existe**
 
 ```typescript
 // Depois do bloco que já faz:
@@ -178,7 +178,7 @@ if (qualityRating === 'RED') {
 }
 ```
 
-- [ ] **Step 3: Implementar `pauseCampaignsForDegradedInstance`, cobrindo campanha single-instance e multi-instance**
+- [x] **Step 3: Implementar `pauseCampaignsForDegradedInstance`, cobrindo campanha single-instance e multi-instance**
 
 ```typescript
 async function pauseCampaignsForDegradedInstance(
@@ -241,11 +241,11 @@ async function pauseCampaignsForDegradedInstance(
 }
 ```
 
-- [ ] **Step 4: Escrever teste com fake supabase (padrão já usado no arquivo)**
+- [x] **Step 4: Escrever teste com fake supabase (padrão já usado no arquivo)**
 
 Seguir o padrão de stub já existente no arquivo de teste do Bloco A (`fakeSupabase`) — criar um caso onde `account_update` chega com `quality_rating: 'RED'`, uma campanha `enviando` com `whatsapp_instance_id` direto e outra só vinculada via `campaign_instance_configs`, e confirmar que AMBAS terminam com `status: 'pausada', pause_reason: 'quality_degraded'`, e que 2 notificações NÃO são inseridas (só 1, a de RED — não confundir com o teste de YELLOW, que deve ser um caso separado sem pausar nada).
 
-- [ ] **Step 5: Rodar testes, `deno check` contra baseline, commit**
+- [x] **Step 5: Rodar testes, `deno check` contra baseline, commit**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read --permit-no-files supabase/functions/meta-whatsapp-webhook
@@ -269,11 +269,11 @@ git commit -m "feat(whatsapp): notifica e pausa campanhas em queda de qualidade 
 
 **Contexto:** o webhook de status (`value.statuses[]`) já é tratado desde o Bloco A pra atualizar `delivered_at`/`read_at`/`failed`. Cada item de `statuses[]` que tiver `billable: true` no bloco `pricing` representa uma mensagem cobrada pela Meta e precisa virar uma linha em `whatsapp_official_usage_log`, com o preço resolvido via `whatsapp_conversation_prices` (país fixo `'BR'` — 100% do público do DizPara é brasileiro, YAGNI resolver outro país agora).
 
-- [ ] **Step 1: Ler a função de tratamento de `statuses[]` completa no webhook**
+- [x] **Step 1: Ler a função de tratamento de `statuses[]` completa no webhook**
 
 Confirmar contra o arquivo real onde cada item de `st` (status individual) é processado, e que campos já estão disponíveis ali (`instanceId`, `orgId`, `st.id` = wamid, `st.pricing`).
 
-- [ ] **Step 2: Criar `_shared/whatsapp/usage-log.ts`**
+- [x] **Step 2: Criar `_shared/whatsapp/usage-log.ts`**
 
 ```typescript
 // Metering de custo do canal WhatsApp oficial (Bloco E). A Meta cobra por
@@ -340,7 +340,7 @@ async function resolvePriceUsd(supabase: any, country: string, category: string)
 }
 ```
 
-- [ ] **Step 3: Escrever teste com fake supabase**
+- [x] **Step 3: Escrever teste com fake supabase**
 
 ```typescript
 import { assertEquals } from 'https://deno.land/std/testing/asserts.ts'
@@ -401,7 +401,7 @@ Deno.test('logOfficialWhatsAppUsage — não grava nada quando billable=false', 
 })
 ```
 
-- [ ] **Step 4: Integrar no tratamento de `statuses[]` do webhook**
+- [x] **Step 4: Integrar no tratamento de `statuses[]` do webhook**
 
 Dentro do loop que já processa cada `st` de `value.statuses[]` (localizar pelo conteúdo — já grava `delivered_at`/`read_at` hoje), adicionar, de forma fire-and-forget (não bloquear o processamento do resto do batch se o metering falhar):
 
@@ -419,7 +419,7 @@ if (st.pricing) {
 
 Adicionar o import no topo do arquivo: `import { logOfficialWhatsAppUsage } from '../_shared/whatsapp/usage-log.ts'`.
 
-- [ ] **Step 5: Rodar testes, `deno check`, commit**
+- [x] **Step 5: Rodar testes, `deno check`, commit**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read --permit-no-files supabase/functions/_shared/whatsapp supabase/functions/meta-whatsapp-webhook
@@ -439,9 +439,9 @@ git commit -m "feat(whatsapp): grava custo real por mensagem em whatsapp_officia
 
 **Decisão de produto necessária antes de codar**: quais planos têm direito ao canal oficial? Seguindo o espírito do resto do sistema (feature mais avançada/cara reservada a planos superiores, mesmo padrão de `canUseAiQualify` que é `pro`+`business` apenas — confirmar contra a matriz real lida no Step 1), a Fase E adota: **`pro` e `business`** têm acesso; `basico` e `inicial` não. Esta é uma decisão de escopo do controller (autorizado pelo usuário a decidir limites de plano de forma autônoma, espelhando tiers já existentes — mesmo precedente já usado nesta sessão pra outros limites). Se o usuário discordar depois, é uma troca de 2 valores booleanos numa linha da matriz, não um redesenho.
 
-- [ ] **Step 1: Ler `planFeatures.ts` inteiro e confirmar a matriz + `canUseAiQualify` exatos**
+- [x] **Step 1: Ler `planFeatures.ts` inteiro e confirmar a matriz + `canUseAiQualify` exatos**
 
-- [ ] **Step 2: Adicionar a linha na matriz e a função**
+- [x] **Step 2: Adicionar a linha na matriz e a função**
 
 ```typescript
 // Dentro do array PLAN_FEATURE_MATRIX, seguindo a forma exata das linhas existentes:
@@ -456,7 +456,7 @@ export function canUseOfficialWhatsApp(plan: Plan): boolean {
 }
 ```
 
-- [ ] **Step 3: Teste unitário**
+- [x] **Step 3: Teste unitário**
 
 Confirmar o framework de teste real do frontend antes de escrever (grep por `describe(`/`test(`/`it(` em outro arquivo `.test.ts` de `src/shared/lib/` pra copiar a sintaxe exata — provavelmente Vitest com `describe`/`it`/`expect`):
 
@@ -474,7 +474,7 @@ describe('canUseOfficialWhatsApp', () => {
 })
 ```
 
-- [ ] **Step 4: Enforcement no backend — `meta-embedded-signup-callback/index.ts`**
+- [x] **Step 4: Enforcement no backend — `meta-embedded-signup-callback/index.ts`**
 
 Logo depois do bloco existente (`requireActiveSubscription`, região ~91-95):
 
@@ -487,11 +487,11 @@ if (!canUseOfficialWhatsApp(org.plan)) {
 
 Antes de importar `canUseOfficialWhatsApp` de `src/shared/lib/planFeatures.ts` do lado da Edge Function, confirmar se já existe algum precedente de Edge Function importando algo de `src/shared/` (grep por `from '../../../src/shared` ou equivalente em `supabase/functions/`) — se não houver esse precedente (Deno normalmente não importa árvore do frontend Vite), criar em vez disso uma cópia mínima server-side do helper (só a função + a decisão pro/business, sem reimportar a matriz inteira) em `supabase/functions/_shared/plan-features.ts`, documentando no comentário que espelha `src/shared/lib/planFeatures.ts` e que os dois precisam ser mantidos em sync manualmente (mesma classe de duplicação já documentada no CLAUDE.md pra preço de plano — aceitável por ser um valor booleano simples, não repetir o erro de duplicar dado que muda com frequência).
 
-- [ ] **Step 5: Esconder/desabilitar o botão no frontend**
+- [x] **Step 5: Esconder/desabilitar o botão no frontend**
 
 Em `Connections.tsx`, no botão "Conectar WhatsApp Oficial (beta)", adicionar checagem com `canUseOfficialWhatsApp(org.plan)` (mesmo padrão de uso de `canUseAiQualify` em `LeadDetailModal` — confirmar a forma exata de acesso ao plano da org já usada no arquivo, provavelmente via um hook/contexto já existente) — se `false`, mostrar o botão desabilitado com tooltip "Disponível nos planos Pro e Business" em vez de escondê-lo por completo (mais amigável, mesma UX de outros gates de plano no sistema — confirmar padrão existente antes de decidir esconder vs desabilitar).
 
-- [ ] **Step 6: Rodar `pnpm build`, `deno check` do arquivo modificado contra baseline, commit**
+- [x] **Step 6: Rodar `pnpm build`, `deno check` do arquivo modificado contra baseline, commit**
 
 ```bash
 pnpm build
@@ -511,9 +511,9 @@ git commit -m "feat(whatsapp): gate de plano Pro/Business pro canal oficial (Blo
 
 **Contexto:** o kill-switch (`organizations.official_whatsapp_blocked`, criado na Task 1) precisa de uma ação administrativa pra ligar/desligar, e um helper único que os 3 motores de envio (Task 6) usam pra decidir "esta org pode enviar pelo canal oficial agora?" — combinando kill-switch E gate de plano (Task 4) num só lugar, pra não duplicar a lógica em 3 arquivos.
 
-- [ ] **Step 1: Ler `suspendOrg`/`unsuspendOrg` em `admin-actions/index.ts` inteiros (região ~550-634, já citada no research) pra replicar o padrão de auth/auditoria**
+- [x] **Step 1: Ler `suspendOrg`/`unsuspendOrg` em `admin-actions/index.ts` inteiros (região ~550-634, já citada no research) pra replicar o padrão de auth/auditoria**
 
-- [ ] **Step 2: Criar `_shared/whatsapp/eligibility.ts`**
+- [x] **Step 2: Criar `_shared/whatsapp/eligibility.ts`**
 
 ```typescript
 // Elegibilidade pra envio via canal oficial (Bloco E): combina kill-switch
@@ -556,7 +556,7 @@ export async function checkOfficialWhatsAppEligibility(
 }
 ```
 
-- [ ] **Step 3: Teste unitário cobrindo os 3 casos (bloqueado, plano inelegível, elegível) + fail-open**
+- [x] **Step 3: Teste unitário cobrindo os 3 casos (bloqueado, plano inelegível, elegível) + fail-open**
 
 ```typescript
 import { assertEquals } from 'https://deno.land/std/testing/asserts.ts'
@@ -595,7 +595,7 @@ Deno.test('checkOfficialWhatsAppEligibility — fail-open em erro de query', asy
 })
 ```
 
-- [ ] **Step 4: Adicionar ação `setOfficialWhatsAppBlocked` em `admin-actions/index.ts`**
+- [x] **Step 4: Adicionar ação `setOfficialWhatsAppBlocked` em `admin-actions/index.ts`**
 
 Seguir exatamente o esqueleto de auth/roteamento que `suspendOrg` já usa (checagem de platform admin, `auditLog`, resposta padrão). Corpo da ação:
 
@@ -631,13 +631,13 @@ async function setOfficialWhatsAppBlocked(ctx: AdminActionContext, orgId: string
 
 (Adaptar nomes exatos de `AdminActionContext`/`auditLog`/`jsonResponse` pro que já existe no arquivo real — copiar a assinatura usada por `suspendOrg`, não inventar uma nova.)
 
-- [ ] **Step 5: Adicionar o roteamento da nova ação no switch/dispatcher existente do arquivo** (mesmo padrão de `case 'suspend_org':` já presente)
+- [x] **Step 5: Adicionar o roteamento da nova ação no switch/dispatcher existente do arquivo** (mesmo padrão de `case 'suspend_org':` já presente)
 
-- [ ] **Step 6: Botão no frontend admin**
+- [x] **Step 6: Botão no frontend admin**
 
 Em `AdminOrgDetail.tsx` (ou nome real do arquivo), ao lado dos botões de suspender/reativar org, adicionar toggle "Bloquear WhatsApp Oficial" com confirmação (mesmo padrão de confirmação usado pro botão de suspender, provavelmente um modal ou `window.confirm` — seguir o que já existe).
 
-- [ ] **Step 7: Testes, `deno check`, `pnpm build`, commit**
+- [x] **Step 7: Testes, `deno check`, `pnpm build`, commit**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read --permit-no-files supabase/functions/_shared/whatsapp supabase/functions/admin-actions
@@ -656,9 +656,9 @@ git commit -m "feat(whatsapp): kill-switch administrativo + helper de elegibilid
 
 **Contexto:** hoje o canal oficial tem bypass TOTAL do guard anti-ban em 3 pontos (confirmado no research desta sessão). Este passo não remove o bypass de aquecimento/warmup (ele é correto — a Meta não tem esse conceito), mas ADICIONA duas checagens novas antes do bypass: (1) elegibilidade (Task 5 — kill-switch + plano, cobre downgrade automaticamente porque é checado a cada envio, não só na conexão), (2) qualidade `RED` (bloqueia envio novo enquanto a instância estiver degradada, redundante com a pausa de campanha da Task 2 mas cobre `trigger-processor`/`flow-processor`, que não são campanhas e não seriam pausados por aquele mecanismo).
 
-- [ ] **Step 1: Ler `whatsapp-send-guard.ts` inteiro (já lido no research, 118 linhas) e confirmar a assinatura de `checkWhatsAppSendGuard`**
+- [x] **Step 1: Ler `whatsapp-send-guard.ts` inteiro (já lido no research, 118 linhas) e confirmar a assinatura de `checkWhatsAppSendGuard`**
 
-- [ ] **Step 2: Modificar o bypass em `whatsapp-send-guard.ts`**
+- [x] **Step 2: Modificar o bypass em `whatsapp-send-guard.ts`**
 
 Substituir o bypass incondicional:
 ```typescript
@@ -682,11 +682,11 @@ Adicionar import: `import { checkOfficialWhatsAppEligibility } from './whatsapp/
 
 **Atualizar também o comentário desatualizado** citado no research (linhas 56-59, que diz "campo ainda não populado por nenhum código" — isso ficou errado desde o Bloco A).
 
-- [ ] **Step 3: Atualizar o teste dedicado que hoje espera bypass total**
+- [x] **Step 3: Atualizar o teste dedicado que hoje espera bypass total**
 
 O teste `checkWhatsAppSendGuard — provider meta_official: bypass total, sem chamar nenhuma RPC` (citado no research, `whatsapp-send-guard.test.ts:44`) precisa ser dividido em 3 casos: qualidade RED bloqueia, elegibilidade negativa bloqueia, caso normal (qualidade não-RED + elegível) segue sem chamar RPC de aquecimento/warmup (mantendo a garantia original de que o caminho feliz do `meta_official` não paga o custo de RPCs de aquecimento).
 
-- [ ] **Step 4: Aplicar a mesma checagem inline em `send-whatsapp/index.ts` (2 call sites)**
+- [x] **Step 4: Aplicar a mesma checagem inline em `send-whatsapp/index.ts` (2 call sites)**
 
 Nos dois pontos onde `isMetaOfficialLegacy`/`isMetaOfficialInst` já pulam a lógica de aquecimento própria do arquivo (LOCALIZAR PELO CONTEÚDO — os nomes exatos das flags), adicionar, antes de decidir enviar por aquele destinatário/lote:
 
@@ -704,7 +704,7 @@ Repetir a checagem equivalente para o segundo call site (modo legado). Confirmar
 
 Adicionar `'meta_quality_red'` como um `error_kind` novo em `_shared/send-errors.ts` (mensagem amigável: `'Instância com qualidade Baixa na Meta'`) e em `_shared/retry-policy.ts` como não-retryável (mesmo tratamento de `outside_24h_window`/`billing_not_configured` — não adianta retentar, a instância continua RED).
 
-- [ ] **Step 5: `deno check` de TODOS os arquivos modificados contra baseline (`git stash`/`git stash pop`), suíte completa de testes**
+- [x] **Step 5: `deno check` de TODOS os arquivos modificados contra baseline (`git stash`/`git stash pop`), suíte completa de testes**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read --permit-no-files supabase/functions
@@ -712,7 +712,7 @@ deno test --config supabase/functions/deno.json --no-check --allow-env --allow-r
 
 Esperado: todos os testes passam, incluindo os já existentes de `trigger-processor`/`flow-processor`/`send-whatsapp` (nenhuma regressão no caminho Evolution — os 2 checks novos só entram no branch `if (instance.provider === 'meta_official')`).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add supabase/functions/_shared/whatsapp-send-guard.ts supabase/functions/_shared/whatsapp-send-guard.test.ts supabase/functions/send-whatsapp/index.ts supabase/functions/_shared/send-errors.ts supabase/functions/_shared/retry-policy.ts
