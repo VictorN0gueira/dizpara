@@ -20,6 +20,16 @@ export type CampaignStepStatus = 'pending' | 'running' | 'completed' | 'skipped'
 export type StepDelayCondition = 'always' | 'if_not_opened' | 'if_not_clicked' | 'if_not_replied'
 export type LogLevel = 'info' | 'warn' | 'error'
 export type NotificationType = 'info' | 'success' | 'warning' | 'error'
+// Bloco C da API oficial do WhatsApp (migration 516/521) -- valores reais do
+// CHECK constraint de whatsapp_templates, confirmados lendo o schema (não
+// adivinhados). 'SERVICE' existe em whatsapp_conversation_prices/
+// whatsapp_official_usage_log mas NUNCA em whatsapp_templates.category --
+// só MARKETING/UTILITY/AUTHENTICATION são categorias válidas de TEMPLATE
+// (a Meta não permite criar template de categoria SERVICE).
+export type WhatsAppTemplateCategory = 'MARKETING' | 'UTILITY' | 'AUTHENTICATION'
+export type WhatsAppUsageCategory = WhatsAppTemplateCategory | 'SERVICE'
+export type WhatsAppTemplateStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'paused' | 'disabled'
+export type WhatsAppTemplateParameterFormat = 'POSITIONAL' | 'NAMED'
 
 export interface DbOrganization {
   id: string
@@ -659,6 +669,45 @@ export interface DbWhatsAppMessage {
   interactive_sent: InteractiveMessage | null
 }
 
+// Bloco C da API oficial do WhatsApp (migration 516, parameter_format
+// adicionado na 521) -- CRUD via supabase/functions/manage-whatsapp-templates.
+// `components`/`variable_map` ficam como `unknown[]`/`string[]` propositalmente
+// -- o shape de `components` é o formato de template da própria Graph API da
+// Meta (array de objetos {type, text, example?, ...}), não um contrato nosso;
+// `variable_map` é um array de nomes do vocabulário de
+// src/shared/lib/messageVariables.ts (ex.: ['nome', 'empresa']), na ordem dos
+// placeholders {{1}}/{{2}}... (POSITIONAL) ou {{nome}}/{{empresa}}... (NAMED).
+export interface DbWhatsAppTemplate {
+  id: string
+  org_id: string
+  instance_id: string
+  meta_template_id: string | null
+  name: string
+  language: string
+  category: WhatsAppTemplateCategory
+  status: WhatsAppTemplateStatus
+  rejection_reason: string | null
+  components: unknown[]
+  variable_map: string[]
+  parameter_format: WhatsAppTemplateParameterFormat
+  created_at: string
+  synced_at: string | null
+}
+
+// Preço de referência por país/categoria de conversa (migration 516) --
+// importado à mão pela Meta não expor cotação em tempo real; hoje só existem
+// linhas pra country='BR' (migration 522). Leitura liberada pra todo
+// authenticated (não é dado por-org).
+export interface DbWhatsAppConversationPrice {
+  id: string
+  country: string
+  category: WhatsAppUsageCategory
+  price_usd: number
+  effective_from: string
+  source: string | null
+  created_at: string
+}
+
 export interface DbCampaignLog {
   id: string
   campaign_id: string
@@ -1054,6 +1103,20 @@ export interface Database {
         DbWhatsappGroup,
         Partial<Omit<DbWhatsappGroup, 'id' | 'created_at' | 'updated_at'>>,
         Partial<Omit<DbWhatsappGroup, 'id' | 'created_at'>>
+      >
+      // Bloco F (Task 1) -- registrado aqui pra .from('whatsapp_templates')/
+      // .from('whatsapp_conversation_prices') tiparem update/select de verdade
+      // em vez de cair no fallback genérico do supabase-js (que resolve
+      // Update pra `never` quando a tabela não está mapeada nesta interface).
+      whatsapp_templates: TableDef<
+        DbWhatsAppTemplate,
+        Partial<Omit<DbWhatsAppTemplate, 'id' | 'created_at'>>,
+        Partial<Omit<DbWhatsAppTemplate, 'id' | 'created_at'>>
+      >
+      whatsapp_conversation_prices: TableDef<
+        DbWhatsAppConversationPrice,
+        Partial<Omit<DbWhatsAppConversationPrice, 'id' | 'created_at'>>,
+        Partial<Omit<DbWhatsAppConversationPrice, 'id' | 'created_at'>>
       >
       leads: TableDef<
         DbLead,

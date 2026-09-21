@@ -150,6 +150,7 @@ const CampaignsPage = lazy(() => import('@/features/campaigns/Campaigns'))
 const CampaignDetailPage = lazy(() => import('@/features/campaigns/CampaignDetail'))
 const CampaignScheduleDetailPage = lazy(() => import('@/features/campaigns/CampaignScheduleDetail'))
 const ConnectionsPage = lazy(() => import('@/features/settings/Connections'))
+const WhatsAppTemplatesPage = lazy(() => import('@/features/whatsapp/WhatsAppTemplates'))
 const BillingPage = lazy(() => import('@/features/billing/Billing'))
 const SettingsPage = lazy(() => import('@/features/settings/Settings'))
 const NotificationsPage = lazy(() => import('@/features/notifications/Notifications'))
@@ -293,6 +294,10 @@ export default function App() {
           <Route path="/campaigns/:id" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_manage_campaigns"><CampaignDetailPage /></PermissionRoute></Suspense>} />
           <Route path="/calendar" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_calendar"><CalendarPage /></PermissionRoute></Suspense>} />
           <Route path="/connections" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_connections"><ConnectionsPage /></PermissionRoute></Suspense>} />
+          {/* Estúdio de templates da API oficial do WhatsApp (Bloco F, Task 1) --
+              mesma permissão do card de conexões, já que templates são
+              configuração da conexão meta_official. */}
+          <Route path="/connections/templates" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_connections"><WhatsAppTemplatesPage /></PermissionRoute></Suspense>} />
           <Route path="/billing" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_billing"><BillingPage /></PermissionRoute></Suspense>} />
           <Route path="/settings" element={<Suspense fallback={<PageLoadingFallback />}><SettingsPage /></Suspense>} />
           <Route path="/notifications" element={<Suspense fallback={<PageLoadingFallback />}><NotificationsPage /></Suspense>} />

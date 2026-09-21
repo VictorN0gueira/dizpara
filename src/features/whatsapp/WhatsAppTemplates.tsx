@@ -1,0 +1,369 @@
+// src/features/whatsapp/WhatsAppTemplates.tsx
+//
+// Estúdio de templates da API oficial do WhatsApp (Bloco F, Task 1). Consome
+// o backend do Bloco C (manage-whatsapp-templates, já em produção, órfão até
+// aqui) -- lista os templates da org, permite criar/editar/excluir/submeter/
+// sincronizar. Layout espelha AdminBlog.tsx (busca + CustomSelect + PaginationControls);
+// pills de status/categoria seguem o padrão de cores de Campaigns.tsx:47-54.
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import {
+  FileText, Plus, PencilSimple, Trash, Eye, ArrowsClockwise, CircleNotch,
+  CaretLeft, WarningCircle, CopySimple,
+} from '@phosphor-icons/react'
+import { supabase } from '@/shared/lib/supabase'
+import { useOrg } from '@/app/providers/OrgContext'
+import { Button } from '@/shared/ui/button'
+import { Input } from '@/shared/ui/input'
+import { CustomSelect } from '@/shared/ui/custom-select'
+import { PaginationControls } from '@/shared/ui/pagination-controls'
+import { useAlertDialog } from '@/shared/ui/alert-dialog'
+import { cn } from '@/shared/lib/utils'
+import { TemplateEditorModal } from './components/TemplateEditorModal'
+import { callTemplatesEdge, asNumber } from './lib/templatesEdgeClient'
+import type {
+  DbWhatsAppTemplate, DbWhatsAppInstance, DbWhatsAppConversationPrice,
+  WhatsAppTemplateStatus, WhatsAppTemplateCategory,
+} from '@/shared/types/database'
+
+const PAGE_SIZE = 10
+
+const STATUS_CONFIG: Record<WhatsAppTemplateStatus, { label: string; bg: string; text: string }> = {
+  draft: { label: 'Rascunho', bg: 'bg-muted/50', text: 'text-muted-foreground' },
+  pending: { label: 'Em análise', bg: 'bg-amber-50 dark:bg-amber-950/30', text: 'text-amber-700 dark:text-amber-400' },
+  approved: { label: 'Aprovado', bg: 'bg-green-50 dark:bg-green-950/30', text: 'text-green-700 dark:text-green-400' },
+  rejected: { label: 'Rejeitado', bg: 'bg-red-50 dark:bg-red-950/30', text: 'text-red-700 dark:text-red-400' },
+  paused: { label: 'Pausado', bg: 'bg-amber-50 dark:bg-amber-950/30', text: 'text-amber-700 dark:text-amber-400' },
+  disabled: { label: 'Desativado', bg: 'bg-red-50 dark:bg-red-950/30', text: 'text-red-700 dark:text-red-400' },
+}
+
+// Categoria não tem cor "oficial" da Meta -- escolha própria, só pra dar
+// hierarquia visual distinta entre as 3 (MARKETING costuma ser a mais cara
+// em UTILITY/AUTHENTICATION, ver whatsapp_conversation_prices).
+const CATEGORY_CONFIG: Record<WhatsAppTemplateCategory, { label: string; bg: string; text: string }> = {
+  MARKETING: { label: 'Marketing', bg: 'bg-purple-500/10', text: 'text-purple-700 dark:text-purple-400' },
+  UTILITY: { label: 'Utilidade', bg: 'bg-blue-500/10', text: 'text-blue-700 dark:text-blue-400' },
+  AUTHENTICATION: { label: 'Autenticação', bg: 'bg-amber-500/10', text: 'text-amber-700 dark:text-amber-400' },
+}
+
+export default function WhatsAppTemplatesPage() {
+  const { org, isAdmin } = useOrg()
+  const qc = useQueryClient()
+  const { confirm, dialog } = useAlertDialog()
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | WhatsAppTemplateStatus>('all')
+  const [page, setPage] = useState(1)
+  const [syncing, setSyncing] = useState(false)
+  const [pendingIds, setPendingIds] = useState<Set<string>>(new Set())
+  const [editorState, setEditorState] = useState<{ open: boolean; template: DbWhatsAppTemplate | null; readOnly: boolean }>({
+    open: false, template: null, readOnly: false,
+  })
+
+  useEffect(() => { setPage(1) }, [search, statusFilter])
+
+  // Mesma queryKey de Connections.tsx:918 -- compartilha o cache do TanStack
+  // Query quando o usuário chega aqui pelo atalho do card de conexão (Task 2).
+  const { data: instances = [] } = useQuery<DbWhatsAppInstance[]>({
+    queryKey: ['whatsapp-instances', org?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('whatsapp_instances').select('*').eq('org_id', org!.id).order('created_at')
+      if (error) throw error
+      return data ?? []
+    },
+    enabled: !!org?.id,
+  })
+  const metaInstances = instances.filter(i => i.provider === 'meta_official')
+
+  const { data: prices = [] } = useQuery<DbWhatsAppConversationPrice[]>({
+    queryKey: ['whatsapp-conversation-prices'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('whatsapp_conversation_prices').select('*').eq('country', 'BR')
+      if (error) throw error
+      return data ?? []
+    },
+    staleTime: 10 * 60 * 1000,
+  })
+
+  const searchTerm = search.trim()
+  const { data: queryResult, isLoading, isFetching } = useQuery<{ templates: DbWhatsAppTemplate[]; total: number }>({
+    queryKey: ['whatsapp-templates', org?.id, searchTerm, statusFilter, page],
+    queryFn: async () => {
+      const offset = (page - 1) * PAGE_SIZE
+      let q = supabase.from('whatsapp_templates')
+        .select('*', { count: 'exact' })
+        .eq('org_id', org!.id)
+        .order('created_at', { ascending: false })
+        .range(offset, offset + PAGE_SIZE - 1)
+      if (searchTerm) q = q.ilike('name', `%${searchTerm}%`)
+      if (statusFilter !== 'all') q = q.eq('status', statusFilter)
+      const { data, error, count } = await q
+      if (error) throw error
+      return { templates: data ?? [], total: count ?? (data ?? []).length }
+    },
+    enabled: !!org?.id,
+    placeholderData: prev => prev,
+  })
+  const templates = queryResult?.templates ?? []
+  const totalCount = queryResult?.total ?? 0
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
+
+  useEffect(() => { if (page > totalPages) setPage(totalPages) }, [page, totalPages])
+
+  function invalidate() {
+    qc.invalidateQueries({ queryKey: ['whatsapp-templates', org?.id] })
+  }
+
+  // Tempo real -- reflete sync/aprovação/rejeição feita em segundo plano
+  // (webhook da Meta ou outra aba) sem exigir refresh manual.
+  useEffect(() => {
+    if (!org?.id) return
+    const channel = supabase
+      .channel('whatsapp-templates-list')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'whatsapp_templates', filter: `org_id=eq.${org.id}` }, () => {
+        invalidate()
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(channel) }
+    // `invalidate` só fecha sobre `qc` (identidade estável do QueryClient) e
+    // `org?.id`, que já está na lista de deps -- incluir `invalidate` recriaria
+    // o efeito (resubscribe do canal Realtime) a cada render sem ganho nenhum
+    // (mesma justificativa de AdminBlog.tsx:75).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [org?.id])
+
+  async function syncAll() {
+    if (syncing || metaInstances.length === 0) return
+    setSyncing(true)
+    let totalSynced = 0
+    let anyError = false
+    try {
+      for (const inst of metaInstances) {
+        try {
+          const r = await callTemplatesEdge({ action: 'sync', instance_id: inst.id })
+          totalSynced += asNumber(r.synced_count)
+        } catch (e) {
+          anyError = true
+          toast.error(`Falha ao sincronizar "${inst.display_name ?? inst.display_phone_number ?? inst.instance_name}": ${e instanceof Error ? e.message : 'erro desconhecido'}`)
+        }
+      }
+      if (!anyError) toast.success(`Sincronização concluída -- ${totalSynced} template${totalSynced !== 1 ? 's' : ''} atualizado${totalSynced !== 1 ? 's' : ''}`)
+      invalidate()
+    } finally {
+      setSyncing(false)
+    }
+  }
+
+  async function syncInstance(instanceId: string) {
+    if (pendingIds.has(instanceId)) return
+    setPendingIds(prev => new Set(prev).add(instanceId))
+    try {
+      const r = await callTemplatesEdge({ action: 'sync', instance_id: instanceId })
+      toast.success(`${asNumber(r.synced_count)} template(s) atualizado(s) a partir da Meta`)
+      invalidate()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao sincronizar')
+    } finally {
+      setPendingIds(prev => { const next = new Set(prev); next.delete(instanceId); return next })
+    }
+  }
+
+  async function deleteTemplate(tpl: DbWhatsAppTemplate) {
+    if (pendingIds.has(tpl.id)) return
+    setPendingIds(prev => new Set(prev).add(tpl.id))
+    try {
+      await callTemplatesEdge({ action: 'delete', template_id: tpl.id })
+      toast.success('Template excluído')
+      invalidate()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao excluir template')
+    } finally {
+      setPendingIds(prev => { const next = new Set(prev); next.delete(tpl.id); return next })
+    }
+  }
+
+  function openCreate() {
+    setEditorState({ open: true, template: null, readOnly: false })
+  }
+  function openEdit(tpl: DbWhatsAppTemplate) {
+    setEditorState({ open: true, template: tpl, readOnly: false })
+  }
+  function openPreview(tpl: DbWhatsAppTemplate) {
+    setEditorState({ open: true, template: tpl, readOnly: true })
+  }
+  function closeEditor() {
+    setEditorState({ open: false, template: null, readOnly: false })
+  }
+
+  return (
+    <div className="max-w-4xl space-y-5">
+      {dialog}
+
+      <Link to="/connections" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors">
+        <CaretLeft size={12} /> Voltar para Conexões
+      </Link>
+
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-green-500/10 border border-green-500/30 flex items-center justify-center">
+            <FileText size={20} weight="fill" className="text-green-500" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold">Templates de Mensagem</h1>
+            <p className="text-sm text-muted-foreground">
+              {totalCount === 0 ? 'Nenhum template' : `${totalCount} template${totalCount !== 1 ? 's' : ''}`} · API oficial do WhatsApp (Meta)
+            </p>
+          </div>
+        </div>
+        {isAdmin && (
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={syncAll} disabled={syncing || metaInstances.length === 0}>
+              {syncing ? <CircleNotch size={14} className="animate-spin" /> : <ArrowsClockwise size={14} />}
+              Sincronizar com a Meta
+            </Button>
+            <Button onClick={openCreate} disabled={metaInstances.length === 0}>
+              <Plus size={14} /> Novo template
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {metaInstances.length === 0 && (
+        <div className="flex items-start gap-2 px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400 text-sm">
+          <WarningCircle size={16} className="flex-shrink-0 mt-0.5" />
+          <span>
+            Nenhuma conexão da API oficial do WhatsApp encontrada. Templates só podem ser criados pra uma
+            instância <code className="text-xs">meta_official</code> -- conecte uma em{' '}
+            <Link to="/connections" className="underline font-medium">Conexões</Link> primeiro.
+          </span>
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        <Input
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          placeholder="Buscar por nome..."
+          aria-label="Buscar template por nome"
+          className="max-w-xs"
+        />
+        <CustomSelect
+          value={statusFilter}
+          onValueChange={v => setStatusFilter(v as 'all' | WhatsAppTemplateStatus)}
+          options={[
+            { value: 'all', label: 'Todos os status' },
+            { value: 'draft', label: STATUS_CONFIG.draft.label },
+            { value: 'pending', label: STATUS_CONFIG.pending.label },
+            { value: 'approved', label: STATUS_CONFIG.approved.label },
+            { value: 'rejected', label: STATUS_CONFIG.rejected.label },
+            { value: 'paused', label: STATUS_CONFIG.paused.label },
+            { value: 'disabled', label: STATUS_CONFIG.disabled.label },
+          ]}
+          size="sm"
+          className="w-44"
+        />
+        {isFetching && !isLoading && (
+          <CircleNotch size={14} className="animate-spin text-muted-foreground/50 self-center" />
+        )}
+      </div>
+
+      <div className="bg-card border rounded-2xl overflow-hidden">
+        {isLoading ? (
+          <div className="py-10 flex justify-center">
+            <CircleNotch size={20} className="animate-spin text-muted-foreground/50" />
+          </div>
+        ) : templates.length === 0 ? (
+          <div className="py-10 text-center text-sm text-muted-foreground">Nenhum template encontrado</div>
+        ) : (
+          <div className="divide-y">
+            {templates.map(tpl => {
+              const sc = STATUS_CONFIG[tpl.status]
+              const cc = CATEGORY_CONFIG[tpl.category]
+              // Dois namespaces de id diferentes no MESMO Set `pendingIds` --
+              // exclusão é rastreada por tpl.id, sincronização por
+              // tpl.instance_id (syncInstance opera na instância, não no
+              // template individual, já que a Graph API não sincroniza um
+              // template isolado). Achado de revisão (react-reviewer): usar
+              // tpl.id aqui pro botão de sync nunca refletia o estado real.
+              const isDeletePending = pendingIds.has(tpl.id)
+              const isSyncPending = pendingIds.has(tpl.instance_id)
+              return (
+                <div key={tpl.id} className="px-5 py-3 flex items-center gap-3 text-sm">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="font-semibold truncate">{tpl.name}</p>
+                      <span className="text-[11px] text-muted-foreground uppercase">{tpl.language}</span>
+                      <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', cc.bg, cc.text)}>{cc.label}</span>
+                      <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', sc.bg, sc.text)}>{sc.label}</span>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      Criado em {new Date(tpl.created_at).toLocaleDateString('pt-BR')}
+                      {tpl.synced_at && ` · sincronizado em ${new Date(tpl.synced_at).toLocaleDateString('pt-BR')}`}
+                    </p>
+                    {tpl.status === 'rejected' && tpl.rejection_reason && (
+                      <p className="text-[11px] text-red-600 dark:text-red-400 mt-0.5">Motivo: {tpl.rejection_reason}</p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    <Button size="sm" variant="ghost" onClick={() => openPreview(tpl)} title="Visualizar" aria-label={`Visualizar template ${tpl.name}`}>
+                      <Eye size={12} />
+                    </Button>
+                    {isAdmin && (
+                      <>
+                        {tpl.meta_template_id && (
+                          <Button
+                            size="sm" variant="ghost" disabled={isSyncPending}
+                            onClick={() => syncInstance(tpl.instance_id)}
+                            title="Ressincronizar status com a Meta (atualiza todos os templates dessa conexão)"
+                            aria-label={`Ressincronizar templates da conexão de ${tpl.name}`}
+                          >
+                            {isSyncPending ? <CircleNotch size={12} className="animate-spin" /> : <ArrowsClockwise size={12} />}
+                          </Button>
+                        )}
+                        <Button
+                          size="sm" variant="ghost" onClick={() => openEdit(tpl)}
+                          title={tpl.status === 'draft' || tpl.status === 'rejected' ? 'Editar e reenviar' : 'Duplicar como novo rascunho'}
+                          aria-label={tpl.status === 'draft' || tpl.status === 'rejected' ? `Editar template ${tpl.name}` : `Duplicar template ${tpl.name}`}
+                        >
+                          {tpl.status === 'draft' || tpl.status === 'rejected' ? <PencilSimple size={12} /> : <CopySimple size={12} />}
+                        </Button>
+                        <Button
+                          size="sm" variant="outline" disabled={isDeletePending}
+                          onClick={() => confirm({
+                            title: 'Excluir template?',
+                            description: tpl.meta_template_id
+                              ? `"${tpl.name}" será removido da Meta e do DizPara -- campanhas que já usam esse template não são afetadas retroativamente, mas ele deixa de estar disponível pra novos envios.`
+                              : `"${tpl.name}" (rascunho, nunca submetido) será removido.`,
+                            confirmLabel: 'Excluir',
+                            variant: 'destructive',
+                            onConfirm: () => deleteTemplate(tpl),
+                          })}
+                          title="Excluir template"
+                          aria-label={`Excluir template ${tpl.name}`}
+                        >
+                          <Trash size={12} />
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+        <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
+      </div>
+
+      <TemplateEditorModal
+        open={editorState.open}
+        onClose={closeEditor}
+        onSaved={() => { invalidate(); closeEditor() }}
+        instances={metaInstances}
+        prices={prices}
+        template={editorState.template}
+        readOnly={editorState.readOnly}
+      />
+    </div>
+  )
+}
