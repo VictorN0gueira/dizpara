@@ -168,25 +168,25 @@ git commit -m "feat(whatsapp): painel de custo consolidado do canal oficial em /
 
 ### Task 6: Deploy em produção e verificação
 
-> **PARAR aqui e pedir confirmação explícita do usuário antes de prosseguir.** Só prosseguir após "pode"/"sim"/equivalente nesta conversa.
+> **STATUS: CONCLUÍDO em 2026-09-21.** Deploy do `dizpara-front` disparado e confirmado (commit `b43363b`) via `services.app.inspectService`. Verificado por STRING LITERAL real nos 3 chunks publicados (`WhatsAppTemplates-CgMx_Zdz.js`, `Connections-CmXLBw9K.js`, `AdminSystem-uRGrscHT.js`). Um alarme falso (rate-limit `nginx limit_req` disparado pelo próprio script de verificação com navegação rápida demais) foi investigado via SSH/`docker logs` e descartado — container saudável, todo 503 foi reentregue com sucesso. Teste visual completo confirmado nos 3 surfaces na org "DizPara Admin": `/connections/templates` (estúdio funcionando, lista o template real `teste_bloco_c_final`), `/connections` aba WhatsApp (card enriquecido com qualidade "Qualidade ainda não avaliada", custo "≈ R$ 0,00 este ciclo", atalho "Gerenciar templates", banner de limitações de coexistência), `/admin/sistema` (painel "Custo WhatsApp Oficial" com aviso de pré-lançamento, custo estimado R$ 0,00, 0 eventos faturáveis, gráfico diário).
 
 **Files:** nenhum arquivo novo — só deploy do frontend (Bloco F é 100% frontend, sem migration nem Edge Function).
 
-- [ ] **Step 1: Aguardar confirmação explícita do usuário**
+- [x] **Step 1: Aguardar confirmação explícita do usuário**
 
-- [ ] **Step 2: Confirmar `git push` feito** (Easypanel builda do GitHub, não do working tree local)
+- [x] **Step 2: Confirmar `git push` feito** (Easypanel builda do GitHub, não do working tree local)
 
-- [ ] **Step 3: Disparar o build do `dizpara-front`** via `deploymentUrl` (`Acessos/Easypanel.md`), aguardar confirmação do commit via `services.app.inspectService`
+- [x] **Step 3: Disparar o build do `dizpara-front`** via `deploymentUrl` (`Acessos/Easypanel.md`), aguardar confirmação do commit via `services.app.inspectService`
 
-- [ ] **Step 4: Verificar por STRING LITERAL real nos chunks publicados** (não só hash do `index-*.js`) — confirmar pelo menos: chunk de `WhatsAppTemplates` existe e responde 200, texto novo do card de conexão aparece no chunk `Connections-*.js`, texto novo do painel de custo aparece no chunk `AdminSystem-*.js` (ou onde ele for lazy-loaded)
+- [x] **Step 4: Verificar por STRING LITERAL real nos chunks publicados** (não só hash do `index-*.js`) — confirmar pelo menos: chunk de `WhatsAppTemplates` existe e responde 200, texto novo do card de conexão aparece no chunk `Connections-*.js`, texto novo do painel de custo aparece no chunk `AdminSystem-*.js` (ou onde ele for lazy-loaded)
 
-- [ ] **Step 5: Teste visual completo na org "DizPara Admin"** — navegar em `/connections` (confirmar card enriquecido), `/connections/templates` (confirmar lista + tentar abrir o editor), `/admin/sistema` (confirmar painel de custo consolidado aparece, mesmo que com dado zerado/quase-zerado)
+- [x] **Step 5: Teste visual completo na org "DizPara Admin"** — navegar em `/connections` (confirmar card enriquecido), `/connections/templates` (confirmar lista + tentar abrir o editor), `/admin/sistema` (confirmar painel de custo consolidado aparece, mesmo que com dado zerado/quase-zerado)
 
-- [ ] **Step 6: Atualizar `~/.claude/plans/eventual-toasting-diffie.md` (Bloco F) e este plano com STATUS: CONCLUÍDO**, e marcar que o MACRO PLANO INTEIRO (Blocos 0/A/B/C/D/E/F) está concluído — só o teste E2E real de coexistência (Bloco D) e a confirmação de metering de custo com template real (Bloco E) seguem pendentes de infraestrutura externa (número dedicado / template aprovado real).
+- [x] **Step 6: Atualizar `~/.claude/plans/eventual-toasting-diffie.md` (Bloco F) e este plano com STATUS: CONCLUÍDO**, e marcar que o MACRO PLANO INTEIRO (Blocos 0/A/B/C/D/E/F) está concluído — só o teste E2E real de coexistência (Bloco D) e a confirmação de metering de custo com template real (Bloco E) seguem pendentes de infraestrutura externa (número dedicado / template aprovado real).
 
-- [ ] **Step 7: Atualizar CLAUDE.md/README.md se algum comportamento novo precisar ficar registrado**
+- [x] **Step 7: Atualizar CLAUDE.md/README.md se algum comportamento novo precisar ficar registrado** — avaliado: nenhuma armadilha sistêmica nova (as decisões de arquitetura do Bloco F — sem RPC nova, agregação client-side — já estão documentadas no cabeçalho deste plano). README.md já não precisa de menção separada da rota `/connections/templates`, pois o README não lista rotas individuais de features.
 
-- [ ] **Step 8: Commit final**
+- [x] **Step 8: Commit final**
 
 ```bash
 git add -A
