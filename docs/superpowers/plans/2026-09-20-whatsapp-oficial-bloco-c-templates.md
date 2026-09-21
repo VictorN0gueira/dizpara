@@ -641,11 +641,11 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 - Modify: `supabase/functions/_shared/whatsapp/provider.ts`
 - Modify: `supabase/functions/_shared/whatsapp/provider.test.ts`
 
-- [ ] **Step 1: Ler o arquivo real antes de editar**
+- [x] **Step 1: Ler o arquivo real antes de editar**
 
 Leia `supabase/functions/_shared/whatsapp/provider.ts` e `provider.test.ts` inteiros. Confirme a assinatura exata de `MetaSendParams`, `MetaSendResult`, `sendViaMetaOfficial`, e os nomes dos helpers de teste já existentes (`fakeSupabase`, `stubFetch`, `stubFetchCapture` — mencionados em código anterior desta mesma sessão, mas confirme os nomes/assinaturas reais lendo o arquivo, não confiando de memória).
 
-- [ ] **Step 2: Escrever os testes novos primeiro**
+- [x] **Step 2: Escrever os testes novos primeiro**
 
 Adicione ao final de `provider.test.ts` (reusando os helpers já existentes no arquivo — ajuste os nomes se divergirem do que está abaixo):
 
@@ -716,14 +716,14 @@ Deno.test('sendViaMetaOfficial - parametros invalidos no template bloqueiam o en
 
 **IMPORTANTE:** ajuste esses testes pra bater com o formato REAL de `fakeSupabase`/`stubFetchCapture` já existentes no arquivo (o texto acima é uma aproximação baseada em padrões já vistos nesta sessão, mas o arquivo real pode ter assinatura ligeiramente diferente — leia primeiro, ajuste depois, não insista em colar literalmente se não bater).
 
-- [ ] **Step 3: Rodar os testes pra confirmar que falham**
+- [x] **Step 3: Rodar os testes pra confirmar que falham**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read --permit-no-files supabase/functions/_shared/whatsapp/provider.test.ts
 ```
 Expected: FAIL — `params.template` não é reconhecido, tipo não bate.
 
-- [ ] **Step 4: Implementar o suporte a `type: 'template'`**
+- [x] **Step 4: Implementar o suporte a `type: 'template'`**
 
 Localize a interface `MetaSendParams` em `provider.ts` e adicione o campo novo:
 
@@ -786,21 +786,21 @@ Localize o trecho que monta `body` dentro de `sendViaMetaOfficial` (o branch `if
 
 Confirme que esse `return` precoce (antes de buscar `accessToken`/chamar `metaGraphPost`) está posicionado corretamente em relação ao resto da função real — se a busca do token já aconteceu ANTES desse ponto no código real, mova a validação pra rodar logo no início da função, antes de qualquer chamada de rede (inclusive a busca de token via RPC), pra não desperdiçar nem essa chamada.
 
-- [ ] **Step 5: Rodar os testes pra confirmar que passam**
+- [x] **Step 5: Rodar os testes pra confirmar que passam**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read --permit-no-files supabase/functions/_shared/whatsapp/provider.test.ts
 ```
 Expected: todos os testes (os já existentes + os 3 novos) passando.
 
-- [ ] **Step 6: `deno check`**
+- [x] **Step 6: `deno check`**
 
 ```bash
 deno check --config supabase/functions/deno.json supabase/functions/_shared/whatsapp/provider.ts
 ```
 Expected: 0 erros.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add supabase/functions/_shared/whatsapp/provider.ts supabase/functions/_shared/whatsapp/provider.test.ts
