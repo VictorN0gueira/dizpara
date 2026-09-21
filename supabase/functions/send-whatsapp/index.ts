@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { classifyWhatsAppError, ERROR_KIND_LABEL, type ClassifiedError } from '../_shared/send-errors.ts'
 import { sendViaMetaOfficial } from '../_shared/whatsapp/provider.ts'
 import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
+import { isWithin24hWindow } from '../_shared/whatsapp/window-check.ts'
 import { getWarmupState, clampSpeed, stepDownSpeed, applyVolumeRange } from '../_shared/warmup.ts'
 import { isRiskProfile, isUnrestricted, getHealthThrottle, DEFAULT_RISK_PROFILE, type RiskProfile } from '../_shared/risk-profile.ts'
 import { chipPersona } from '../_shared/chip-persona.ts'
@@ -1503,6 +1504,23 @@ Deno.serve(async (req) => {
             // mediaUrl/attemptInteractiveMulti de propósito: instância Meta
             // sempre usa este caminho, nunca cai em interativa (não suportada
             // ainda — ver nota "Antes de começar" no topo do plano).
+            //
+            // WhatsApp API Oficial (Bloco C): janela de 24h -- texto livre
+            // só pode ser enviado dentro de 24h da última mensagem que o
+            // LEAD mandou pra empresa. Nenhuma campanha ainda especifica
+            // "usar template" (isso é Bloco F, schema de campanha↔template
+            // ainda não existe) -- por isso hoje esta checagem sempre roda
+            // pra qualquer envio Meta em modo multi. Reusa o pipeline de
+            // erro existente: joga um erro no MESMO shape que a Graph API
+            // usaria (código 131047), e o catch abaixo (`classifyMetaError`)
+            // já sabe classificar isso como 'outside_24h_window' sem
+            // nenhuma mudança na lógica de retry/notificação.
+            const withinWindowMulti = await isWithin24hWindow(supabase, config.instance_id, phone)
+            if (!withinWindowMulti) {
+              throw new Error(JSON.stringify({
+                error: { code: 131047, message: 'Message failed to send because more than 24 hours have passed since the customer last replied to this number.' },
+              }))
+            }
             const metaResultMulti = await sendViaMetaOfficial(supabase, {
               instanceId: config.instance_id,
               phoneNumberId: instData.phone_number_id ?? '',
@@ -2433,6 +2451,15 @@ Deno.serve(async (req) => {
       if (isMetaOfficialLegacy) {
         // WhatsApp API Oficial (Bloco B): ver comentário equivalente no modo
         // multi-instância acima — um único caminho cobre texto e mídia.
+        //
+        // WhatsApp API Oficial (Bloco C): ver comentário equivalente no
+        // modo multi-instância acima (janela de 24h).
+        const withinWindowLegacy = await isWithin24hWindow(supabase, instance!.id, phone)
+        if (!withinWindowLegacy) {
+          throw new Error(JSON.stringify({
+            error: { code: 131047, message: 'Message failed to send because more than 24 hours have passed since the customer last replied to this number.' },
+          }))
+        }
         const metaResultLegacy = await sendViaMetaOfficial(supabase, {
           instanceId: instance!.id,
           phoneNumberId: instance!.phone_number_id ?? '',
