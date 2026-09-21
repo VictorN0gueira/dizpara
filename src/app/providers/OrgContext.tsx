@@ -39,7 +39,7 @@ export const TRIGGERS_LIMITS: Record<Plan, number> = { basico: 1, inicial: 5, pr
 // Manter em sync com a migration 452 e _shared/plan-limits.ts
 export const CAMPAIGN_SCHEDULES_LIMITS: Record<Plan, number> = { basico: 1, inicial: 3, pro: 10, business: 25 }
 // WhatsApp API Oficial (Meta) — Fase 2, Bloco 1. Manter em sync com
-// plan_resource_limit() na migration 524 e _shared/plan-limits.ts.
+// plan_resource_limit() na migration 524.
 // Templates aprovados cadastrados por org (básico não tem acesso ao canal oficial).
 export const TEMPLATE_LIMITS: Record<Plan, number> = { basico: 0, inicial: 10, pro: 30, business: 100 }
 // Sub-limite de conexões com provider='meta_official' DENTRO do total de
