@@ -14,7 +14,7 @@ const WINDOW_HOURS = 24
 
 // deno-lint-ignore no-explicit-any
 export async function isWithin24hWindow(supabase: any, instanceId: string, phone: string): Promise<boolean> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('whatsapp_messages')
     .select('sent_at')
     .eq('instance_id', instanceId)
@@ -23,6 +23,18 @@ export async function isWithin24hWindow(supabase: any, instanceId: string, phone
     .order('sent_at', { ascending: false })
     .limit(1)
     .maybeSingle()
+
+  // Falha ABERTO em erro de query (mesma filosofia de pode_contatar em
+  // send-whatsapp/index.ts) -- achado real de revisão de segurança: um
+  // blip transitório de rede/DB não pode virar uma falha PERMANENTE e
+  // sem retry (outside_24h_window está em PERMANENT_ERRORS,
+  // _shared/retry-policy.ts) pra um envio que a Meta aceitaria de
+  // verdade. Deixa a própria Graph API decidir nesse caso -- é
+  // exatamente o comportamento de antes desta checagem proativa existir.
+  if (error) {
+    console.error('[window-check] falha ao consultar última mensagem inbound (fail-open):', error.message)
+    return true
+  }
 
   if (!data?.sent_at) return false
 

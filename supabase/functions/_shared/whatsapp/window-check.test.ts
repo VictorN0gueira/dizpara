@@ -11,7 +11,22 @@ function fakeSupabase(sentAt: string | null): any {
         eq() { return this },
         order() { return this },
         limit() { return this },
-        maybeSingle: () => Promise.resolve({ data: sentAt ? { sent_at: sentAt } : null }),
+        maybeSingle: () => Promise.resolve({ data: sentAt ? { sent_at: sentAt } : null, error: null }),
+      }
+    },
+  }
+}
+
+// deno-lint-ignore no-explicit-any
+function fakeSupabaseWithError(message: string): any {
+  return {
+    from() {
+      return {
+        select() { return this },
+        eq() { return this },
+        order() { return this },
+        limit() { return this },
+        maybeSingle: () => Promise.resolve({ data: null, error: { message } }),
       }
     },
   }
@@ -37,5 +52,13 @@ Deno.test('isWithin24hWindow - false quando nunca houve mensagem inbound', async
 Deno.test('isWithin24hWindow - dentro do limite (23h59) ainda conta como aberta', async () => {
   const justInside = new Date(Date.now() - (24 * 60 * 60 * 1000 - 60_000)).toISOString() // 1 min dentro do limite
   const result = await isWithin24hWindow(fakeSupabase(justInside), 'inst-1', '5581999999999')
+  assertEquals(result, true)
+})
+
+Deno.test('isWithin24hWindow - falha aberto quando a query da erro (nao vira falha permanente/sem-retry)', async () => {
+  // Achado real de revisão de segurança: erro descartado silenciosamente
+  // fazia um blip transitório de rede/DB virar outside_24h_window (erro
+  // PERMANENTE, sem retry) pra um envio que a Meta aceitaria de verdade.
+  const result = await isWithin24hWindow(fakeSupabaseWithError('connection reset'), 'inst-1', '5581999999999')
   assertEquals(result, true)
 })
