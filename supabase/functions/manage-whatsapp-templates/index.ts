@@ -1,0 +1,278 @@
+// supabase/functions/manage-whatsapp-templates/index.ts
+//
+// CRUD de templates da API oficial do WhatsApp (Bloco C) -- mirror do
+// padrão de auth de manage-whatsapp-instance/index.ts (JWT de usuário
+// comum, owner/admin da org, permissão can_access_connections).
+//
+// 4 ações, todas via POST com {action, ...}:
+//   create  -- INSERT local, status='draft', sem chamar a Meta
+//   submit  -- POST /{waba_id}/message_templates, marca 'pending'
+//   sync    -- GET /{waba_id}/message_templates (paginado), atualiza status
+//   delete  -- DELETE por nome na Meta (se já submetido) + DELETE local
+//
+// Sem UI ainda (Bloco F) -- chamado diretamente hoje, mesma filosofia do
+// webhook do Bloco A (infraestrutura pronta, consumidor depois).
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
+import { hasPermission } from '../_shared/permissions.ts'
+import { logError } from '../_shared/log-error.ts'
+import { metaGraphPost, metaGraphGet, metaGraphDelete } from '../_shared/whatsapp/meta.ts'
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
+
+type Action = 'create' | 'submit' | 'sync' | 'delete'
+type TemplateCategory = 'MARKETING' | 'UTILITY' | 'AUTHENTICATION'
+type ParameterFormat = 'POSITIONAL' | 'NAMED'
+
+interface RequestBody {
+  action: Action
+  instance_id?: string
+  template_id?: string
+  name?: string
+  language?: string
+  category?: TemplateCategory
+  parameter_format?: ParameterFormat
+  components?: unknown[]
+  variable_map?: string[]
+}
+
+// Meta exige nome em minúsculo, sem espaço, só letras/números/underscore.
+const TEMPLATE_NAME_PATTERN = /^[a-z][a-z0-9_]{0,511}$/
+const VALID_CATEGORIES: TemplateCategory[] = ['MARKETING', 'UTILITY', 'AUTHENTICATION']
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+
+  const authHeader = req.headers.get('Authorization')
+  if (!authHeader) return jsonResponse({ error: 'Não autenticado' }, 401)
+
+  const supabase = createClient(SUPABASE_URL, SERVICE_KEY)
+  const jwt = authHeader.replace(/^Bearer\s+/i, '')
+  const anonClient = createClient(SUPABASE_URL, ANON_KEY)
+  const { data: { user }, error: authErr } = await anonClient.auth.getUser(jwt)
+  if (authErr || !user) return jsonResponse({ error: 'Token inválido' }, 401)
+
+  const { data: profile } = await supabase.from('profiles').select('org_id, role, permissions').eq('id', user.id).single()
+  if (!profile) return jsonResponse({ error: 'Perfil não encontrado' }, 404)
+  if (!['owner', 'admin'].includes(profile.role)) {
+    return jsonResponse({ error: 'Apenas administradores podem gerenciar templates' }, 403)
+  }
+  if (!hasPermission(profile, 'can_access_connections')) {
+    return jsonResponse({ error: 'Você não tem permissão para gerenciar conexões' }, 403)
+  }
+
+  const subGuard = await requireActiveSubscription(supabase, profile.org_id)
+  if (subGuard) return subGuard
+
+  let body: RequestBody
+  try {
+    body = await req.json() as RequestBody
+  } catch {
+    return jsonResponse({ error: 'JSON inválido' }, 400)
+  }
+
+  try {
+    switch (body.action) {
+      case 'create':
+        return await handleCreate(supabase, profile.org_id, body)
+      case 'submit':
+        return await handleSubmit(supabase, profile.org_id, body)
+      case 'sync':
+        return await handleSync(supabase, profile.org_id, body)
+      case 'delete':
+        return await handleDelete(supabase, profile.org_id, body)
+      default:
+        return jsonResponse({ error: '"action" inválida' }, 400)
+    }
+  } catch (err) {
+    await logError(supabase, { functionName: 'manage-whatsapp-templates', error: err, orgId: profile.org_id })
+    console.error('[manage-whatsapp-templates] erro inesperado:', err instanceof Error ? err.message : String(err))
+    return jsonResponse({ error: 'Erro interno' }, 500)
+  }
+})
+
+// deno-lint-ignore no-explicit-any
+async function getInstanceForOrg(supabase: any, orgId: string, instanceId: string) {
+  const { data } = await supabase
+    .from('whatsapp_instances')
+    .select('id, org_id, waba_id')
+    .eq('id', instanceId).eq('org_id', orgId).eq('provider', 'meta_official')
+    .maybeSingle()
+  return data
+}
+
+// deno-lint-ignore no-explicit-any
+async function handleCreate(supabase: any, orgId: string, body: RequestBody): Promise<Response> {
+  const { instance_id, name, language, category, parameter_format, components, variable_map } = body
+  if (!instance_id || !name || !language || !category || !components || !variable_map) {
+    return jsonResponse({ error: 'Campos obrigatórios: instance_id, name, language, category, components, variable_map' }, 400)
+  }
+  if (!TEMPLATE_NAME_PATTERN.test(name)) {
+    return jsonResponse({ error: 'Nome do template deve ser minúsculo, começar com letra, e só ter letras/números/underscore' }, 400)
+  }
+  if (!VALID_CATEGORIES.includes(category)) {
+    return jsonResponse({ error: `Categoria inválida -- use uma de: ${VALID_CATEGORIES.join(', ')}` }, 400)
+  }
+  const instance = await getInstanceForOrg(supabase, orgId, instance_id)
+  if (!instance) return jsonResponse({ error: 'Instância não encontrada' }, 404)
+
+  const { data, error } = await supabase.from('whatsapp_templates').insert({
+    org_id: orgId, instance_id, name, language, category,
+    parameter_format: parameter_format ?? 'POSITIONAL',
+    components, variable_map, status: 'draft',
+  }).select('id').single()
+
+  if (error) {
+    // Índice único (instance_id, name, language) -- nome+idioma já existe pra essa instância.
+    if (error.code === '23505') return jsonResponse({ error: 'Já existe um template com esse nome e idioma nessa instância' }, 409)
+    console.error('[manage-whatsapp-templates] falha ao criar draft:', error.message)
+    return jsonResponse({ error: 'Falha ao criar template' }, 500)
+  }
+  return jsonResponse({ id: data.id, status: 'draft' })
+}
+
+// deno-lint-ignore no-explicit-any
+async function handleSubmit(supabase: any, orgId: string, body: RequestBody): Promise<Response> {
+  const { template_id } = body
+  if (!template_id) return jsonResponse({ error: 'template_id é obrigatório' }, 400)
+
+  const { data: tpl } = await supabase.from('whatsapp_templates')
+    .select('id, instance_id, name, language, category, components, status')
+    .eq('id', template_id).eq('org_id', orgId).maybeSingle()
+  if (!tpl) return jsonResponse({ error: 'Template não encontrado' }, 404)
+  if (!['draft', 'rejected'].includes(tpl.status)) {
+    return jsonResponse({ error: `Template com status "${tpl.status}" não pode ser submetido de novo` }, 409)
+  }
+
+  const { data: instance } = await supabase.from('whatsapp_instances')
+    .select('id, waba_id').eq('id', tpl.instance_id).eq('org_id', orgId).maybeSingle()
+  if (!instance?.waba_id) return jsonResponse({ error: 'Instância sem WABA configurada' }, 409)
+
+  const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: instance.id })
+  if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
+
+  const result = await metaGraphPost(`/${encodeURIComponent(instance.waba_id)}/message_templates`, accessToken as string, {
+    name: tpl.name, language: tpl.language, category: tpl.category, components: tpl.components,
+  })
+
+  if (!result.ok) {
+    console.error('[manage-whatsapp-templates] Meta rejeitou submissão:', result.status, result.rawBody)
+    return jsonResponse({ error: 'A Meta rejeitou a submissão do template', detail: result.rawBody }, 502)
+  }
+
+  let metaTemplateId: string | null = null
+  try {
+    metaTemplateId = (JSON.parse(result.rawBody) as { id?: string }).id ?? null
+  } catch { /* rawBody não era JSON válido -- segue sem meta_template_id, sync corrige depois */ }
+
+  const { error: updateErr } = await supabase.from('whatsapp_templates')
+    .update({ status: 'pending', meta_template_id: metaTemplateId, synced_at: new Date().toISOString() })
+    .eq('id', template_id)
+  if (updateErr) console.error('[manage-whatsapp-templates] falha ao gravar status pending:', updateErr.message)
+
+  return jsonResponse({ id: template_id, status: 'pending', meta_template_id: metaTemplateId })
+}
+
+const META_STATUS_MAP: Record<string, string> = {
+  APPROVED: 'approved', REJECTED: 'rejected', PENDING: 'pending', PAUSED: 'paused', DISABLED: 'disabled',
+}
+
+// deno-lint-ignore no-explicit-any
+async function handleSync(supabase: any, orgId: string, body: RequestBody): Promise<Response> {
+  const { instance_id } = body
+  if (!instance_id) return jsonResponse({ error: 'instance_id é obrigatório' }, 400)
+
+  const instance = await getInstanceForOrg(supabase, orgId, instance_id)
+  if (!instance?.waba_id) return jsonResponse({ error: 'Instância sem WABA configurada' }, 409)
+
+  const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: instance.id })
+  if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
+
+  let syncedCount = 0
+  let after: string | null = null
+  // Teto de páginas -- defesa contra loop infinito se a Graph API devolver
+  // um cursor `after` que nunca termina (não deveria acontecer, mas nunca
+  // confiar em paginação de terceiro sem um limite duro).
+  for (let page = 0; page < 20; page++) {
+    const query = after ? `?limit=100&after=${encodeURIComponent(after)}` : '?limit=100'
+    const result = await metaGraphGet(`/${encodeURIComponent(instance.waba_id)}/message_templates${query}`, accessToken as string)
+    if (!result.ok) {
+      console.error('[manage-whatsapp-templates] falha ao sincronizar (Meta):', result.status, result.rawBody)
+      return jsonResponse({ error: 'Falha ao sincronizar com a Meta', detail: result.rawBody, synced_count: syncedCount }, 502)
+    }
+
+    let parsed: { data?: Array<{ id: string; name: string; language: string; status: string; rejected_reason?: string }>; paging?: { cursors?: { after?: string } } }
+    try {
+      parsed = JSON.parse(result.rawBody)
+    } catch {
+      return jsonResponse({ error: 'Resposta inesperada da Meta (JSON inválido)', synced_count: syncedCount }, 502)
+    }
+
+    for (const remote of parsed.data ?? []) {
+      const mappedStatus = META_STATUS_MAP[remote.status] ?? null
+      if (!mappedStatus) continue
+      const { error: upsertErr } = await supabase.from('whatsapp_templates')
+        .update({ status: mappedStatus, rejection_reason: remote.rejected_reason ?? null, meta_template_id: remote.id, synced_at: new Date().toISOString() })
+        .eq('instance_id', instance_id).eq('name', remote.name).eq('language', remote.language)
+      if (upsertErr) console.error(`[manage-whatsapp-templates] falha ao atualizar template ${remote.name}/${remote.language}:`, upsertErr.message)
+      else syncedCount++
+    }
+
+    after = parsed.paging?.cursors?.after ?? null
+    if (!after) break
+  }
+
+  return jsonResponse({ synced_count: syncedCount })
+}
+
+// deno-lint-ignore no-explicit-any
+async function handleDelete(supabase: any, orgId: string, body: RequestBody): Promise<Response> {
+  const { template_id } = body
+  if (!template_id) return jsonResponse({ error: 'template_id é obrigatório' }, 400)
+
+  const { data: tpl } = await supabase.from('whatsapp_templates')
+    .select('id, instance_id, name, meta_template_id').eq('id', template_id).eq('org_id', orgId).maybeSingle()
+  if (!tpl) return jsonResponse({ error: 'Template não encontrado' }, 404)
+
+  // Nunca submetido à Meta (draft puro) -- só apaga local, sem chamada de rede.
+  if (!tpl.meta_template_id) {
+    const { error: delErr } = await supabase.from('whatsapp_templates').delete().eq('id', template_id)
+    if (delErr) return jsonResponse({ error: 'Falha ao excluir template' }, 500)
+    return jsonResponse({ deleted: true })
+  }
+
+  const { data: instance } = await supabase.from('whatsapp_instances')
+    .select('id, waba_id').eq('id', tpl.instance_id).eq('org_id', orgId).maybeSingle()
+  if (!instance?.waba_id) return jsonResponse({ error: 'Instância sem WABA configurada' }, 409)
+
+  const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: instance.id })
+  if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
+
+  // A Graph API deleta por NOME, não por ID (metaGraphDelete, Task 2).
+  const result = await metaGraphDelete(`/${encodeURIComponent(instance.waba_id)}/message_templates?name=${encodeURIComponent(tpl.name)}`, accessToken as string)
+  if (!result.ok) {
+    // Nunca apaga o registro local se a Meta falhar -- órfão na Meta com
+    // nenhum registro local causaria conflito de nome numa recriação futura.
+    console.error('[manage-whatsapp-templates] falha ao excluir na Meta:', result.status, result.rawBody)
+    return jsonResponse({ error: 'A Meta não confirmou a exclusão -- tente de novo', detail: result.rawBody }, 502)
+  }
+
+  const { error: delErr } = await supabase.from('whatsapp_templates').delete().eq('id', template_id)
+  if (delErr) {
+    console.error('[manage-whatsapp-templates] excluído na Meta mas falhou localmente:', delErr.message)
+    return jsonResponse({ error: 'Excluído na Meta, mas falhou ao remover localmente -- rode "sync" pra corrigir' }, 500)
+  }
+  return jsonResponse({ deleted: true })
+}
