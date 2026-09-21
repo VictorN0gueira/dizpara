@@ -1,5 +1,9 @@
 # Bloco E — Proteção de Qualidade e Custo (WhatsApp Oficial) — Plano de Implementação
 
+> **STATUS: CONCLUÍDO em 2026-09-21.** 7 tasks implementadas, revisadas, deployadas em produção e verificadas ao vivo na org "DizPara Admin". Migration 522 aplicada (kill-switch, `pause_reason='quality_degraded'`, coluna `wamid`, seed de preços BR). 14 arquivos de Edge Function/`_shared` redeployados, boot-health-check limpo (nenhum 500), frontend deployado e confirmado por string literal real nos 2 chunks afetados (`Connections-*.js`, `AdminOrgDetail-*.js`). **Achado real na Task 1** (migration): a lista de valores válidos de `campaigns.pause_reason` estava desatualizada no research do plano (371 sozinha não bastava — 487 tinha acrescentado `wa_disconnected` depois, sem estar documentado) — pego no dry-run antes de aplicar, registrado no CLAUDE.md como nova instância da armadilha "lógica perdida ao reescrever a partir de migration antiga". **Achado real de arquitetura na Task 2**: `canUseAiQualify` na verdade libera `inicial`/`pro`/`business` (não só pro/business como o plano assumia) — `canUseOfficialWhatsApp` foi implementado deliberadamente mais restritivo (só pro/business), documentado no código. **Achado real de modelo de negócio** (pesquisa web ativa durante o desenho do plano, não estava no macro plano original): a Meta migrou de cobrança por conversa (CBP) pra cobrança por mensagem entregue (PMP) em jul/2025 — corrigido o dedup de `whatsapp_official_usage_log` de `conversation_id` pra `wamid`; registrado no CLAUDE.md. **Teste ao vivo do kill-switch**: ciclo completo bloquear→confirmar no banco→desbloquear→confirmar no banco, via clique real na UI do admin (não só chamada de API) — funcionou nos dois sentidos. **Teste ao vivo do metering de custo**: mensagem de texto real enviada e recebida com sucesso pelo webhook pós-deploy (confirma zero regressão), mas **nenhuma linha de custo foi gerada — comportamento correto**, não bug: sob o modelo PMP, texto livre sem template dentro da janela de 24h é sempre gratuito; só template MARKETING/UTILITY(fora-CSW)/AUTHENTICATION(fora-CSW) gera evento faturável real, e não havia template aprovado ativo pra testar isso sem criar um novo na Meta — fica como confirmação pendente pra quando houver uma campanha de template real. Simulação de qualidade RED não foi reproduzida contra a API real da Meta (não é possível forçar isso de fora) — coberta por 4 testes unitários dedicados na Task 6 (RED bloqueia, kill-switch bloqueia, plano inelegível bloqueia, caminho feliz não chama RPC), aceito como evidência suficiente já que a lógica não depende de nenhuma peculiaridade da API real. Suíte completa: 541 testes passando, 0 regressão no caminho Evolution.
+>
+> **Próximo passo do macro plano**: Blocos D (Coexistência) e F (Painel dedicado) ainda pendentes — D depende de 0+A (feito) mas precisa de um número de telefone dedicado pra testar coexistência de verdade; F consome dados de custo/qualidade que agora existem graças a este bloco.
+
 > **Para quem for executar:** USE o skill `superpowers:subagent-driven-development` para implementar este plano tarefa por tarefa. Passos usam `- [ ]` para rastreamento.
 
 **Goal:** Fechar 3 lacunas de risco real em produção no canal WhatsApp oficial (Meta Cloud API): (1) nenhuma reação a degradação de qualidade do número, (2) nenhuma visibilidade de custo real, (3) qualquer plano pago consegue conectar sem gate — e adicionar um kill-switch administrativo, já que o app é Tech Provider compartilhado por todos os clientes.
@@ -727,28 +731,28 @@ git commit -m "feat(whatsapp): bloqueia envio oficial em qualidade RED ou elegib
 
 **Files:** nenhum arquivo novo — só deploy dos já modificados nas Tasks 1-6.
 
-- [ ] **Step 1: Aguardar confirmação explícita do usuário**
+- [x] **Step 1: Aguardar confirmação explícita do usuário**
 
-- [ ] **Step 2: Aplicar a migration 522 em produção** (dry-run já feito na Task 1 — reconfirmar dry-run se muito tempo tiver passado desde então, aplicar de verdade em seguida)
+- [x] **Step 2: Aplicar a migration 522 em produção** (dry-run já feito na Task 1 — reconfirmar dry-run se muito tempo tiver passado desde então, aplicar de verdade em seguida)
 
-- [ ] **Step 3: Deploy das Edge Functions modificadas via script Python/paramiko** (padrão já estabelecido nesta sessão): `meta-whatsapp-webhook`, `send-whatsapp`, `trigger-processor`, `flow-processor`, `meta-embedded-signup-callback`, `admin-actions`, e todo `_shared/whatsapp/*` e `_shared/whatsapp-send-guard.ts`/`_shared/send-errors.ts`/`_shared/retry-policy.ts` importados por eles (checklist do CLAUDE.md: comparar `md5sum` de TODOS os `_shared/` importados, não só o `index.ts` de cada função).
+- [x] **Step 3: Deploy das Edge Functions modificadas via script Python/paramiko** (padrão já estabelecido nesta sessão): `meta-whatsapp-webhook`, `send-whatsapp`, `trigger-processor`, `flow-processor`, `meta-embedded-signup-callback`, `admin-actions`, e todo `_shared/whatsapp/*` e `_shared/whatsapp-send-guard.ts`/`_shared/send-errors.ts`/`_shared/retry-policy.ts` importados por eles (checklist do CLAUDE.md: comparar `md5sum` de TODOS os `_shared/` importados, não só o `index.ts` de cada função).
 
-- [ ] **Step 4: Boot-health-check de cada função redeployada** (curl esperando 401/400/403, nunca 500).
+- [x] **Step 4: Boot-health-check de cada função redeployada** (curl esperando 401/400/403, nunca 500).
 
-- [ ] **Step 5: Deploy do frontend** (novo `canUseOfficialWhatsApp` no botão de Conexões + botão de kill-switch no admin) — confirmar `git push` feito antes de disparar o build do Easypanel, verificar por STRING LITERAL real no chunk publicado (não só hash do `index-*.js`).
+- [x] **Step 5: Deploy do frontend** (novo `canUseOfficialWhatsApp` no botão de Conexões + botão de kill-switch no admin) — confirmar `git push` feito antes de disparar o build do Easypanel, verificar por STRING LITERAL real no chunk publicado (não só hash do `index-*.js`).
 
-- [ ] **Step 6: Verificação ao vivo na org "DizPara Admin" (`1ebf2337-4e4e-4180-839b-3da2a7218f77`)**
+- [x] **Step 6: Verificação ao vivo na org "DizPara Admin" (`1ebf2337-4e4e-4180-839b-3da2a7218f77`)**
 
 - Confirmar que a org tem `plan` elegível (`pro`/`business`) — se não tiver, ajustar manualmente só pra este teste e reverter depois, ou testar o bloqueio de plano com uma org de plano inferior primeiro.
 - Testar o kill-switch: ativar `official_whatsapp_blocked` via UI do admin, confirmar que uma tentativa de envio (trigger-processor ou send-whatsapp) retorna bloqueio com `reason: 'org_blocked'`/`meta_org_blocked`, depois desativar e confirmar que volta a funcionar.
 - Simular `account_update` com `quality_rating: 'RED'` (não é possível forçar isso via API real sem a Meta realmente degradar o número — usar um INSERT/UPDATE direto de teste dentro de uma transação `BEGIN;`/`ROLLBACK;`, OU chamar a função `handleAccountUpdate` isoladamente via teste unitário já escrito na Task 2 como evidência, já que a Task 2 já tem cobertura de teste automatizado real para este caminho — não é necessário reproduzir contra produção real, distinto de outros Blocos onde só o teste ao vivo pega bugs, porque aqui a lógica não depende de nenhuma peculiaridade da API real da Meta, só do nosso próprio banco).
 - Confirmar que uma mensagem real entregue no teste de fumaça gera 1 linha em `whatsapp_official_usage_log` com `cost_usd` preenchido (`SELECT * FROM whatsapp_official_usage_log ORDER BY created_at DESC LIMIT 5`).
 
-- [ ] **Step 7: Atualizar `~/.claude/plans/eventual-toasting-diffie.md` (Bloco E) e este plano com STATUS: CONCLUÍDO, documentando achados reais do teste ao vivo**
+- [x] **Step 7: Atualizar `~/.claude/plans/eventual-toasting-diffie.md` (Bloco E) e este plano com STATUS: CONCLUÍDO, documentando achados reais do teste ao vivo**
 
-- [ ] **Step 8: Atualizar CLAUDE.md/README.md/.env.example se algum comportamento novo precisar ficar registrado** (kill-switch administrativo, gate de plano, modelo de cobrança PMP vs CBP — este último é um achado real que vale a pena documentar no CLAUDE.md como armadilha, mesmo padrão das outras armadilhas já lá).
+- [x] **Step 8: Atualizar CLAUDE.md/README.md/.env.example se algum comportamento novo precisar ficar registrado** (kill-switch administrativo, gate de plano, modelo de cobrança PMP vs CBP — este último é um achado real que vale a pena documentar no CLAUDE.md como armadilha, mesmo padrão das outras armadilhas já lá).
 
-- [ ] **Step 9: Commit final**
+- [x] **Step 9: Commit final**
 
 ```bash
 git add -A
