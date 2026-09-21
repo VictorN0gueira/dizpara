@@ -24,13 +24,13 @@
 
 **Contexto:** o backend (`manage-whatsapp-templates`, Bloco C) já existe com 4 ações (create/submit/sync/delete) e está órfão — zero consumidor no frontend hoje (confirmado por pesquisa desta sessão, grep vazio em todo `src/`).
 
-- [ ] **Step 1: Ler o contrato real de `manage-whatsapp-templates/index.ts` inteiro** — request/response shape de cada ação (create/submit/sync/delete), como `components`/`parameter_format` são estruturados, quais campos são obrigatórios. NÃO adivinhar o shape — este plano não tem certeza do formato exato de request esperado pelo backend, e é ele quem manda.
+- [x] **Step 1: Ler o contrato real de `manage-whatsapp-templates/index.ts` inteiro** — request/response shape de cada ação (create/submit/sync/delete), como `components`/`parameter_format` são estruturados, quais campos são obrigatórios. NÃO adivinhar o shape — este plano não tem certeza do formato exato de request esperado pelo backend, e é ele quem manda.
 
-- [ ] **Step 2: Confirmar/adicionar `DbWhatsAppTemplate` em `src/shared/types/database.ts`**
+- [x] **Step 2: Confirmar/adicionar `DbWhatsAppTemplate` em `src/shared/types/database.ts`**
 
 Ler o schema de `whatsapp_templates` (migrations 516 + 521 + 522, já citadas em pesquisa desta sessão) e confirmar se o tipo já existe no arquivo de tipos compartilhado; se não existir, adicionar espelhando as colunas reais da tabela.
 
-- [ ] **Step 3: Criar a rota** em `src/app/App.tsx`, logo depois da rota `/connections` (linha ~295), reusando a mesma permissão:
+- [x] **Step 3: Criar a rota** em `src/app/App.tsx`, logo depois da rota `/connections` (linha ~295), reusando a mesma permissão:
 
 ```typescript
 const WhatsAppTemplatesPage = lazy(() => import('@/features/whatsapp/WhatsAppTemplates'))
@@ -40,19 +40,19 @@ const WhatsAppTemplatesPage = lazy(() => import('@/features/whatsapp/WhatsAppTem
 <Route path="/connections/templates" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_connections"><WhatsAppTemplatesPage /></PermissionRoute></Suspense>} />
 ```
 
-- [ ] **Step 4: Criar `WhatsAppTemplates.tsx` — lista/acompanhamento**
+- [x] **Step 4: Criar `WhatsAppTemplates.tsx` — lista/acompanhamento**
 
 Seguir o layout de lista já usado em `AdminBlog.tsx:119-239` (busca + filtro por status via `CustomSelect` + paginação via `PaginationControls`). Cada linha mostra: nome, idioma, categoria (cor própria — reusar o padrão de pills de `Campaigns.tsx:47-54`, mapeando `MARKETING`/`UTILITY`/`AUTHENTICATION` pra cores distintas), pill de status (`draft`/`pending`/`approved`/`rejected`/`paused`/`disabled` — confirmar os valores reais do CHECK constraint de `whatsapp_templates.status` antes de mapear), data de submissão. Template rejeitado mostra `rejection_reason` inline (coluna já existe na tabela, sincronizada pela ação `sync`). Botão "Sincronizar com a Meta" no topo, chamando a ação `sync` do backend.
 
 Ações por linha: preview (abre o modal em modo leitura), editar (chama `TemplateEditorModal` — editar um template aprovado cria um novo e aposenta o antigo, per decisão do macro plano; um rascunho pode ser editado in-place), excluir (chama ação `delete`), ressincronizar status individual.
 
-- [ ] **Step 5: Criar `TemplateEditorModal.tsx`**
+- [x] **Step 5: Criar `TemplateEditorModal.tsx`**
 
 Campos: nome (validado como slug — minúsculo, sem espaço, seguindo a regra da Meta confirmada no Bloco C), idioma (`pt_BR` padrão), categoria (com nota curta explicando impacto no preço — reusar os valores de `whatsapp_conversation_prices` pra mostrar "≈ US$ 0,0625/mensagem" ao lado de MARKETING, etc., já que a tabela tem RLS aberta pra `authenticated`), corpo do template com inserção de variáveis pelo MESMO vocabulário já usado no resto do sistema (`{nome}`, `{email}`, `{cidade}`, `{empresa}`, `{data}`, `{hora}` — de `_shared/message-vars.ts`, já citado em pesquisa anterior desta sessão), com fallback obrigatório por variável (a Meta rejeita parâmetro vazio — validação já existe no backend via `template-params.ts`, o modal só precisa não deixar o campo de fallback em branco antes de submeter). Preview simples renderizando o texto com os fallbacks substituídos, em formato de bolha de WhatsApp (reusar o estilo de `WhatsAppPhonePreview.tsx`, já usado em `CampaignCreateModal.tsx`, se der pra reaproveitar o componente diretamente).
 
 Ao submeter: chama a ação `create` seguida de `submit` do backend (ou uma única chamada, se o contrato real do Step 1 permitir criar-e-submeter junto — confirmar), mostra toast explicando que a Meta leva de minutos a 24h pra aprovar.
 
-- [ ] **Step 6: `pnpm build`, teste visual via Playwright (login com `Acessos/DizPara.md`, navegar até `/connections/templates`, screenshot), commit**
+- [x] **Step 6: `pnpm build`, teste visual via Playwright (login com `Acessos/DizPara.md`, navegar até `/connections/templates`, screenshot), commit**
 
 ```bash
 git add src/features/whatsapp/WhatsAppTemplates.tsx src/features/whatsapp/components/TemplateEditorModal.tsx src/app/App.tsx src/shared/types/database.ts
@@ -68,19 +68,19 @@ git commit -m "feat(whatsapp): estudio de templates -- lista, criar, submeter, s
 
 **Contexto:** o card da instância `provider='meta_official'` já mostra número formatado e (Bloco D) selo de coexistência + progresso de sync. Falta: `quality_rating` (badge), `messaging_limit_tier` (barra de uso), custo acumulado do ciclo, status de pagamento (erro `billing_not_configured`), atalho pra templates (Task 1) — nenhum desses 5 existe hoje (confirmado por pesquisa: grep vazio pra todos).
 
-- [ ] **Step 1: Ler a região do card da instância (linhas ~1712-1936) inteira antes de editar**
+- [x] **Step 1: Ler a região do card da instância (linhas ~1712-1936) inteira antes de editar**
 
-- [ ] **Step 2: Badge de qualidade** — semáforo visual pra `inst.quality_rating` (`GREEN`/`YELLOW`/`RED`/`UNKNOWN`), com texto explicando o que significa (reusar o padrão de badge já usado no card, ex. `InstanceHealthBadge`, ou um pill simples inline se não fizer sentido reusar o componente Evolution-specific). RED deve ter destaque visual forte (já existe reação automática no backend, Bloco E — pausa campanhas — o frontend só precisa deixar isso visível, não implementar a lógica).
+- [x] **Step 2: Badge de qualidade** — semáforo visual pra `inst.quality_rating` (`GREEN`/`YELLOW`/`RED`/`UNKNOWN`), com texto explicando o que significa (reusar o padrão de badge já usado no card, ex. `InstanceHealthBadge`, ou um pill simples inline se não fizer sentido reusar o componente Evolution-specific). RED deve ter destaque visual forte (já existe reação automática no backend, Bloco E — pausa campanhas — o frontend só precisa deixar isso visível, não implementar a lógica).
 
-- [ ] **Step 3: Barra de uso do tier de limite** — `inst.messaging_limit_tier` (valores esperados: `TIER_250`/`TIER_1K`/`TIER_10K`/`TIER_100K` ou equivalente — CONFIRMAR os valores reais que a Meta envia, já vistos no payload de `account_update` do Bloco A, antes de mapear pra um número). Sem uma contagem real de "conversas iniciadas este mês" disponível ainda (não fazia parte de nenhum bloco anterior), mostrar só o tier atual como texto/badge por ora — não inventar uma barra de progresso sem o numerador real.
+- [x] **Step 3: Barra de uso do tier de limite** — `inst.messaging_limit_tier` (valores esperados: `TIER_250`/`TIER_1K`/`TIER_10K`/`TIER_100K` ou equivalente — CONFIRMAR os valores reais que a Meta envia, já vistos no payload de `account_update` do Bloco A, antes de mapear pra um número). Sem uma contagem real de "conversas iniciadas este mês" disponível ainda (não fazia parte de nenhum bloco anterior), mostrar só o tier atual como texto/badge por ora — não inventar uma barra de progresso sem o numerador real.
 
-- [ ] **Step 4: Custo acumulado no ciclo** — query client-side em `whatsapp_official_usage_log` filtrada por `instance_id` + `created_at >= início do mês corrente`, somando `cost_usd` em JS (ver decisão de arquitetura no cabeçalho do plano — sem RPC nova). Converter pra BRL com `USD_TO_BRL`/`formatBRL` de `src/shared/lib/currency.ts` (mesmo padrão de `AiUsagePanel`). Mostrar "≈ R$ X,XX este ciclo" com tooltip/nota "estimativa, câmbio aproximado".
+- [x] **Step 4: Custo acumulado no ciclo** — query client-side em `whatsapp_official_usage_log` filtrada por `instance_id` + `created_at >= início do mês corrente`, somando `cost_usd` em JS (ver decisão de arquitetura no cabeçalho do plano — sem RPC nova). Converter pra BRL com `USD_TO_BRL`/`formatBRL` de `src/shared/lib/currency.ts` (mesmo padrão de `AiUsagePanel`). Mostrar "≈ R$ X,XX este ciclo" com tooltip/nota "estimativa, câmbio aproximado".
 
-- [ ] **Step 5: Status de pagamento** — detectar se há algum destinatário recente com `error_kind = 'billing_not_configured'` (query em `campaign_recipients` ou `whatsapp_messages`, o que for mais direto — confirmar qual tabela grava esse erro pra mensagens fora de campanha também, ou se só campanhas têm esse campo) associado a essa instância nos últimos dias; se sim, mostrar aviso acionável com link pro WhatsApp Manager da Meta explicando "configure um método de pagamento".
+- [x] **Step 5: Status de pagamento** — detectar se há algum destinatário recente com `error_kind = 'billing_not_configured'` (query em `campaign_recipients` ou `whatsapp_messages`, o que for mais direto — confirmar qual tabela grava esse erro pra mensagens fora de campanha também, ou se só campanhas têm esse campo) associado a essa instância nos últimos dias; se sim, mostrar aviso acionável com link pro WhatsApp Manager da Meta explicando "configure um método de pagamento".
 
-- [ ] **Step 6: Atalho pros templates** — link/botão simples pra `/connections/templates` (Task 1) no card da instância Meta.
+- [x] **Step 6: Atalho pros templates** — link/botão simples pra `/connections/templates` (Task 1) no card da instância Meta.
 
-- [ ] **Step 7: `pnpm build`, teste visual, commit**
+- [x] **Step 7: `pnpm build`, teste visual, commit**
 
 ```bash
 git add src/features/settings/Connections.tsx
@@ -96,13 +96,13 @@ git commit -m "feat(whatsapp): card de conexao oficial com qualidade, custo e at
 
 **Contexto:** hoje o único tratamento diferenciado pra `meta_official` nesse modal é bloquear grupos (confirmado por pesquisa) — nenhum cálculo/aviso de custo existe.
 
-- [ ] **Step 1: Ler a região do passo de revisão do modal** (onde o bloqueio de grupos já acontece, linhas ~1205-1241, e a região de "Estimativa de envio" ~linha 3574-3619, pra entender o padrão de exibição de estimativa já usado)
+- [x] **Step 1: Ler a região do passo de revisão do modal** (onde o bloqueio de grupos já acontece, linhas ~1205-1241, e a região de "Estimativa de envio" ~linha 3574-3619, pra entender o padrão de exibição de estimativa já usado)
 
-- [ ] **Step 2: Adicionar cálculo de custo estimado quando a campanha usa alguma instância `meta_official`**
+- [x] **Step 2: Adicionar cálculo de custo estimado quando a campanha usa alguma instância `meta_official`**
 
 Resolver a categoria do template usado (se a campanha usa template — depende de como o Bloco C armazenou a associação campanha↔template, CONFIRMAR isso no código real antes de assumir um campo) ou assumir `MARKETING` como default conservador se não houver associação explícita ainda (decisão de produto explícita do macro plano: "sem vínculo campanha↔template" foi decisão do Bloco C — então esse campo pode não existir, e a estimativa vira aproximada por categoria mais cara, com nota explicando a limitação). Multiplicar `destinatários × preço da categoria (whatsapp_conversation_prices) × USD_TO_BRL`, mostrar a conta por extenso (mesmo estilo do macro plano: "250 destinatários × US$ 0,0625 × R$ 5,75 = R$ 82,66"), rotulado como estimativa.
 
-- [ ] **Step 3: `pnpm build`, teste visual, commit**
+- [x] **Step 3: `pnpm build`, teste visual, commit**
 
 ```bash
 git add src/features/campaigns/components/CampaignCreateModal.tsx
@@ -118,15 +118,15 @@ git commit -m "feat(whatsapp): aviso de custo estimado ao criar campanha via can
 
 **Contexto:** já existe breakdown de falhas por `error_kind` (genérico) — falta custo real (`whatsapp_official_usage_log`), qual template foi usado, e tratamento visual específico pros `error_kind` do canal oficial.
 
-- [ ] **Step 1: Ler a região do breakdown de erro existente (linhas ~769-795 e arredores) e da seção de métricas (~1213-1308) antes de editar**
+- [x] **Step 1: Ler a região do breakdown de erro existente (linhas ~769-795 e arredores) e da seção de métricas (~1213-1308) antes de editar**
 
-- [ ] **Step 2: Bloco de custo real** — só renderizar se a campanha usa alguma instância `meta_official` (confirmar via join com `campaign_instance_configs`/`whatsapp_instance_id`, mesmo padrão já usado em blocos anteriores pra lidar com campanha multi-instância). Somar `whatsapp_official_usage_log.cost_usd` filtrado por período/instância da campanha (aproximação por `created_at` dentro da janela de envio da campanha, já que não há vínculo direto `campaign_id` na tabela de uso — CONFIRMAR se isso é aceitável ou se precisa de um relacionamento mais preciso antes de implementar; se não for possível uma correlação confiável, reportar isso como limitação e mostrar o custo agregado da INSTÂNCIA no período em vez de afirmar que é exclusivo desta campanha).
+- [x] **Step 2: Bloco de custo real** — só renderizar se a campanha usa alguma instância `meta_official` (confirmar via join com `campaign_instance_configs`/`whatsapp_instance_id`, mesmo padrão já usado em blocos anteriores pra lidar com campanha multi-instância). Somar `whatsapp_official_usage_log.cost_usd` filtrado por período/instância da campanha (aproximação por `created_at` dentro da janela de envio da campanha, já que não há vínculo direto `campaign_id` na tabela de uso — CONFIRMAR se isso é aceitável ou se precisa de um relacionamento mais preciso antes de implementar; se não for possível uma correlação confiável, reportar isso como limitação e mostrar o custo agregado da INSTÂNCIA no período em vez de afirmar que é exclusivo desta campanha).
 
-- [ ] **Step 3: Bloco de template** — se houver associação campanha↔template (confirmar existência real do campo antes de assumir), mostrar nome/idioma/categoria/preview.
+- [x] **Step 3: Bloco de template** — se houver associação campanha↔template (confirmar existência real do campo antes de assumir), mostrar nome/idioma/categoria/preview.
 
-- [ ] **Step 4: Melhorar o breakdown de erro existente** pra usar os labels em pt-BR já definidos em `_shared/send-errors.ts:ERROR_KIND_LABEL` (ou onde estiver hoje o mapeamento client-side equivalente — confirmar se o frontend já tem sua própria cópia desses labels ou se precisa criar uma) pros `error_kind` específicos do canal oficial (`billing_not_configured`, `outside_24h_window`, `meta_quality_red`, `meta_org_blocked`, `meta_plan_ineligible` — todos já classificados no backend desde os Blocos B/C/E).
+- [x] **Step 4: Melhorar o breakdown de erro existente** pra usar os labels em pt-BR já definidos em `_shared/send-errors.ts:ERROR_KIND_LABEL` (ou onde estiver hoje o mapeamento client-side equivalente — confirmar se o frontend já tem sua própria cópia desses labels ou se precisa criar uma) pros `error_kind` específicos do canal oficial (`billing_not_configured`, `outside_24h_window`, `meta_quality_red`, `meta_org_blocked`, `meta_plan_ineligible` — todos já classificados no backend desde os Blocos B/C/E).
 
-- [ ] **Step 5: `pnpm build`, teste visual, commit**
+- [x] **Step 5: `pnpm build`, teste visual, commit**
 
 ```bash
 git add src/features/campaigns/CampaignDetail.tsx
@@ -143,13 +143,13 @@ git commit -m "feat(whatsapp): bloco de custo real e template usado no detalhe d
 
 **Contexto:** copia quase 1:1 o padrão já maduro de `AiUsagePanel.tsx` (confirmado por pesquisa: `SectionCard` + 1 query agregadora + grid de KPIs + gráfico de barras + tabelas de breakdown, tudo TanStack Query com `refetchInterval`).
 
-- [ ] **Step 1: Ler `AiUsagePanel.tsx` inteiro** (padrão de referência exato a copiar — grid de KPIs, `DailyCostChart`, tabelas de breakdown, `formatBRL`/`formatUsdSmall`)
+- [x] **Step 1: Ler `AiUsagePanel.tsx` inteiro** (padrão de referência exato a copiar — grid de KPIs, `DailyCostChart`, tabelas de breakdown, `formatBRL`/`formatUsdSmall`)
 
-- [ ] **Step 2: Criar `WhatsAppOfficialCostPanel.tsx`**
+- [x] **Step 2: Criar `WhatsAppOfficialCostPanel.tsx`**
 
 Sem RPC nova (decisão do cabeçalho do plano) — query direta em `whatsapp_official_usage_log` (o platform admin lê via RLS `is_platform_admin()` já presente na policy, confirmada em pesquisa) agregando client-side por: total geral (BRL+USD), total por org (tabela, top N), total por categoria (MARKETING/UTILITY/AUTHENTICATION/SERVICE), gráfico de barras diário (mesmo componente `DailyCostChart` se for genérico o suficiente pra reusar, senão copiar o padrão). Card de aviso se o volume de dados for muito baixo pra ser significativo (canal pré-lançamento — evitar dar a impressão de que os números são maduros/confiáveis).
 
-- [ ] **Step 3: Plugar no `AdminSystem.tsx`**, mesmo padrão de `AiUsagePanel`:
+- [x] **Step 3: Plugar no `AdminSystem.tsx`**, mesmo padrão de `AiUsagePanel`:
 
 ```tsx
 <SectionCard icon={<WhatsappLogo size={16} className="text-green-500" />} title="Custo WhatsApp Oficial">
@@ -157,7 +157,7 @@ Sem RPC nova (decisão do cabeçalho do plano) — query direta em `whatsapp_off
 </SectionCard>
 ```
 
-- [ ] **Step 4: `pnpm build`, teste visual (login admin, `/admin/sistema`, screenshot), commit**
+- [x] **Step 4: `pnpm build`, teste visual (login admin, `/admin/sistema`, screenshot), commit**
 
 ```bash
 git add src/features/admin/AdminSystem.tsx src/features/admin/components/WhatsAppOfficialCostPanel.tsx
