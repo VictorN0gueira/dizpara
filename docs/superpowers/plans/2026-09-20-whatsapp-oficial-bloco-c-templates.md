@@ -823,11 +823,11 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 **Files:**
 - Modify: `supabase/functions/send-whatsapp/index.ts` (2 pontos — modo multi e modo legado)
 
-- [ ] **Step 1: Ler o estado real dos 2 call-sites antes de editar**
+- [x] **Step 1: Ler o estado real dos 2 call-sites antes de editar**
 
 Releia `supabase/functions/send-whatsapp/index.ts` ao redor de `isMetaOfficialInst` (por volta da linha 1499, dentro do bloco `if (isMetaOfficialInst) {`) e `isMetaOfficialLegacy` (por volta da linha 2433). Confirme que o `try` que envolve a chamada a `sendViaMetaOfficial` é o MESMO `try` cujo `catch` (por volta de 1667 no modo multi) já faz `classifyMetaError(err.message)` quando `isMetaOfficialInst` é true. Isso é o que permite reusar o pipeline de erro sem inventar um caminho novo.
 
-- [ ] **Step 2: Adicionar o import**
+- [x] **Step 2: Adicionar o import**
 
 No topo do arquivo, localize os imports de `_shared/whatsapp/` e adicione:
 
@@ -835,7 +835,7 @@ No topo do arquivo, localize os imports de `_shared/whatsapp/` e adicione:
 import { isWithin24hWindow } from '../_shared/whatsapp/window-check.ts'
 ```
 
-- [ ] **Step 3: Modo multi-instância — adicionar a checagem antes do envio**
+- [x] **Step 3: Modo multi-instância — adicionar a checagem antes do envio**
 
 Localize (dentro do branch `if (isMetaOfficialInst) {`, ANTES da chamada a `sendViaMetaOfficial`):
 
@@ -867,7 +867,7 @@ Substitua por:
             const metaResultMulti = await sendViaMetaOfficial(supabase, {
 ```
 
-- [ ] **Step 4: Modo legado — mesma mudança**
+- [x] **Step 4: Modo legado — mesma mudança**
 
 Localize (dentro do branch `if (isMetaOfficialLegacy) {`, ANTES da chamada a `sendViaMetaOfficial`):
 
@@ -893,7 +893,7 @@ Substitua por:
 
 **IMPORTANTE:** confirme os nomes exatos das variáveis (`config.instance_id`/`instance!.id`, `phone`) contra o código real ao redor — já foram usados EXATAMENTE assim nos INSERTs de outbound do Bloco A (Task 12), então devem bater, mas releia antes de colar.
 
-- [ ] **Step 5: `deno check` comparado ao baseline**
+- [x] **Step 5: `deno check` comparado ao baseline**
 
 Este é um arquivo GRANDE com erros de baseline conhecidos e aceitáveis. NUNCA assuma 0 erros — compare a CONTAGEM:
 
@@ -906,14 +906,14 @@ diff /tmp/baseline_count.txt /tmp/after_count.txt
 ```
 Expected: sem diferença (nenhum erro NOVO). Rode `git status --short` antes do stash pra confirmar que só o arquivo que você modificou está sujo.
 
-- [ ] **Step 6: Rodar a suíte completa**
+- [x] **Step 6: Rodar a suíte completa**
 
 ```bash
 deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read --permit-no-files supabase/functions
 ```
 Expected: nenhum teste quebrado em relação ao baseline (confirme o número exato antes de mexer, caso tenha divergido do 495 conhecido no fim do Bloco A).
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add supabase/functions/send-whatsapp/index.ts
