@@ -23,7 +23,10 @@ const MEMBER_LIMITS: Record<Plan, number> = {
 // Exportadas (só pra teste de paridade com plan_resource_limit — ver
 // src/contexts/__tests__/planLimits.test.ts) — nenhum outro consumidor deve
 // importar direto daqui; leia o limite através do OrgContext normalmente.
-export const WHATSAPP_LIMITS: Record<Plan, number> = { basico: 0, inicial: 1, pro: 3, business: 5 }
+// inicial sobe de 1 para 2 (era 1 conexão só) -- espelho manual da migration 524,
+// que também libera o canal oficial pro Starter: agora cabe 1 Evolution + 1 Meta
+// sem forçar escolher entre os dois.
+export const WHATSAPP_LIMITS: Record<Plan, number> = { basico: 0, inicial: 2, pro: 3, business: 5 }
 export const EMAIL_LIMITS: Record<Plan, number> = { basico: 1, inicial: 2, pro: 5, business: 10 }
 // Radar de Oportunidades — monitores ativos por plano.
 // Mantido em sync com plan_resource_limit('radar_monitors') na migration 191.
@@ -35,6 +38,16 @@ export const TRIGGERS_LIMITS: Record<Plan, number> = { basico: 1, inicial: 5, pr
 // Recorrências de campanha ATIVAS (enabled=true; encerradas não contam).
 // Manter em sync com a migration 452 e _shared/plan-limits.ts
 export const CAMPAIGN_SCHEDULES_LIMITS: Record<Plan, number> = { basico: 1, inicial: 3, pro: 10, business: 25 }
+// WhatsApp API Oficial (Meta) — Fase 2, Bloco 1. Manter em sync com
+// plan_resource_limit() na migration 524 e _shared/plan-limits.ts.
+// Templates aprovados cadastrados por org (básico não tem acesso ao canal oficial).
+export const TEMPLATE_LIMITS: Record<Plan, number> = { basico: 0, inicial: 10, pro: 30, business: 100 }
+// Sub-limite de conexões com provider='meta_official' DENTRO do total de
+// whatsapp_instances (WHATSAPP_LIMITS acima segue sendo o teto agregado).
+export const OFFICIAL_INSTANCE_LIMITS: Record<Plan, number> = { basico: 0, inicial: 1, pro: 2, business: 3 }
+// Automações (triggers clássicos + Fluxos PLUS) que usam uma conexão
+// oficial — cada motor conta separadamente contra este mesmo teto.
+export const OFFICIAL_AUTOMATION_LIMITS: Record<Plan, number> = { basico: 0, inicial: 2, pro: 5, business: 15 }
 // Campanhas de WhatsApp DISPARADAS por ciclo (não é nº de mensagens — cada
 // campanha conta 1). Só WhatsApp; e-mail continua ilimitado. Automações/Fluxos
 // não contam nessa cota. Manter em sync com migration 279 e _shared/plan-limits.ts
@@ -104,6 +117,9 @@ interface OrgContextValue {
   flowAutomationsLimit: number // limite de Fluxos PLUS para o plano atual
   triggersLimit: number      // limite de gatilhos de automação para o plano atual (não conta is_system)
   campaignSchedulesLimit: number // limite de recorrências de campanha ativas para o plano atual
+  templateLimit: number      // limite de templates do WhatsApp oficial para o plano atual
+  officialInstanceLimit: number     // sub-limite de conexões WhatsApp oficiais (Meta) para o plano atual
+  officialAutomationLimit: number   // limite de automações usando conexão oficial para o plano atual
   hasPermission: (key: PermissionKey) => boolean
 }
 
@@ -522,6 +538,9 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const flowAutomationsLimit = FLOW_AUTOMATIONS_LIMITS[plan]
   const triggersLimit = TRIGGERS_LIMITS[plan]
   const campaignSchedulesLimit = CAMPAIGN_SCHEDULES_LIMITS[plan]
+  const templateLimit = TEMPLATE_LIMITS[plan]
+  const officialInstanceLimit = OFFICIAL_INSTANCE_LIMITS[plan]
+  const officialAutomationLimit = OFFICIAL_AUTOMATION_LIMITS[plan]
 
   function hasPermission(key: PermissionKey): boolean {
     if (currentRole === 'owner') return true
@@ -593,6 +612,9 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       flowAutomationsLimit,
       triggersLimit,
       campaignSchedulesLimit,
+      templateLimit,
+      officialInstanceLimit,
+      officialAutomationLimit,
       hasPermission,
     }}>
       {children}
