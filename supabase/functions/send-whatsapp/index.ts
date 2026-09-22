@@ -28,6 +28,7 @@ import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
 import { sendEvolutionWithDigitFallback } from '../_shared/whatsapp/evolution-send-with-fallback.ts'
 import { logError } from '../_shared/log-error.ts'
 import type { InteractiveMessage } from '../_shared/interactive-types.ts'
+import { getTierDailyCap } from '../_shared/whatsapp/tier-cap.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -555,7 +556,7 @@ Deno.serve(async (req) => {
   const isMultiInstanceMode = !!instanceConfigs && instanceConfigs.length > 0
 
   // Para steps de sequência, usa a instância do step (cada step pode ter sua própria instância)
-  const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null; interactive_consec_degradations: number | null; risk_profile: string | null; throttle_reason: string | null; provider: string | null; phone_number_id: string | null; quality_rating: string | null } | null
+  const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null; interactive_consec_degradations: number | null; risk_profile: string | null; throttle_reason: string | null; provider: string | null; phone_number_id: string | null; quality_rating: string | null; messaging_limit_tier: string | null } | null
   if (!isMultiInstanceMode && (!instance || instance.status !== 'connected')) {
     // Ultimate Code Review 5.6: try_count_whatsapp_campaign_dispatch (acima)
     // já debitou a cota mensal do ciclo antes deste check — sem isto, uma
@@ -576,6 +577,11 @@ Deno.serve(async (req) => {
   // multi-instância — aqui calculada uma única vez pra função inteira, já
   // que o modo legado usa uma instância fixa (não por chip).
   const isMetaOfficialLegacy = instance?.provider === 'meta_official'
+  // Fase 2, Bloco 3: aquecimento/saude/jitter (cadeia toda abaixo) e piso de
+  // madrugada sao protecoes especificas de WhatsApp Web/Baileys -- nao se
+  // aplicam a Cloud API. O teto de volume que substitui isso pra Meta e o
+  // messaging_limit_tier (getTierDailyCap), aplicado mais abaixo.
+  const skipWarmupForMeta = isMetaOfficialLegacy
 
   // Bloco E (Task 6): freio de qualidade RED + elegibilidade (kill-switch
   // administrativo/gate de plano) pro canal oficial. send-whatsapp NUNCA
@@ -650,9 +656,9 @@ Deno.serve(async (req) => {
       configInstancesForUnrestrictedCheck.every((i) => i.risk_profile === 'livre')
   }
   // Velocidade efetiva: nunca mais rápida que o teto do warm-up — exceto em Modo Livre.
-  let sendSpeed: SendSpeed = unrestricted ? requestedSpeed : (clampSpeed(requestedSpeed, warmup.maxSpeed) as SendSpeed)
+  let sendSpeed: SendSpeed = (unrestricted || skipWarmupForMeta) ? requestedSpeed : (clampSpeed(requestedSpeed, warmup.maxSpeed) as SendSpeed)
   let speedCfg = SPEED_CONFIG[sendSpeed] ?? SPEED_CONFIG.medio
-  let volumeAdjustedMaxPerDay = unrestricted ? Infinity : warmup.maxPerDay
+  let volumeAdjustedMaxPerDay = (unrestricted || skipWarmupForMeta) ? Infinity : warmup.maxPerDay
   // Personalidade persistente do chip (Fase 6.3 do plano Anti-ban v3) —
   // descorrelaciona cadência, limiar de descanso e digitação entre chips.
   const personaLegacy = instance ? chipPersona(instance.id) : null
@@ -662,7 +668,7 @@ Deno.serve(async (req) => {
   // Uma chamada só de get_instance_health por envio (compartilhada pelas duas
   // fases — batchSize=1 já significa 1 RPC extra por mensagem, não duplicar).
   // 'livre' pula tudo (Fase 3.4): nem o teto vira faixa, nem o freio age.
-  if (instance && !unrestricted) {
+  if (instance && !unrestricted && !skipWarmupForMeta) {
     const { data: healthRaw } = await supabase.rpc('get_instance_health', {
       p_instance_id: instance.id,
       p_org_id: campaign.org_id,
@@ -714,10 +720,12 @@ Deno.serve(async (req) => {
   // — "jitterDailyCap continua aplicado por cima do teto já ajustado, não
   // substituir"). O freio de saúde (Fase 4) continua multiplicando por cima
   // do valor jitterado, como já era antes da Fase 5 existir.
-  let jitteredMaxPerDay = Number.isFinite(volumeAdjustedMaxPerDay)
-    ? jitterDailyCap(volumeAdjustedMaxPerDay, instance?.id ?? campaign_id, today)
-    : volumeAdjustedMaxPerDay
-  if (Number.isFinite(jitteredMaxPerDay) && healthThrottleCapMultiplier !== 1) {
+  let jitteredMaxPerDay = skipWarmupForMeta
+    ? getTierDailyCap(instance?.messaging_limit_tier ?? null)
+    : (Number.isFinite(volumeAdjustedMaxPerDay)
+        ? jitterDailyCap(volumeAdjustedMaxPerDay, instance?.id ?? campaign_id, today)
+        : volumeAdjustedMaxPerDay)
+  if (!skipWarmupForMeta && Number.isFinite(jitteredMaxPerDay) && healthThrottleCapMultiplier !== 1) {
     jitteredMaxPerDay = Math.max(1, Math.floor(jitteredMaxPerDay * healthThrottleCapMultiplier))
   }
 
@@ -741,7 +749,7 @@ Deno.serve(async (req) => {
   // Soma o total da instância sempre que há teto finito — warmup OU teto de segurança
   // maduro (1000/dia). Assim o limite é por NÚMERO, não só por campanha: várias
   // campanhas no mesmo chip somam contra o teto (antes só somava durante o warmup).
-  if (instance && Number.isFinite(warmup.maxPerDay)) {
+  if (instance && Number.isFinite(jitteredMaxPerDay)) {
     const { data: instanceTotal } = await supabase
       .rpc('get_instance_sent_today', {
         p_instance_id: instance.id,
@@ -755,7 +763,7 @@ Deno.serve(async (req) => {
 
   // Limite diário efetivo: o MENOR entre o da campanha e o teto do warm-up/maduro.
   // Usa instanceSentToday (total da instância), não só desta campanha.
-  const instanceCapHit = !unrestricted && Number.isFinite(warmup.maxPerDay) && instanceSentToday >= jitteredMaxPerDay
+  const instanceCapHit = !unrestricted && Number.isFinite(jitteredMaxPerDay) && instanceSentToday >= jitteredMaxPerDay
   const campaignLimitHit = campaignDailyLimit !== null && sentToday >= campaignDailyLimit
   const dailyLimit: number | null = (() => {
     const campLimit = campaignDailyLimit ?? Infinity
@@ -814,7 +822,7 @@ Deno.serve(async (req) => {
   // nesta fase), então isto não regride nada em produção.
   const withinConfiguredWindow = isWithinWorkHours(workStart, workEnd)
   const riskProfileForFloor: RiskProfile = isRiskProfile(instance?.risk_profile) ? instance.risk_profile : DEFAULT_RISK_PROFILE
-  const blockedByMadrugadaFloor = withinConfiguredWindow && isMadrugadaFloorActive() && !isUnrestricted(riskProfileForFloor)
+  const blockedByMadrugadaFloor = !skipWarmupForMeta && withinConfiguredWindow && isMadrugadaFloorActive() && !isUnrestricted(riskProfileForFloor)
   if (!withinConfiguredWindow || blockedByMadrugadaFloor) {
     // Fora do horário — agenda next_batch_at para o início do próximo período comercial.
     // Sem isso, uma campanha disparada fora do horário ficaria presa em 'rascunho':
