@@ -7,7 +7,10 @@
 -- ON DELETE SET NULL (não RESTRICT nem CASCADE): apagar um template não
 -- deveria travar nem apagar em cascata uma campanha que já foi enviada
 -- usando ele -- só desvincula o histórico. Mesmo raciocínio de
--- campaign_steps.whatsapp_instance_id, que já usa SET NULL hoje.
+-- campaigns.whatsapp_instance_id, que já usa SET NULL hoje (achado real
+-- de revisão: campaign_steps.whatsapp_instance_id, ao contrário, NÃO tem
+-- ON DELETE nenhum -- NO ACTION padrão -- desde a migration 121 original;
+-- não confundir as duas ao usar como precedente).
 
 ALTER TABLE public.campaigns
   ADD COLUMN IF NOT EXISTS whatsapp_template_id uuid REFERENCES public.whatsapp_templates(id) ON DELETE SET NULL;
