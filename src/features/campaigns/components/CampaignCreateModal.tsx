@@ -798,7 +798,17 @@ export function CampaignCreateModal({
   // ficavam disponíveis mesmo com objetivo "Prospecção" selecionado, violando
   // a mesma regra de negócio documentada abaixo (grupo nunca vira lead/Kanban/
   // qualificação por IA — Prospecção faz exatamente isso).
-  const groupModeAvailable = canUseWhatsApp && campaignType === 'marketing' && (
+  // Fase 2, Bloco 4: instância meta_official (Cloud API) não suporta grupo --
+  // antes o bloqueio só acontecia reativamente em goNext(), deixando a aba
+  // "Grupos WhatsApp" visível e clicável até o usuário tentar avançar. Em
+  // sequência, waProvider reflete só o card escolhido na Etapa 0 (que é
+  // null quando isSequence, já que os 3 cards só existem pra campanha
+  // simples e todos chamam setIsSequence(false)) -- então esta checagem é
+  // inofensiva pra sequência (null !== 'meta_official' é sempre true) e só
+  // some a UI de fato pra campanha simples com o card Meta selecionado. A
+  // validação reativa de goNext() continua como rede de segurança pro caso
+  // de sequência com instância Meta escolhida por passo.
+  const groupModeAvailable = canUseWhatsApp && campaignType === 'marketing' && waProvider !== 'meta_official' && (
     isSequence || (channel === 'whatsapp' && instanceSplitEntries.length < 2)
   )
   // Achado real (relatado pelo usuário, 2026-07-31): esta tela sempre calculava
@@ -839,7 +849,13 @@ export function CampaignCreateModal({
   // enquete/localização/contato) é exclusivo do WhatsApp, mas o gate só
   // olhava campaignType, deixando a seção aparecer também em campanhas de
   // e-mail (marketing/sequência não-WhatsApp).
-  const interactiveAllowedForCampaignType = channel === 'whatsapp' && campaignTypeAllowsInteractive(campaignType) && org?.interactive_messages_enabled === true
+  // Fase 2, Bloco 4: mesmo raciocínio de waProvider !== 'meta_official' de
+  // groupModeAvailable acima -- esta variável também é usada em modo
+  // sequência (gate do composer geral, não por-step), onde waProvider é
+  // sempre null, então a checagem não afeta sequência. O gate por-step real
+  // pra sequência usa stepInstance?.provider (ver o IIFE do
+  // InteractiveKindPicker por passo, mais abaixo), não esta variável.
+  const interactiveAllowedForCampaignType = channel === 'whatsapp' && waProvider !== 'meta_official' && campaignTypeAllowsInteractive(campaignType) && org?.interactive_messages_enabled === true
   const interactiveGate = (channel === 'whatsapp' && selectedInstance?.connected_at)
     ? evaluateInteractiveGate(selectedInstance.connected_at, new Date(), isUnrestricted(selectedInstance.risk_profile))
     : null
@@ -2787,6 +2803,14 @@ export function CampaignCreateModal({
                                quando "Disparar para grupos" estava ligado. ── */}
                           {seqStep.channel === 'whatsapp' && org?.interactive_messages_enabled === true && recipientMode !== 'whatsapp_groups' && (() => {
                             const stepInstance = whatsappInstances?.find(i => i.id === seqStep.whatsapp_instance_id) ?? null
+                            // Fase 2, Bloco 4: instância meta_official não suporta mensagem
+                            // interativa (Cloud API só envia template/texto/mídia aprovados
+                            // pela Meta) -- diferente de groupModeAvailable/
+                            // interactiveAllowedForCampaignType acima (que usam waProvider,
+                            // sempre null em sequência), aqui cada passo pode ter uma
+                            // instância diferente, então a checagem certa é o provider DESTE
+                            // passo específico, não o card global da Etapa 0.
+                            if (stepInstance?.provider === 'meta_official') return null
                             const stepGate = stepInstance?.connected_at
                               ? evaluateInteractiveGate(stepInstance.connected_at, new Date(), isUnrestricted(stepInstance.risk_profile))
                               : null
