@@ -2543,10 +2543,28 @@ export function CampaignCreateModal({
 
                           {seqStep.channel === 'whatsapp' && (
                             <div className="space-y-1">
+                              {/* Fix pós-revisão (achado CRITICAL): sequência NÃO tem o
+                                  conceito de card/waProvider da Etapa 0 -- esse mecanismo
+                                  só existe pra campanha simples (não-sequência). waProvider
+                                  fica sempre null durante qualquer sessão de sequência (o
+                                  botão "Sequência Multicanal" e o toggle de canal por-step
+                                  nunca o setam, e o efeito de resolução via prefill sai cedo
+                                  porque campaigns.whatsapp_instance_id é sempre null quando
+                                  campaign_type='sequence'). Filtrar por providerInstances
+                                  aqui (i => i.provider === null) NUNCA casava com nenhuma
+                                  instância real -- o seletor por-step ficava sempre vazio,
+                                  quebrando qualquer sequência com passo de WhatsApp (nova ou
+                                  existente). Volta a usar whatsappInstances cru, igual ao
+                                  comportamento de antes deste bloco: cada step de sequência
+                                  continua vendo Evolution + Meta juntas no seu próprio
+                                  seletor -- misturar providers entre steps DIFERENTES de uma
+                                  mesma sequência não é o problema que este bloco resolve; a
+                                  validação reativa em goNext() já bloqueia a combinação
+                                  realmente incompatível (Meta + grupos). */}
                               <Label className="text-xs">
-                                {(providerInstances?.length ?? 0) > 1 ? 'Conexões WhatsApp' : 'Instância WhatsApp'}
+                                {(whatsappInstances?.length ?? 0) > 1 ? 'Conexões WhatsApp' : 'Instância WhatsApp'}
                               </Label>
-                              {(providerInstances?.length ?? 0) <= 1 ? (
+                              {(whatsappInstances?.length ?? 0) <= 1 ? (
                                 <CustomSelect
                                   value={seqStep.whatsapp_instance_id}
                                   onValueChange={v =>
@@ -2555,7 +2573,7 @@ export function CampaignCreateModal({
                                     )
                                   }
                                   placeholder="Selecione uma instância..."
-                                  options={(providerInstances ?? []).map(inst => ({
+                                  options={(whatsappInstances ?? []).map(inst => ({
                                     value: inst.id,
                                     label: getWaInstanceDisplayName(inst),
                                     sublabel: (inst.provider === 'meta_official' ? inst.display_phone_number : inst.phone_number) ?? undefined,
@@ -2567,7 +2585,7 @@ export function CampaignCreateModal({
                                 />
                               ) : (
                                 <InstanceSplitConfig
-                                  instances={providerInstances ?? []}
+                                  instances={whatsappInstances ?? []}
                                   value={
                                     seqStep.instance_split_entries && seqStep.instance_split_entries.length > 0
                                       ? seqStep.instance_split_entries
