@@ -752,7 +752,18 @@ export function CampaignCreateModal({
   // oferecer aqui. Escopo desta task: só campanha SIMPLES (waProvider só
   // existe nesse contexto) -- um seletor por-step pra sequência ficou como
   // follow-up explícito (ver nota no payload de submit, mais abaixo).
-  const selectedMetaInstanceId = waProvider === 'meta_official' ? _watchedInstanceId : undefined
+  //
+  // Fase 2, Bloco 4 (Task 5, fix pós-revisão): NÃO gatear por `waProvider`
+  // aqui -- em modo edição/duplicação, `waProvider` só resolve depois de um
+  // useEffect assíncrono (acima, espera `whatsappInstances` carregar e casar
+  // com `prefill.whatsapp_instance_id`). Enquanto isso não resolve,
+  // `selectedMetaInstanceId` ficava `undefined`, a query de templates abaixo
+  // ficava desabilitada, e o bloco de custo (mais abaixo) mostrava "sem
+  // template" mesmo a campanha já tendo um template pago vinculado -- achado
+  // real (HIGH) da revisão do commit 2de8d80. Deriva direto de
+  // `selectedInstance` (já calculado acima a partir de `_watchedInstanceId` +
+  // `whatsappInstances`), sem depender do efeito separado de `waProvider`.
+  const selectedMetaInstanceId = selectedInstance?.provider === 'meta_official' ? selectedInstance.id : undefined
   const { data: approvedTemplates } = useQuery<DbWhatsAppTemplate[]>({
     queryKey: ['whatsapp-templates-approved', selectedMetaInstanceId],
     queryFn: async () => {
