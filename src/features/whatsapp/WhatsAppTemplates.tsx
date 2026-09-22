@@ -49,7 +49,7 @@ const CATEGORY_CONFIG: Record<WhatsAppTemplateCategory, { label: string; bg: str
 }
 
 export default function WhatsAppTemplatesPage() {
-  const { org, isAdmin } = useOrg()
+  const { org, isAdmin, templateLimit } = useOrg()
   const qc = useQueryClient()
   const { confirm, dialog } = useAlertDialog()
   const [search, setSearch] = useState('')
@@ -86,6 +86,26 @@ export default function WhatsAppTemplatesPage() {
     staleTime: 10 * 60 * 1000,
   })
 
+  // Contagem TOTAL de templates da org, sem filtro de busca/status -- é o
+  // mesmo `count(*) from whatsapp_templates where org_id = ...` que o
+  // trigger de enforcement (migration 524, enforce_whatsapp_templates_limit)
+  // usa pra comparar com o limite do plano. Precisa ser uma query própria
+  // porque `queryResult.total` abaixo é filtrado (busca/status) e mostraria
+  // um número errado sempre que um filtro estivesse ativo.
+  const { data: templateCount = 0 } = useQuery<number>({
+    queryKey: ['whatsapp-templates-count', org?.id],
+    queryFn: async () => {
+      const { count, error } = await supabase
+        .from('whatsapp_templates')
+        .select('id', { count: 'exact', head: true })
+        .eq('org_id', org!.id)
+      if (error) throw error
+      return count ?? 0
+    },
+    enabled: !!org?.id,
+  })
+  const atTemplateLimit = templateCount >= templateLimit
+
   const searchTerm = search.trim()
   const { data: queryResult, isLoading, isFetching } = useQuery<{ templates: DbWhatsAppTemplate[]; total: number }>({
     queryKey: ['whatsapp-templates', org?.id, searchTerm, statusFilter, page],
@@ -113,6 +133,7 @@ export default function WhatsAppTemplatesPage() {
 
   function invalidate() {
     qc.invalidateQueries({ queryKey: ['whatsapp-templates', org?.id] })
+    qc.invalidateQueries({ queryKey: ['whatsapp-templates-count', org?.id] })
   }
 
   // Tempo real -- reflete sync/aprovação/rejeição feita em segundo plano
@@ -212,7 +233,7 @@ export default function WhatsAppTemplatesPage() {
           <div>
             <h1 className="text-2xl font-bold">Templates de Mensagem</h1>
             <p className="text-sm text-muted-foreground">
-              {totalCount === 0 ? 'Nenhum template' : `${totalCount} template${totalCount !== 1 ? 's' : ''}`} · API oficial do WhatsApp (Meta)
+              {templateCount}/{templateLimit} template{templateLimit !== 1 ? 's' : ''} · API oficial do WhatsApp (Meta)
             </p>
           </div>
         </div>
@@ -222,7 +243,11 @@ export default function WhatsAppTemplatesPage() {
               {syncing ? <CircleNotch size={14} className="animate-spin" /> : <ArrowsClockwise size={14} />}
               Sincronizar com a Meta
             </Button>
-            <Button onClick={openCreate} disabled={metaInstances.length === 0}>
+            <Button
+              onClick={openCreate}
+              disabled={metaInstances.length === 0 || atTemplateLimit}
+              title={atTemplateLimit ? `Limite de ${templateLimit} template${templateLimit !== 1 ? 's' : ''} atingido` : undefined}
+            >
               <Plus size={14} /> Novo template
             </Button>
           </div>
