@@ -285,12 +285,25 @@ async function handleStatuses(supabase: any, statuses: MetaStatus[], orgId: stri
     // preenchido em status faturável -- logOfficialWhatsAppUsage já trata a
     // ausência como "não cobrar" (ver _shared/whatsapp/usage-log.ts). ───
     if (st.pricing) {
+      // Resolve campaign_id (Fase 2, Bloco 2) -- mesma correlação por
+      // wa_message_id que já é feita logo abaixo pros campos delivered_at/
+      // read_at/failed, só que precisa vir ANTES pra poder passar adiante
+      // pro metering de custo. maybeSingle() porque nem todo envio Meta vem
+      // de campanha (automação avulsa não tem campaign_recipients).
+      const { data: usageRecipient } = await supabase
+        .from('campaign_recipients')
+        .select('campaign_id')
+        .eq('wa_message_id', st.id)
+        .eq('org_id', orgId)
+        .maybeSingle()
+
       logOfficialWhatsAppUsage({
         supabase,
         orgId,
         instanceId,
         wamid: st.id,
         pricing: st.pricing,
+        campaignId: usageRecipient?.campaign_id ?? null,
       }).catch((e: unknown) => console.error('[meta-whatsapp-webhook] logOfficialWhatsAppUsage falhou:', e))
     }
 
