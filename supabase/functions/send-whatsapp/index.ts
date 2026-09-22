@@ -749,6 +749,17 @@ Deno.serve(async (req) => {
   // Soma o total da instância sempre que há teto finito — warmup OU teto de segurança
   // maduro (1000/dia). Assim o limite é por NÚMERO, não só por campanha: várias
   // campanhas no mesmo chip somam contra o teto (antes só somava durante o warmup).
+  //
+  // Nota (achado de revisão, Fase 2/Bloco 3): Number.isFinite(warmup.maxPerDay) era
+  // sempre verdadeiro pra Evolution EXCETO quando unrestricted=true (Modo Livre),
+  // onde warmup.maxPerDay continua finito mas jitteredMaxPerDay vira Infinity. O
+  // resultado final aqui não muda porque este bloco e o instanceCapHit logo abaixo
+  // já são precedidos/combinados com !unrestricted -- mas essa proteção vem desse
+  // acoplamento acidental entre gates, não desta condição isolada. Se um novo
+  // consumo de instanceSentToday/jitteredMaxPerDay for adicionado no futuro SEM
+  // repetir !unrestricted, ele vai contar errado pra instâncias em Modo Livre. Não
+  // há teste automatizado travando isso hoje (send-whatsapp/index.ts não tem suíte
+  // de testes).
   if (instance && Number.isFinite(jitteredMaxPerDay)) {
     const { data: instanceTotal } = await supabase
       .rpc('get_instance_sent_today', {
@@ -763,6 +774,8 @@ Deno.serve(async (req) => {
 
   // Limite diário efetivo: o MENOR entre o da campanha e o teto do warm-up/maduro.
   // Usa instanceSentToday (total da instância), não só desta campanha.
+  // Mesma nuance do !unrestricted vs. Number.isFinite documentada no comentário
+  // do bloco acima (Check de warmup por instância) — vale igual aqui.
   const instanceCapHit = !unrestricted && Number.isFinite(jitteredMaxPerDay) && instanceSentToday >= jitteredMaxPerDay
   const campaignLimitHit = campaignDailyLimit !== null && sentToday >= campaignDailyLimit
   const dailyLimit: number | null = (() => {
@@ -774,7 +787,7 @@ Deno.serve(async (req) => {
   // Em modo multi-instância `warmup` vem de getWarmupState(null) — sempre
   // "dia 1 de aquecimento" (achado #5 do plano) — então isso nunca é sobre
   // warm-up de verdade ali; o gate abaixo usa só campaignLimitHit nesse modo.
-  const limitIsWarmup = !isMultiInstanceMode && !unrestricted && warmup.isWarmup &&
+  const limitIsWarmup = !isMultiInstanceMode && !unrestricted && !skipWarmupForMeta && warmup.isWarmup &&
     jitteredMaxPerDay <= (campaignDailyLimit ?? Infinity)
 
   // Pausa cooperativa: se o admin pausou a campanha, interrompemos sem
