@@ -1,6 +1,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { classifyWhatsAppError, ERROR_KIND_LABEL, type ClassifiedError } from '../_shared/send-errors.ts'
 import { sendViaMetaOfficial } from '../_shared/whatsapp/provider.ts'
+import { buildNamedParameters, buildPositionalParameters } from '../_shared/whatsapp/template-params.ts'
+import type { MetaTemplateParams } from '../_shared/whatsapp/provider.ts'
 import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
 import { isWithin24hWindow } from '../_shared/whatsapp/window-check.ts'
 import { getWarmupState, clampSpeed, stepDownSpeed, applyVolumeRange } from '../_shared/warmup.ts'
@@ -353,6 +355,29 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: 'Campanha não encontrada ou não é WhatsApp' }), {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
+  }
+
+  // Fase 2, Bloco 2: se a campanha tem um template vinculado, busca a linha
+  // uma única vez (fora do loop por destinatário -- o template é o mesmo
+  // pra todos). Só usa se status='approved' E pertence à mesma org: um
+  // template pausado/rejeitado/de outra org depois de a campanha já estar
+  // configurada não deveria voltar a ser usado silenciosamente -- cai no
+  // fallback de texto livre (e a checagem de janela de 24h volta a valer).
+  let officialTemplate: {
+    name: string
+    language: string
+    parameter_format: string
+    variable_map: string[]
+  } | null = null
+  if (campaign.whatsapp_template_id) {
+    const { data: templateRow } = await supabase
+      .from('whatsapp_templates')
+      .select('name, language, parameter_format, variable_map')
+      .eq('id', campaign.whatsapp_template_id)
+      .eq('status', 'approved')
+      .eq('org_id', campaign.org_id)
+      .maybeSingle()
+    officialTemplate = templateRow ?? null
   }
 
   // Feature flag por org (Fase 7 da feature de interativas) — kill switch de
@@ -1573,27 +1598,41 @@ Deno.serve(async (req) => {
             // sempre usa este caminho, nunca cai em interativa (não suportada
             // ainda — ver nota "Antes de começar" no topo do plano).
             //
-            // WhatsApp API Oficial (Bloco C): janela de 24h -- texto livre
-            // só pode ser enviado dentro de 24h da última mensagem que o
-            // LEAD mandou pra empresa. Nenhuma campanha ainda especifica
-            // "usar template" (isso é Bloco F, schema de campanha↔template
-            // ainda não existe) -- por isso hoje esta checagem sempre roda
-            // pra qualquer envio Meta em modo multi. Reusa o pipeline de
-            // erro existente: joga um erro no MESMO shape que a Graph API
-            // usaria (código 131047), e o catch abaixo (`classifyMetaError`)
-            // já sabe classificar isso como 'outside_24h_window' sem
-            // nenhuma mudança na lógica de retry/notificação.
-            const withinWindowMulti = await isWithin24hWindow(supabase, config.instance_id, phone)
-            if (!withinWindowMulti) {
-              throw new Error(JSON.stringify({
-                error: { code: 131047, message: 'Message failed to send because more than 24 hours have passed since the customer last replied to this number.' },
-              }))
+            // WhatsApp API Oficial (Bloco C + Fase 2/Bloco 2): com template
+            // aprovado vinculado à campanha (officialTemplate, resolvido uma
+            // vez fora do loop), a janela de 24h NÃO se aplica -- template
+            // reabre a conversa mesmo fora da janela, é literalmente pra
+            // isso que ele existe. Sem template (ou template não mais
+            // aprovado/de outra org), mantém a checagem de sempre: texto
+            // livre só dentro de 24h da última mensagem que o LEAD mandou.
+            // Reusa o pipeline de erro existente nesse caso: joga um erro no
+            // MESMO shape que a Graph API usaria (código 131047), e o catch
+            // abaixo (`classifyMetaError`) já sabe classificar isso como
+            // 'outside_24h_window' sem nenhuma mudança na lógica de retry.
+            let metaTemplateParamMulti: MetaTemplateParams | undefined
+            if (officialTemplate) {
+              const parametersMulti = officialTemplate.parameter_format === 'NAMED'
+                ? buildNamedParameters(officialTemplate.variable_map, lead!)
+                : buildPositionalParameters(officialTemplate.variable_map, lead!)
+              metaTemplateParamMulti = {
+                name: officialTemplate.name,
+                language: officialTemplate.language,
+                components: parametersMulti.length > 0 ? [{ type: 'body', parameters: parametersMulti }] : [],
+              }
+            } else {
+              const withinWindowMulti = await isWithin24hWindow(supabase, config.instance_id, phone)
+              if (!withinWindowMulti) {
+                throw new Error(JSON.stringify({
+                  error: { code: 131047, message: 'Message failed to send because more than 24 hours have passed since the customer last replied to this number.' },
+                }))
+              }
             }
             const metaResultMulti = await sendViaMetaOfficial(supabase, {
               instanceId: config.instance_id,
               phoneNumberId: instData.phone_number_id ?? '',
               to: phone,
-              text: body,
+              text: metaTemplateParamMulti ? undefined : body,
+              template: metaTemplateParamMulti,
               mediaUrl: mediaUrl || undefined,
               mediaType: (mediaType || undefined) as 'image' | 'video' | 'document' | 'audio' | undefined,
             })
@@ -2534,19 +2573,33 @@ Deno.serve(async (req) => {
         // WhatsApp API Oficial (Bloco B): ver comentário equivalente no modo
         // multi-instância acima — um único caminho cobre texto e mídia.
         //
-        // WhatsApp API Oficial (Bloco C): ver comentário equivalente no
-        // modo multi-instância acima (janela de 24h).
-        const withinWindowLegacy = await isWithin24hWindow(supabase, instance!.id, phone)
-        if (!withinWindowLegacy) {
-          throw new Error(JSON.stringify({
-            error: { code: 131047, message: 'Message failed to send because more than 24 hours have passed since the customer last replied to this number.' },
-          }))
+        // WhatsApp API Oficial (Bloco C + Fase 2/Bloco 2): ver comentário
+        // equivalente no modo multi-instância acima -- com template
+        // aprovado vinculado à campanha, a janela de 24h não se aplica.
+        let metaTemplateParamLegacy: MetaTemplateParams | undefined
+        if (officialTemplate) {
+          const parametersLegacy = officialTemplate.parameter_format === 'NAMED'
+            ? buildNamedParameters(officialTemplate.variable_map, lead!)
+            : buildPositionalParameters(officialTemplate.variable_map, lead!)
+          metaTemplateParamLegacy = {
+            name: officialTemplate.name,
+            language: officialTemplate.language,
+            components: parametersLegacy.length > 0 ? [{ type: 'body', parameters: parametersLegacy }] : [],
+          }
+        } else {
+          const withinWindowLegacy = await isWithin24hWindow(supabase, instance!.id, phone)
+          if (!withinWindowLegacy) {
+            throw new Error(JSON.stringify({
+              error: { code: 131047, message: 'Message failed to send because more than 24 hours have passed since the customer last replied to this number.' },
+            }))
+          }
         }
         const metaResultLegacy = await sendViaMetaOfficial(supabase, {
           instanceId: instance!.id,
           phoneNumberId: instance!.phone_number_id ?? '',
           to: phone,
-          text: body,
+          text: metaTemplateParamLegacy ? undefined : body,
+          template: metaTemplateParamLegacy,
           mediaUrl: mediaUrl || undefined,
           mediaType: (mediaType || undefined) as 'image' | 'video' | 'document' | 'audio' | undefined,
         })
