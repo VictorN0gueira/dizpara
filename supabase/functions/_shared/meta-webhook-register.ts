@@ -22,6 +22,14 @@ export async function registerMetaWebhook(
   phoneNumberId: string,
   accessToken: string,
 ): Promise<RegisterMetaWebhookResult> {
+  // Mesmo guard explícito de meta-whatsapp-webhook/index.ts:784-787 -- sem
+  // isso, JSON.stringify simplesmente omite a chave verify_token (undefined
+  // não serializa), a Meta provavelmente rejeita a chamada, e cai no mesmo
+  // tratamento não-crítico abaixo mesmo assim -- mas é melhor nunca tentar
+  // com um valor ausente do que depender do comportamento incidental do
+  // JSON.stringify pra isso funcionar "por acaso". Comentário portado de
+  // meta-embedded-signup-callback/index.ts na extração deste helper (Bloco 7,
+  // Fase 2) -- não remover o guard achando-o redundante.
   const metaWebhookVerifyToken = Deno.env.get('META_WEBHOOK_VERIFY_TOKEN')
   if (!metaWebhookVerifyToken) {
     return { success: false, error: 'META_WEBHOOK_VERIFY_TOKEN não configurado' }
