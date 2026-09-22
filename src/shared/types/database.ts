@@ -361,7 +361,7 @@ export interface DbCampaign {
   send_optout_footer: boolean
   sent_today: number
   sent_today_date: string | null
-  pause_reason: 'user' | 'daily_limit' | 'rate_limit' | 'error' | 'no_engagement' | null
+  pause_reason: 'user' | 'daily_limit' | 'rate_limit' | 'error' | 'no_engagement' | 'org_suspended' | 'wa_disconnected' | 'quality_degraded' | null
   body_variants: { body: string; interactive?: InteractiveMessage | null }[] | null
   ab_winner_variant: number | null
   ab_test_sample_pct: number
@@ -745,16 +745,23 @@ export interface DbWhatsAppConversationPrice {
 // platform admin. org_id/instance_id são nullable (ON DELETE SET NULL) --
 // uma linha histórica sobrevive à exclusão da instância/org.
 // Usado pelo Bloco F (Task 2, card de conexão) pra somar custo do ciclo.
+// campaign_id (migration 525) permite vínculo EXATO por campanha -- usado
+// pelo Bloco 5 (Fase 2) pra substituir a aproximação antiga por
+// instância+período. wamid (migration 522) é a chave real de dedup sob o
+// modelo de cobrança PMP (por mensagem), já que conversation_id sozinho
+// deixou de ser único o suficiente.
 export interface DbWhatsAppOfficialUsageLog {
   id: string
   org_id: string | null
   instance_id: string | null
+  campaign_id: string | null
   conversation_id: string | null
   category: WhatsAppUsageCategory
   country: string | null
   cost_usd: number
   billable: boolean
   created_at: string
+  wamid: string | null
 }
 
 export interface DbCampaignLog {
