@@ -30,6 +30,7 @@ import { getWarmupState, applyVolumeRange, isMadrugadaFloorActive, todayBRT } fr
 import { isRiskProfile, isUnrestricted, getHealthThrottle, DEFAULT_RISK_PROFILE, type RiskProfile } from './risk-profile.ts'
 import { jitterDailyCap } from './cap-jitter.ts'
 import { checkOfficialWhatsAppEligibility } from './whatsapp/eligibility.ts'
+import { getTierDailyCap } from './whatsapp/tier-cap.ts'
 
 export interface WhatsAppGuardInstance {
   id: string
@@ -40,6 +41,9 @@ export interface WhatsAppGuardInstance {
   // grava em whatsapp_instances.quality_rating) -- opcional aqui só porque
   // callers antigos podem não selecionar a coluna, não porque o campo não exista.
   quality_rating?: string | null
+  // Fase 2, Bloco 3: opcional pelo mesmo motivo de quality_rating -- callers
+  // antigos podem não selecionar a coluna, não porque o campo não exista.
+  messaging_limit_tier?: string | null
 }
 
 export interface WhatsAppGuardResult {
@@ -83,6 +87,23 @@ export async function checkWhatsAppSendGuard(
         reason: eligibility.reason === 'org_blocked'
           ? 'canal oficial do WhatsApp bloqueado administrativamente (kill-switch)'
           : 'plano atual não inclui o canal oficial do WhatsApp (Meta)',
+      }
+    }
+    // Fase 2, Bloco 3: aquecimento/saude/piso de madrugada nao se aplicam
+    // (ver comentario acima), MAS isso nao significa volume ilimitado -- a
+    // propria Meta impõe um teto de conversas iniciadas/dia por
+    // messaging_limit_tier. Sem isso, uma automacao/flow em loop poderia
+    // estourar o tier da conta sem nenhum freio local.
+    const tierCap = getTierDailyCap(instance.messaging_limit_tier)
+    if (Number.isFinite(tierCap)) {
+      const { data: sentTodayRaw } = await supabase.rpc('get_instance_sent_today', {
+        p_instance_id: instance.id,
+        p_exclude_campaign: null,
+        p_today: todayBRT(),
+      })
+      const sentToday = typeof sentTodayRaw === 'number' ? sentTodayRaw : 0
+      if (sentToday >= tierCap) {
+        return { blocked: true, reason: `teto diário do tier da Meta atingido (${sentToday}/${tierCap})` }
       }
     }
     return { blocked: false }

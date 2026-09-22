@@ -31,6 +31,14 @@
 // parâmetro `now`, então não é afetado por esse patch — connected_at é
 // setado para "agora" de verdade, o que sempre dá dia 1 de aquecimento,
 // não importa quando o teste rode.
+//
+// Fase 2, Bloco 3 (Task 2): o bypass de meta_official ganhou um teto de
+// volume real (getTierDailyCap) -- o teste 3 (caminho feliz) precisou ser
+// ajustado pra usar messaging_limit_tier: 'TIER_UNLIMITED' (único caso em
+// que a garantia "zero RPC" continua válida) e ganhou 4 testes novos: teto
+// de TIER_50 atingido/não atingido, o padrão TIER_250 pra tier null, e a
+// confirmação (via contador de chamadas, não só resultado final) de que
+// TIER_UNLIMITED nunca chama get_instance_sent_today.
 
 import { assertEquals } from 'https://deno.land/std@0.208.0/assert/mod.ts'
 import { checkWhatsAppSendGuard, type WhatsAppGuardInstance } from './whatsapp-send-guard.ts'
@@ -129,18 +137,135 @@ Deno.test(
 )
 
 Deno.test(
-  'checkWhatsAppSendGuard — provider meta_official: caminho feliz (não-RED + elegível) libera sem chamar RPC de aquecimento',
+  'checkWhatsAppSendGuard — provider meta_official: caminho feliz (não-RED + elegível + tier ilimitado) libera sem chamar RPC nenhuma',
   async () => {
     // Mesma garantia do teste original que este substitui: o caminho feliz do
-    // meta_official não paga o custo de get_instance_health/get_instance_sent_today.
+    // meta_official não paga o custo de get_instance_health (aquecimento nunca
+    // se aplica a este provider). Desde a Fase 2/Bloco 3, um tier FINITO
+    // (inclusive o padrão TIER_250 quando messaging_limit_tier é null/undefined)
+    // passou a chamar get_instance_sent_today de propósito -- ver os testes de
+    // teto de tier abaixo. Este teste específico usa TIER_UNLIMITED
+    // (tierCap=Infinity) para preservar a garantia de "zero RPC" no caso em
+    // que ela ainda é válida.
     const supabase = fakeSupabaseMetaOfficial({ plan: 'pro', official_whatsapp_blocked: false })
 
     const result = await checkWhatsAppSendGuard(
       supabase,
-      baseInstance({ provider: 'meta_official', quality_rating: 'GREEN' }),
+      baseInstance({ provider: 'meta_official', quality_rating: 'GREEN', messaging_limit_tier: 'TIER_UNLIMITED' }),
       'org-1',
     )
 
+    assertEquals(result, { blocked: false })
+  },
+)
+
+Deno.test(
+  'checkWhatsAppSendGuard — provider meta_official + messaging_limit_tier TIER_50: teto atingido bloqueia',
+  async () => {
+    const supabase = fakeSupabaseMetaOfficial({ plan: 'pro', official_whatsapp_blocked: false })
+    // Sobrescreve o rpc genérico do helper (que por padrão lança pra QUALQUER
+    // chamada) pra devolver sentToday >= teto do TIER_50 (50) neste cenário
+    // específico.
+    supabase.rpc = (fn: string) => {
+      if (fn !== 'get_instance_sent_today') throw new Error(`RPC inesperada neste teste: ${fn}`)
+      return Promise.resolve({ data: 50 })
+    }
+
+    const result = await checkWhatsAppSendGuard(
+      supabase,
+      baseInstance({ provider: 'meta_official', quality_rating: 'GREEN', messaging_limit_tier: 'TIER_50' }),
+      'org-1',
+    )
+
+    assertEquals(result.blocked, true)
+    assertEquals(result.reason, 'teto diário do tier da Meta atingido (50/50)')
+  },
+)
+
+Deno.test(
+  'checkWhatsAppSendGuard — provider meta_official + messaging_limit_tier TIER_50: abaixo do teto libera',
+  async () => {
+    const supabase = fakeSupabaseMetaOfficial({ plan: 'pro', official_whatsapp_blocked: false })
+    supabase.rpc = (fn: string) => {
+      if (fn !== 'get_instance_sent_today') throw new Error(`RPC inesperada neste teste: ${fn}`)
+      return Promise.resolve({ data: 10 })
+    }
+
+    const result = await checkWhatsAppSendGuard(
+      supabase,
+      baseInstance({ provider: 'meta_official', quality_rating: 'GREEN', messaging_limit_tier: 'TIER_50' }),
+      'org-1',
+    )
+
+    assertEquals(result, { blocked: false })
+  },
+)
+
+Deno.test(
+  'checkWhatsAppSendGuard — provider meta_official + messaging_limit_tier null: usa o padrão TIER_250 (250 bloqueia, 249 libera)',
+  async () => {
+    const supabaseAtCap = fakeSupabaseMetaOfficial({ plan: 'pro', official_whatsapp_blocked: false })
+    supabaseAtCap.rpc = (fn: string) => {
+      if (fn !== 'get_instance_sent_today') throw new Error(`RPC inesperada neste teste: ${fn}`)
+      return Promise.resolve({ data: 250 })
+    }
+    const blockedResult = await checkWhatsAppSendGuard(
+      supabaseAtCap,
+      baseInstance({ provider: 'meta_official', quality_rating: 'GREEN', messaging_limit_tier: null }),
+      'org-1',
+    )
+    assertEquals(blockedResult.blocked, true)
+    assertEquals(blockedResult.reason, 'teto diário do tier da Meta atingido (250/250)')
+
+    const supabaseBelowCap = fakeSupabaseMetaOfficial({ plan: 'pro', official_whatsapp_blocked: false })
+    supabaseBelowCap.rpc = (fn: string) => {
+      if (fn !== 'get_instance_sent_today') throw new Error(`RPC inesperada neste teste: ${fn}`)
+      return Promise.resolve({ data: 249 })
+    }
+    const releasedResult = await checkWhatsAppSendGuard(
+      supabaseBelowCap,
+      baseInstance({ provider: 'meta_official', quality_rating: 'GREEN', messaging_limit_tier: null }),
+      'org-1',
+    )
+    assertEquals(releasedResult, { blocked: false })
+  },
+)
+
+Deno.test(
+  'checkWhatsAppSendGuard — provider meta_official + messaging_limit_tier TIER_UNLIMITED: nunca chama get_instance_sent_today',
+  async () => {
+    // Diferente dos testes acima: aqui o teto é Infinity (Number.isFinite ===
+    // false), então o código nem deveria entrar no bloco que monta a chamada
+    // de get_instance_sent_today -- verificado por contador de chamadas, não
+    // só pelo resultado final (`blocked: false` sozinho não provaria isso,
+    // já que um sentToday baixo também resultaria em `blocked: false`).
+    let sentTodayCallCount = 0
+    // deno-lint-ignore no-explicit-any
+    const supabase: any = {
+      rpc: (fn: string) => {
+        if (fn === 'get_instance_sent_today') sentTodayCallCount++
+        return Promise.resolve({ data: null })
+      },
+      from: (table: string) => {
+        if (table !== 'organizations') throw new Error(`tabela inesperada: ${table}`)
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: () =>
+                Promise.resolve({ data: { plan: 'pro', official_whatsapp_blocked: false }, error: null }),
+            }),
+          }),
+        }
+      },
+    }
+
+    const result = await checkWhatsAppSendGuard(
+      supabase,
+      baseInstance({ provider: 'meta_official', quality_rating: 'GREEN', messaging_limit_tier: 'TIER_UNLIMITED' }),
+      'org-1',
+    )
+
+    assertEquals(sentTodayCallCount, 0)
     assertEquals(result, { blocked: false })
   },
 )
