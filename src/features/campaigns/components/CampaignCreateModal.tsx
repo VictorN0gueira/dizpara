@@ -39,6 +39,8 @@ import {
   At,
   Repeat,
   CurrencyCircleDollar,
+  QrCode,
+  SealCheck,
 } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { USD_TO_BRL, formatBRL } from '@/shared/lib/currency'
@@ -48,6 +50,7 @@ import { AiMessageGenerator } from './AiMessageGenerator'
 import { CampaignContactHealth } from './CampaignContactHealth'
 import { useOrg } from '@/app/providers/OrgContext'
 import { getWarmupState, MATURE_DAILY_CAP } from '@/shared/lib/warmup'
+import { canUseOfficialWhatsApp } from '@/shared/lib/planFeatures'
 import { formatMessagingLimitTier } from '@/shared/lib/messagingLimitTier'
 import { CAMPAIGN_BODY_VARIABLES } from '@/shared/lib/messageVariables'
 import { Button } from '@/shared/ui/button'
@@ -276,6 +279,16 @@ export function CampaignCreateModal({
   const [channel, setChannel] = useState<CampaignChannel>(
     prefill?.channel === 'whatsapp' ? 'whatsapp' : 'email'
   )
+  // Fase 2, Bloco 4: distingue Evolution de Meta sem tocar o schema
+  // persistido -- channel continua só 'email'|'whatsapp' no banco (nunca
+  // renomear), waProvider é estado PURO de wizard, nunca serializado no
+  // payload de criação da campanha. null quando channel='email' ou quando
+  // nenhum dos 2 cards de WhatsApp foi escolhido ainda. Ao editar uma
+  // campanha existente (prefill.channel==='whatsapp'), o provider real só é
+  // conhecido depois que a query whatsappInstances carrega (efeito
+  // dedicado logo abaixo, perto da declaração de providerInstances) --
+  // resolver aqui no useState inicial não é possível.
+  const [waProvider, setWaProvider] = useState<'evolution' | 'meta_official' | null>(null)
   const [isSequence, setIsSequence] = useState(prefill?.campaign_type === 'sequence')
   const [sequenceSteps, setSequenceSteps] = useState<SequenceStep[]>(
     prefill?.existingSteps && prefill.existingSteps.length > 0
@@ -580,6 +593,50 @@ export function CampaignCreateModal({
     enabled: !!org?.id && canUseWhatsApp,
   })
 
+  // Fase 2, Bloco 4: toda leitura de instância WhatsApp no wizard passa a
+  // usar esta lista FILTRADA por waProvider, nunca whatsappInstances cru
+  // -- evita misturar Evolution e Meta no mesmo seletor/auto-seleção.
+  const providerInstances = useMemo(
+    () => (whatsappInstances ?? []).filter(i => i.provider === waProvider),
+    [whatsappInstances, waProvider],
+  )
+  const hasEvolutionInstance = useMemo(
+    () => (whatsappInstances ?? []).some(i => i.provider === 'evolution'),
+    [whatsappInstances],
+  )
+  const hasMetaInstance = useMemo(
+    () => (whatsappInstances ?? []).some(i => i.provider === 'meta_official'),
+    [whatsappInstances],
+  )
+
+  // Fase 2, Bloco 4 (Step 7): ao editar uma campanha WhatsApp simples
+  // existente (prefill.channel==='whatsapp'), waProvider precisa refletir o
+  // provider REAL da instância já vinculada -- mas essa instância só é
+  // conhecida depois que a query whatsappInstances (assíncrona) carrega, o
+  // que acontece bem depois do useState inicial de waProvider (Step 2,
+  // sempre null no mount). Por isso este é um useEffect SEPARADO, não algo
+  // resolvido junto no useState. Usa um ref (não um valor derivado de
+  // waProvider) pra rodar só uma vez: se resolvesse com base em
+  // `waProvider === null`, escolher o card "Email" depois (que também seta
+  // waProvider de volta pra null, de propósito) faria este efeito reagir de
+  // novo e reverter a escolha do usuário pro provider antigo da campanha.
+  // Sequência (isSequence) fica fora deste escopo: campaigns.whatsapp_instance_id
+  // sempre é null para campanha_type='sequence' (cada passo tem a sua
+  // própria instância), então prefill.whatsapp_instance_id nunca populado
+  // nesse caso -- resolver o provider por-step de uma sequência existente
+  // fica como limitação conhecida (mesma nota já documentada na Task 3).
+  const prefillProviderResolvedRef = useRef(false)
+  useEffect(() => {
+    if (prefillProviderResolvedRef.current) return
+    if (prefill?.channel !== 'whatsapp' || !prefill?.whatsapp_instance_id) return
+    if (!whatsappInstances) return
+    const inst = whatsappInstances.find(i => i.id === prefill.whatsapp_instance_id)
+    if (inst) {
+      setWaProvider(inst.provider)
+      prefillProviderResolvedRef.current = true
+    }
+  }, [whatsappInstances, prefill?.channel, prefill?.whatsapp_instance_id])
+
   // Bloco F (Task 3): preço de referência da categoria MARKETING (a mais
   // cara) pra estimativa de custo do canal oficial no passo de revisão —
   // ver nota completa no bloco de aviso mais abaixo sobre por que MARKETING
@@ -791,20 +848,29 @@ export function CampaignCreateModal({
   // Sincroniza whatsapp_instance_id e instanceSplitEntries com a lista carregada via useQuery.
   // O CustomSelect exibe o primeiro item visualmente mas nunca chama onValueChange automaticamente,
   // então o campo do form e o estado splitEntries ficam vazios até o usuário interagir.
+  //
+  // Fase 2, Bloco 4: usa providerInstances (filtrada por waProvider) em vez
+  // de whatsappInstances cru, e a condição virou `!currentBelongsToProvider`
+  // em vez de `!currentId` -- INTENCIONAL: ao trocar de card na Etapa 0
+  // (Evolution -> Meta ou vice-versa), a instância já selecionada pertence
+  // ao provider ERRADO e precisa ser TROCADA, não só preenchida se vazia.
+  // Sem essa mudança, trocar de card manteria a instância do card anterior
+  // selecionada silenciosamente.
   useEffect(() => {
-    if (!whatsappInstances?.length) return
+    if (!providerInstances.length) return
     const currentId = _watchedInstanceId
-    if (whatsappInstances.length === 1) {
-      if (!currentId) setValue('whatsapp_instance_id', whatsappInstances[0].id)
+    const currentBelongsToProvider = providerInstances.some(i => i.id === currentId)
+    if (providerInstances.length === 1) {
+      if (!currentBelongsToProvider) setValue('whatsapp_instance_id', providerInstances[0].id)
     } else {
-      // Multi-instância: inicializa com a primeira instância se ainda não há seleção
-      if (!currentId && instanceSplitEntries.length === 0) {
-        const firstId = whatsappInstances[0].id
+      // Multi-instância: inicializa com a primeira instância se ainda não há seleção do provider certo
+      if (!currentBelongsToProvider && instanceSplitEntries.length === 0) {
+        const firstId = providerInstances[0].id
         setValue('whatsapp_instance_id', firstId)
         setInstanceSplitEntries([{ id: crypto.randomUUID(), instance_id: firstId, split_pct: 100 }])
       }
     }
-  }, [whatsappInstances, _watchedInstanceId, instanceSplitEntries.length, setValue])
+  }, [providerInstances, _watchedInstanceId, instanceSplitEntries.length, setValue])
 
   // Grupos de WhatsApp pertencem a UMA instância específica (a que é membro do
   // grupo na Evolution API) — não fazem sentido se o usuário trocar de instância
@@ -1941,6 +2007,56 @@ export function CampaignCreateModal({
   const modalMaxW = fullScreen ? 'max-w-none' : (showPhonePreview ? 'max-w-[980px]' : 'max-w-[780px]')
   const modalHeight = fullScreen ? 'h-[calc(100%-2rem)]' : 'max-h-[90dvh]'
 
+  // Fase 2, Bloco 4: Etapa 0 passa de 2 pra 3 cards -- email, WhatsApp Web
+  // (Evolution) e WhatsApp Meta (API oficial), cada um habilitado por
+  // CONEXÃO real (não só plano). Estrutura de dados explícita em vez de um
+  // .map genérico sobre um array de canais, porque cada card tem regra de
+  // habilitação, mensagem de indisponibilidade e efeito colateral (qual
+  // provider/estado limpar) diferentes.
+  const channelCards = [
+    {
+      key: 'email' as const,
+      label: 'Email',
+      description: 'Via SMTP — Gmail e outros provedores',
+      icon: EnvelopeSimple,
+      available: (emailConfigs?.length ?? 0) > 0,
+      unavailableReason: 'Configure uma conta de e-mail verificada em Conexões.',
+      selected: !isSequence && channel === 'email',
+      onSelect: () => { setChannel('email'); setValue('channel', 'email'); setWaProvider(null); setIsSequence(false) },
+      warning: undefined as string | undefined,
+    },
+    {
+      key: 'evolution' as const,
+      label: 'WhatsApp API Web',
+      description: 'Conecte qualquer WhatsApp via QR code',
+      icon: QrCode,
+      available: canUseWhatsApp && hasEvolutionInstance,
+      unavailableReason: !canUseWhatsApp ? 'Plano Starter+' : 'Conecte um WhatsApp em Conexões.',
+      selected: !isSequence && channel === 'whatsapp' && waProvider === 'evolution',
+      onSelect: () => { setChannel('whatsapp'); setValue('channel', 'whatsapp'); setWaProvider('evolution'); setIsSequence(false) },
+      warning: undefined as string | undefined,
+    },
+    {
+      key: 'meta_official' as const,
+      label: 'WhatsApp API Meta',
+      description: 'Número oficial verificado pela Meta',
+      icon: SealCheck,
+      available: canUseOfficialWhatsApp(plan) && hasMetaInstance,
+      unavailableReason: !canUseOfficialWhatsApp(plan) ? 'Disponível a partir do plano Starter' : 'Conecte o WhatsApp oficial da Meta em Conexões.',
+      selected: !isSequence && channel === 'whatsapp' && waProvider === 'meta_official',
+      onSelect: () => { setChannel('whatsapp'); setValue('channel', 'whatsapp'); setWaProvider('meta_official'); setIsSequence(false) },
+      warning: 'Sem suporte a grupos. Fora da janela de 24h, exige template aprovado. Cobrança por mensagem pela Meta.' as string | undefined,
+    },
+  ]
+  // Cores por card -- email/evolution reusam exatamente as cores já em
+  // produção (brand-blue/green-500) pra zero regressão visual; meta_official
+  // ganha uma cor nova (indigo) pra não ser confundido com o card Evolution.
+  const channelCardColors: Record<(typeof channelCards)[number]['key'], { border: string; bg: string; shadow: string; iconBg: string }> = {
+    email: { border: 'border-brand-blue', bg: 'bg-brand-blue/5', shadow: 'shadow-brand-blue/10', iconBg: 'bg-brand-blue' },
+    evolution: { border: 'border-green-500', bg: 'bg-green-50 dark:bg-green-950/20', shadow: 'shadow-green-500/10', iconBg: 'bg-green-500' },
+    meta_official: { border: 'border-indigo-500', bg: 'bg-indigo-50 dark:bg-indigo-950/20', shadow: 'shadow-indigo-500/10', iconBg: 'bg-indigo-500' },
+  }
+
   return (
     <>
     {closeConfirmDialog}
@@ -2133,50 +2249,46 @@ export function CampaignCreateModal({
                   <p className="text-sm text-muted-foreground">
                     Escolha como quer se comunicar com seus leads.
                   </p>
-                  <div className="grid grid-cols-2 gap-3 mt-2">
-                    {(['email', 'whatsapp'] as const).map(ch => {
-                      const isEmail = ch === 'email'
-                      const available = isEmail || canUseWhatsApp
-                      const selected = !isSequence && channel === ch
+                  <div className="grid grid-cols-3 gap-3 mt-2">
+                    {channelCards.map(card => {
+                      const colors = channelCardColors[card.key]
+                      const Icon = card.icon
                       return (
                         <button
-                          key={ch}
+                          key={card.key}
                           type="button"
-                          disabled={!available}
-                          onClick={() => { setChannel(ch); setValue('channel', ch); setIsSequence(false) }}
+                          disabled={!card.available}
+                          title={!card.available ? card.unavailableReason : undefined}
+                          onClick={card.onSelect}
                           className={[
                             'p-5 rounded-2xl border-2 text-left transition-all flex flex-col gap-3 group relative',
-                            selected
-                              ? isEmail
-                                ? 'border-brand-blue bg-brand-blue/5 shadow-lg shadow-brand-blue/10'
-                                : 'border-green-500 bg-green-50 dark:bg-green-950/20 shadow-lg shadow-green-500/10'
-                              : available
+                            card.selected
+                              ? `${colors.border} ${colors.bg} shadow-lg ${colors.shadow}`
+                              : card.available
                                 ? 'border-border hover:border-muted-foreground/30 hover:bg-muted/20'
                                 : 'border-border opacity-40 cursor-not-allowed',
                           ].join(' ')}
                         >
-                          {selected && (
-                            <div className={`absolute top-3 right-3 w-5 h-5 rounded-full flex items-center justify-center ${isEmail ? 'bg-brand-blue' : 'bg-green-500'}`}>
+                          {card.selected && (
+                            <div className={`absolute top-3 right-3 w-5 h-5 rounded-full flex items-center justify-center ${colors.iconBg}`}>
                               <Check size={11} className="text-white" weight="bold" />
                             </div>
                           )}
                           <div className={`w-12 h-12 rounded-xl flex items-center justify-center transition-colors ${
-                            selected
-                              ? isEmail ? 'bg-brand-blue' : 'bg-green-500'
-                              : 'bg-muted'
+                            card.selected ? colors.iconBg : 'bg-muted'
                           }`}>
-                            {isEmail
-                              ? <EnvelopeSimple size={22} className={selected ? 'text-white' : 'text-muted-foreground'} weight="fill" />
-                              : <WhatsappLogo size={22} className={selected ? 'text-white' : 'text-muted-foreground'} weight="fill" />
-                            }
+                            <Icon size={22} className={card.selected ? 'text-white' : 'text-muted-foreground'} weight="fill" />
                           </div>
                           <div>
-                            <p className="font-bold text-sm">{isEmail ? 'Email' : 'WhatsApp'}</p>
+                            <p className="font-bold text-sm">{card.label}</p>
                             <p className="text-xs text-muted-foreground mt-0.5">
-                              {isEmail ? 'Via SMTP — Gmail e outros provedores' : 'Via WhatsApp'}
+                              {card.description}
                             </p>
-                            {!available && (
-                              <p className="text-[11px] text-amber-600 mt-1 font-semibold">Plano Starter+</p>
+                            {!card.available && (
+                              <p className="text-[11px] text-amber-600 mt-1 font-semibold">{card.unavailableReason}</p>
+                            )}
+                            {card.available && card.warning && (
+                              <p className="text-[11px] text-amber-600 mt-1">{card.warning}</p>
                             )}
                           </div>
                         </button>
@@ -2432,9 +2544,9 @@ export function CampaignCreateModal({
                           {seqStep.channel === 'whatsapp' && (
                             <div className="space-y-1">
                               <Label className="text-xs">
-                                {(whatsappInstances?.length ?? 0) > 1 ? 'Conexões WhatsApp' : 'Instância WhatsApp'}
+                                {(providerInstances?.length ?? 0) > 1 ? 'Conexões WhatsApp' : 'Instância WhatsApp'}
                               </Label>
-                              {(whatsappInstances?.length ?? 0) <= 1 ? (
+                              {(providerInstances?.length ?? 0) <= 1 ? (
                                 <CustomSelect
                                   value={seqStep.whatsapp_instance_id}
                                   onValueChange={v =>
@@ -2443,7 +2555,7 @@ export function CampaignCreateModal({
                                     )
                                   }
                                   placeholder="Selecione uma instância..."
-                                  options={(whatsappInstances ?? []).map(inst => ({
+                                  options={(providerInstances ?? []).map(inst => ({
                                     value: inst.id,
                                     label: getWaInstanceDisplayName(inst),
                                     sublabel: (inst.provider === 'meta_official' ? inst.display_phone_number : inst.phone_number) ?? undefined,
@@ -2455,7 +2567,7 @@ export function CampaignCreateModal({
                                 />
                               ) : (
                                 <InstanceSplitConfig
-                                  instances={whatsappInstances ?? []}
+                                  instances={providerInstances ?? []}
                                   value={
                                     seqStep.instance_split_entries && seqStep.instance_split_entries.length > 0
                                       ? seqStep.instance_split_entries
@@ -2771,10 +2883,10 @@ export function CampaignCreateModal({
                   {!isSequence && channel === 'whatsapp' && (
                     <div className="space-y-1.5">
                       <Label>
-                        {(whatsappInstances?.length ?? 0) > 1 ? 'Conexões WhatsApp *' : 'Instância WhatsApp *'}
+                        {(providerInstances?.length ?? 0) > 1 ? 'Conexões WhatsApp *' : 'Instância WhatsApp *'}
                       </Label>
 
-                      {(whatsappInstances?.length ?? 0) <= 1 ? (
+                      {(providerInstances?.length ?? 0) <= 1 ? (
                         <>
                           <div className="flex items-center gap-2">
                             <div className="flex-1">
@@ -2785,7 +2897,7 @@ export function CampaignCreateModal({
                                   setInstanceSplitEntries([{ id: crypto.randomUUID(), instance_id: v, split_pct: 100 }])
                                 }}
                                 placeholder="Selecione uma instância..."
-                                options={(whatsappInstances ?? []).map(i => ({
+                                options={(providerInstances ?? []).map(i => ({
                                   value: i.id,
                                   label: getWaInstanceDisplayName(i),
                                   sublabel: (i.provider === 'meta_official' ? i.display_phone_number : i.phone_number) ?? undefined,
@@ -2805,7 +2917,7 @@ export function CampaignCreateModal({
                               />
                             )}
                           </div>
-                          {whatsappInstances?.length === 0 && (
+                          {providerInstances?.length === 0 && (
                             <p className="text-xs text-amber-600">Nenhuma instância conectada. Configure em Conexões.</p>
                           )}
                           {selectedInstance?.provider === 'meta_official' && org?.official_whatsapp_blocked && (
@@ -2820,11 +2932,11 @@ export function CampaignCreateModal({
                         </>
                       ) : (
                         <InstanceSplitConfig
-                          instances={whatsappInstances ?? []}
+                          instances={providerInstances ?? []}
                           value={
                             instanceSplitEntries.length > 0
                               ? instanceSplitEntries
-                              : [{ id: crypto.randomUUID(), instance_id: whatsappInstances?.[0]?.id ?? '', split_pct: 100 }]
+                              : [{ id: crypto.randomUUID(), instance_id: providerInstances?.[0]?.id ?? '', split_pct: 100 }]
                           }
                           onChange={entries => {
                             setInstanceSplitEntries(entries)
