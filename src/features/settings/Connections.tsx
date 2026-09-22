@@ -15,6 +15,8 @@ import {
   Warning,
   ShieldCheck,
   ShieldWarning,
+  SealCheck,
+  Info,
   Link,
   LinkBreak,
   SignOut,
@@ -1631,19 +1633,19 @@ function WhatsAppSection() {
             variant="outline"
             onClick={() => setShowForm(v => !v)}
             disabled={atLimit}
-            title={atLimit ? `Limite de ${whatsappLimit} número(s) atingido` : undefined}
+            title={atLimit ? `Limite de ${whatsappLimit} número(s) atingido` : 'Conecta qualquer WhatsApp via QR Code (WhatsApp Web)'}
           >
-            <Plus size={14} />
-            Adicionar
+            <QrCode size={14} />
+            WhatsApp API Web
           </Button>
-          {/* Botão de teste MÍNIMO e TEMPORÁRIO -- Fase 1 da API oficial do
-              WhatsApp (Embedded Signup). Sem card dedicado, sem badge de
-              provedor: só prova que o fluxo funciona ponta a ponta. A Fase 6
-              substitui isso pelo componente completo.
-              Bloco E (Task 4): gate de plano Pro/Business -- mesmo padrão de
-              botão desabilitado + tooltip já usado em Automations.tsx pra
-              outros gates de plano (title explica o motivo em vez de
-              esconder o botão por completo). */}
+          {/* Fase 2, Bloco 6: nome/ícone/aviso revisados -- o botão deixou de ser
+              "beta"/teste desde que os Blocos 1-5 desta Fase 2 (limites, custo,
+              anti-ban, wizard, detalhe) foram concluídos e estão em produção.
+              Ícone SealCheck (não ShieldCheck, que já é o ícone da badge de
+              qualidade GREEN da Meta neste mesmo arquivo -- reusar criaria
+              ambiguidade visual) e nunca o logo da Meta/WhatsApp (diretrizes da
+              marca proíbem combinar o logo com outra marca sem aprovação prévia,
+              e usá-lo de forma proeminente -- ver macro plano da Fase 2). */}
           <Button
             size="sm"
             variant="outline"
@@ -1651,12 +1653,12 @@ function WhatsAppSection() {
             disabled={metaConnecting || !canUseOfficialWhatsApp(plan)}
             title={
               !canUseOfficialWhatsApp(plan)
-                ? 'Disponível nos planos Pro e Business'
-                : 'Botão de teste temporário — Fase 1 da API oficial do WhatsApp (Embedded Signup)'
+                ? 'Disponível a partir do plano Starter'
+                : 'Conecta um número oficial verificado pela Meta -- número novo ou já ativo no WhatsApp Business App'
             }
           >
-            {metaConnecting ? <CircleNotch size={14} className="animate-spin" /> : null}
-            Conectar WhatsApp Oficial (beta)
+            {metaConnecting ? <CircleNotch size={14} className="animate-spin" /> : <SealCheck size={14} />}
+            WhatsApp API Meta
           </Button>
         </div>
       </div>
@@ -1668,6 +1670,18 @@ function WhatsAppSection() {
           <div className="text-xs text-amber-800 dark:text-amber-400 space-y-0.5">
             <p className="font-bold">Aviso sobre uso responsável</p>
             <p>O envio em massa pode resultar em banimento ou suspensão do número pelo WhatsApp caso usuários denunciem as mensagens como spam. A DizPara não se responsabiliza por bloqueios causados pelo uso inadequado da plataforma.</p>
+          </div>
+        </div>
+
+        {/* Fase 2, Bloco 6: aviso de compatibilidade -- explica ANTES de
+            escolher qual numero cada opcao aceita. Diferente do aviso de
+            coexistencia abaixo (que so se aplica DEPOIS de escolher Meta e
+            cair nesse modo especifico dentro do popup da propria Meta). */}
+        <div className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/20 px-3.5 py-2.5">
+          <Info size={16} className="text-muted-foreground flex-shrink-0 mt-0.5" />
+          <div className="text-xs text-muted-foreground leading-relaxed">
+            <p><strong className="text-foreground">WhatsApp API Web</strong> conecta qualquer WhatsApp via QR Code, igual ao WhatsApp Web comum.</p>
+            <p className="mt-1"><strong className="text-foreground">WhatsApp API Meta</strong> exige um número novo ou já ativo no WhatsApp Business App (coexistência) — nunca um WhatsApp pessoal comum.</p>
           </div>
         </div>
 
