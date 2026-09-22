@@ -1,0 +1,789 @@
+# Fase 2 do WhatsApp Oficial — Bloco 7: Auditoria de Webhooks por Organização — Plano de Implementação
+
+> **Para quem for executar:** USE o skill `superpowers:subagent-driven-development`. Passos usam `- [ ]` para rastreamento.
+
+**Goal:** fechar as 4 lacunas reais encontradas no fluxo de webhook da Meta: `webhook_registered` nunca vira `true` pra instância Meta (mesmo quando a assinatura funciona), o badge de webhook em Conexões continua Evolution-only, falhas de resolução de instância no `account_update` desaparecem em `console.warn` sem nenhuma visibilidade, e não existe reconciliação (nem pro usuário, nem pro superadmin) quando o registro inicial falha.
+
+**Arquitetura:** bloco backend-heavy, sem migration (a coluna `webhook_registered` já existe desde a migration 016, `NOT NULL DEFAULT false`, e nenhuma coluna nova é necessária). Extrai a lógica de registro de webhook da Meta pra um helper compartilhado (`_shared/meta-webhook-register.ts`) reusado em 2 lugares (conexão inicial + reconciliação sob demanda), evitando a armadilha já documentada no CLAUDE.md deste projeto de "correção num motor não se propaga pro motor irmão" — aqui, duplicar a chamada à Graph API em 2 Edge Functions diferentes é exatamente esse risco.
+
+**Tech Stack:** Deno Edge Functions (Supabase self-hosted), React 18 + TypeScript no frontend, PostgREST/RPC (`get_meta_token`, já existente).
+
+**Decisão de escopo confirmada por leitura de código real (não estava clara no macro plano) — item 2 do macro plano ("escopo de org em `handleTemplateStatusUpdate`") NÃO é uma falha de isolamento cross-tenant.** `whatsapp_templates.meta_template_id` tem `UNIQUE INDEX` parcial GLOBAL (`idx_whatsapp_templates_meta_template_id`, migration 516) — o `.eq('meta_template_id', ...)` só pode bater 1 linha em todo o banco, então não há vazamento de dado entre orgs. A lacuna real é só de OBSERVABILIDADE: erros nesse handler nunca resolvem/logam a org afetada, ao contrário de todos os outros handlers do mesmo arquivo. A Task 5 abaixo reflete essa correção, não uma correção de segurança.
+
+**Contexto que o implementador PRECISA saber (confirmado por leitura de código real nesta sessão):**
+
+- **`webhook_registered`**: coluna `boolean not null default false` em `whatsapp_instances` (migration 016). Hoje só é setada `true` em UM lugar do código inteiro: `check-whatsapp-status/index.ts:319-320`, dentro do branch `newStatus === 'connected'` — que é sempre Evolution, porque esse mesmo arquivo tem um guard (linhas 150-156) que retorna cedo com `reason: 'meta_official_not_applicable'` pra qualquer instância `provider === 'meta_official'`, ANTES de chegar nesse branch. Esse guard existe desde 2026-09-19 por um motivo real (sem ele, o 404-da-Evolution-pra-instância-Meta apagava a linha do banco) — **não remova o guard**, só estenda o comportamento pro caso `force_register === true`.
+- **`meta-embedded-signup-callback/index.ts`** já registra `override_callback_uri` (linhas 464-503) no momento da conexão inicial, mas em nenhum lugar atualiza `webhook_registered` no `instanceRow` (montado nas linhas 505-533, sem essa chave) que é gravado logo depois (linha 535-537 aprox.). Ou seja: toda instância Meta nasce com `webhook_registered = false` pra sempre, mesmo quando o registro funciona 100%.
+- **`get_meta_token(p_instance_id)`** é a RPC já estabelecida no projeto (usada em `manage-whatsapp-templates/index.ts`, `meta-token-refresh/index.ts`, `meta-whatsapp-webhook/index.ts`, `_shared/whatsapp/provider.ts`) pra buscar o access token decriptado do Vault por instância. Use-a sempre que precisar do token da Meta FORA do fluxo de conexão inicial (que já tem o token em mãos, recém-trocado via OAuth).
+- **`logError(supabase, opts)`** (`_shared/log-error.ts`) grava em `platform_error_log`, visível em `/admin/sistema`. É o mecanismo certo pra substituir `console.warn`/`console.error` que hoje desaparecem sem deixar rastro visível pra ninguém.
+- **`Connections.tsx`**: `isMetaOfficial` já é computado por instância dentro do `.map()` (usado nos Blocos 4/5/6 desta Fase 2). O badge de webhook (linha ~2000) e o botão de re-registrar por hover (linha ~2047) estão gated por `inst.provider === 'evolution'` — precisam incluir `isMetaOfficial` também. **O botão "Desconectar" (linha ~2027) continua Evolution-only** — não tem equivalente de logout pra Meta, não mexer nele.
+- **`reactivateWebhook(id, silent)`** (`Connections.tsx:1508-1525`) já chama `check-whatsapp-status` com `{ instance_id: id, force_register: true }` e trata `result?.webhook_registered === false` como erro — é reusável tal como está pra Meta, desde que o backend (Task 2) responda no mesmo formato.
+- **`account-update.ts`** (dentro de `meta-whatsapp-webhook/`) já tenta resolver a instância por `phone_number_id` do payload PRIMEIRO (linha 42-50) e só cai pro fallback por `waba_id` (linha 51-61) quando esse campo não vem — essa parte já está correta (achado de uma revisão de segurança anterior, Task 11 de um bloco anterior). O problema é só que, quando o fallback encontra 0 ou 2+ candidatas (não é raro — é o caso esperado de múltiplos números na mesma WABA), o evento inteiro é descartado com `console.warn` (linha 34 e linha 58), sem nenhuma visibilidade.
+- **Padrão de admin action já estabelecido**: `admin-actions/index.ts` tem `forceRecheckWaConnection` (linhas 1760-1792) como referência direta de como escrever uma nova action com `auditLog`. `getOrgWaInstances` (linha 1277-1291) e a interface `WaInstance` (`AdminOrgDetail.tsx:85-95`) hoje NÃO selecionam `provider`, `webhook_registered` nem `waba_id` — precisam ser estendidos antes de qualquer UI admin nova conseguir diferenciar Meta de Evolution.
+- **Nenhuma migration é necessária neste bloco** — todas as colunas usadas já existem.
+
+---
+
+### Task 1: Extrair helper compartilhado de registro de webhook da Meta
+
+**Files:**
+- Create: `supabase/functions/_shared/meta-webhook-register.ts`
+- Modify: `supabase/functions/meta-embedded-signup-callback/index.ts`
+
+- [x] **Step 1: Releia `meta-embedded-signup-callback/index.ts:464-503`** (bloco `override_callback_uri` atual) e `:505-537` (montagem/gravação de `instanceRow`) antes de editar — confirme que o número de linha bate com o citado aqui.
+
+- [x] **Step 2: Criar o helper compartilhado.** Código ATUAL em `meta-embedded-signup-callback/index.ts` (por volta da linha 464-503, dentro do handler principal, `GRAPH_BASE` e `Deno.env` já disponíveis no escopo do módulo):
+
+```ts
+    const metaWebhookVerifyToken = Deno.env.get('META_WEBHOOK_VERIFY_TOKEN')
+    if (!metaWebhookVerifyToken) {
+      console.error('[meta-embedded-signup-callback] META_WEBHOOK_VERIFY_TOKEN não configurado -- pulando registro de override_callback_uri (não-crítico)')
+    } else {
+      try {
+        const webhookUrl = `${Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.com'}/functions/v1/meta-whatsapp-webhook`
+        const overrideRes = await fetch(`${GRAPH_BASE}/${encodeURIComponent(phone_number_id)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+          body: JSON.stringify({
+            webhook_configuration: { override_callback_uri: webhookUrl, verify_token: metaWebhookVerifyToken },
+          }),
+          signal: AbortSignal.timeout(15_000),
+        })
+        if (!overrideRes.ok) {
+          console.error(`[meta-embedded-signup-callback] falha ao registrar override_callback_uri (não-crítico):`, await overrideRes.text())
+        }
+      } catch (e) {
+        console.error('[meta-embedded-signup-callback] erro ao registrar override_callback_uri (não-crítico):', e)
+      }
+    }
+```
+
+(releia o bloco `catch` real antes de editar — pode ter uma chamada a `logError` que este resumo simplificou; preserve qualquer chamada de log existente ao mover a lógica).
+
+CRIE `supabase/functions/_shared/meta-webhook-register.ts`:
+
+```ts
+// Registro do webhook oficial da Meta (override_callback_uri) por
+// phone_number_id -- extraído de meta-embedded-signup-callback/index.ts
+// (Bloco 7, Fase 2) pra ser reusado também na reconciliação sob demanda
+// (check-whatsapp-status, admin-actions), sem duplicar a chamada à Graph
+// API em 2 Edge Functions -- mesma armadilha já documentada no CLAUDE.md
+// deste projeto de "correção num motor não se propaga pro motor irmão",
+// aqui aplicada a duas rotas que precisam do mesmo efeito colateral.
+
+const GRAPH_BASE = 'https://graph.facebook.com/v21.0'
+
+export interface RegisterMetaWebhookResult {
+  success: boolean
+  error?: string
+}
+
+export async function registerMetaWebhook(
+  phoneNumberId: string,
+  accessToken: string,
+): Promise<RegisterMetaWebhookResult> {
+  const metaWebhookVerifyToken = Deno.env.get('META_WEBHOOK_VERIFY_TOKEN')
+  if (!metaWebhookVerifyToken) {
+    return { success: false, error: 'META_WEBHOOK_VERIFY_TOKEN não configurado' }
+  }
+  try {
+    const webhookUrl = `${Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.com'}/functions/v1/meta-whatsapp-webhook`
+    const overrideRes = await fetch(`${GRAPH_BASE}/${encodeURIComponent(phoneNumberId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({
+        webhook_configuration: { override_callback_uri: webhookUrl, verify_token: metaWebhookVerifyToken },
+      }),
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (!overrideRes.ok) {
+      const body = await overrideRes.text()
+      return { success: false, error: `Graph API respondeu ${overrideRes.status}: ${body.slice(0, 500)}` }
+    }
+    return { success: true }
+  } catch (e) {
+    return { success: false, error: e instanceof Error ? e.message : String(e) }
+  }
+}
+```
+
+**Atenção**: confirme o valor real de `GRAPH_BASE` usado em `meta-embedded-signup-callback/index.ts` antes de fixar `v21.0` no helper novo — use exatamente a mesma constante/versão já em uso no arquivo original (grep por `GRAPH_BASE =` no topo do arquivo), não invente uma versão nova da API.
+
+SUBSTITUA o bloco inline em `meta-embedded-signup-callback/index.ts` por uma chamada ao helper, e propague o resultado pro `instanceRow`:
+
+```ts
+    const webhookResult = await registerMetaWebhook(phone_number_id, accessToken)
+    if (!webhookResult.success) {
+      console.error('[meta-embedded-signup-callback] falha ao registrar override_callback_uri (não-crítico):', webhookResult.error)
+    }
+```
+
+E adicione `import { registerMetaWebhook } from '../_shared/meta-webhook-register.ts'` no topo do arquivo (confirme o padrão de import relativo já usado pros outros `_shared/` no mesmo arquivo).
+
+- [x] **Step 3: Adicionar `webhook_registered` ao `instanceRow`.** Releia a montagem do objeto `instanceRow` (linhas ~505-533) e o `insert`/`update` logo depois (~535-537). Adicione a chave:
+
+```ts
+    webhook_registered: webhookResult.success,
+```
+
+no objeto `instanceRow`, na mesma posição/estilo das outras chaves booleanas já presentes (ex. ao lado de `meta_access_token`).
+
+- [x] **Step 4: `deno check` comparado ao baseline.** Rode:
+```bash
+git stash
+deno check --config supabase/functions/deno.json supabase/functions/meta-embedded-signup-callback/index.ts supabase/functions/_shared/meta-webhook-register.ts 2>&1 | tail -5
+git stash pop
+deno check --config supabase/functions/deno.json supabase/functions/meta-embedded-signup-callback/index.ts supabase/functions/_shared/meta-webhook-register.ts 2>&1 | tail -5
+```
+Compare a CONTAGEM de erros antes/depois (este projeto tem erros baseline pré-existentes de clientes Supabase sem tipagem — o que importa é NENHUM erro NOVO).
+
+- [x] **Step 5: Rodar a suíte de testes completa.**
+```bash
+deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions
+```
+Confirme que o número de testes passando não caiu (nenhum teste existente deveria quebrar — este arquivo não tinha teste próprio antes, não é esperado que quebre nada).
+
+- [x] **Step 6: Commit**
+```bash
+git add supabase/functions/_shared/meta-webhook-register.ts supabase/functions/meta-embedded-signup-callback/index.ts
+git commit -m "$(cat <<'EOF'
+refactor(meta-webhook): extrai registro de override_callback_uri pra helper compartilhado
+
+Lógica de chamar a Graph API pra registrar o webhook (override_callback_uri)
+estava só dentro do fluxo de conexão inicial -- extraída pra
+_shared/meta-webhook-register.ts pra ser reusada na reconciliação sob
+demanda (Tasks 2 e 6 deste bloco) sem duplicar a chamada em 2 Edge
+Functions. Também grava webhook_registered=true no banco quando o
+registro funciona -- antes, essa flag nunca virava true pra instancia
+Meta (o unico lugar que a setava era Evolution-only).
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+EOF
+)"
+```
+
+---
+
+### Task 2: Estender `check-whatsapp-status` pra registrar webhook da Meta sob demanda
+
+**Files:**
+- Modify: `supabase/functions/check-whatsapp-status/index.ts`
+
+- [ ] **Step 1: Releia a região `:143-156`** (guard `meta_official_not_applicable`) e confirme onde `force_register` é lido (linha ~126, `const force_register = body.force_register === true`).
+
+- [ ] **Step 2: Estender o guard pra tratar `force_register` como um caminho novo.** Código ATUAL:
+
+```ts
+  // Instância meta_official não existe na Evolution -- qualquer chamada
+  // connectionState pra ela sempre bate 404 lá, e o caminho de 404 confirmado
+  // abaixo (linhas ~159-191) foi escrito pra "instância apagada externamente
+  // na Evolution" e APAGA a linha do banco. Sem este guard, toda instância
+  // Meta recém-conectada era destruída em minutos por essa mesma checagem
+  // (chamada automaticamente pelo reconciliador da tela de Conexões e por
+  // este mesmo botão de "registrar webhook") -- achado ao vivo em 2026-09-19.
+  if (inst.provider === 'meta_official') {
+    return new Response(JSON.stringify({
+      status: inst.status,
+      reason: 'meta_official_not_applicable',
+      message: 'Verificação de status via Evolution não se aplica a instâncias da API oficial da Meta.',
+    }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+  }
+```
+
+SUBSTITUA por:
+
+```ts
+  // Instância meta_official não existe na Evolution -- qualquer chamada
+  // connectionState pra ela sempre bate 404 lá, e o caminho de 404 confirmado
+  // abaixo (linhas ~159-191) foi escrito pra "instância apagada externamente
+  // na Evolution" e APAGA a linha do banco. Sem este guard, toda instância
+  // Meta recém-conectada era destruída em minutos por essa mesma checagem
+  // (chamada automaticamente pelo reconciliador da tela de Conexões e por
+  // este mesmo botão de "registrar webhook") -- achado ao vivo em 2026-09-19.
+  //
+  // Bloco 7 (Fase 2): force_register=true é o único caso em que a Meta
+  // participa deste endpoint de verdade -- é o clique do usuário/superadmin
+  // em "registrar webhook" (reactivateWebhook em Connections.tsx, reusado
+  // tal como está). Nesse caso, chama a Graph API via o mesmo helper
+  // compartilhado usado na conexão inicial (Task 1), em vez do fluxo de
+  // connectionState da Evolution, que nunca se aplicaria aqui.
+  if (inst.provider === 'meta_official') {
+    if (!force_register || !inst.phone_number_id) {
+      return new Response(JSON.stringify({
+        status: inst.status,
+        reason: 'meta_official_not_applicable',
+        message: 'Verificação de status via Evolution não se aplica a instâncias da API oficial da Meta.',
+      }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+    }
+    const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: inst.id })
+    if (tokenErr || !accessToken) {
+      return new Response(JSON.stringify({
+        status: inst.status,
+        webhook_registered: false,
+        reason: 'meta_token_unavailable',
+        message: 'Token da Meta indisponível para essa instância.',
+      }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+    }
+    const result = await registerMetaWebhook(inst.phone_number_id, accessToken)
+    await supabase.from('whatsapp_instances').update({ webhook_registered: result.success }).eq('id', instance_id)
+    return new Response(JSON.stringify({
+      status: inst.status,
+      webhook_registered: result.success,
+      reason: result.success ? 'meta_webhook_registered' : 'meta_webhook_registration_failed',
+      message: result.success
+        ? 'Webhook da Meta registrado com sucesso.'
+        : `Não foi possível registrar o webhook da Meta: ${result.error ?? 'erro desconhecido'}`,
+    }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+  }
+```
+
+Adicione `import { registerMetaWebhook } from '../_shared/meta-webhook-register.ts'` no topo do arquivo.
+
+**Atenção**: confirme se `phone_number_id` está de fato no `select('*')` da instância (linha ~133, já é `select('*')`, então deve vir junto — só confirme que a coluna se chama exatamente `phone_number_id` em `whatsapp_instances`, grep rápido se tiver dúvida).
+
+- [ ] **Step 3: `deno check` comparado ao baseline** (mesmo padrão do Step 4 da Task 1, agora pra `check-whatsapp-status/index.ts`).
+
+- [ ] **Step 4: Rodar a suíte de testes completa** (mesmo comando da Task 1, Step 5).
+
+- [ ] **Step 5: Commit**
+```bash
+git add supabase/functions/check-whatsapp-status/index.ts
+git commit -m "$(cat <<'EOF'
+feat(meta-webhook): permite registrar webhook da Meta sob demanda via check-whatsapp-status
+
+O guard que bloqueia instancia meta_official neste endpoint (evita que o
+404-da-Evolution-pra-Meta apague a instancia, achado em 2026-09-19)
+continua valendo pra checagem de status normal, mas agora abre uma
+excecao quando force_register=true: usa get_meta_token + o helper
+compartilhado (Task 1) pra registrar o override_callback_uri de verdade
+e gravar webhook_registered=true/false conforme o resultado. E o que
+faltava pro botao "registrar webhook" (reactivateWebhook, ja existente
+em Connections.tsx) funcionar de verdade pra instancia Meta.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+EOF
+)"
+```
+
+---
+
+### Task 3: Estender o badge de webhook em Conexões pra Meta
+
+**Files:**
+- Modify: `src/features/settings/Connections.tsx`
+
+- [ ] **Step 1: Releia a região `:1992-2059`** (comentário do badge, badge em si, botão de re-registrar por hover) — confirme os números de linha reais (podem ter deslocado desde o Bloco 6).
+
+- [ ] **Step 2: Atualizar o comentário e estender a condição do badge.** Código ATUAL:
+
+```tsx
+              {/* Badge de webhook -- hoje só exibido pra Evolution (webhook de
+                  automações internas). A API oficial da Meta JÁ tem assinatura de
+                  webhook da Graph API construída e registrada (meta-embedded-signup-
+                  callback/index.ts, override_callback_uri) desde blocos anteriores
+                  desta Fase 2 -- o comentário antigo aqui estava desatualizado.
+                  Estender este badge pra também refletir o estado do webhook da Meta
+                  é trabalho do Bloco 7 (Auditoria de webhooks), não implementado
+                  aqui -- esta correção é só do TEXTO do comentário. */}
+              {inst.status === 'connected' && inst.provider === 'evolution' && (
+```
+
+SUBSTITUA por:
+
+```tsx
+              {/* Badge de webhook -- agora reflete Evolution E Meta (Bloco 7,
+                  Fase 2). Pra Meta, webhook_registered vira true quando o
+                  override_callback_uri foi registrado com sucesso na Graph API
+                  (meta-embedded-signup-callback/index.ts na conexão inicial, ou
+                  check-whatsapp-status/index.ts sob demanda via este mesmo botão
+                  de "registrar webhook" -- reactivateWebhook logo abaixo, reusado
+                  tal como já existia pra Evolution). */}
+              {inst.status === 'connected' && (inst.provider === 'evolution' || isMetaOfficial) && (
+```
+
+- [ ] **Step 3: Estender a condição do botão de re-registrar por hover.** Código ATUAL:
+
+```tsx
+                {/* Re-registrar webhook — apenas Evolution */}
+                {inst.status === 'connected' && inst.provider === 'evolution' && inst.webhook_registered && (
+```
+
+SUBSTITUA por:
+
+```tsx
+                {/* Re-registrar webhook — Evolution e Meta (Bloco 7, Fase 2) */}
+                {inst.status === 'connected' && (inst.provider === 'evolution' || isMetaOfficial) && inst.webhook_registered && (
+```
+
+**Não mude** o botão "Desconectar" (condição `inst.status === 'connected' && inst.provider === 'evolution'`, alguns parágrafos acima) — ele chama uma API de logout que só existe na Evolution, não tem equivalente pra Meta.
+
+- [ ] **Step 4: `pnpm build`** (nunca `npx tsc --noEmit -p .`), confirmar limpo.
+
+- [ ] **Step 5: Verificação visual/funcional real** (Playwright, org "DizPara Admin", login `santoosvictor447@gmail.com`, senha em `Acessos/DizPara.md`) — **depende do deploy do backend da Task 2 já estar em produção** pra testar de ponta a ponta (o clique real no botão precisa do endpoint novo). Se o backend ainda não estiver deployado quando esta task rodar, teste ao menos visualmente que o badge aparece pro card Meta (mesmo que o clique ainda bata no comportamento antigo) e documente honestamente essa limitação temporal — o teste funcional completo (clique → sucesso) fica confirmado só na Task 7 (deploy final), quando backend e frontend já estarão os dois em produção.
+
+- [ ] **Step 6: Commit**
+```bash
+git add src/features/settings/Connections.tsx
+git commit -m "$(cat <<'EOF'
+feat(connections): estende badge de webhook pra instancia Meta
+
+Badge "Webhook ativo/inativo" e o botao de re-registrar por hover eram
+Evolution-only -- agora tambem se aplicam a instancia meta_official,
+reusando o reactivateWebhook ja existente (que ja chamava
+check-whatsapp-status com force_register=true, so o backend recusava
+Meta ate a Task 2 deste bloco). Botao "Desconectar" continua
+Evolution-only, sem equivalente de logout pra Meta.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+EOF
+)"
+```
+
+---
+
+### Task 4: Tornar visível a falha de resolução de instância no `account_update`
+
+**Files:**
+- Modify: `supabase/functions/meta-whatsapp-webhook/account-update.ts`
+
+- [ ] **Step 1: Releia o arquivo inteiro** (182 linhas) — já foi lido nesta sessão, mas releia antes de editar pra confirmar que nada mudou.
+
+- [ ] **Step 2: Substituir os 2 `console.warn` que hoje descartam o evento silenciosamente por `logError`.** Código ATUAL (linha ~33-36):
+
+```ts
+  const qualityRating = (value as { current_limit?: string; quality_rating?: string }).quality_rating ?? null
+  const messagingLimitTier = (value as { current_limit?: string }).current_limit ?? null
+  if (!qualityRating && !messagingLimitTier) {
+    console.warn('[meta-whatsapp-webhook] account_update recebido sem quality_rating/current_limit reconhecível -- payload real:', JSON.stringify(value).slice(0, 500))
+    return
+  }
+```
+
+SUBSTITUA por:
+
+```ts
+  const qualityRating = (value as { current_limit?: string; quality_rating?: string }).quality_rating ?? null
+  const messagingLimitTier = (value as { current_limit?: string }).current_limit ?? null
+  if (!qualityRating && !messagingLimitTier) {
+    console.warn('[meta-whatsapp-webhook] account_update recebido sem quality_rating/current_limit reconhecível -- payload real:', JSON.stringify(value).slice(0, 500))
+    await logError(supabase, {
+      functionName: 'meta-whatsapp-webhook/account-update',
+      error: new Error('account_update sem quality_rating/current_limit reconhecível'),
+      context: { wabaId, payload: JSON.stringify(value).slice(0, 500) },
+      severity: 'warning',
+    })
+    return
+  }
+```
+
+Código ATUAL (linha ~51-61, fallback ambíguo por `waba_id`):
+
+```ts
+  if (!instanceId) {
+    const { data: candidates } = await supabase.from('whatsapp_instances').select('id, org_id')
+      .eq('waba_id', wabaId).eq('provider', 'meta_official')
+    if (candidates?.length === 1) {
+      instanceId = candidates[0].id
+      orgId = candidates[0].org_id ?? null
+    } else {
+      console.warn(`[meta-whatsapp-webhook] account_update: não foi possível resolver instância única pra waba_id=${wabaId} (${candidates?.length ?? 0} candidatas) -- payload real:`, JSON.stringify(value).slice(0, 500))
+      return
+    }
+  }
+```
+
+SUBSTITUA por:
+
+```ts
+  if (!instanceId) {
+    const { data: candidates } = await supabase.from('whatsapp_instances').select('id, org_id')
+      .eq('waba_id', wabaId).eq('provider', 'meta_official')
+    if (candidates?.length === 1) {
+      instanceId = candidates[0].id
+      orgId = candidates[0].org_id ?? null
+    } else {
+      // Bloco 7 (Fase 2): esse caso não é raro -- é o esperado quando uma
+      // org tem 2+ números na mesma WABA (o payload de account_update não
+      // traz phone_number_id, só entry.id/waba_id) ou quando 0 instâncias
+      // batem (waba_id desatualizado/instância removida). Antes, o evento
+      // inteiro (incluindo um possível RED que pausaria campanhas) era
+      // descartado só com console.warn, sem nenhuma visibilidade pra
+      // ninguém -- agora fica visível em /admin/sistema via logError.
+      console.warn(`[meta-whatsapp-webhook] account_update: não foi possível resolver instância única pra waba_id=${wabaId} (${candidates?.length ?? 0} candidatas) -- payload real:`, JSON.stringify(value).slice(0, 500))
+      await logError(supabase, {
+        functionName: 'meta-whatsapp-webhook/account-update',
+        error: new Error(`account_update: não foi possível resolver instância única pra waba_id=${wabaId} (${candidates?.length ?? 0} candidatas)`),
+        context: { wabaId, candidateCount: candidates?.length ?? 0, qualityRating, messagingLimitTier },
+        severity: 'warning',
+      })
+      return
+    }
+  }
+```
+
+Adicione `import { logError } from '../_shared/log-error.ts'` no topo do arquivo (confirme o padrão de import relativo já usado, comparando com outro arquivo do mesmo diretório que já importe de `_shared/`).
+
+**Não mude a lógica de resolução em si** (a ordem `phone_number_id` primeiro, `waba_id` como fallback) — ela já está correta. Esta task só torna a falha visível, não tenta resolver a ambiguidade de forma diferente.
+
+- [ ] **Step 3: `deno check` comparado ao baseline** (mesmo padrão das tasks anteriores, agora pra `account-update.ts`).
+
+- [ ] **Step 4: Rodar a suíte de testes completa.** Este arquivo tem teste próprio (mencionado no comentário de topo do arquivo) — confirme especificamente que os testes de `account-update` continuam passando, não só a contagem total.
+
+- [ ] **Step 5: Commit**
+```bash
+git add supabase/functions/meta-whatsapp-webhook/account-update.ts
+git commit -m "$(cat <<'EOF'
+fix(meta-webhook): torna visivel falha de resolucao de instancia no account_update
+
+Quando o account_update da Meta nao trazia phone_number_id e o
+fallback por waba_id encontrava 0 ou 2+ candidatas (nao e raro -- e o
+caso esperado de orgs com 2+ numeros na mesma WABA), o evento inteiro
+era descartado so com console.warn, sem nenhuma visibilidade -- um RED
+de qualidade real podia ser perdido silenciosamente. Agora tambem grava
+em platform_error_log via logError, visivel em /admin/sistema. Nao
+muda a logica de resolucao em si (phone_number_id primeiro, waba_id
+como fallback), so torna a falha observavel.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+EOF
+)"
+```
+
+---
+
+### Task 5: Enriquecer observabilidade de `handleTemplateStatusUpdate` com org resolvida
+
+**Files:**
+- Modify: `supabase/functions/meta-whatsapp-webhook/index.ts`
+
+- [ ] **Step 1: Releia a função `handleTemplateStatusUpdate` inteira** (por volta da linha 250-266) e o comentário logo acima dela (linhas ~242-248, se existir) antes de editar.
+
+- [ ] **Step 2: Resolver org via join, só pra fins de log/contexto — sem mudar a lógica do `UPDATE`.** Código ATUAL:
+
+```ts
+async function handleTemplateStatusUpdate(supabase: any, value: Record<string, unknown>): Promise<void> {
+  const v = value as { message_template_id?: number; event?: string; reason?: string }
+  if (!v.message_template_id) return
+  const statusMap: Record<string, string> = {
+    APPROVED: 'approved', REJECTED: 'rejected', PENDING: 'pending',
+    PAUSED: 'paused', DISABLED: 'disabled',
+  }
+  const status = v.event ? (statusMap[v.event] ?? null) : null
+  if (!status) {
+    console.warn(`[meta-whatsapp-webhook] message_template_status_update com event não mapeado: "${v.event}"`)
+    return
+  }
+  const { error } = await supabase.from('whatsapp_templates')
+    .update({ status, rejection_reason: v.reason ?? null })
+    .eq('meta_template_id', String(v.message_template_id))
+  if (error) console.error('[meta-whatsapp-webhook] falha ao gravar message_template_status_update:', error.message)
+}
+```
+
+SUBSTITUA por:
+
+```ts
+// Bloco 7 (Fase 2): meta_template_id tem UNIQUE INDEX parcial global
+// (idx_whatsapp_templates_meta_template_id, migration 516) -- o .eq()
+// abaixo só pode bater 1 linha em todo o banco, então NÃO há ambiguidade
+// cross-tenant na escrita em si. A lacuna real era só de observabilidade:
+// ao contrário de handleMessages/handleStatuses/handleAccountUpdate no
+// mesmo arquivo, este handler nunca resolvia/logava a org afetada em caso
+// de erro. Resolve org_id via join só pra enriquecer o log com logError
+// (visível em /admin/sistema) -- não muda a lógica de match do UPDATE.
+async function handleTemplateStatusUpdate(supabase: any, value: Record<string, unknown>): Promise<void> {
+  const v = value as { message_template_id?: number; event?: string; reason?: string }
+  if (!v.message_template_id) return
+  const statusMap: Record<string, string> = {
+    APPROVED: 'approved', REJECTED: 'rejected', PENDING: 'pending',
+    PAUSED: 'paused', DISABLED: 'disabled',
+  }
+  const status = v.event ? (statusMap[v.event] ?? null) : null
+  if (!status) {
+    console.warn(`[meta-whatsapp-webhook] message_template_status_update com event não mapeado: "${v.event}"`)
+    return
+  }
+  const { data: updated, error } = await supabase.from('whatsapp_templates')
+    .update({ status, rejection_reason: v.reason ?? null })
+    .eq('meta_template_id', String(v.message_template_id))
+    .select('id, instance_id')
+    .maybeSingle()
+  if (error) {
+    console.error('[meta-whatsapp-webhook] falha ao gravar message_template_status_update:', error.message)
+    let orgId: string | null = null
+    if (updated?.instance_id) {
+      const { data: inst } = await supabase.from('whatsapp_instances').select('org_id').eq('id', updated.instance_id).maybeSingle()
+      orgId = inst?.org_id ?? null
+    }
+    await logError(supabase, {
+      functionName: 'meta-whatsapp-webhook/handleTemplateStatusUpdate',
+      error,
+      context: { metaTemplateId: v.message_template_id, event: v.event },
+      orgId,
+      severity: 'error',
+    })
+  }
+}
+```
+
+**Atenção**: como o `UPDATE` já usa `.eq('meta_template_id', ...)` que só bate 1 linha (índice único), o `.select('id, instance_id').maybeSingle()` novo retorna a linha atualizada quando existe — mas se `error` estiver preenchido, `updated` provavelmente é `null` (a query falhou antes de retornar dado), então o `if (updated?.instance_id)` é defensivo e não deve encontrar `org_id` na maioria dos casos reais de erro. Isso é esperado — o objetivo é logar o `meta_template_id`/`event` mesmo sem conseguir enriquecer com a org, não bloquear o log por isso.
+
+Adicione `import { logError } from '../_shared/log-error.ts'` no topo do arquivo, se ainda não estiver importado (confirme antes de duplicar o import).
+
+- [ ] **Step 3: `deno check` comparado ao baseline.**
+
+- [ ] **Step 4: Rodar a suíte de testes completa** — confirme especificamente os testes de `handleTemplateStatusUpdate`, se existirem.
+
+- [ ] **Step 5: Commit**
+```bash
+git add supabase/functions/meta-whatsapp-webhook/index.ts
+git commit -m "$(cat <<'EOF'
+fix(meta-webhook): loga org resolvida em falhas de handleTemplateStatusUpdate
+
+meta_template_id tem UNIQUE INDEX parcial global (migration 516), entao
+nao ha ambiguidade cross-tenant na escrita -- a lacuna real era so de
+observabilidade: ao contrario dos outros handlers do mesmo arquivo,
+falhas aqui nunca eram logadas com org nem via logError (so
+console.error, invisivel em qualquer painel). Nao muda a logica de
+match do UPDATE.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+EOF
+)"
+```
+
+---
+
+### Task 6: Reconciliação de webhook via painel admin (suporte/superadmin)
+
+**Files:**
+- Modify: `supabase/functions/admin-actions/index.ts`
+- Modify: `src/features/admin/AdminOrgDetail.tsx`
+
+- [ ] **Step 1: Releia `getOrgWaInstances` (`admin-actions/index.ts:1277-1291`) e a interface `WaInstance` (`AdminOrgDetail.tsx:85-95`)** antes de editar.
+
+- [ ] **Step 2: Estender o `select` de `getOrgWaInstances`.** Código ATUAL:
+
+```ts
+async function getOrgWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  const { data, error } = await ctx.adminClient
+    .from('whatsapp_instances')
+    // Fase 9.2 do plano Anti-ban v3: risk_profile/throttle_reason/throttle_until
+    // pro painel admin renderizar a configuração completa do chip.
+    .select('id, instance_name, phone_number, status, connected_at, created_at, risk_profile, throttle_reason, throttle_until')
+    .eq('org_id', p.org_id as string)
+    .order('created_at', { ascending: true })
+  if (error) throw error
+```
+
+SUBSTITUA por:
+
+```ts
+async function getOrgWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  const { data, error } = await ctx.adminClient
+    .from('whatsapp_instances')
+    // Fase 9.2 do plano Anti-ban v3: risk_profile/throttle_reason/throttle_until
+    // pro painel admin renderizar a configuração completa do chip.
+    // Bloco 7 (Fase 2): provider/webhook_registered/phone_number_id pra
+    // diferenciar Meta de Evolution e habilitar reconciliação de webhook.
+    .select('id, instance_name, phone_number, status, connected_at, created_at, risk_profile, throttle_reason, throttle_until, provider, webhook_registered, phone_number_id')
+    .eq('org_id', p.org_id as string)
+    .order('created_at', { ascending: true })
+  if (error) throw error
+```
+
+- [ ] **Step 3: Nova admin action `reconcile_meta_webhook`**, modelada exatamente em `forceRecheckWaConnection` (linhas 1760-1792, releia antes de escrever a nova). Adicione logo depois dela:
+
+```ts
+// Bloco 7 (Fase 2) -- equivalente pra Meta do reactivateWebhook que o
+// dono da org já tem em Connections.tsx: reusa o mesmo helper
+// compartilhado (registerMetaWebhook) e get_meta_token, como caminho de
+// suporte/superadmin quando o cliente não conseguir resolver sozinho.
+async function reconcileMetaWebhook(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.instance_id)) return jsonResponse({ error: 'instance_id inválido' }, 400)
+  const instanceId = String(p.instance_id)
+
+  const { data: instance, error: fetchErr } = await ctx.adminClient
+    .from('whatsapp_instances')
+    .select('id, org_id, instance_name, provider, phone_number_id, webhook_registered')
+    .eq('id', instanceId)
+    .maybeSingle()
+  if (fetchErr) throw fetchErr
+  if (!instance) return jsonResponse({ error: 'Instância não encontrada' }, 404)
+  if (instance.provider !== 'meta_official') return jsonResponse({ error: 'Esta ação só se aplica a instâncias da API oficial da Meta' }, 400)
+  if (!instance.phone_number_id) return jsonResponse({ error: 'Instância sem phone_number_id configurado' }, 409)
+
+  const { data: accessToken, error: tokenErr } = await ctx.adminClient.rpc('get_meta_token', { p_instance_id: instanceId })
+  if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
+
+  const result = await registerMetaWebhook(instance.phone_number_id, accessToken)
+  await ctx.adminClient.from('whatsapp_instances').update({ webhook_registered: result.success }).eq('id', instanceId)
+
+  const auditId = await auditLog(ctx, {
+    action: 'reconcile_meta_webhook',
+    target_org_id: instance.org_id,
+    before: { webhook_registered: instance.webhook_registered },
+    after: { webhook_registered: result.success },
+    metadata: { instance_name: instance.instance_name, error: result.error ?? null },
+  })
+  return jsonResponse({
+    ok: result.success,
+    audit_id: auditId,
+    message: result.success
+      ? 'Webhook da Meta registrado com sucesso.'
+      : `Falha ao registrar: ${result.error ?? 'erro desconhecido'}`,
+  })
+}
+```
+
+Adicione `import { registerMetaWebhook } from '../_shared/meta-webhook-register.ts'` no topo de `admin-actions/index.ts`.
+
+Registre a nova action no `switch` (mesmo padrão de `force_recheck_wa_connection`, ache a linha exata via grep):
+```ts
+    case 'reconcile_meta_webhook': return withCors(await reconcileMetaWebhook(ctx, payload))
+```
+
+- [ ] **Step 4: Estender `WaInstance` e adicionar UI no `AdminOrgDetail.tsx`.** Código ATUAL da interface (`:85-95`):
+
+```tsx
+interface WaInstance {
+  id: string
+  instance_name: string
+  phone_number: string | null
+  status: 'connected' | 'disconnected' | 'qr_pending' | 'error'
+  connected_at: string | null
+  // Fase 9.2 do plano Anti-ban v3
+  risk_profile: 'conservador' | 'equilibrado' | 'agressivo' | 'livre'
+  throttle_reason: string | null
+  throttle_until: string | null
+}
+```
+
+SUBSTITUA por:
+
+```tsx
+interface WaInstance {
+  id: string
+  instance_name: string
+  phone_number: string | null
+  status: 'connected' | 'disconnected' | 'qr_pending' | 'error'
+  connected_at: string | null
+  // Fase 9.2 do plano Anti-ban v3
+  risk_profile: 'conservador' | 'equilibrado' | 'agressivo' | 'livre'
+  throttle_reason: string | null
+  throttle_until: string | null
+  // Bloco 7 (Fase 2): diferenciar Meta de Evolution e habilitar reconciliação de webhook
+  provider: 'evolution' | 'meta_official'
+  webhook_registered: boolean
+  phone_number_id: string | null
+}
+```
+
+Releia a região `:1102-1122` (abertura do `.map(inst => {...})`, badge de status) e adicione uma nova `useMutation` perto de `forceRecheckConnectionMutation` (linhas ~536-544, releia antes):
+
+```tsx
+  const reconcileMetaWebhookMutation = useMutation({
+    mutationFn: (vars: { instanceId: string }) =>
+      adminCall('reconcile_meta_webhook', { instance_id: vars.instanceId }),
+    onSuccess: (d) => {
+      if (d['ok']) toast.success(d['message'] as string)
+      else toast.error(d['message'] as string)
+      qc.invalidateQueries({ queryKey: ['admin-org-wa', orgId] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+```
+
+E, dentro do `.map(inst => {...})`, logo depois do bloco de badge de status (linha ~1122, ANTES do fechamento do `<div className="px-5 py-3 ...">`), adicione um bloco novo SÓ pra instâncias Meta — não misture com o painel de aquecimento (`isWarmupOpen`), que é conceito Evolution-only (Bloco 3 desta Fase 2 já estabeleceu que aquecimento/risk_profile não se aplicam à Meta):
+
+```tsx
+                    {inst.provider === 'meta_official' && (
+                      <div className="px-5 pb-3 -mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                        <span>
+                          Webhook Meta: <strong className={inst.webhook_registered ? 'text-green-600' : 'text-amber-600'}>
+                            {inst.webhook_registered ? 'ativo' : 'inativo'}
+                          </strong>
+                        </span>
+                        <Button
+                          size="sm" variant="outline"
+                          className="h-6 text-[10px] px-2"
+                          onClick={() => reconcileMetaWebhookMutation.mutate({ instanceId: inst.id })}
+                          disabled={reconcileMetaWebhookMutation.isPending}
+                          title="Registra novamente o webhook da Graph API pra este número"
+                        >
+                          {reconcileMetaWebhookMutation.isPending ? <CircleNotch size={12} className="animate-spin" /> : <ArrowsClockwise size={12} />}
+                          Reconciliar webhook
+                        </Button>
+                      </div>
+                    )}
+```
+
+Confirme que `ArrowsClockwise` e `CircleNotch` já estão importados no arquivo (já são usados por `forceRecheckConnectionMutation`/botão "Reverificar conexão" — devem estar).
+
+- [ ] **Step 5: `deno check` comparado ao baseline** pra `admin-actions/index.ts`.
+
+- [ ] **Step 6: Rodar a suíte de testes completa** (backend).
+
+- [ ] **Step 7: `pnpm build`** (frontend), confirmar limpo.
+
+- [ ] **Step 8: Verificação funcional real** (Playwright, superadmin — confirme com o usuário/`Acessos/` qual login tem acesso a `/admin/organizacoes/:id`, ou use a mesma sessão admin já estabelecida nesta Fase 2). **Depende do deploy do backend (Task 2 e desta Task 6) já estar em produção** pra clicar de ponta a ponta — mesma ressalva de honestidade da Task 3 se o timing não permitir.
+
+- [ ] **Step 9: Commit**
+```bash
+git add supabase/functions/admin-actions/index.ts src/features/admin/AdminOrgDetail.tsx
+git commit -m "$(cat <<'EOF'
+feat(admin): reconciliacao de webhook Meta como fallback de suporte
+
+Nova action reconcile_meta_webhook em admin-actions, modelada em
+force_recheck_wa_connection -- usa get_meta_token + o helper
+compartilhado (Task 1) pra registrar o override_callback_uri sob
+demanda quando o cliente nao conseguir resolver sozinho pelo botao
+equivalente em Conexoes (Task 3). getOrgWaInstances/WaInstance
+ganharam provider/webhook_registered/phone_number_id, que faltavam pro
+painel admin diferenciar Meta de Evolution.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+EOF
+)"
+```
+
+---
+
+### Task 7: Deploy (backend + frontend) e verificação funcional real
+
+> **Não pausar pra pedir confirmação de novo** — autorização já dada nesta sessão pra seguir por todos os blocos. Se bloqueado por classificador de segurança do harness, reportar BLOCKED — o controller assume o comando sensível.
+
+**Files:** nenhum arquivo novo — deploy dos arquivos já commitados nas Tasks 1-6.
+
+- [ ] **Step 1: `git push origin main`.**
+
+- [ ] **Step 2: Deploy do backend.** 5 arquivos tocados: `_shared/meta-webhook-register.ts` (novo), `meta-embedded-signup-callback/index.ts`, `check-whatsapp-status/index.ts`, `meta-whatsapp-webhook/account-update.ts`, `meta-whatsapp-webhook/index.ts`, `admin-actions/index.ts`. Siga o padrão já estabelecido nesta Fase 2 (Bloco 3): script Python/paramiko, comparar `md5sum` de cada arquivo contra o servidor, backup `.bak_<timestamp>` antes de sobrescrever, `docker restart dizpara_supabase-functions-1`, boot-health-check via curl esperando 401/400/403 (nunca 500) nos endpoints afetados (`check-whatsapp-status`, `meta-whatsapp-webhook`, `admin-actions`, `meta-embedded-signup-callback`).
+
+- [ ] **Step 3: `pnpm build` local limpo** (frontend, com as mudanças da Task 3 e Task 6 juntas).
+
+- [ ] **Step 4: Disparar o deploy do frontend** via Easypanel, confirmar propagação por conteúdo real do chunk (`Connections-*.js` e `AdminOrgDetail-*.js` — ache os 2 chunks reais e confirme via grep as strings novas, ex. "Webhook Meta:", "Reconciliar webhook").
+
+- [ ] **Step 5: Teste funcional real de ponta a ponta na org "DizPara Admin"** (`1ebf2337-4e4e-4180-839b-3da2a7218f77`): na instância Meta real (`meta-1333247149872650`), clique em "registrar webhook" (se o badge mostrar inativo) ou confirme que já mostra "Webhook ativo" — depois de rodar as Tasks 1-2 em produção, essa instância deveria transicionar pra `webhook_registered = true` na primeira reconciliação. Confirme via SQL (dry-run de leitura, `SELECT webhook_registered FROM whatsapp_instances WHERE id = '...'`) o valor real no banco antes/depois do clique, se o acesso SSH permitir — se for bloqueado pelo classificador (como aconteceu no Bloco 6), reporte BLOCKED com o comando exato e confie na verificação via UI/resposta da API como alternativa.
+
+- [ ] **Step 6: Teste funcional do painel admin** (Task 6): clique em "Reconciliar webhook" no card da mesma instância Meta em `/admin/organizacoes/:id` (superadmin) e confirme o toast de sucesso + `webhook_registered` refletido.
+
+- [ ] **Step 7: Marcar os checkboxes deste plano e commitar.**
+
+- [ ] **Step 8: Atualizar o macro plano** (`C:\Users\santo\.claude\plans\eventual-toasting-diffie.md`) com `STATUS: CONCLUÍDO` no Bloco 7, citando os SHAs dos commits e as limitações honestas observadas.
+
+- [ ] **Step 9: Atualizar a memória do projeto** (`project_whatsapp_fase2_status_2026_09_22.md` e `MEMORY.md`) com o fechamento do Bloco 7, seguindo o mesmo padrão dos Blocos 1-6.
+
+---
+
+## Verificação
+
+- `webhook_registered` vira `true` pra instância Meta real após conexão inicial OU reconciliação sob demanda (confirmado no banco, não só na UI).
+- Badge de webhook em Conexões reflete corretamente Meta e Evolution.
+- `account_update` ambíguo/sem sinal reconhecível aparece em `/admin/sistema` (platform_error_log), não só em log de container.
+- `handleTemplateStatusUpdate` loga org resolvida em caso de erro (quando disponível).
+- Painel admin diferencia Meta de Evolution e permite reconciliar webhook como fallback de suporte.
+- `deno check` sem erro novo em nenhum dos 5 arquivos backend tocados; suíte de testes completa sem regressão.
+- `pnpm build` limpo em cada task frontend; deploy confirmado por conteúdo real, não hash.
+- Regressão Evolution: badge/botão de webhook, `force_recheck_wa_connection` e o restante do fluxo de conexão Evolution continuam idênticos ao comportamento anterior.
