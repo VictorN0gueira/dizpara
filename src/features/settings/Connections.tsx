@@ -1654,7 +1654,7 @@ function WhatsAppSection() {
             title={
               !canUseOfficialWhatsApp(plan)
                 ? 'Disponível a partir do plano Starter'
-                : 'Conecta um número oficial verificado pela Meta -- número novo ou já ativo no WhatsApp Business App'
+                : 'Conecta um número oficial verificado pela Meta — número novo ou já ativo no WhatsApp Business App'
             }
           >
             {metaConnecting ? <CircleNotch size={14} className="animate-spin" /> : <SealCheck size={14} />}
@@ -1691,7 +1691,7 @@ function WhatsAppSection() {
             do popup da própria Meta (featureType 'whatsapp_business_app_onboarding'
             em connectMetaOfficial, acima) -- não existe um botão separado nesta
             tela pra "conectar via coexistência", por isso o aviso fica junto do
-            botão único "Conectar WhatsApp Oficial (beta)", cobrindo os dois
+            botão único "WhatsApp API Meta", cobrindo os dois
             desfechos possíveis do mesmo fluxo. */}
         <div className="flex items-start gap-2.5 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/30 px-3.5 py-2.5">
           <span className="text-sky-600 text-base leading-none mt-0.5">📱</span>
