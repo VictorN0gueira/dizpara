@@ -62,7 +62,8 @@ const ErrorBreakdownChart = lazy(() => import('@/shared/components/charts/LazyCa
 const ReplyCurveChart = lazy(() => import('@/shared/components/charts/LazyCampaignCharts').then(m => ({ default: m.ReplyCurveChart })))
 
 import { PERMANENT_ERROR_KINDS, NOT_SAFE_FOR_BULK_RETRY_KINDS } from '@/shared/lib/retryEligibility'
-import type { DbCampaign, DbCampaignRecipient, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent, DbWhatsappGroup, DbWhatsAppTemplate } from '@/shared/types/database'
+import { resolvePrice } from '@/shared/lib/whatsappConversationPrice'
+import type { DbCampaign, DbCampaignRecipient, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent, DbWhatsappGroup, DbWhatsAppTemplate, DbWhatsAppConversationPrice } from '@/shared/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
   leads: { name: string; email: string | null; phone: string | null; tags: string[] | null } | null
@@ -103,16 +104,24 @@ const TEMPLATE_STATUS_LABEL: Record<string, string> = {
   disabled: 'Desativado',
 }
 
+// SERVICE incluído aqui (Task 3, Bloco 5) além dos 3 valores de
+// WhatsAppTemplateCategory -- whatsapp_official_usage_log.category é
+// WhatsAppUsageCategory (= WhatsAppTemplateCategory | 'SERVICE'), então o
+// breakdown de custo por categoria pode conter uma linha SERVICE (texto
+// livre dentro da janela de 24h, sempre gratuita) que nunca aparece no
+// bloco de template (esse só lista a categoria do próprio template).
 const TEMPLATE_CATEGORY_COLOR: Record<string, { bg: string; text: string }> = {
   MARKETING: { bg: 'bg-purple-500/10', text: 'text-purple-700 dark:text-purple-400' },
   UTILITY: { bg: 'bg-blue-500/10', text: 'text-blue-700 dark:text-blue-400' },
   AUTHENTICATION: { bg: 'bg-amber-500/10', text: 'text-amber-700 dark:text-amber-400' },
+  SERVICE: { bg: 'bg-slate-500/10', text: 'text-slate-700 dark:text-slate-400' },
 }
 
 const TEMPLATE_CATEGORY_LABEL: Record<string, string> = {
   MARKETING: 'Marketing',
   UTILITY: 'Utilidade',
   AUTHENTICATION: 'Autenticação',
+  SERVICE: 'Atendimento (gratuita)',
 }
 
 export default function CampaignDetailPage() {
@@ -875,25 +884,28 @@ export default function CampaignDetailPage() {
     enabled: !!id && failedCount > 0,
   })
 
-  // Bloco F (Task 4): custo real do canal oficial nesta campanha. Mesma
-  // decisão de arquitetura do resto do Bloco F — sem RPC nova, agrega
-  // client-side sobre whatsapp_official_usage_log (RLS já libera SELECT pra
-  // própria org). IMPORTANTE: essa tabela não tem campaign_id (a Meta cobra
-  // por conversa, não por campanha) — então isto é uma APROXIMAÇÃO por
-  // instância + período de envio, não um vínculo exato campanha→linha de
-  // custo. Se a mesma instância meta_official foi usada por OUTRA campanha
-  // (ou por um envio avulso fora de campanha) dentro da mesma janela, o
-  // custo mostrado aqui inclui esse gasto também — documentado na própria UI,
-  // não escondido atrás de um número que pareça exato.
+  // Fase 2, Bloco 5 (Task 3): custo real do canal oficial nesta campanha.
+  // whatsapp_official_usage_log.campaign_id existe desde a migration 525 --
+  // o comentário antigo desta query ("a tabela não tem campaign_id") ficou
+  // desatualizado assim que essa coluna passou a existir. Tenta o vínculo
+  // EXATO primeiro (com breakdown por categoria/billable); só cai na
+  // aproximação por instância+período (comportamento antigo, preservado
+  // abaixo como fallback) pra campanhas cujo usage_log é anterior a essa
+  // migration, onde campaign_id nunca foi populado (não há como retroagir
+  // dado histórico).
   //
-  // Detecção de instância(s) usada(s): cobre campanha simples
+  // Detecção de instância(s) usada(s) no fallback: cobre campanha simples
   // (whatsapp_instance_id), split multi-instância (instanceConfigs, já
   // carregado acima) e sequência (cada recipient carrega o
   // whatsapp_instance_id real usado pra ele, inclusive quando o step tem
-  // split próprio) — união das três fontes.
-  const { data: metaOfficialCost } = useQuery<{ totalUsd: number; instanceCount: number } | null>({
+  // split próprio) — união das três fontes, mesma lógica de antes.
+  const { data: metaOfficialCost } = useQuery<{
+    totalUsd: number
+    breakdown: { category: string; count: number; costUsd: number; billableCostUsd: number }[]
+    isApproximate: boolean
+  } | null>({
     queryKey: [
-      'campaign-meta-official-cost',
+      'campaign-meta-official-cost-v2',
       id,
       campaign?.whatsapp_instance_id,
       campaign?.started_at,
@@ -903,10 +915,40 @@ export default function CampaignDetailPage() {
       recipients?.length,
     ],
     queryFn: async () => {
+      if (!campaign) return null
+
+      // Tentativa 1: vínculo exato por campaign_id.
+      const { data: exactRows, error: exactErr } = await supabase
+        .from('whatsapp_official_usage_log')
+        .select('category, billable, cost_usd')
+        .eq('campaign_id', id!)
+      if (exactErr) throw exactErr
+
+      const buildResult = (rows: { category: string; billable: boolean; cost_usd: number }[], isApproximate: boolean) => {
+        const byCategory = new Map<string, { count: number; costUsd: number; billableCostUsd: number }>()
+        let totalUsd = 0
+        for (const row of rows) {
+          const cost = Number(row.cost_usd ?? 0)
+          totalUsd += cost
+          const entry = byCategory.get(row.category) ?? { count: 0, costUsd: 0, billableCostUsd: 0 }
+          entry.count += 1
+          entry.costUsd += cost
+          if (row.billable) entry.billableCostUsd += cost
+          byCategory.set(row.category, entry)
+        }
+        const breakdown = Array.from(byCategory.entries()).map(([category, v]) => ({ category, ...v }))
+        return { totalUsd, breakdown, isApproximate }
+      }
+
+      if (exactRows && exactRows.length > 0) {
+        return buildResult(exactRows, false)
+      }
+
+      // Fallback: aproximação antiga por instância+período (campanhas
+      // anteriores à migration 525, sem campaign_id no usage_log histórico).
       // Sem started_at a campanha nunca começou a enviar de verdade — não
       // há período de envio pra somar custo, então nem vale consultar.
-      if (!campaign?.started_at) return null
-
+      if (!campaign.started_at) return null
       const candidateIds = new Set<string>()
       if (campaign.whatsapp_instance_id) candidateIds.add(campaign.whatsapp_instance_id)
       for (const cfg of instanceConfigs ?? []) candidateIds.add(cfg.instance_id)
@@ -924,19 +966,49 @@ export default function CampaignDetailPage() {
 
       // Janela de envio: do início ao fim (ou "agora", se ainda enviando).
       const periodEnd = campaign.completed_at ?? new Date().toISOString()
-      const { data: usageRows, error: usageErr } = await supabase
+      const { data: approxRows, error: approxErr } = await supabase
         .from('whatsapp_official_usage_log')
-        .select('cost_usd')
+        .select('category, billable, cost_usd')
         .in('instance_id', metaInstanceIds)
         .gte('created_at', campaign.started_at)
         .lte('created_at', periodEnd)
-      if (usageErr) throw usageErr
-
-      const totalUsd = (usageRows ?? []).reduce((acc, row) => acc + Number(row.cost_usd ?? 0), 0)
-      return { totalUsd, instanceCount: metaInstanceIds.length }
+      if (approxErr) throw approxErr
+      if (!approxRows || approxRows.length === 0) return null
+      return buildResult(approxRows, true)
     },
     enabled: !isEmail && !!campaign,
   })
+
+  // Fase 2, Bloco 5 (Task 3): custo "previsto" a partir do template vinculado
+  // (linkedTemplate, Task 2) e da tabela de preços por categoria -- mesmo
+  // padrão de WhatsAppTemplates.tsx:79-87/CampaignCreateModal.tsx:668-677.
+  // Só existe quando há template vinculado (campanha simples); sequência com
+  // template por-step fica de fora, mesma limitação de escopo já aceita.
+  const { data: conversationPrices } = useQuery<DbWhatsAppConversationPrice[]>({
+    queryKey: ['whatsapp-conversation-prices'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('whatsapp_conversation_prices').select('*').eq('country', 'BR')
+      if (error) throw error
+      return data ?? []
+    },
+    enabled: !isEmail && !!campaign,
+  })
+
+  const predictedCostUsd = useMemo(() => {
+    if (!linkedTemplate || !conversationPrices) return null
+    const priceUsd = resolvePrice(linkedTemplate.category, conversationPrices)
+    if (priceUsd === null) return null
+    return (campaign?.total_recipients ?? 0) * priceUsd
+  }, [linkedTemplate, conversationPrices, campaign?.total_recipients])
+
+  // Custo por destinatário/resposta -- só faz sentido junto do custo real
+  // (metaOfficialCost), exato ou aproximado. recipients já é limitado a 3000
+  // registros (ver query acima) -- responseCount aceita a mesma limitação
+  // pra campanhas muito grandes.
+  const responseCount = useMemo(() => (recipients ?? []).filter(r => r.replied_at !== null).length, [recipients])
+  const recipientCount = campaign?.total_recipients ?? recipients?.length ?? 0
+  const costPerRecipient = metaOfficialCost && recipientCount > 0 ? metaOfficialCost.totalUsd / recipientCount : null
+  const costPerResponse = metaOfficialCost && responseCount > 0 ? metaOfficialCost.totalUsd / responseCount : null
 
   // Fase 8 da feature de interativas — pré-requisito de lançamento: sem isto
   // não há como saber quem clicou, nem distinguir degradação (não é falha,
@@ -1384,21 +1456,68 @@ export default function CampaignDetailPage() {
         ))}
       </div>
 
-      {/* Custo real do canal oficial (Bloco F, Task 4) — só aparece quando
-          a campanha de fato usou alguma instância meta_official. Ver
-          comentário da query `metaOfficialCost` acima pra entender por que é
-          uma aproximação por instância+período, não um vínculo exato. */}
+      {/* Custo do canal oficial da Meta (Fase 2, Bloco 5, Task 3) — só aparece
+          quando a campanha de fato usou alguma instância meta_official. Ver
+          comentário da query `metaOfficialCost` acima pra entender quando cai
+          no vínculo exato por campaign_id vs. na aproximação por
+          instância+período (campanhas anteriores à migration 525). */}
       {metaOfficialCost && (
-        <div
-          className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground"
-          title="Estimativa client-side somando whatsapp_official_usage_log no período de envio desta campanha — câmbio USD→BRL aproximado, não é cotação em tempo real. Se a mesma instância foi usada por outra campanha no mesmo período, o custo dela também entra nesta soma."
-        >
-          <CurrencyCircleDollar size={16} className="flex-shrink-0 text-brand-blue" />
-          <span>
-            Custo real (canal oficial da Meta): ≈{' '}
-            <span className="font-semibold text-foreground">{formatBRL(metaOfficialCost.totalUsd)}</span>
-            <span className="opacity-70"> (estimativa por instância + período — não é um vínculo exato desta campanha)</span>
-          </span>
+        <div className="bg-card border rounded-xl p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <CurrencyCircleDollar size={14} className="text-brand-blue" />
+            <h3 className="text-sm font-semibold">Custo do canal oficial da Meta</h3>
+          </div>
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div>
+              <p className="text-muted-foreground">Previsto</p>
+              <p className="font-semibold text-foreground">{predictedCostUsd !== null ? formatBRL(predictedCostUsd) : '—'}</p>
+            </div>
+            <div>
+              <p className="text-muted-foreground">Realizado{metaOfficialCost.isApproximate ? ' (aproximado)' : ''}</p>
+              <p className="font-semibold text-foreground">{formatBRL(metaOfficialCost.totalUsd)}</p>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-left text-muted-foreground border-b border-border/50">
+                  <th className="py-1.5 pr-2 font-normal">Categoria</th>
+                  <th className="py-1.5 pr-2 font-normal text-right">Mensagens</th>
+                  <th className="py-1.5 pr-2 font-normal text-right">Custo</th>
+                  <th className="py-1.5 font-normal text-right">Faturável</th>
+                </tr>
+              </thead>
+              <tbody>
+                {metaOfficialCost.breakdown.map(row => (
+                  <tr key={row.category} className="border-b border-border/50">
+                    <td className="py-1.5 pr-2">
+                      <span className={`px-2 py-0.5 rounded-full font-semibold ${TEMPLATE_CATEGORY_COLOR[row.category]?.bg ?? 'bg-muted/50'} ${TEMPLATE_CATEGORY_COLOR[row.category]?.text ?? 'text-muted-foreground'}`}>
+                        {TEMPLATE_CATEGORY_LABEL[row.category] ?? row.category}
+                      </span>
+                    </td>
+                    <td className="py-1.5 pr-2 text-right tabular-nums">{row.count}</td>
+                    <td className="py-1.5 pr-2 text-right tabular-nums">{formatBRL(row.costUsd)}</td>
+                    <td className="py-1.5 text-right tabular-nums">{formatBRL(row.billableCostUsd)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="grid grid-cols-2 gap-3 text-xs pt-1 border-t border-border/50">
+            <div>
+              <p className="text-muted-foreground">Custo por destinatário</p>
+              <p className="font-semibold">{costPerRecipient !== null ? formatBRL(costPerRecipient) : '—'}</p>
+            </div>
+            <div>
+              <p className="text-muted-foreground">Custo por resposta obtida</p>
+              <p className="font-semibold">{costPerResponse !== null ? formatBRL(costPerResponse) : '—'}</p>
+            </div>
+          </div>
+          {metaOfficialCost.isApproximate && (
+            <p className="text-[11px] text-muted-foreground opacity-70">
+              Campanha anterior ao rastreamento exato por campanha — valor aproximado por instância + período de envio. Se a mesma instância foi usada por outra campanha no mesmo período, o custo dela também entra nesta soma.
+            </p>
+          )}
         </div>
       )}
 
