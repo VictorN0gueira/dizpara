@@ -48,6 +48,7 @@ import { AiMessageGenerator } from './AiMessageGenerator'
 import { CampaignContactHealth } from './CampaignContactHealth'
 import { useOrg } from '@/app/providers/OrgContext'
 import { getWarmupState, MATURE_DAILY_CAP } from '@/shared/lib/warmup'
+import { formatMessagingLimitTier } from '@/features/settings/Connections'
 import { CAMPAIGN_BODY_VARIABLES } from '@/shared/lib/messageVariables'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
@@ -734,7 +735,11 @@ export function CampaignCreateModal({
   // "Dia 1 de 10, máx 15/dia" mesmo com as proteções desligadas de verdade no
   // backend (Fase 3.4 do plano Anti-ban v3). `warmup` vira null pra 'livre',
   // o que já esconde o banner de aquecimento e o rótulo de teto sugerido.
-  const warmup = (channel === 'whatsapp' && selectedInstance?.connected_at != null && selectedInstance.risk_profile !== 'livre')
+  // Fase 2, Bloco 3: instância meta_official não tem aquecimento de verdade
+  // (Cloud API, não WhatsApp Web) -- warmup null aqui já esconde o banner
+  // de aquecimento, o rótulo "limitado pelo aquecimento" e o bloqueio de
+  // velocidade por warmup mais abaixo, sem precisar tocar em cada um.
+  const warmup = (channel === 'whatsapp' && selectedInstance?.connected_at != null && selectedInstance.risk_profile !== 'livre' && selectedInstance?.provider !== 'meta_official')
     ? getWarmupState(selectedInstance.connected_at)
     : null
   const warmupEndDateLabel = (warmup?.isWarmup && selectedInstance?.connected_at)
@@ -4038,6 +4043,20 @@ export function CampaignCreateModal({
                         </button>
                       </div>
                       <div className="p-4 space-y-4">
+
+                        {/* Instância oficial da Meta — sem aquecimento, mas com teto do tier (Fase 2, Bloco 3) */}
+                        {selectedInstance?.provider === 'meta_official' && (
+                          <div className="rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 px-3 py-2.5">
+                            <p className="text-[11px] font-bold text-blue-700 dark:text-blue-400">
+                              Canal oficial da Meta — sem aquecimento manual
+                            </p>
+                            <p className="text-[10px] text-blue-600 dark:text-blue-500 mt-0.5">
+                              A API oficial não precisa de aquecimento gradual: o limite de conversas iniciadas por dia é definido pela própria Meta
+                              {selectedInstance.messaging_limit_tier ? ` (atualmente: ${formatMessagingLimitTier(selectedInstance.messaging_limit_tier)})` : ''}.
+                              Mensagens fora da janela de 24h exigem um template aprovado e têm custo por mensagem.
+                            </p>
+                          </div>
+                        )}
 
                         {/* Modo Livre — nunca deve dar pra esquecer que está ligado (Fase 8.5 do plano) */}
                         {selectedInstance?.risk_profile === 'livre' && (

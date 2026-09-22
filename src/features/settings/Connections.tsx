@@ -119,7 +119,7 @@ function getQualityBadgeConfig(rating: string): QualityBadgeConfig {
 // contagem real de "conversas iniciadas este mês" disponível ainda (não
 // fazia parte de nenhum bloco anterior), mostramos só o tier — não dá pra
 // montar barra de progresso sem o numerador real.
-const MESSAGING_LIMIT_TIER_LABELS: Record<string, string> = {
+export const MESSAGING_LIMIT_TIER_LABELS: Record<string, string> = {
   TIER_50: 'até 50 conversas/dia',
   TIER_250: 'até 250 conversas/dia',
   TIER_1K: 'até 1 mil conversas/dia',
@@ -128,7 +128,7 @@ const MESSAGING_LIMIT_TIER_LABELS: Record<string, string> = {
   TIER_UNLIMITED: 'sem limite diário',
 }
 
-function formatMessagingLimitTier(tier: string): string {
+export function formatMessagingLimitTier(tier: string): string {
   return MESSAGING_LIMIT_TIER_LABELS[tier] ?? tier
 }
 
