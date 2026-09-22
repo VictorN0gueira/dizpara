@@ -973,8 +973,16 @@ export default function CampaignDetailPage() {
         .gte('created_at', campaign.started_at)
         .lte('created_at', periodEnd)
       if (approxErr) throw approxErr
-      if (!approxRows || approxRows.length === 0) return null
-      return buildResult(approxRows, true)
+      // Instância Meta está envolvida (metaInstanceIds.length > 0 já
+      // confirmado acima) mas ainda não há linha de uso registrada -- isso é
+      // "custo zerado até agora", não "esta campanha não usa Meta". Correção
+      // pedida pelo coordenador (2026-09-22): a versão anterior confundia os
+      // dois casos e retornava null aqui, escondendo o painel inteiro pra
+      // TODA campanha Meta enquanto whatsapp_official_usage_log estiver
+      // vazio (situação real de produção hoje) -- pior que o comportamento
+      // antigo, que mostrava "R$0,00" nesse caso. buildResult([], true) com
+      // breakdown vazio mantém o painel visível com Realizado = R$0,00.
+      return buildResult(approxRows ?? [], true)
     },
     enabled: !isEmail && !!campaign,
   })
@@ -1477,32 +1485,41 @@ export default function CampaignDetailPage() {
               <p className="font-semibold text-foreground">{formatBRL(metaOfficialCost.totalUsd)}</p>
             </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="text-left text-muted-foreground border-b border-border/50">
-                  <th className="py-1.5 pr-2 font-normal">Categoria</th>
-                  <th className="py-1.5 pr-2 font-normal text-right">Mensagens</th>
-                  <th className="py-1.5 pr-2 font-normal text-right">Custo</th>
-                  <th className="py-1.5 font-normal text-right">Faturável</th>
-                </tr>
-              </thead>
-              <tbody>
-                {metaOfficialCost.breakdown.map(row => (
-                  <tr key={row.category} className="border-b border-border/50">
-                    <td className="py-1.5 pr-2">
-                      <span className={`px-2 py-0.5 rounded-full font-semibold ${TEMPLATE_CATEGORY_COLOR[row.category]?.bg ?? 'bg-muted/50'} ${TEMPLATE_CATEGORY_COLOR[row.category]?.text ?? 'text-muted-foreground'}`}>
-                        {TEMPLATE_CATEGORY_LABEL[row.category] ?? row.category}
-                      </span>
-                    </td>
-                    <td className="py-1.5 pr-2 text-right tabular-nums">{row.count}</td>
-                    <td className="py-1.5 pr-2 text-right tabular-nums">{formatBRL(row.costUsd)}</td>
-                    <td className="py-1.5 text-right tabular-nums">{formatBRL(row.billableCostUsd)}</td>
+          {metaOfficialCost.breakdown.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-muted-foreground border-b border-border/50">
+                    <th className="py-1.5 pr-2 font-normal">Categoria</th>
+                    <th className="py-1.5 pr-2 font-normal text-right">Mensagens</th>
+                    <th className="py-1.5 pr-2 font-normal text-right">Custo</th>
+                    <th className="py-1.5 font-normal text-right">Faturável</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {metaOfficialCost.breakdown.map(row => (
+                    <tr key={row.category} className="border-b border-border/50">
+                      <td className="py-1.5 pr-2">
+                        <span className={`px-2 py-0.5 rounded-full font-semibold ${TEMPLATE_CATEGORY_COLOR[row.category]?.bg ?? 'bg-muted/50'} ${TEMPLATE_CATEGORY_COLOR[row.category]?.text ?? 'text-muted-foreground'}`}>
+                          {TEMPLATE_CATEGORY_LABEL[row.category] ?? row.category}
+                        </span>
+                      </td>
+                      <td className="py-1.5 pr-2 text-right tabular-nums">{row.count}</td>
+                      <td className="py-1.5 pr-2 text-right tabular-nums">{formatBRL(row.costUsd)}</td>
+                      <td className="py-1.5 text-right tabular-nums">{formatBRL(row.billableCostUsd)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            // Instância Meta envolvida, mas whatsapp_official_usage_log ainda
+            // não tem nenhuma linha pra esta campanha/período -- estado
+            // legítimo de "zero até agora", não "sem instância Meta" (esse
+            // caso já retorna null na query e nem chega a renderizar este
+            // bloco). Ver correção de 2026-09-22 no comentário da query.
+            <p className="text-xs text-muted-foreground">Nenhum evento de custo registrado ainda para este canal.</p>
+          )}
           <div className="grid grid-cols-2 gap-3 text-xs pt-1 border-t border-border/50">
             <div>
               <p className="text-muted-foreground">Custo por destinatário</p>
