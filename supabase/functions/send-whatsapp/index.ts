@@ -363,16 +363,22 @@ Deno.serve(async (req) => {
   // template pausado/rejeitado/de outra org depois de a campanha já estar
   // configurada não deveria voltar a ser usado silenciosamente -- cai no
   // fallback de texto livre (e a checagem de janela de 24h volta a valer).
+  // `instance_id` também é trazido aqui (não filtrado na query, checado no
+  // loop) porque whatsapp_templates.instance_id é NOT NULL (migration 516)
+  // -- todo template pertence a exatamente 1 número/instância, e em modo
+  // multi-instância o chip que vai enviar pode não ser o dono do template
+  // (achado HIGH da revisão de qualidade, já previsto na Task 5 do plano).
   let officialTemplate: {
     name: string
     language: string
     parameter_format: string
     variable_map: string[]
+    instance_id: string
   } | null = null
   if (campaign.whatsapp_template_id) {
     const { data: templateRow } = await supabase
       .from('whatsapp_templates')
-      .select('name, language, parameter_format, variable_map')
+      .select('name, language, parameter_format, variable_map, instance_id')
       .eq('id', campaign.whatsapp_template_id)
       .eq('status', 'approved')
       .eq('org_id', campaign.org_id)
@@ -1600,20 +1606,41 @@ Deno.serve(async (req) => {
             //
             // WhatsApp API Oficial (Bloco C + Fase 2/Bloco 2): com template
             // aprovado vinculado à campanha (officialTemplate, resolvido uma
-            // vez fora do loop), a janela de 24h NÃO se aplica -- template
-            // reabre a conversa mesmo fora da janela, é literalmente pra
-            // isso que ele existe. Sem template (ou template não mais
-            // aprovado/de outra org), mantém a checagem de sempre: texto
-            // livre só dentro de 24h da última mensagem que o LEAD mandou.
-            // Reusa o pipeline de erro existente nesse caso: joga um erro no
-            // MESMO shape que a Graph API usaria (código 131047), e o catch
-            // abaixo (`classifyMetaError`) já sabe classificar isso como
-            // 'outside_24h_window' sem nenhuma mudança na lógica de retry.
+            // vez fora do loop) E pertencente à MESMA instância que vai
+            // enviar (config.instance_id), a janela de 24h NÃO se aplica --
+            // template reabre a conversa mesmo fora da janela, é literalmente
+            // pra isso que ele existe. Sem template (ou template não mais
+            // aprovado/de outra org/de outra instância), mantém a checagem
+            // de sempre: texto livre só dentro de 24h da última mensagem que
+            // o LEAD mandou. Reusa o pipeline de erro existente nesse caso:
+            // joga um erro no MESMO shape que a Graph API usaria (código
+            // 131047), e o catch abaixo (`classifyMetaError`) já sabe
+            // classificar isso como 'outside_24h_window' sem nenhuma
+            // mudança na lógica de retry.
+            //
+            // Checagem de instance_id (achado HIGH da revisão): todo
+            // template pertence a exatamente 1 whatsapp_instances
+            // (whatsapp_templates.instance_id NOT NULL, migration 516). Em
+            // modo multi-instância a instância que envia varia por chip
+            // (config), e o template pode ter sido vinculado a uma
+            // instância diferente da que está processando este destinatário
+            // agora -- se não bater, cai no fallback gracioso (tratado como
+            // "sem template" abaixo), nunca envia o template pra instância
+            // errada. Recomendação já registrada na Task 5 do plano.
+            const templateBelongsToInstanceMulti = officialTemplate?.instance_id === config.instance_id
             let metaTemplateParamMulti: MetaTemplateParams | undefined
-            if (officialTemplate) {
+            if (officialTemplate && templateBelongsToInstanceMulti) {
+              // Guard explícito em vez de `lead!`: grupos sempre dão
+              // `continue` antes de chegar aqui e há um `if (!lead) continue`
+              // bem antes neste mesmo bloco, mas essa garantia depende da
+              // ORDEM do código, não de um tipo -- um refactor futuro que
+              // reordene os blocos quebraria isso silenciosamente com `lead!`.
+              // Falha alto e visível aqui em vez disso (mesma classe de bug
+              // documentada no CLAUDE.md: lógica assumida por distância).
+              if (!lead) throw new Error('[send-whatsapp] lead ausente ao montar parametros de template Meta -- nao deveria acontecer (grupo bloqueado antes)')
               const parametersMulti = officialTemplate.parameter_format === 'NAMED'
-                ? buildNamedParameters(officialTemplate.variable_map, lead!)
-                : buildPositionalParameters(officialTemplate.variable_map, lead!)
+                ? buildNamedParameters(officialTemplate.variable_map, lead)
+                : buildPositionalParameters(officialTemplate.variable_map, lead)
               metaTemplateParamMulti = {
                 name: officialTemplate.name,
                 language: officialTemplate.language,
@@ -2576,11 +2603,23 @@ Deno.serve(async (req) => {
         // WhatsApp API Oficial (Bloco C + Fase 2/Bloco 2): ver comentário
         // equivalente no modo multi-instância acima -- com template
         // aprovado vinculado à campanha, a janela de 24h não se aplica.
+        //
+        // Checagem de instance_id (achado HIGH da revisão): mesma checagem
+        // do modo multi acima. No legado normalmente só existe 1
+        // whatsapp_instances por campanha (instance é fixo pra toda a
+        // campanha), então isso tende a ser sempre verdadeiro -- mas a
+        // checagem existe por defesa em profundidade, pra nunca depender
+        // dessa suposição caso o legado algum dia deixe de ser 1:1.
+        const templateBelongsToInstanceLegacy = officialTemplate?.instance_id === instance!.id
         let metaTemplateParamLegacy: MetaTemplateParams | undefined
-        if (officialTemplate) {
+        if (officialTemplate && templateBelongsToInstanceLegacy) {
+          // Guard explícito em vez de `lead!` -- ver comentário equivalente
+          // no modo multi-instância acima (mesma razão: não confiar em
+          // ordem de código como garantia implícita de non-null).
+          if (!lead) throw new Error('[send-whatsapp] lead ausente ao montar parametros de template Meta -- nao deveria acontecer (grupo bloqueado antes)')
           const parametersLegacy = officialTemplate.parameter_format === 'NAMED'
-            ? buildNamedParameters(officialTemplate.variable_map, lead!)
-            : buildPositionalParameters(officialTemplate.variable_map, lead!)
+            ? buildNamedParameters(officialTemplate.variable_map, lead)
+            : buildPositionalParameters(officialTemplate.variable_map, lead)
           metaTemplateParamLegacy = {
             name: officialTemplate.name,
             language: officialTemplate.language,
