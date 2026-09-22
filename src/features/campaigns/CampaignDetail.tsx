@@ -903,6 +903,7 @@ export default function CampaignDetailPage() {
     totalUsd: number
     breakdown: { category: string; count: number; costUsd: number; billableCostUsd: number }[]
     isApproximate: boolean
+    hasAnyData: boolean
   } | null>({
     queryKey: [
       'campaign-meta-official-cost-v2',
@@ -937,7 +938,17 @@ export default function CampaignDetailPage() {
           byCategory.set(row.category, entry)
         }
         const breakdown = Array.from(byCategory.entries()).map(([category, v]) => ({ category, ...v }))
-        return { totalUsd, breakdown, isApproximate }
+        // hasAnyData distingue "vínculo aproximado usado E encontrou linha
+        // real" de "vínculo aproximado tentado mas zero linha em lugar
+        // nenhum" -- correção pedida pelo coordenador (2026-09-22): antes,
+        // isApproximate=true sozinho fazia o rótulo/rodapé de aproximação
+        // aparecer mesmo pra campanhas SEM NENHUM dado (ex.: "Teste - 09",
+        // pós-migration 525, só ainda sem evento de custo) -- texto
+        // factualmente falso ("campanha anterior ao rastreamento exato").
+        // A UI só deve mostrar o aviso de aproximação quando isApproximate
+        // E hasAnyData forem true juntos; caso contrário mostra o estado
+        // neutro "nenhum evento registrado ainda".
+        return { totalUsd, breakdown, isApproximate, hasAnyData: rows.length > 0 }
       }
 
       if (exactRows && exactRows.length > 0) {
@@ -1010,13 +1021,19 @@ export default function CampaignDetailPage() {
   }, [linkedTemplate, conversationPrices, campaign?.total_recipients])
 
   // Custo por destinatário/resposta -- só faz sentido junto do custo real
-  // (metaOfficialCost), exato ou aproximado. recipients já é limitado a 3000
-  // registros (ver query acima) -- responseCount aceita a mesma limitação
-  // pra campanhas muito grandes.
+  // (metaOfficialCost), exato ou aproximado. costPerRecipient usa
+  // campaign.total_recipients (contagem real do banco, não afetada pelo
+  // teto de 3000 do array local) como preferência, então não precisa do
+  // guard allRecipientsLoaded. responseCount, por outro lado, é sempre
+  // contado sobre o array `recipients` local (não existe total_replied no
+  // banco) -- pra campanhas com 3000+ destinatários (allRecipientsLoaded
+  // falso) isso subconta respostas e infla "custo por resposta"
+  // silenciosamente. Mesmo guard que openRate/clickRate já usam
+  // (linhas ~727-728) -- correção pedida pelo coordenador (2026-09-22).
   const responseCount = useMemo(() => (recipients ?? []).filter(r => r.replied_at !== null).length, [recipients])
   const recipientCount = campaign?.total_recipients ?? recipients?.length ?? 0
   const costPerRecipient = metaOfficialCost && recipientCount > 0 ? metaOfficialCost.totalUsd / recipientCount : null
-  const costPerResponse = metaOfficialCost && responseCount > 0 ? metaOfficialCost.totalUsd / responseCount : null
+  const costPerResponse = metaOfficialCost && allRecipientsLoaded && responseCount > 0 ? metaOfficialCost.totalUsd / responseCount : null
 
   // Fase 8 da feature de interativas — pré-requisito de lançamento: sem isto
   // não há como saber quem clicou, nem distinguir degradação (não é falha,
@@ -1464,12 +1481,17 @@ export default function CampaignDetailPage() {
         ))}
       </div>
 
-      {/* Custo do canal oficial da Meta (Fase 2, Bloco 5, Task 3) — só aparece
-          quando a campanha de fato usou alguma instância meta_official. Ver
-          comentário da query `metaOfficialCost` acima pra entender quando cai
-          no vínculo exato por campaign_id vs. na aproximação por
+      {/* Custo do canal oficial da Meta (Fase 2, Bloco 5, Task 3) — aparece
+          quando a campanha de fato usou alguma instância meta_official
+          (metaOfficialCost não-nulo) OU quando há um "previsto" calculável
+          a partir do template vinculado, mesmo antes de a campanha começar
+          a enviar (correção de MEDIUM 1, 2026-09-22 — antes disso o bloco
+          "Previsto" ficava escondido pra campanhas agendadas/rascunho, que
+          é justamente quando essa informação é mais útil). Ver comentário
+          da query `metaOfficialCost` acima pra entender quando cai no
+          vínculo exato por campaign_id vs. na aproximação por
           instância+período (campanhas anteriores à migration 525). */}
-      {metaOfficialCost && (
+      {(metaOfficialCost || predictedCostUsd !== null) && (
         <div className="bg-card border rounded-xl p-4 space-y-3">
           <div className="flex items-center gap-2">
             <CurrencyCircleDollar size={14} className="text-brand-blue" />
@@ -1481,59 +1503,73 @@ export default function CampaignDetailPage() {
               <p className="font-semibold text-foreground">{predictedCostUsd !== null ? formatBRL(predictedCostUsd) : '—'}</p>
             </div>
             <div>
-              <p className="text-muted-foreground">Realizado{metaOfficialCost.isApproximate ? ' (aproximado)' : ''}</p>
-              <p className="font-semibold text-foreground">{formatBRL(metaOfficialCost.totalUsd)}</p>
+              <p className="text-muted-foreground">
+                Realizado{metaOfficialCost?.isApproximate && metaOfficialCost.hasAnyData ? ' (aproximado)' : ''}
+              </p>
+              <p className="font-semibold text-foreground">{metaOfficialCost ? formatBRL(metaOfficialCost.totalUsd) : '—'}</p>
             </div>
           </div>
-          {metaOfficialCost.breakdown.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="text-left text-muted-foreground border-b border-border/50">
-                    <th className="py-1.5 pr-2 font-normal">Categoria</th>
-                    <th className="py-1.5 pr-2 font-normal text-right">Mensagens</th>
-                    <th className="py-1.5 pr-2 font-normal text-right">Custo</th>
-                    <th className="py-1.5 font-normal text-right">Faturável</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {metaOfficialCost.breakdown.map(row => (
-                    <tr key={row.category} className="border-b border-border/50">
-                      <td className="py-1.5 pr-2">
-                        <span className={`px-2 py-0.5 rounded-full font-semibold ${TEMPLATE_CATEGORY_COLOR[row.category]?.bg ?? 'bg-muted/50'} ${TEMPLATE_CATEGORY_COLOR[row.category]?.text ?? 'text-muted-foreground'}`}>
-                          {TEMPLATE_CATEGORY_LABEL[row.category] ?? row.category}
-                        </span>
-                      </td>
-                      <td className="py-1.5 pr-2 text-right tabular-nums">{row.count}</td>
-                      <td className="py-1.5 pr-2 text-right tabular-nums">{formatBRL(row.costUsd)}</td>
-                      <td className="py-1.5 text-right tabular-nums">{formatBRL(row.billableCostUsd)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            // Instância Meta envolvida, mas whatsapp_official_usage_log ainda
-            // não tem nenhuma linha pra esta campanha/período -- estado
-            // legítimo de "zero até agora", não "sem instância Meta" (esse
-            // caso já retorna null na query e nem chega a renderizar este
-            // bloco). Ver correção de 2026-09-22 no comentário da query.
-            <p className="text-xs text-muted-foreground">Nenhum evento de custo registrado ainda para este canal.</p>
-          )}
-          <div className="grid grid-cols-2 gap-3 text-xs pt-1 border-t border-border/50">
-            <div>
-              <p className="text-muted-foreground">Custo por destinatário</p>
-              <p className="font-semibold">{costPerRecipient !== null ? formatBRL(costPerRecipient) : '—'}</p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">Custo por resposta obtida</p>
-              <p className="font-semibold">{costPerResponse !== null ? formatBRL(costPerResponse) : '—'}</p>
-            </div>
-          </div>
-          {metaOfficialCost.isApproximate && (
-            <p className="text-[11px] text-muted-foreground opacity-70">
-              Campanha anterior ao rastreamento exato por campanha — valor aproximado por instância + período de envio. Se a mesma instância foi usada por outra campanha no mesmo período, o custo dela também entra nesta soma.
-            </p>
+          {metaOfficialCost && (
+            <>
+              {metaOfficialCost.breakdown.length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="text-left text-muted-foreground border-b border-border/50">
+                        <th className="py-1.5 pr-2 font-normal">Categoria</th>
+                        <th className="py-1.5 pr-2 font-normal text-right">Mensagens</th>
+                        <th className="py-1.5 pr-2 font-normal text-right">Custo</th>
+                        <th className="py-1.5 font-normal text-right">Faturável</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {metaOfficialCost.breakdown.map(row => (
+                        <tr key={row.category} className="border-b border-border/50">
+                          <td className="py-1.5 pr-2">
+                            <span className={`px-2 py-0.5 rounded-full font-semibold ${TEMPLATE_CATEGORY_COLOR[row.category]?.bg ?? 'bg-muted/50'} ${TEMPLATE_CATEGORY_COLOR[row.category]?.text ?? 'text-muted-foreground'}`}>
+                              {TEMPLATE_CATEGORY_LABEL[row.category] ?? row.category}
+                            </span>
+                          </td>
+                          <td className="py-1.5 pr-2 text-right tabular-nums">{row.count}</td>
+                          <td className="py-1.5 pr-2 text-right tabular-nums">{formatBRL(row.costUsd)}</td>
+                          <td className="py-1.5 text-right tabular-nums">{formatBRL(row.billableCostUsd)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                // Instância Meta envolvida, mas whatsapp_official_usage_log
+                // ainda não tem nenhuma linha pra esta campanha/período --
+                // estado legítimo de "zero até agora", não "sem instância
+                // Meta" (esse caso já retorna null na query e nem chega a
+                // renderizar este bloco). Mesmo estado de !hasAnyData usado
+                // abaixo pra suprimir o rótulo/rodapé de aproximação.
+                <p className="text-xs text-muted-foreground">Nenhum evento de custo registrado ainda para este canal.</p>
+              )}
+              <div className="grid grid-cols-2 gap-3 text-xs pt-1 border-t border-border/50">
+                <div>
+                  <p className="text-muted-foreground">Custo por destinatário</p>
+                  <p className="font-semibold">{costPerRecipient !== null ? formatBRL(costPerRecipient) : '—'}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">Custo por resposta obtida</p>
+                  <p className="font-semibold">{costPerResponse !== null ? formatBRL(costPerResponse) : '—'}</p>
+                </div>
+              </div>
+              {/* Aviso de aproximação só quando o dado REALMENTE veio do
+                  caminho aproximado com pelo menos 1 linha (hasAnyData) --
+                  correção do HIGH de 2026-09-22: antes disso, isApproximate
+                  sozinho já disparava esse texto mesmo com zero linha em
+                  qualquer um dos 2 caminhos (exato ou aproximado), o que é
+                  factualmente falso pra campanhas recentes (pós-migration
+                  525) que só ainda não geraram nenhum evento de custo. */}
+              {metaOfficialCost.isApproximate && metaOfficialCost.hasAnyData && (
+                <p className="text-[11px] text-muted-foreground opacity-70">
+                  Campanha anterior ao rastreamento exato por campanha — valor aproximado por instância + período de envio. Se a mesma instância foi usada por outra campanha no mesmo período, o custo dela também entra nesta soma.
+                </p>
+              )}
+            </>
           )}
         </div>
       )}
