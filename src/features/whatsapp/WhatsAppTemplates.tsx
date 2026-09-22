@@ -319,6 +319,18 @@ export default function WhatsAppTemplatesPage() {
               // tpl.id aqui pro botão de sync nunca refletia o estado real.
               const isDeletePending = pendingIds.has(tpl.id)
               const isSyncPending = pendingIds.has(tpl.instance_id)
+              // Pra status != draft/rejected, openEdit(tpl) abre o editor em
+              // modo "duplicar" -- TemplateEditorModal.persist() detecta
+              // isDuplicate e chama action:'create', o MESMO INSERT que o
+              // botão "+ Novo template" dispara. Precisa do mesmo guard de
+              // limite (atTemplateLimit/isTemplateCountLoading) aplicado lá,
+              // senão dá pra abrir o editor, preencher tudo, e só descobrir
+              // o limite quando o backend rejeitar (achado de revisão de
+              // qualidade, 2026-09-21 -- segundo caminho pro mesmo bug do
+              // commit a620954). Editar um draft/rejected in-place é um
+              // UPDATE e não conta pro limite, então não entra nesse guard.
+              const isEditActionDuplicate = tpl.status !== 'draft' && tpl.status !== 'rejected'
+              const isDuplicateBlocked = isEditActionDuplicate && (atTemplateLimit || isTemplateCountLoading)
               return (
                 <div key={tpl.id} className="px-5 py-3 flex items-center gap-3 text-sm">
                   <div className="flex-1 min-w-0">
@@ -354,10 +366,15 @@ export default function WhatsAppTemplatesPage() {
                         )}
                         <Button
                           size="sm" variant="ghost" onClick={() => openEdit(tpl)}
-                          title={tpl.status === 'draft' || tpl.status === 'rejected' ? 'Editar e reenviar' : 'Duplicar como novo rascunho'}
-                          aria-label={tpl.status === 'draft' || tpl.status === 'rejected' ? `Editar template ${tpl.name}` : `Duplicar template ${tpl.name}`}
+                          disabled={isDuplicateBlocked}
+                          title={
+                            isDuplicateBlocked
+                              ? `Limite de ${templateLimit} template${templateLimit !== 1 ? 's' : ''} atingido`
+                              : isEditActionDuplicate ? 'Duplicar como novo rascunho' : 'Editar e reenviar'
+                          }
+                          aria-label={isEditActionDuplicate ? `Duplicar template ${tpl.name}` : `Editar template ${tpl.name}`}
                         >
-                          {tpl.status === 'draft' || tpl.status === 'rejected' ? <PencilSimple size={12} /> : <CopySimple size={12} />}
+                          {isEditActionDuplicate ? <CopySimple size={12} /> : <PencilSimple size={12} />}
                         </Button>
                         <Button
                           size="sm" variant="outline" disabled={isDeletePending}
