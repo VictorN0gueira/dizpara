@@ -92,7 +92,7 @@ export default function WhatsAppTemplatesPage() {
   // usa pra comparar com o limite do plano. Precisa ser uma query própria
   // porque `queryResult.total` abaixo é filtrado (busca/status) e mostraria
   // um número errado sempre que um filtro estivesse ativo.
-  const { data: templateCount = 0 } = useQuery<number>({
+  const { data: templateCount = 0, isPending: isTemplateCountLoading } = useQuery<number>({
     queryKey: ['whatsapp-templates-count', org?.id],
     queryFn: async () => {
       const { count, error } = await supabase
@@ -104,6 +104,12 @@ export default function WhatsAppTemplatesPage() {
     },
     enabled: !!org?.id,
   })
+  // Fail-safe FECHADO: enquanto a contagem real ainda não chegou, `disabled`
+  // também precisa considerar `isTemplateCountLoading` (ver uso abaixo) --
+  // `metaInstances` vem de uma query independente e pode resolver primeiro,
+  // e `templateCount` some do default `0` até a query real responder. Sem
+  // isso, existiria uma janela real em que o botão fica clicável mesmo com
+  // a org já no limite (achado de revisão de qualidade, 2026-09-21).
   const atTemplateLimit = templateCount >= templateLimit
 
   const searchTerm = search.trim()
@@ -233,7 +239,7 @@ export default function WhatsAppTemplatesPage() {
           <div>
             <h1 className="text-2xl font-bold">Templates de Mensagem</h1>
             <p className="text-sm text-muted-foreground">
-              {templateCount}/{templateLimit} template{templateLimit !== 1 ? 's' : ''} · API oficial do WhatsApp (Meta)
+              {isTemplateCountLoading ? '…' : templateCount}/{templateLimit} template{templateLimit !== 1 ? 's' : ''} · API oficial do WhatsApp (Meta)
             </p>
           </div>
         </div>
@@ -245,7 +251,7 @@ export default function WhatsAppTemplatesPage() {
             </Button>
             <Button
               onClick={openCreate}
-              disabled={metaInstances.length === 0 || atTemplateLimit}
+              disabled={metaInstances.length === 0 || atTemplateLimit || isTemplateCountLoading}
               title={atTemplateLimit ? `Limite de ${templateLimit} template${templateLimit !== 1 ? 's' : ''} atingido` : undefined}
             >
               <Plus size={14} /> Novo template
