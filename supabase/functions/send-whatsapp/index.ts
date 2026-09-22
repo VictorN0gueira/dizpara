@@ -1068,6 +1068,9 @@ Deno.serve(async (req) => {
       // em vez da Evolution, e escolher o classificador de erro certo no catch.
       const isMetaOfficialInst = instData.provider === 'meta_official'
 
+      // Fase 2, Bloco 3: ver comentario equivalente no modo legado acima.
+      const skipWarmupForMetaInst = isMetaOfficialInst
+
       // Bloco E (Task 6): mesmo freio de qualidade RED + elegibilidade do
       // modo legado acima (metaOfficialBlockedLegacy) — ver comentário
       // completo ali. Aqui recalculado por CONFIG (não 1x pra função
@@ -1101,7 +1104,7 @@ Deno.serve(async (req) => {
       // freios das Fases 4-5 (achado real em produção, 2026-07-31).
       const riskProfileInst: RiskProfile = isRiskProfile(instData.risk_profile) ? instData.risk_profile : DEFAULT_RISK_PROFILE
       const unrestrictedInst = isUnrestricted(riskProfileInst)
-      let volumeAdjustedInstMaxPerDay = unrestrictedInst ? Infinity : warmupInst.maxPerDay
+      let volumeAdjustedInstMaxPerDay = (unrestrictedInst || skipWarmupForMetaInst) ? Infinity : warmupInst.maxPerDay
       let healthThrottleCapMultiplierInst = 1
 
       // Velocidade de anti-ban POR CHIP (Fase 1.3) — mesmo motivo do gate de
@@ -1110,12 +1113,12 @@ Deno.serve(async (req) => {
       // modo multi), que trata TODO chip como dia 1 de aquecimento e força
       // 'lento' sempre. Recalculado aqui com o connected_at real desta
       // instância, igual já é feito para o teto diário (jitteredInstMaxPerDay).
-      let sendSpeedInst: SendSpeed = unrestrictedInst ? requestedSpeed : (clampSpeed(requestedSpeed, warmupInst.maxSpeed) as SendSpeed)
+      let sendSpeedInst: SendSpeed = (unrestrictedInst || skipWarmupForMetaInst) ? requestedSpeed : (clampSpeed(requestedSpeed, warmupInst.maxSpeed) as SendSpeed)
       let speedCfgInst = SPEED_CONFIG[sendSpeedInst] ?? SPEED_CONFIG.medio
 
       // Sinais de saúde — Fases 4 e 5 do plano Anti-ban v3, por chip. 'livre'
       // desliga ambas (Fase 3.4). Mesma lógica do modo legado acima.
-      if (!unrestrictedInst) {
+      if (!unrestrictedInst && !skipWarmupForMetaInst) {
         const { data: healthRawInst } = await supabase.rpc('get_instance_health', {
           p_instance_id: config.instance_id,
           p_org_id: campaign.org_id,
@@ -1165,10 +1168,12 @@ Deno.serve(async (req) => {
 
       // Jitter ±10%: sobre o teto JÁ ajustado pela Fase 5 (5.3 do plano), com
       // o freio de saúde (Fase 4) multiplicando por cima do valor jitterado.
-      let jitteredInstMaxPerDay = Number.isFinite(volumeAdjustedInstMaxPerDay)
-        ? jitterDailyCap(volumeAdjustedInstMaxPerDay, config.instance_id, today)
-        : volumeAdjustedInstMaxPerDay
-      if (Number.isFinite(jitteredInstMaxPerDay) && healthThrottleCapMultiplierInst !== 1) {
+      let jitteredInstMaxPerDay = skipWarmupForMetaInst
+        ? getTierDailyCap(instData.messaging_limit_tier ?? null)
+        : (Number.isFinite(volumeAdjustedInstMaxPerDay)
+            ? jitterDailyCap(volumeAdjustedInstMaxPerDay, config.instance_id, today)
+            : volumeAdjustedInstMaxPerDay)
+      if (!skipWarmupForMetaInst && Number.isFinite(jitteredInstMaxPerDay) && healthThrottleCapMultiplierInst !== 1) {
         jitteredInstMaxPerDay = Math.max(1, Math.floor(jitteredInstMaxPerDay * healthThrottleCapMultiplierInst))
       }
 
@@ -1210,7 +1215,20 @@ Deno.serve(async (req) => {
       }
       const { count: instSentThisCampaign } = await instCountQuery
       const instTotalToday = (instSentThisCampaign ?? 0) + (typeof instSentOthers === 'number' ? instSentOthers : 0)
-      const instCapHit = !unrestrictedInst && Number.isFinite(warmupInst.maxPerDay) && instTotalToday >= jitteredInstMaxPerDay
+      // Nota (mesma nuance documentada no modo legado acima, "Check de warmup
+      // por instância"): Number.isFinite(warmupInst.maxPerDay) era sempre
+      // verdadeiro pra Evolution EXCETO quando unrestrictedInst=true (Modo
+      // Livre), onde warmupInst.maxPerDay continua finito mas
+      // jitteredInstMaxPerDay vira Infinity. Trocado por
+      // Number.isFinite(jitteredInstMaxPerDay) aqui pra refletir corretamente
+      // o teto do tier da Meta (Fase 2, Bloco 3) — que também pode ser
+      // Infinity quando TIER_UNLIMITED, mesmo com unrestrictedInst=false. O
+      // resultado final não muda pra Evolution (mesmo acoplamento acidental
+      // com !unrestrictedInst de antes) mas passa a valer de verdade pra
+      // Meta. Se um novo consumo de instTotalToday/jitteredInstMaxPerDay for
+      // adicionado no futuro SEM repetir !unrestrictedInst, ele conta errado
+      // pra chips em Modo Livre — não há teste automatizado travando isso.
+      const instCapHit = !unrestrictedInst && Number.isFinite(jitteredInstMaxPerDay) && instTotalToday >= jitteredInstMaxPerDay
 
       if (instCapHit) {
         // Achado 2026-09-04 (auditoria de campanhas multi-chip): quando o
@@ -1252,7 +1270,7 @@ Deno.serve(async (req) => {
       }
 
       // Claim de recipients para esta instância específica
-      const instDailyLimit = Number.isFinite(warmupInst.maxPerDay) ? jitteredInstMaxPerDay : null
+      const instDailyLimit = Number.isFinite(jitteredInstMaxPerDay) ? jitteredInstMaxPerDay : null
       const { data: claimedRowsMulti } = await supabase.rpc('claim_campaign_recipients', {
         p_campaign_id: campaign_id,
         p_batch_size: batchSize,
