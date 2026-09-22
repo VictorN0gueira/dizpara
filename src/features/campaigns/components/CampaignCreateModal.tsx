@@ -94,6 +94,11 @@ export interface SequenceStep {
   subject: string
   email_config_id: string
   whatsapp_instance_id: string
+  // Fase 2, Bloco 4: vinculo passo->template aprovado da Meta (espelha
+  // DbCampaignStep.whatsapp_template_id) -- opcional pq só se aplica quando
+  // o passo usa uma instância provider='meta_official'; o seletor de UI
+  // por-step ainda não existe (ver Task 4 do plano), campo só reservado.
+  whatsapp_template_id?: string
   delay_hours: number
   delay_condition: StepDelayCondition
   media_url?: string
@@ -122,6 +127,10 @@ const schema = z.object({
   body_text: z.string().trim().optional(),
   email_config_id: z.string().optional(),
   whatsapp_instance_id: z.string().optional(),
+  // Fase 2, Bloco 4: vinculo campanha->template aprovado da Meta -- opcional
+  // pq só se aplica ao canal WhatsApp Meta (texto livre continua válido pra
+  // Evolution/e-mail e pro próprio Meta dentro da janela de 24h).
+  whatsapp_template_id: z.string().optional(),
   scheduled_at: z.string().optional(),
 })
 
@@ -136,6 +145,12 @@ export interface CampaignPrefill {
   body_variants?: string[]
   email_config_id?: string
   whatsapp_instance_id?: string
+  // Fase 2, Bloco 4: espelha DbCampaign.whatsapp_template_id -- usa `| null`
+  // (diferente de whatsapp_instance_id acima) pq precisa distinguir "campanha
+  // existente sem template" (null explícito, vindo do banco) de "prefill não
+  // trouxe o campo" (undefined, ex. duplicar campanha), mesmo padrão já usado
+  // por daily_limit/end_at/interactive nesta interface.
+  whatsapp_template_id?: string | null
   scheduled_at?: string
   send_speed?: SendSpeed
   daily_limit?: number | null

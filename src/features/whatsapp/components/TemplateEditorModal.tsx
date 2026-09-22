@@ -37,6 +37,7 @@ import { cn } from '@/shared/lib/utils'
 import { CAMPAIGN_BODY_VARIABLES } from '@/shared/lib/messageVariables'
 import { WhatsAppPhonePreview } from '@/features/campaigns/components/preview/WhatsAppPhonePreview'
 import { callTemplatesEdge } from '../lib/templatesEdgeClient'
+import { resolvePrice } from '@/shared/lib/whatsappConversationPrice'
 import type {
   DbWhatsAppTemplate, DbWhatsAppInstance, DbWhatsAppConversationPrice, WhatsAppTemplateCategory,
 } from '@/shared/types/database'
@@ -102,14 +103,6 @@ function resolvePreviewText(bodyText: string, variableMap: string[], exampleValu
     result = result.split(`{{${varName}}}`).join(value)
   })
   return result
-}
-
-function resolvePrice(category: WhatsAppTemplateCategory, prices: DbWhatsAppConversationPrice[]): number | null {
-  const today = new Date().toISOString().slice(0, 10)
-  const candidates = prices
-    .filter(p => p.category === category && p.effective_from <= today)
-    .sort((a, b) => b.effective_from.localeCompare(a.effective_from))
-  return candidates[0]?.price_usd ?? null
 }
 
 function suggestDuplicateName(original: string): string {

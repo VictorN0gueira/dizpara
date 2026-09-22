@@ -338,6 +338,11 @@ export interface DbCampaign {
   body_text: string | null
   email_config_id: string | null
   whatsapp_instance_id: string | null
+  // Vinculo campanha->template aprovado da Meta (migration 525, Fase 2
+  // Bloco 2) -- so faz sentido quando o canal final usa uma instancia
+  // provider='meta_official'; null pra Evolution/e-mail ou quando a
+  // campanha Meta usa texto livre (janela de 24h).
+  whatsapp_template_id: string | null
   scheduled_at: string | null
   started_at: string | null
   completed_at: string | null
@@ -551,6 +556,10 @@ export interface DbCampaignStep {
   media_type: string | null
   email_config_id: string | null
   whatsapp_instance_id: string | null
+  // Vinculo passo->template aprovado da Meta (migration 525, Fase 2 Bloco 2)
+  // -- mesma semantica de DbCampaign.whatsapp_template_id, por passo de
+  // sequencia.
+  whatsapp_template_id: string | null
   delay_hours: number
   delay_condition: StepDelayCondition
   status: CampaignStepStatus
