@@ -242,6 +242,9 @@ export default function CampaignsPage() {
     if (c.status !== 'pausada' || !c.pause_reason) return null
     if (c.pause_reason === 'error') return { label: 'Erro', className: 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400' }
     if (c.pause_reason === 'no_engagement') return { label: 'Sem resposta', className: 'bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-400' }
+    if (c.pause_reason === 'quality_degraded') return { label: 'Qualidade baixa', className: 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400' }
+    if (c.pause_reason === 'wa_disconnected') return { label: 'Desconectado', className: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400' }
+    if (c.pause_reason === 'org_suspended') return { label: 'Org. suspensa', className: 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400' }
     return { label: c.pause_reason === 'rate_limit' ? 'Limite' : 'Pausada', className: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400' }
   }
 

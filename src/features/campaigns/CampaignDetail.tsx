@@ -37,6 +37,7 @@ import {
   ChatsCircle,
   CalendarX,
   CurrencyCircleDollar,
+  ShieldWarning,
 } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { invalidateCampaigns } from '@/shared/lib/invalidate'
@@ -1415,6 +1416,48 @@ export default function CampaignDetailPage() {
             </p>
             <p className="text-xs text-amber-700/80 dark:text-amber-400/80 mt-1 leading-relaxed">
               Um número alto de mensagens foi enviado sem nenhuma resposta dos destinatários — um sinal forte de restrição silenciosa (shadow-ban) pelo WhatsApp/Meta. Revise a mensagem e a lista de leads antes de usar <strong>"Retomar"</strong>.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {campaign.status === 'pausada' && campaign.pause_reason === 'quality_degraded' && (
+        <div className="rounded-xl border border-red-200 dark:border-red-800/50 bg-red-50 dark:bg-red-950/30 p-4 flex items-start gap-3">
+          <ShieldWarning size={20} className="text-red-500 dark:text-red-400 flex-shrink-0 mt-0.5" weight="fill" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-red-800 dark:text-red-300">
+              Campanha pausada — qualidade do número caiu
+            </p>
+            <p className="text-xs text-red-700/80 dark:text-red-400/80 mt-1 leading-relaxed">
+              A Meta classificou a qualidade deste número como crítica (RED). A campanha foi pausada preventivamente para evitar banimento. Revise a instância em Conexões antes de usar <strong>"Retomar"</strong>.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {campaign.status === 'pausada' && campaign.pause_reason === 'wa_disconnected' && (
+        <div className="rounded-xl border border-amber-200 dark:border-amber-800/50 bg-amber-50 dark:bg-amber-950/30 p-4 flex items-start gap-3">
+          <WarningCircle size={20} className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" weight="fill" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
+              Campanha pausada — WhatsApp desconectado
+            </p>
+            <p className="text-xs text-amber-700/80 dark:text-amber-400/80 mt-1 leading-relaxed">
+              A instância WhatsApp usada por esta campanha foi desconectada. Reconecte em Conexões e use <strong>"Retomar"</strong> quando estiver pronto.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {campaign.status === 'pausada' && campaign.pause_reason === 'org_suspended' && (
+        <div className="rounded-xl border border-red-200 dark:border-red-800/50 bg-red-50 dark:bg-red-950/30 p-4 flex items-start gap-3">
+          <XCircle size={20} className="text-red-500 dark:text-red-400 flex-shrink-0 mt-0.5" weight="fill" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-red-800 dark:text-red-300">
+              Campanha pausada — organização suspensa
+            </p>
+            <p className="text-xs text-red-700/80 dark:text-red-400/80 mt-1 leading-relaxed">
+              A organização foi suspensa administrativamente. Entre em contato com o suporte para mais informações.
             </p>
           </div>
         </div>
