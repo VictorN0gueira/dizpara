@@ -4,6 +4,7 @@ import { hasPermission } from '../_shared/permissions.ts'
 import { logError } from '../_shared/log-error.ts'
 import { phoneFingerprint } from '../_shared/wa-duplicate-phone.ts'
 import { canUseOfficialWhatsApp } from '../_shared/plan-features.ts'
+import { registerMetaWebhook } from '../_shared/meta-webhook-register.ts'
 import {
   validateWabaOwnership,
   resolveIsOnBizApp,
@@ -469,37 +470,28 @@ Deno.serve(async (req) => {
   // primeiro, número depois) -- por isso está em bloco try/catch PRÓPRIO,
   // separado do de subscribed_apps: uma falha aqui não deve ser confundida
   // com falha na assinatura da WABA, e vice-versa, nos logs.
-  const metaWebhookVerifyToken = Deno.env.get('META_WEBHOOK_VERIFY_TOKEN')
-  if (!metaWebhookVerifyToken) {
-    // Mesmo guard explícito de meta-whatsapp-webhook/index.ts:784-787 -- sem
-    // isso, JSON.stringify simplesmente omite a chave verify_token (undefined
-    // não serializa), a Meta provavelmente rejeita a chamada, e cai no mesmo
-    // tratamento não-crítico abaixo mesmo assim -- mas é melhor nunca tentar
-    // com um valor ausente do que depender do comportamento incidental do
-    // JSON.stringify pra isso funcionar "por acaso".
-    console.error('[meta-embedded-signup-callback] META_WEBHOOK_VERIFY_TOKEN não configurado -- pulando registro de override_callback_uri (não-crítico)')
-  } else {
-    try {
-      const webhookUrl = `${Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.com'}/functions/v1/meta-whatsapp-webhook`
-      const overrideRes = await fetch(`${GRAPH_BASE}/${encodeURIComponent(phone_number_id)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify({
-          webhook_configuration: { override_callback_uri: webhookUrl, verify_token: metaWebhookVerifyToken },
-        }),
-        signal: AbortSignal.timeout(15_000),
-      })
-      if (!overrideRes.ok) {
-        console.error(`[meta-embedded-signup-callback] falha ao registrar override_callback_uri (não-crítico):`, await overrideRes.text())
-        // Não aborta a conexão por isso -- o número já está funcionalmente
-        // conectado pra ENVIO; só o recebimento fica sem funcionar até
-        // reprocessar isso manualmente. Loga alto o suficiente pra não passar
-        // despercebido.
-      }
-    } catch (e) {
-      await logError(supabase, { functionName: 'meta-embedded-signup-callback', error: e, orgId: org.id, context: { step: 'register_webhook_callback' }, severity: 'warning' })
-      console.error('[meta-embedded-signup-callback] erro de rede ao registrar override_callback_uri (não-crítico):', e instanceof Error ? e.message : String(e))
-    }
+  // Bloco 7 (Fase 2): lógica extraída pra _shared/meta-webhook-register.ts
+  // (registerMetaWebhook) pra ser reusada sem duplicação na reconciliação sob
+  // demanda (check-whatsapp-status/index.ts, admin-actions/index.ts). O
+  // helper cobre internamente os 3 motivos de falha (token de verificação
+  // ausente, resposta não-ok da Graph API, erro de rede) e sempre devolve
+  // { success, error }, nunca lança.
+  const webhookResult = await registerMetaWebhook(phone_number_id, accessToken)
+  if (!webhookResult.success) {
+    // Não aborta a conexão por isso -- o número já está funcionalmente
+    // conectado pra ENVIO; só o recebimento fica sem funcionar até
+    // reprocessar isso manualmente (botão de re-registrar em Conexões, ou
+    // reconciliação via admin -- Bloco 7). Preserva o logError que já
+    // existia no catch original (visível em /admin/sistema), agora cobrindo
+    // também os outros 2 motivos de falha que antes só geravam console.error.
+    console.error('[meta-embedded-signup-callback] falha ao registrar override_callback_uri (não-crítico):', webhookResult.error)
+    await logError(supabase, {
+      functionName: 'meta-embedded-signup-callback',
+      error: new Error(webhookResult.error ?? 'falha desconhecida ao registrar override_callback_uri'),
+      orgId: org.id,
+      context: { step: 'register_webhook_callback' },
+      severity: 'warning',
+    })
   }
 
   const instanceRow = {
@@ -530,6 +522,11 @@ Deno.serve(async (req) => {
     // Persistido pra poder ser reenviado idêntico numa reconexão futura
     // (migration 517) -- ver comentário acima de generatePin()/register.
     meta_register_pin: pin,
+    // Bloco 7 (Fase 2): antes desta mudança, webhook_registered nunca virava
+    // true pra instância Meta (o único lugar que setava essa coluna era
+    // Evolution-only, em check-whatsapp-status/index.ts). Reflete o
+    // resultado real do registerMetaWebhook acima.
+    webhook_registered: webhookResult.success,
   }
 
   const { data: saved, error: saveErr } = isReconnect
