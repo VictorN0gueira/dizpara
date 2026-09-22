@@ -1989,8 +1989,14 @@ function WhatsAppSection() {
                 />
               )}
 
-              {/* Badge de webhook — conceito exclusivo da Evolution (webhook de automações internas);
-                  a API oficial da Meta usa assinatura de webhook da Graph API, ainda não construída aqui. */}
+              {/* Badge de webhook -- hoje só exibido pra Evolution (webhook de
+                  automações internas). A API oficial da Meta JÁ tem assinatura de
+                  webhook da Graph API construída e registrada (meta-embedded-signup-
+                  callback/index.ts, override_callback_uri) desde blocos anteriores
+                  desta Fase 2 -- o comentário antigo aqui estava desatualizado.
+                  Estender este badge pra também refletir o estado do webhook da Meta
+                  é trabalho do Bloco 7 (Auditoria de webhooks), não implementado
+                  aqui -- esta correção é só do TEXTO do comentário. */}
               {inst.status === 'connected' && inst.provider === 'evolution' && (
                 webhookRegisteringId === inst.id ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border text-brand-blue bg-brand-blue/5 border-brand-blue/20">
