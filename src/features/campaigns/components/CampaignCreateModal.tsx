@@ -61,7 +61,7 @@ import { CustomCalendar } from '@/shared/ui/custom-calendar'
 import { CustomSelect } from '@/shared/ui/custom-select'
 import { LeadScoreBadge } from '@/features/leads/components/LeadScoreBadge'
 import { LeadQualitySignals } from '@/features/leads/components/LeadQualitySignals'
-import type { DbEmailConfig, DbWhatsAppInstance, DbLead, DbWhatsappGroup, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition, InstanceLimitAction, SmartListDefinition, DbWhatsAppConversationPrice } from '@/shared/types/database'
+import type { DbEmailConfig, DbWhatsAppInstance, DbLead, DbWhatsappGroup, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition, InstanceLimitAction, SmartListDefinition, DbWhatsAppConversationPrice, DbWhatsAppTemplate } from '@/shared/types/database'
 import { InstanceSplitConfig, type InstanceSplitEntry } from './InstanceSplitConfig'
 import { useAutoEnrichLeadData } from '@/shared/hooks/useAutoEnrichLeadData'
 import { WhatsAppPhonePreview } from '@/features/campaigns/components/preview/WhatsAppPhonePreview'
@@ -236,6 +236,19 @@ function toLocalDatetimeValue(iso: string): string {
   const d = new Date(iso)
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+// Fase 2, Bloco 4 (Task 4): `components` é o shape bruto de template da
+// Graph API (array de objetos {type, text, example?, ...}), não um contrato
+// nosso. `type === 'BODY'` confirmado via SQL ao vivo contra 2 templates
+// reais do banco (teste_bloco_c_final/teste_validacao_01, 2026-09-22) --
+// literal maiúsculo, igual documentado no comentário de DbWhatsAppTemplate
+// em database.ts.
+function extractTemplateBodyText(components: unknown[]): string {
+  const body = components.find((c): c is { type: string; text?: string } =>
+    typeof c === 'object' && c !== null && (c as { type?: unknown }).type === 'BODY'
+  )
+  return body?.text ?? ''
 }
 
 const STEPS = [
@@ -729,6 +742,30 @@ export function CampaignCreateModal({
   const _watchedInstanceId = useWatch({ control, name: 'whatsapp_instance_id' })
   const _selectedInstanceId = _watchedInstanceId ?? ''
   const selectedInstance = whatsappInstances?.find(i => i.id === _selectedInstanceId) ?? null
+
+  // Fase 2, Bloco 4 (Task 4): templates aprovados da instância Meta escolhida
+  // -- só aparecem os que já passaram pela aprovação da Meta (status
+  // 'approved'); um pausado/rejeitado depois de configurado já cai pro
+  // fallback de texto livre no backend (Bloco 2), então nem faz sentido
+  // oferecer aqui. Escopo desta task: só campanha SIMPLES (waProvider só
+  // existe nesse contexto) -- um seletor por-step pra sequência ficou como
+  // follow-up explícito (ver nota no payload de submit, mais abaixo).
+  const selectedMetaInstanceId = waProvider === 'meta_official' ? _watchedInstanceId : undefined
+  const { data: approvedTemplates } = useQuery<DbWhatsAppTemplate[]>({
+    queryKey: ['whatsapp-templates-approved', selectedMetaInstanceId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('whatsapp_templates')
+        .select('*')
+        .eq('org_id', org!.id)
+        .eq('instance_id', selectedMetaInstanceId!)
+        .eq('status', 'approved')
+        .order('name')
+      if (error) throw error
+      return (data ?? []) as DbWhatsAppTemplate[]
+    },
+    enabled: !!org?.id && !!selectedMetaInstanceId,
+  })
 
   // Visibilidade do cooldown anti-ban (lead_instance_contacted) — os 3 modos
   // de seleção relevantes (leads/smart_list/groups) convergem pro mesmo
@@ -1658,6 +1695,10 @@ export function CampaignCreateModal({
           interactive: (isSequence || channel !== 'whatsapp') ? null : normalizeForPersist(interactiveMsg),
           email_config_id: isSequence ? null : (data.email_config_id || null),
           whatsapp_instance_id: isSequence ? null : (data.whatsapp_instance_id || null),
+          // Fase 2, Bloco 4 (Task 4): nunca persistir um template Meta se o
+          // canal final não for Meta -- cobre o caso do usuário escolher um
+          // template e depois trocar de canal/provider antes de salvar.
+          whatsapp_template_id: (!isSequence && waProvider === 'meta_official') ? (data.whatsapp_template_id || null) : null,
           status,
           scheduled_at: scheduleMode && scheduledAt ? new Date(scheduledAt).toISOString() : null,
           campaign_type: isSequence ? 'sequence' : campaignType,
@@ -1735,6 +1776,15 @@ export function CampaignCreateModal({
           }
 
           // Monta o novo conjunto de steps — preserva media_url existente se não houver novo upload
+          //
+          // Fase 2, Bloco 4 (Task 4): whatsapp_template_id NÃO é persistido
+          // por step aqui -- decisão de escopo desta task foi entregar o
+          // seletor de template só pra campanha SIMPLES (waProvider só existe
+          // nesse contexto). SequenceStep.whatsapp_template_id já existe no
+          // tipo (Task 1) e a coluna já existe em campaign_steps (migration
+          // 525), mas não há UI que o preencha ainda -- fica como follow-up
+          // explícito: um seletor por-step análogo ao de campanha simples,
+          // condicionado a `stepInstance?.provider === 'meta_official'`.
           const stepsToUpsert = sequenceSteps.map((s, idx) => ({
             campaign_id: prefill.id!,
             org_id: org!.id,
@@ -1814,6 +1864,10 @@ export function CampaignCreateModal({
             interactive: (isSequence || channel !== 'whatsapp') ? null : normalizeForPersist(interactiveMsg),
             email_config_id: isSequence ? null : (data.email_config_id || null),
             whatsapp_instance_id: isSequence ? null : (data.whatsapp_instance_id || null),
+            // Fase 2, Bloco 4 (Task 4): nunca persistir um template Meta se o
+            // canal final não for Meta -- cobre o caso do usuário escolher um
+            // template e depois trocar de canal/provider antes de salvar.
+            whatsapp_template_id: (!isSequence && waProvider === 'meta_official') ? (data.whatsapp_template_id || null) : null,
             total_recipients: selectedLeads.size + selectedWaGroups.size,
             status,
             scheduled_at: scheduleMode && scheduledAt ? new Date(scheduledAt).toISOString() : null,
@@ -1871,6 +1925,10 @@ export function CampaignCreateModal({
           }
 
           // Bulk insert all steps atomically
+          //
+          // Fase 2, Bloco 4 (Task 4): mesma nota do path de UPDATE acima --
+          // whatsapp_template_id por-step não é persistido nesta task
+          // (decisão de escopo: seletor de template só pra campanha simples).
           const stepPayloads = sequenceSteps.map((s, stepIdx) => ({
             campaign_id: campaignId,
             org_id: org!.id,
@@ -3157,6 +3215,41 @@ export function CampaignCreateModal({
                       </div>
                     )}
                   </div>
+
+                  {/* Fase 2, Bloco 4 (Task 4): seletor de template aprovado --
+                      só campanha simples com canal Meta selecionado e
+                      instância já escolhida. Até agora a única forma de
+                      vincular campanha↔template era via SQL direto (Bloco 2
+                      só entregou schema/backend, não UI). */}
+                  {waProvider === 'meta_official' && selectedMetaInstanceId && (
+                    <div className="rounded-2xl border p-4 space-y-3">
+                      <p className="text-xs font-semibold flex items-center gap-1.5">
+                        <FileText size={12} /> Template aprovado (opcional)
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        Sem template, a mensagem só é entregue a leads que responderam nas últimas 24h — fora dessa janela, o envio falha sem custo. Com um template aprovado, a mensagem é entregue a qualquer hora, com custo por mensagem cobrado pela Meta.
+                      </p>
+                      <CustomSelect
+                        value={watch('whatsapp_template_id') ?? ''}
+                        onValueChange={v => setValue('whatsapp_template_id', v || undefined)}
+                        placeholder="Sem template (texto livre)"
+                        options={(approvedTemplates ?? []).map(t => ({
+                          value: t.id,
+                          label: t.name,
+                          sublabel: `${t.category} · ${t.language}`,
+                        }))}
+                      />
+                      {(() => {
+                        const chosen = approvedTemplates?.find(t => t.id === watch('whatsapp_template_id'))
+                        if (!chosen) return null
+                        return (
+                          <div className="rounded-xl bg-muted/30 p-3 text-xs space-y-1">
+                            <p className="font-mono whitespace-pre-wrap">{extractTemplateBodyText(chosen.components)}</p>
+                          </div>
+                        )
+                      })()}
+                    </div>
+                  )}
 
                   <MediaUploadSection
                     mediaFile={mediaFile}
