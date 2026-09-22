@@ -28,6 +28,7 @@ interface LogUsageParams {
   instanceId: string
   wamid: string
   pricing: MetaStatusPricing | undefined
+  campaignId?: string | null
 }
 
 const DEFAULT_COUNTRY = 'BR'
@@ -37,7 +38,7 @@ const DEFAULT_COUNTRY = 'BR'
 // entrega de status é cobrada (ex.: 'sent'/'read' de mensagens dentro da
 // janela de serviço gratuita não trazem pricing, ou trazem billable=false).
 export async function logOfficialWhatsAppUsage(params: LogUsageParams): Promise<void> {
-  const { supabase, orgId, instanceId, wamid, pricing } = params
+  const { supabase, orgId, instanceId, wamid, pricing, campaignId } = params
   if (!pricing || pricing.billable !== true || !pricing.category) return
 
   const category = pricing.category.toUpperCase()
@@ -51,6 +52,7 @@ export async function logOfficialWhatsAppUsage(params: LogUsageParams): Promise<
     country: DEFAULT_COUNTRY,
     cost_usd: priceUsd ?? 0,
     billable: true,
+    campaign_id: campaignId ?? null,
   })
 
   // Unique violation em wamid = reentrega de webhook, não é erro real (ver

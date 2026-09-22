@@ -71,6 +71,39 @@ Deno.test('logOfficialWhatsAppUsage - grava linha quando billable=true e categor
   assertEquals(state.inserted[0].billable, true)
 })
 
+Deno.test('logOfficialWhatsAppUsage - grava campaign_id quando campaignId e informado', async () => {
+  const state = makeFakeState(0.0625)
+  const supabase = makeFakeSupabase(state)
+
+  await logOfficialWhatsAppUsage({
+    supabase,
+    orgId: 'org-1',
+    instanceId: 'inst-1',
+    wamid: 'wamid-1',
+    pricing: { billable: true, pricing_model: 'PMP', category: 'marketing' },
+    campaignId: 'campaign-1',
+  })
+
+  assertEquals(state.inserted.length, 1)
+  assertEquals(state.inserted[0].campaign_id, 'campaign-1')
+})
+
+Deno.test('logOfficialWhatsAppUsage - grava campaign_id nulo quando campaignId esta ausente', async () => {
+  const state = makeFakeState(0.0625)
+  const supabase = makeFakeSupabase(state)
+
+  await logOfficialWhatsAppUsage({
+    supabase,
+    orgId: 'org-1',
+    instanceId: 'inst-1',
+    wamid: 'wamid-1',
+    pricing: { billable: true, pricing_model: 'PMP', category: 'marketing' },
+  })
+
+  assertEquals(state.inserted.length, 1)
+  assertEquals(state.inserted[0].campaign_id, null)
+})
+
 Deno.test('logOfficialWhatsAppUsage - nao grava nada quando billable=false', async () => {
   const state = makeFakeState(0.0625)
   const supabase = makeFakeSupabase(state)
