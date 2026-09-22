@@ -578,6 +578,12 @@ export function CampaignCreateModal({
       body_text: prefill?.body_text ?? '',
       email_config_id: prefill?.email_config_id ?? '',
       whatsapp_instance_id: prefill?.whatsapp_instance_id ?? '',
+      // Fase 2, Bloco 4 (fix pós-revisão): faltava aqui -- sem isso,
+      // `watch('whatsapp_template_id')` ficava sempre undefined ao
+      // editar/duplicar uma campanha Meta com template já vinculado, e a
+      // regra de persistência do onSubmit gravava `null` de volta,
+      // apagando o vínculo silenciosamente a cada edição.
+      whatsapp_template_id: prefill?.whatsapp_template_id ?? '',
     },
   })
 
@@ -2995,6 +3001,13 @@ export function CampaignCreateModal({
                                 onValueChange={v => {
                                   setValue('whatsapp_instance_id', v, { shouldValidate: true })
                                   setInstanceSplitEntries([{ id: crypto.randomUUID(), instance_id: v, split_pct: 100 }])
+                                  // Fase 2, Bloco 4 (fix pós-revisão): trocar de instância
+                                  // invalida qualquer template já escolhido -- templates são
+                                  // por-WABA (instância), um template da instância A não
+                                  // existe na B. Sem isso, o dropdown mostrava o placeholder
+                                  // (sem opção com aquele id na lista nova) mas o payload de
+                                  // submit ainda carregava o id antigo por baixo.
+                                  setValue('whatsapp_template_id', undefined)
                                 }}
                                 placeholder="Selecione uma instância..."
                                 options={(providerInstances ?? []).map(i => ({
@@ -3041,6 +3054,9 @@ export function CampaignCreateModal({
                           onChange={entries => {
                             setInstanceSplitEntries(entries)
                             setValue('whatsapp_instance_id', entries[0]?.instance_id ?? '', { shouldValidate: true })
+                            // Fase 2, Bloco 4 (fix pós-revisão): mesmo raciocínio do
+                            // seletor single-instância acima -- template é por-instância.
+                            setValue('whatsapp_template_id', undefined)
                           }}
                           onLimitAction={instanceLimitAction}
                           onLimitActionChange={setInstanceLimitAction}

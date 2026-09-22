@@ -485,6 +485,10 @@ export default function CampaignsPage() {
       body_variants: c.body_variants?.map(v => v.body),
       email_config_id: c.email_config_id ?? undefined,
       whatsapp_instance_id: c.whatsapp_instance_id ?? undefined,
+      // Fase 2, Bloco 4 (fix pós-revisão): faltava aqui -- sem isso, duplicar
+      // uma campanha Meta com template configurado perdia o vínculo
+      // silenciosamente (mesma classe do Achado 16.4 acima, pro campo novo).
+      whatsapp_template_id: c.whatsapp_template_id ?? undefined,
       campaign_type: c.campaign_type,
       interactive: c.interactive,
       // Achado 16.4: faltavam aqui — sem eles, duplicar sempre resetava a
@@ -598,6 +602,11 @@ export default function CampaignsPage() {
       body_variants: c.body_variants?.map(v => v.body),
       email_config_id: c.email_config_id ?? undefined,
       whatsapp_instance_id: c.whatsapp_instance_id ?? undefined,
+      // Fase 2, Bloco 4 (fix pós-revisão): faltava aqui -- sem isso, editar
+      // uma campanha Meta com template configurado gravava `null` de volta no
+      // UPDATE (apagando o vínculo silenciosamente), porque o form nunca
+      // recebia o valor existente pra reenviar.
+      whatsapp_template_id: c.whatsapp_template_id ?? undefined,
       scheduled_at: c.scheduled_at ?? undefined,
       send_speed: c.send_speed,
       daily_limit: c.daily_limit,
