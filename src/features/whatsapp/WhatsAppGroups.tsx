@@ -150,8 +150,12 @@ export default function WhatsAppGroupsPage() {
     enabled: !!org?.id,
   })
 
+  // Fase 2, Bloco 4 (Task 5): grupo de WhatsApp nunca funciona com a API
+  // oficial da Meta (Cloud API não tem conceito de grupo) -- instância Meta
+  // nunca deveria aparecer aqui, só causaria envio pra grupo falhando
+  // silenciosamente (achado real, macro plano da Fase 2, achado #5).
   const connectedInstances = useMemo(
-    () => instances.filter(i => i.status === 'connected'),
+    () => instances.filter(i => i.status === 'connected' && i.provider !== 'meta_official'),
     [instances],
   )
 

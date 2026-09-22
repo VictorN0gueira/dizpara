@@ -25,6 +25,11 @@ interface InstanceSplitConfigProps {
   onLimitAction: 'wait' | 'redistribute'
   onLimitActionChange: (action: 'wait' | 'redistribute') => void
   disabled?: boolean
+  // Fase 2, Bloco 4 (Task 5): kill-switch administrativo (Bloco E,
+  // org.official_whatsapp_blocked) -- componente é "burro"/reusável (não
+  // importa useOrg direto), então recebe já resolvido via prop, igual ao
+  // padrão dos outros campos de estado deste componente.
+  officialWhatsAppBlocked?: boolean
 }
 
 export function InstanceSplitConfig({
@@ -34,6 +39,7 @@ export function InstanceSplitConfig({
   onLimitAction,
   onLimitActionChange,
   disabled = false,
+  officialWhatsAppBlocked = false,
 }: InstanceSplitConfigProps) {
   const totalPct = value.reduce((acc, e) => acc + e.split_pct, 0)
   const isValid = totalPct === 100
@@ -93,6 +99,7 @@ export function InstanceSplitConfig({
                 value: inst.id,
                 label: getWaInstanceDisplayName(inst),
                 sublabel: (inst.provider === 'meta_official' ? inst.display_phone_number : inst.phone_number) ?? undefined,
+                disabled: inst.provider === 'meta_official' && officialWhatsAppBlocked,
               }))}
             />
           </div>

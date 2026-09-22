@@ -51,6 +51,7 @@ import { CampaignContactHealth } from './CampaignContactHealth'
 import { useOrg } from '@/app/providers/OrgContext'
 import { getWarmupState, MATURE_DAILY_CAP } from '@/shared/lib/warmup'
 import { canUseOfficialWhatsApp } from '@/shared/lib/planFeatures'
+import { resolvePrice } from '@/shared/lib/whatsappConversationPrice'
 import { formatMessagingLimitTier } from '@/shared/lib/messagingLimitTier'
 import { CAMPAIGN_BODY_VARIABLES } from '@/shared/lib/messageVariables'
 import { Button } from '@/shared/ui/button'
@@ -656,28 +657,23 @@ export function CampaignCreateModal({
     }
   }, [whatsappInstances, prefill?.channel, prefill?.whatsapp_instance_id])
 
-  // Bloco F (Task 3): preço de referência da categoria MARKETING (a mais
-  // cara) pra estimativa de custo do canal oficial no passo de revisão —
-  // ver nota completa no bloco de aviso mais abaixo sobre por que MARKETING
-  // é o default conservador (sem vínculo campanha↔template, decisão do
-  // Bloco C). Tabela é de preço público (não por-org), RLS libera SELECT
-  // pra todo authenticated — mesmo padrão já usado em Connections.tsx.
-  const { data: metaMarketingPrice } = useQuery<DbWhatsAppConversationPrice | null>({
-    queryKey: ['whatsapp-conversation-price-marketing-br'],
+  // Fase 2, Bloco 4 (Task 5): todos os preços BR de uma vez (mesmo padrão
+  // de WhatsAppTemplates.tsx:79-87) -- resolvido client-side pela categoria
+  // REAL do template escolhido via resolvePrice(), em vez de fixar
+  // MARKETING no .eq() do servidor. Isso substitui a estimativa antiga
+  // "assume MARKETING sempre", que ficou desatualizada desde que o Bloco 2
+  // implementou o vínculo campanha↔template de verdade (Task 4 deste
+  // bloco). Tabela é de preço público (não por-org), RLS libera SELECT pra
+  // todo authenticated — mesmo padrão já usado em Connections.tsx.
+  const { data: conversationPrices } = useQuery<DbWhatsAppConversationPrice[]>({
+    queryKey: ['whatsapp-conversation-prices'],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('whatsapp_conversation_prices')
-        .select('*')
-        .eq('country', 'BR')
-        .eq('category', 'MARKETING')
-        .order('effective_from', { ascending: false })
-        .limit(1)
-        .maybeSingle()
+      const { data, error } = await supabase.from('whatsapp_conversation_prices').select('*').eq('country', 'BR')
       if (error) throw error
-      return data as DbWhatsAppConversationPrice | null
+      return data ?? []
     },
     enabled: !!org?.id && canUseWhatsApp,
-    staleTime: 5 * 60_000,
+    staleTime: 10 * 60_000,
   })
 
   // Fase 9 da auditoria: nada avisava sobre 2 campanhas agendadas pra mesma
@@ -2693,6 +2689,7 @@ export function CampaignCreateModal({
                                     )
                                   }
                                   disabled={loading}
+                                  officialWhatsAppBlocked={!!org?.official_whatsapp_blocked}
                                 />
                               )}
                             </div>
@@ -3061,6 +3058,7 @@ export function CampaignCreateModal({
                           onLimitAction={instanceLimitAction}
                           onLimitActionChange={setInstanceLimitAction}
                           disabled={loading}
+                          officialWhatsAppBlocked={!!org?.official_whatsapp_blocked}
                         />
                       )}
                     </div>
@@ -3985,39 +3983,53 @@ export function CampaignCreateModal({
                     </div>
                   )}
 
-                  {/* Aviso de custo estimado — API oficial da Meta (Bloco F,
-                      Task 3). Sem vínculo campanha↔template (decisão do Bloco
-                      C: editar um template aprovado cria um novo em vez de
-                      reusar o ID, e nenhuma coluna liga campanha a template
-                      hoje — confirmado nesta sessão, grep vazio em campaigns/
-                      campaign_steps e nas migrations 121/516/521/522), então
-                      assume a categoria MARKETING (mais cara) como estimativa
-                      conservadora — o texto deixa essa limitação explícita
-                      pro usuário não achar que é o custo exato. */}
+                  {/* Aviso de custo estimado — API oficial da Meta (Fase 2,
+                      Bloco 4, Task 5). Substitui a estimativa antiga que
+                      assumia MARKETING sempre: agora usa a categoria REAL do
+                      template escolhido no seletor da Task 4
+                      (whatsapp_template_id), já que o vínculo campanha↔
+                      template existe de verdade desde o Bloco 2. Sem template
+                      escolhido, explica a regra de janela de 24h (texto livre,
+                      categoria SERVICE, grátis) em vez de superestimar. */}
                   {usesMetaOfficialInstance && selectedLeads.size > 0 && (() => {
-                    if (!metaMarketingPrice) {
+                    const chosenTemplate = approvedTemplates?.find(t => t.id === watch('whatsapp_template_id'))
+                    const recipientCount = selectedLeads.size
+
+                    if (!chosenTemplate) {
                       return (
-                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 mt-2 flex items-start gap-2">
-                          <CurrencyCircleDollar size={16} className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
+                        <div className="rounded-xl border border-blue-500/30 bg-blue-500/5 px-3.5 py-2.5 mt-2 flex items-start gap-2">
+                          <CurrencyCircleDollar size={16} className="text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
                           <p className="text-xs text-muted-foreground leading-snug">
-                            Esta campanha usa a API oficial da Meta, mas o preço de referência de conversa ainda não está cadastrado — não é possível estimar o custo agora.
+                            Sem template selecionado: a mensagem só é entregue a leads que responderam nas últimas 24h (sem custo). Fora dessa janela, o envio falha e não é cobrado.
                           </p>
                         </div>
                       )
                     }
-                    const recipientCount = selectedLeads.size
-                    const costUsd = recipientCount * metaMarketingPrice.price_usd
-                    const priceLabel = metaMarketingPrice.price_usd.toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })
+
+                    const priceUsd = resolvePrice(chosenTemplate.category, conversationPrices ?? [])
+                    if (priceUsd === null) {
+                      return (
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 mt-2 flex items-start gap-2">
+                          <CurrencyCircleDollar size={16} className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
+                          <p className="text-xs text-muted-foreground leading-snug">
+                            Preço não cadastrado para a categoria {chosenTemplate.category} — custo não pode ser estimado.
+                          </p>
+                        </div>
+                      )
+                    }
+
+                    const costUsd = recipientCount * priceUsd
+                    const priceLabel = priceUsd.toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })
                     const fxLabel = USD_TO_BRL.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                     return (
                       <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 mt-2 flex items-start gap-2">
                         <CurrencyCircleDollar size={16} className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
                         <div className="text-xs text-muted-foreground leading-snug">
                           <p className="text-foreground font-semibold">
-                            Custo estimado (API oficial da Meta): {recipientCount} destinatários × US$ {priceLabel} × R$ {fxLabel} = {formatBRL(costUsd)}
+                            Custo estimado (template {chosenTemplate.category}): {recipientCount} destinatários × US$ {priceLabel} × R$ {fxLabel} = {formatBRL(costUsd)}
                           </p>
                           <p className="mt-1 opacity-80">
-                            Estimativa conservadora — assume categoria MARKETING (sempre faturável) por ainda não existir vínculo entre campanha e template aprovado. Se o envio real usar template UTILITY/AUTHENTICATION fora da janela de faturamento, ou for mensagem de texto livre dentro da janela de atendimento de 24h, o custo real pode ser menor ou zero.
+                            Entregue a qualquer hora, dentro ou fora da janela de 24h — cobrado pela Meta por mensagem enviada com sucesso.
                           </p>
                         </div>
                       </div>
