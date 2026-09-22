@@ -62,13 +62,58 @@ const ErrorBreakdownChart = lazy(() => import('@/shared/components/charts/LazyCa
 const ReplyCurveChart = lazy(() => import('@/shared/components/charts/LazyCampaignCharts').then(m => ({ default: m.ReplyCurveChart })))
 
 import { PERMANENT_ERROR_KINDS, NOT_SAFE_FOR_BULK_RETRY_KINDS } from '@/shared/lib/retryEligibility'
-import type { DbCampaign, DbCampaignRecipient, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent, DbWhatsappGroup } from '@/shared/types/database'
+import type { DbCampaign, DbCampaignRecipient, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent, DbWhatsappGroup, DbWhatsAppTemplate } from '@/shared/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
   leads: { name: string; email: string | null; phone: string | null; tags: string[] | null } | null
 }
 
 type FilterTab = 'todos' | 'falhou' | 'enviado' | 'pendente'
+
+// Fase 2, Bloco 5 (Task 2): `components` é o shape bruto de template da
+// Graph API (array de objetos {type, text, example?, ...}), não um contrato
+// nosso. `type === 'BODY'` confirmado via SQL ao vivo contra templates reais
+// do banco (mesmo helper de CampaignCreateModal.tsx:242-253, Bloco 4 --
+// reimplementado aqui local, não vale a pena extrair pra um lib compartilhado
+// só por uma função de 5 linhas).
+function extractTemplateBodyText(components: unknown[]): string {
+  const body = components.find((c): c is { type: string; text?: string } =>
+    typeof c === 'object' && c !== null && (c as { type?: unknown }).type === 'BODY'
+  )
+  return body?.text ?? ''
+}
+
+// Cores copiadas de WhatsAppTemplates.tsx:33-49 (STATUS_CONFIG/CATEGORY_CONFIG,
+// não exportados de lá) -- só os campos usados no bloco de template desta tela.
+const TEMPLATE_STATUS_COLOR: Record<string, { bg: string; text: string }> = {
+  draft: { bg: 'bg-muted/50', text: 'text-muted-foreground' },
+  pending: { bg: 'bg-amber-50 dark:bg-amber-950/30', text: 'text-amber-700 dark:text-amber-400' },
+  approved: { bg: 'bg-green-50 dark:bg-green-950/30', text: 'text-green-700 dark:text-green-400' },
+  rejected: { bg: 'bg-red-50 dark:bg-red-950/30', text: 'text-red-700 dark:text-red-400' },
+  paused: { bg: 'bg-amber-50 dark:bg-amber-950/30', text: 'text-amber-700 dark:text-amber-400' },
+  disabled: { bg: 'bg-red-50 dark:bg-red-950/30', text: 'text-red-700 dark:text-red-400' },
+}
+
+const TEMPLATE_STATUS_LABEL: Record<string, string> = {
+  draft: 'Rascunho',
+  pending: 'Em análise',
+  approved: 'Aprovado',
+  rejected: 'Rejeitado',
+  paused: 'Pausado',
+  disabled: 'Desativado',
+}
+
+const TEMPLATE_CATEGORY_COLOR: Record<string, { bg: string; text: string }> = {
+  MARKETING: { bg: 'bg-purple-500/10', text: 'text-purple-700 dark:text-purple-400' },
+  UTILITY: { bg: 'bg-blue-500/10', text: 'text-blue-700 dark:text-blue-400' },
+  AUTHENTICATION: { bg: 'bg-amber-500/10', text: 'text-amber-700 dark:text-amber-400' },
+}
+
+const TEMPLATE_CATEGORY_LABEL: Record<string, string> = {
+  MARKETING: 'Marketing',
+  UTILITY: 'Utilidade',
+  AUTHENTICATION: 'Autenticação',
+}
 
 export default function CampaignDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -108,18 +153,44 @@ export default function CampaignDetailPage() {
     }
   }, [campaign?.status])
 
-  const { data: waInstance } = useQuery<{ connected_at: string | null } | null>({
+  // Fase 2, Bloco 5 (Task 2): `provider` foi adicionado ao select pra exibir
+  // o badge "API Meta" no header. Limitação de escopo: esta query só cobre
+  // campanha SIMPLES (campaign.whatsapp_instance_id) -- sequência/split
+  // multi-instância usam `instanceConfigs`/`recipients[].whatsapp_instance_id`,
+  // então o badge de provider, nesta task, só aparece pra campanha simples
+  // com instância Meta. Não persegue cobertura de sequência/split aqui
+  // (mesma decisão de escopo já tomada em partes do Bloco 4).
+  const { data: waInstance } = useQuery<{ connected_at: string | null; provider: string | null } | null>({
     queryKey: ['campaign-wa-instance', id],
     queryFn: async () => {
       if (!campaign?.whatsapp_instance_id) return null
       const { data } = await supabase
         .from('whatsapp_instances')
-        .select('connected_at')
+        .select('connected_at, provider')
         .eq('id', campaign.whatsapp_instance_id)
         .maybeSingle()
-      return data as { connected_at: string | null } | null
+      return data as { connected_at: string | null; provider: string | null } | null
     },
     enabled: !!campaign?.whatsapp_instance_id && campaign?.channel === 'whatsapp',
+  })
+
+  // Fase 2, Bloco 5 (Task 2): template aprovado vinculado à campanha (bloco de
+  // exibição no corpo da página). Mesma limitação de escopo do badge de
+  // provider acima -- só campanha SIMPLES (campaign.whatsapp_template_id).
+  // Sequência tem whatsapp_template_id por-step (campaign_steps, migration
+  // 525) e não é coberta aqui.
+  const { data: linkedTemplate } = useQuery<DbWhatsAppTemplate | null>({
+    queryKey: ['campaign-template', campaign?.whatsapp_template_id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('whatsapp_templates')
+        .select('*')
+        .eq('id', campaign!.whatsapp_template_id!)
+        .maybeSingle()
+      if (error) throw error
+      return data as DbWhatsAppTemplate | null
+    },
+    enabled: !!campaign?.whatsapp_template_id,
   })
 
   const { data: instanceConfigs } = useQuery<DbCampaignInstanceConfig[]>({
@@ -1062,6 +1133,11 @@ export default function CampaignDetailPage() {
             <h2 className="text-2xl font-bold">{campaign.name}</h2>
             <Badge variant={s.variant}>{s.label}</Badge>
             <Badge variant="outline">{isSequence ? 'Sequência' : isEmail ? 'Email' : 'WhatsApp'}</Badge>
+            {waInstance?.provider === 'meta_official' && (
+              <Badge variant="outline" className="border-indigo-300 text-indigo-700 dark:border-indigo-700 dark:text-indigo-400">
+                API Meta
+              </Badge>
+            )}
           </div>
           {campaign.subject && (
             <p className="text-sm text-muted-foreground mt-1">Assunto: {campaign.subject}</p>
@@ -1323,6 +1399,40 @@ export default function CampaignDetailPage() {
             <span className="font-semibold text-foreground">{formatBRL(metaOfficialCost.totalUsd)}</span>
             <span className="opacity-70"> (estimativa por instância + período — não é um vínculo exato desta campanha)</span>
           </span>
+        </div>
+      )}
+
+      {/* Template vinculado (Fase 2, Bloco 5, Task 2) — só campanha SIMPLES
+          (campaign.whatsapp_template_id). Sequência com template por-step
+          fica de fora, mesma limitação de escopo já aceita no Bloco 4. */}
+      {linkedTemplate && (
+        <div className="bg-card border rounded-xl p-4 space-y-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <FileText size={14} className="text-brand-blue" />
+              <h3 className="text-sm font-semibold">Template: {linkedTemplate.name}</h3>
+            </div>
+            <Link to="/connections/templates" className="text-xs text-brand-blue hover:underline">
+              Ver no estúdio de templates →
+            </Link>
+          </div>
+          <div className="flex items-center gap-2 text-xs flex-wrap">
+            <span className={`px-2 py-0.5 rounded-full font-semibold ${TEMPLATE_CATEGORY_COLOR[linkedTemplate.category]?.bg ?? 'bg-muted/50'} ${TEMPLATE_CATEGORY_COLOR[linkedTemplate.category]?.text ?? 'text-muted-foreground'}`}>
+              {TEMPLATE_CATEGORY_LABEL[linkedTemplate.category] ?? linkedTemplate.category}
+            </span>
+            <span className="text-muted-foreground">{linkedTemplate.language}</span>
+            <span className={`px-2 py-0.5 rounded-full font-semibold ${TEMPLATE_STATUS_COLOR[linkedTemplate.status]?.bg ?? 'bg-muted/50'} ${TEMPLATE_STATUS_COLOR[linkedTemplate.status]?.text ?? 'text-muted-foreground'}`}>
+              {TEMPLATE_STATUS_LABEL[linkedTemplate.status] ?? linkedTemplate.status}
+            </span>
+          </div>
+          <p className="text-xs font-mono whitespace-pre-wrap text-muted-foreground">
+            {extractTemplateBodyText(linkedTemplate.components)}
+          </p>
+          {linkedTemplate.status === 'rejected' && linkedTemplate.rejection_reason && (
+            <p className="text-xs text-red-600 dark:text-red-400">
+              Motivo da rejeição: {linkedTemplate.rejection_reason}
+            </p>
+          )}
         </div>
       )}
 
