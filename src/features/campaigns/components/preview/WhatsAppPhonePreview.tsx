@@ -22,7 +22,9 @@ export function WhatsAppPhonePreview({
     .replace(/\{email\}/g, 'joao@email.com')
     .replace(/\{telefone\}/g, '(11) 98765-4321')
     .replace(/\{cidade\}/g, 'São Paulo')
-    .replace(/\{empresa\}/g, 'Restaurante Bom Sabor')
+    // {empresa} resolve pra leads.category em runtime (categoria do Google Maps,
+    // ex. "Restaurante") -- nunca um nome de negócio completo.
+    .replace(/\{empresa\}/g, 'Restaurante')
     .replace(/\{data\}/g, new Date().toLocaleDateString('pt-BR'))
     .replace(/\{hora\}/g, time)
     || 'Mensagem da campanha aparecerá aqui...'
