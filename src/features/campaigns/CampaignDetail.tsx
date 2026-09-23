@@ -2635,8 +2635,19 @@ export default function CampaignDetailPage() {
         </div>
       </div>
 
-      {/* Body + media preview */}
-      {(campaign.body_text || campaign.media_url) && (
+      {/* Body + media preview.
+          Achado real (HIGH, revisão do commit 1a9c9d5): campaign.body_text pode
+          estar preenchido com texto obsoleto/pré-template mesmo quando a
+          campanha tem whatsapp_template_id vinculado -- bug do wizard
+          (CampaignCreateModal.tsx nunca zerava body_text ao entrar em modo
+          template), corrigido na mesma revisão, mas campanhas já existentes em
+          produção, criadas antes desse fix, podem ter as duas colunas
+          preenchidas com textos DIFERENTES. Nesse caso o bloco "Template
+          vinculado" acima já é a fonte de verdade do texto real enviado --
+          mostrar body_text aqui também exibiria um segundo texto, diferente,
+          como se ambos tivessem sido enviados. Mídia não é afetada pelo bug
+          (pode coexistir com um template) e continua exibida normalmente. */}
+      {((campaign.body_text && !campaign.whatsapp_template_id) || campaign.media_url) && (
         <div className="bg-card border rounded-2xl overflow-hidden">
           <div className="px-5 py-4 border-b">
             <h3 className="text-base font-semibold">Mensagem enviada</h3>
@@ -2722,8 +2733,9 @@ export default function CampaignDetailPage() {
               )
             })()}
 
-            {/* Text body */}
-            {campaign.body_text && (
+            {/* Text body -- gate de whatsapp_template_id explicado no comentário
+                acima (achado HIGH, revisão do commit 1a9c9d5). */}
+            {campaign.body_text && !campaign.whatsapp_template_id && (
               <pre className="text-sm text-muted-foreground whitespace-pre-wrap font-sans leading-relaxed bg-muted/30 rounded-lg p-4">
                 {campaign.body_text}
               </pre>

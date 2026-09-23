@@ -1645,7 +1645,13 @@ export function CampaignCreateModal({
           email_config_id: isSequence ? null : (data.email_config_id || null),
           campaign_template: {
             subject: isSequence ? null : (data.subject || null),
-            body_text: isSequence ? null : variantBodies[0],
+            // Achado real (HIGH, revisão do commit 1a9c9d5): em modo template
+            // (isTemplateMode) o texto REAL enviado vem do template vinculado,
+            // nunca de body_text -- gravar o texto livre obsoleto aqui reaparecia
+            // depois como se fosse o texto enviado de fato (mesmo ajuste nos
+            // outros 2 pontos de INSERT/UPDATE de campanha abaixo, e no gate de
+            // CampaignDetail.tsx).
+            body_text: (isSequence || isTemplateMode) ? null : variantBodies[0],
             body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
             interactive: (isSequence || channel !== 'whatsapp') ? null : normalizeForPersist(interactiveMsg),
             media_url: isSequence ? null : (uploadedMediaUrl ?? null),
@@ -1697,7 +1703,9 @@ export function CampaignCreateModal({
         const updatePayload: Record<string, unknown> = {
           name: data.name,
           subject: data.subject || null,
-          body_text: isSequence ? null : variantBodies[0],
+          // body_text obsoleto em modo template -- ver comentário no INSERT de
+          // campaign_schedules acima (achado HIGH, revisão do commit 1a9c9d5).
+          body_text: (isSequence || isTemplateMode) ? null : variantBodies[0],
           body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
           interactive: (isSequence || channel !== 'whatsapp') ? null : normalizeForPersist(interactiveMsg),
           email_config_id: isSequence ? null : (data.email_config_id || null),
@@ -1866,7 +1874,9 @@ export function CampaignCreateModal({
             name: data.name,
             channel: isSequence ? (firstStep?.channel ?? 'email') : data.channel,
             subject: isSequence ? null : (data.subject || null),
-            body_text: isSequence ? null : variantBodies[0],
+            // body_text obsoleto em modo template -- ver comentário no INSERT de
+            // campaign_schedules acima (achado HIGH, revisão do commit 1a9c9d5).
+            body_text: (isSequence || isTemplateMode) ? null : variantBodies[0],
             body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
             interactive: (isSequence || channel !== 'whatsapp') ? null : normalizeForPersist(interactiveMsg),
             email_config_id: isSequence ? null : (data.email_config_id || null),
@@ -2068,8 +2078,20 @@ export function CampaignCreateModal({
   // redacao exata que aprovou. Manter a textarea visivel nesse modo fazia a
   // tela prometer uma personalizacao que nunca era enviada, e o preview do
   // celular mostrava justamente o texto descartado.
+  //
+  // Achado real (HIGH) da revisão do commit 1a9c9d5: gatear por `waProvider`
+  // aqui reintroduz a MESMA armadilha de timing já documentada e corrigida
+  // acima (ver comentário de `selectedMetaInstanceId`, ~linha 744) -- em modo
+  // edição/duplicação, `waProvider` só resolve depois do useEffect
+  // assíncrono, então havia uma janela em que `chosenTemplate` já tinha
+  // resolvido (via `approvedTemplates`) mas `waProvider` ainda não: a
+  // textarea de texto livre reaparecia, o preview do celular voltava a
+  // mostrar texto obsoleto, e clicar "Avançar" nessa janela com body_text
+  // vazio bloqueava com "Mensagem obrigatória" indevidamente. Usa
+  // `selectedMetaInstanceId` (derivado SINCRONAMENTE de `selectedInstance`),
+  // pelo mesmo motivo que a query de templates acima já usa.
   const chosenTemplate = approvedTemplates?.find(t => t.id === watch('whatsapp_template_id'))
-  const isTemplateMode = waProvider === 'meta_official' && !!chosenTemplate
+  const isTemplateMode = !!selectedMetaInstanceId && !!chosenTemplate
   const templatePreviewText = chosenTemplate
     ? resolveTemplatePreviewText(
         extractTemplateBodyText(chosenTemplate.components),
@@ -3310,14 +3332,19 @@ export function CampaignCreateModal({
                           // nunca ao voltar pra "Sem template" -- aí o usuário reganha
                           // a tela de texto livre como estava, sem perder o que tinha
                           // digitado.
+                          //
+                          // Achado real (HIGH, revisão do commit 1a9c9d5): este bloco só
+                          // zerava body_text quando havia MAIS DE UMA variante -- no caso
+                          // comum (variante única), o texto livre digitado antes de escolher
+                          // o template sobrevivia intacto (só ficava escondido, já que a
+                          // textarea some em isTemplateMode) e era gravado no submit como se
+                          // fosse o texto de fato enviado. Agora zera sempre que um template
+                          // é selecionado, independente de quantas variantes existiam.
                           if (nextId) {
                             if (interactiveMsg) handleSelectInteractiveKind(null)
-                            if (variantBodies.length > 1) {
-                              const kept = variantBodies[activeVariant] ?? variantBodies[0] ?? ''
-                              setVariantBodies([kept])
-                              setActiveVariant(0)
-                              setValue('body_text', kept)
-                            }
+                            setVariantBodies([''])
+                            setActiveVariant(0)
+                            setValue('body_text', '')
                           }
                         }}
                         placeholder="Sem template (texto livre)"
@@ -3333,6 +3360,22 @@ export function CampaignCreateModal({
                       {chosenTemplate && (
                         <div className="rounded-xl bg-muted/30 p-3 text-xs space-y-1">
                           <p className="font-mono whitespace-pre-wrap">{extractTemplateBodyText(chosenTemplate.components)}</p>
+                          {/* Pedido da usuária (mesma revisão do commit 1a9c9d5): o preview
+                              acima mostra só o texto cru com {{1}}, {{2}}... sem deixar
+                              explícito qual variável REAL (nome/empresa/etc.) cai em cada
+                              posição. Legenda determinística a partir de
+                              chosenTemplate.variable_map (ordem dos placeholders) + o
+                              vocabulário de CAMPAIGN_BODY_VARIABLES -- mesma fonte que
+                              resolveTemplatePreviewText usa pra montar o preview com valores
+                              de exemplo logo abaixo (WhatsAppPhonePreview). */}
+                          {chosenTemplate.variable_map.length > 0 && (
+                            <p className="text-[10px] text-muted-foreground pt-1 border-t">
+                              {chosenTemplate.variable_map.map((varName, i) => {
+                                const label = CAMPAIGN_BODY_VARIABLES.find(v => v.tag === `{${varName}}`)?.label ?? varName
+                                return `{{${i + 1}}} = ${label}`
+                              }).join(' · ')}
+                            </p>
+                          )}
                         </div>
                       )}
                     </div>
@@ -4673,8 +4716,13 @@ export function CampaignCreateModal({
                           </div>
                         </div>
 
-                        {/* Aviso: link/mídia na mensagem — pesa no spam score de leads frios */}
-                        {(/https?:\/\/|www\./i.test(activeBody) || mediaFile) && (
+                        {/* Aviso: link/mídia na mensagem — pesa no spam score de leads frios.
+                            Achado real (MEDIUM, revisão do commit 1a9c9d5): em modo template
+                            (isTemplateMode) o texto realmente enviado é o do template
+                            (templatePreviewText), não activeBody (que fica obsoleto/vazio
+                            nesse modo) -- testar activeBody aqui dava falso negativo (link só
+                            no template aprovado nunca disparava o aviso). */}
+                        {(/https?:\/\/|www\./i.test(isTemplateMode ? templatePreviewText : activeBody) || mediaFile) && (
                           <div className="flex items-start gap-2 py-2 border-t">
                             <Warning size={13} className="text-amber-500 flex-shrink-0 mt-0.5" />
                             <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-relaxed">
@@ -4744,8 +4792,22 @@ export function CampaignCreateModal({
                     ))}
                   </div>
 
-                  {/* Aviso: variáveis do template sem dados em parte dos leads */}
-                  {!isEditing && missingVarCounts && Object.entries(missingVarCounts).some(([, n]) => n > 0) && (
+                  {/* Aviso: variáveis do template sem dados em parte dos leads.
+                      Achado real (MEDIUM, revisão do commit 1a9c9d5): usedTemplateVars/
+                      missingVarCounts escaneiam variantBodies (texto livre) por tags tipo
+                      {nome} -- em modo template (isTemplateMode) isso não faz sentido, as
+                      variáveis reais vêm de chosenTemplate.variable_map, e variantBodies
+                      pode ainda conter texto obsoleto de ANTES de escolher o template (ex.:
+                      campanha existente, criada antes deste fix, com body_text preenchido e
+                      template já vinculado no load). Decisão: em vez de reescrever
+                      usedTemplateVars pra ler variable_map (exigiria mover isTemplateMode/
+                      chosenTemplate, hoje declarados bem depois, pra antes da linha ~1168 --
+                      mudança estrutural maior, mais arriscada), simplesmente não mostra este
+                      aviso em modo template. Não há perda real: a Meta só aceita variáveis
+                      do template já validadas na aprovação, e o preview do celular
+                      (WhatsAppPhonePreview, via templatePreviewText) já usa os valores de
+                      exemplo aprovados, nunca dado de lead faltando. */}
+                  {!isTemplateMode && !isEditing && missingVarCounts && Object.entries(missingVarCounts).some(([, n]) => n > 0) && (
                     <div className="mt-2 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
                       <div className="flex items-start gap-2.5">
                         <Warning size={18} weight="fill" className="text-amber-500 flex-shrink-0 mt-0.5" />
