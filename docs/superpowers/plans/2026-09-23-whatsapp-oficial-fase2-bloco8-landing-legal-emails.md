@@ -134,9 +134,9 @@ EOF
 **Files:**
 - Modify: `src/features/billing/Billing.tsx`
 
-- [ ] **Step 1: Releia `plans` (`:104-251`)** e o bloco de import de ícones do Phosphor (`:1-41` aprox) antes de editar.
+- [x] **Step 1: Releia `plans` (`:104-251`)** e o bloco de import de ícones do Phosphor (`:1-41` aprox) antes de editar.
 
-- [ ] **Step 2: Adicionar `SealCheck` ao import de ícones.** Confirme que não está já importado (o arquivo usa `ShieldCheck`, que já tem outro significado — dedup — neste arquivo específico, não confundir com o significado de `Connections.tsx`; ainda assim, use `SealCheck` pro canal oficial, por consistência com o resto da Fase 2).
+- [x] **Step 2: Adicionar `SealCheck` ao import de ícones.** Confirme que não está já importado (o arquivo usa `ShieldCheck`, que já tem outro significado — dedup — neste arquivo específico, não confundir com o significado de `Connections.tsx`; ainda assim, use `SealCheck` pro canal oficial, por consistência com o resto da Fase 2).
 
 - [ ] **Step 3: Adicionar bullets do canal oficial nos 4 cards.** ⚠️ **O bullet do Starter (`'1 conexão WhatsApp'` → `'2 conexões WhatsApp (nativa + oficial)'`) JÁ FOI CORRIGIDO** na Task 1 (commit `72ae3b8`, achado de revisão) — releia `Billing.tsx:158` antes de editar e confirme que já está `'2 conexões WhatsApp (nativa + oficial)'`; se estiver, só adicione o bullet de templates logo abaixo dele (não repita a correção do texto de conexões). Código ATUAL do card Básico (`:133-134`, trecho relevante):
 
@@ -198,11 +198,11 @@ SUBSTITUA por:
       { icon: MegaphoneSimple, text: '250 campanhas de WhatsApp/mês' },
 ```
 
-- [ ] **Step 4: `pnpm build`**, confirmar limpo.
+- [x] **Step 4: `pnpm build`**, confirmar limpo.
 
-- [ ] **Step 5: Verificação visual real** — confirme os 4 cards no `/billing` (org de teste "DizPara Admin").
+- [x] **Step 5: Verificação visual real** — confirme os 4 cards no `/billing` (org de teste "DizPara Admin"). ⚠️ **ACHADO REAL (não corrigido, pendência pra revisão/Task futura)**: confirmado por leitura de código que a grade de cards em `Billing.tsx` faz `plans.filter(p => p.key !== 'business')` (linha ~1258) — **Business NUNCA renderiza `features[]`**, é mostrado só como banner compacto com descrição hardcoded própria (linhas ~1450-1476), sem lista de bullets. O bullet `SealCheck` adicionado ao card Business no Step 3 é sintaticamente correto e inofensivo, mas **código morto/inalcançável** na UI de hoje — a premissa do plano ("Business tem card próprio com bullets, diferente da Landing") estava errada nesse ponto específico. Verificado visualmente que Básico/Starter/Pro renderizam corretamente; Business não tem como ser verificado porque não há onde aparecer. **Decisão pendente pro revisor/próxima sessão**: (a) adicionar a menção ao canal oficial na string hardcoded do banner Business, ou (b) aceitar que o bullet fica só como dado não exibido (mesmo padrão de "capacidade documentada mas sem UI própria" já usado em outros pontos do projeto), ou (c) remover o bullet morto do array pra não deixar código sem efeito.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/features/billing/Billing.tsx
