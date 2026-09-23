@@ -176,15 +176,15 @@ Confirme que `cn` (utilitário de classnames) já está importado neste arquivo 
 
 **Contexto:** `lastWaReplyByLead` já existe (`:871-874`), calculado a partir de `lastWaReplyData` que só cobre a PÁGINA atual de `leads` (a paginação é server-side). Um filtro "mostrar só dentro da janela" filtrando client-side essa página já carregada é o alcance certo pra esta task (YAGNI: filtrar no servidor exigiria reescrever a query principal de leads pra fazer JOIN com `whatsapp_messages`, bem mais invasivo, sem pedido explícito pra isso).
 
-- [ ] **Step 1: Releia o bloco de filtros-pill** (`:1645-1749`) e o estado de paginação/filtros ao redor (`resetPagination`, `clearSelection`, `activeFilterCount` em `:1319-1335`) pra seguir o mesmo padrão exato.
+- [x] **Step 1: Releia o bloco de filtros-pill** (`:1645-1749`) e o estado de paginação/filtros ao redor (`resetPagination`, `clearSelection`, `activeFilterCount` em `:1319-1335`) pra seguir o mesmo padrão exato.
 
-- [ ] **Step 2: Novo estado**, junto dos outros filtros boolean:
+- [x] **Step 2: Novo estado**, junto dos outros filtros boolean:
 
 ```tsx
 const [within24hFilter, setWithin24hFilter] = useState(false)
 ```
 
-- [ ] **Step 3: Novo botão-pill**, logo após o de "Opt-out WhatsApp" (fim do bloco em `:1749`):
+- [x] **Step 3: Novo botão-pill**, logo após o de "Opt-out WhatsApp" (fim do bloco em `:1749`):
 
 ```tsx
 <button
@@ -200,30 +200,15 @@ const [within24hFilter, setWithin24hFilter] = useState(false)
 </button>
 ```
 
-- [ ] **Step 4: Aplique o filtro** na exibição de `leads` (client-side, sobre a página já carregada — releia como os outros filtros booleanos client-side, se houver algum, são aplicados; se todos os filtros existentes forem server-side via `applyLeadFilters`, aplique este via um `useMemo` separado logo antes da renderização, filtrando por `lastWaReplyByLead.get(lead.id)` dentro de 24h). Ajuste também `activeFilterCount` e qualquer lógica de "limpar filtros" (`clearAllFilters`) pra incluir este novo.
+- [x] **Step 4: Aplique o filtro** na exibição de `leads` (client-side, sobre a página já carregada — releia como os outros filtros booleanos client-side, se houver algum, são aplicados; se todos os filtros existentes forem server-side via `applyLeadFilters`, aplique este via um `useMemo` separado logo antes da renderização, filtrando por `lastWaReplyByLead.get(lead.id)` dentro de 24h). Ajuste também `activeFilterCount` e qualquer lógica de "limpar filtros" (`clearAllFilters`) pra incluir este novo. **Correção extra do implementador, não prevista no plano**: `onToggle` do `LeadRow` (shift-click range select) passou a receber `visibleLeads.map(l => l.id)` em vez de `leads.map(l => l.id)` — com o filtro ativo, usar a lista não-filtrada calcularia o intervalo do shift-click errado. Também adicionado um estado vazio dedicado ("Nenhum lead dentro da janela de 24h") em vez do genérico com CTAs de adicionar/buscar, que seriam enganosas aqui.
 
 **Atenção**: como `lastWaReplyByLead` só é calculado para os leads já na página carregada, este filtro reduz o que já está na tela — não busca mais leads de outras páginas. Se isso for uma limitação relevante, documente no `title` do botão ou deixe como está (aceitável pra v1, sem pedido explícito de filtro server-side).
 
-- [ ] **Step 5: `pnpm build`** limpo.
+- [x] **Step 5: `pnpm build`** limpo.
 
-- [ ] **Step 6: Verificação visual real** — org "DizPara Admin", confirme que o filtro aparece, ativa/desativa visualmente, e reduz a lista aos leads com badge verde "dentro de 24h" (Task 2 precisa estar pronta pra isso fazer sentido visualmente).
+- [x] **Step 6: Verificação visual real** — org "DizPara Admin" (77 leads reais): botão aparece no lugar certo, alterna visualmente (verde quando ativo), `activeFilterCount` reage corretamente ("1 filtro ativo"), lista foi de 20 pra 0 ao ativar (confirmado como resultado correto — só 1 lead da página tem badge de resposta, e está fora da janela, consistente com o achado das Tasks 2/4).
 
-- [ ] **Step 7: Commit**
-
-```bash
-git add src/features/leads/Leads.tsx
-git commit -m "$(cat <<'EOF'
-feat(leads): filtro "Dentro de 24h" na tela de Leads
-
-Mesmo padrao dos outros filtros-pill ja existentes (Favoritos, Tem
-email, etc.) -- reduz a lista aos leads cujo ultimo inbound de WhatsApp
-foi ha menos de 24h, usando o dado que ja era buscado em lote
-(lastWaReplyByLead) mas so era exibido, nunca filtravel.
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-EOF
-)"
-```
+- [x] **Step 7: Commit** (`52f6549`)
 
 ---
 
