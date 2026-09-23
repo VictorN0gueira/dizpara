@@ -133,9 +133,9 @@ export function resolveTemplatePreviewText(
 **Files:**
 - Modify: `src/features/campaigns/components/CampaignCreateModal.tsx`
 
-- [ ] **Step 1: Releia o bloco de mensagem** (`:3100-3280`), o seletor de template (`:3249-3277`), o schema zod de `body_text` (perto de `:137`) e o ponto onde `WhatsAppPhonePreview` é montado (`:4721-4728`). Confirme os números de linha reais antes de editar — outras tasks desta sessão podem ter deslocado o arquivo.
+- [x] **Step 1: Releia o bloco de mensagem** (`:3100-3280`), o seletor de template (`:3249-3277`), o schema zod de `body_text` (perto de `:137`) e o ponto onde `WhatsAppPhonePreview` é montado (`:4721-4728`). Confirme os números de linha reais antes de editar — outras tasks desta sessão podem ter deslocado o arquivo. (Confirmado: o schema zod nunca chegou a exigir `body_text` — é `.optional()` desde sempre; a obrigatoriedade real é um check manual em `goNext()`, ver Step 6.)
 
-- [ ] **Step 2: Derive o estado de "modo template"** perto de onde `activeBody` é calculado (`:2068`):
+- [x] **Step 2: Derive o estado de "modo template"** perto de onde `activeBody` é calculado (`:2068`):
 
 ```tsx
 // Fase pos-Bloco 8 (2026-09-23): com template selecionado, o backend
@@ -155,9 +155,9 @@ const templatePreviewText = chosenTemplate
   : ''
 ```
 
-- [ ] **Step 3: Esconda o bloco de texto livre em modo template.** Envolva o bloco que contém a textarea, os botões de variável, o seletor de variante e o aviso anti-ban (aprox. `:3100-3242`) em `{!isTemplateMode && ( ... )}`. **Não** apague nada — só condicione.
+- [x] **Step 3: Esconda o bloco de texto livre em modo template.** Envolva o bloco que contém a textarea, os botões de variável, o seletor de variante e o aviso anti-ban (aprox. `:3100-3242`) em `{!isTemplateMode && ( ... )}`. **Não** apague nada — só condicione.
 
-- [ ] **Step 4: Aviso explícito no bloco de template** (dentro do `<div>` do seletor, logo acima do `CustomSelect` em `:3257`), visível só quando `isTemplateMode`:
+- [x] **Step 4: Aviso explícito no bloco de template** (dentro do `<div>` do seletor, logo acima do `CustomSelect` em `:3257`), visível só quando `isTemplateMode`:
 
 ```tsx
 {isTemplateMode && (
@@ -175,7 +175,7 @@ const templatePreviewText = chosenTemplate
 
 Importe `SealCheck` de `@phosphor-icons/react` se ainda não estiver importado neste arquivo (é o ícone já padronizado pra "oficial/Meta" em toda a Fase 2).
 
-- [ ] **Step 5: Preview do celular honesto** (`:4724`):
+- [x] **Step 5: Preview do celular honesto** (`:4724`):
 
 ```tsx
 <WhatsAppPhonePreview
@@ -185,20 +185,17 @@ Importe `SealCheck` de `@phosphor-icons/react` se ainda não estiver importado n
 />
 ```
 
-- [ ] **Step 6: Resolva a validação de `body_text`.** Com a textarea escondida, `body_text` pode ficar vazio e travar o submit. **Verifique o schema real** e torne `body_text` obrigatório apenas quando NÃO houver template (`whatsapp_template_id` vazio) — via `.superRefine()` ou `.refine()` no schema do wizard. **Antes de escolher a abordagem**, confirme o que `CampaignDetail.tsx` renderiza pra uma campanha Meta com `body_text` vazio + template vinculado (o Bloco 5 adicionou um bloco de template dedicado lá, `:1644`) — se a tela de detalhe já mostra o template, persistir `body_text` vazio é correto e preferível a gravar lixo com `{{1}}`.
+- [x] **Step 6: Resolva a validação de `body_text`.** Com a textarea escondida, `body_text` pode ficar vazio e travar o submit. **Verifique o schema real** e torne `body_text` obrigatório apenas quando NÃO houver template (`whatsapp_template_id` vazio) — via `.superRefine()` ou `.refine()` no schema do wizard. **Antes de escolher a abordagem**, confirme o que `CampaignDetail.tsx` renderiza pra uma campanha Meta com `body_text` vazio + template vinculado (o Bloco 5 adicionou um bloco de template dedicado lá, `:1644`) — se a tela de detalhe já mostra o template, persistir `body_text` vazio é correto e preferível a gravar lixo com `{{1}}`. (O schema zod de `body_text` já era `z.string().trim().optional()` — nunca exigiu nada por si só; a obrigatoriedade "sem interativa → precisa de texto" já era um check manual em `goNext()`, não no zod. Em vez de introduzir um `.superRefine()` novo e duplicar a regra em dois lugares, estendi o check manual existente pra também isentar `isTemplateMode`, espelhando exatamente o tratamento que `interactiveMsg` já recebia ali. Confirmado em `CampaignDetail.tsx`: `linkedTemplate`/`extractTemplateBodyText` renderizam o template a partir de `whatsapp_template_id`, nunca de `body_text` — gravar vazio é seguro.)
 
-- [ ] **Step 7: Limpar ao trocar de modo.** Ao selecionar um template, o `interactiveMsg` e as variantes extras não fazem sentido (a Meta não renderiza interativas fora de template, e variante A/B de texto livre não se aplica). Verifique o que já existe em `:3018` e `:3067` (já há `setValue('whatsapp_template_id', undefined)` em trocas de instância/canal) e faça o caminho inverso: ao escolher template, limpe `interactiveMsg` e reduza `variantBodies` a 1. **Há precedente registrado** de resíduo em banco por não limpar (`project_wizard_stale_interactive_meta_gap_2026_09_22` na memória) — feche essa ponta aqui.
+- [x] **Step 7: Limpar ao trocar de modo.** Ao selecionar um template, o `interactiveMsg` e as variantes extras não fazem sentido (a Meta não renderiza interativas fora de template, e variante A/B de texto livre não se aplica). Verifique o que já existe em `:3018` e `:3067` (já há `setValue('whatsapp_template_id', undefined)` em trocas de instância/canal) e faça o caminho inverso: ao escolher template, limpe `interactiveMsg` e reduza `variantBodies` a 1. **Há precedente registrado** de resíduo em banco por não limpar (`project_wizard_stale_interactive_meta_gap_2026_09_22` na memória) — feche essa ponta aqui. (Reusa `handleSelectInteractiveKind(null)` já existente em vez de duplicar a lógica de stash. Limpeza roda no `onValueChange` do `CustomSelect`, só quando o novo valor é um template real — ver Step 9 sobre o sentinel `__none__` que essa mesma mudança precisou.)
 
-- [ ] **Step 8: `pnpm build`** limpo.
+- [x] **Step 8: `pnpm build`** limpo.
 
-- [ ] **Step 9: Verificação funcional real** — suba `pnpm dev`, abra o wizard, canal WhatsApp API Meta, e confirme: (a) sem template, tudo como antes; (b) ao escolher template, a textarea some, o aviso aparece e o preview do celular passa a mostrar o corpo do template com os valores de exemplo; (c) ao voltar pra "Sem template", a textarea volta com o texto preservado; (d) dá pra avançar de etapa nos dois modos. **Mate o servidor pela árvore de processos ao terminar** (`Get-NetTCPConnection -LocalPort <porta>` → `taskkill /PID <pid> /T /F`) — `child.kill()` não mata netos neste projeto (incidente documentado no CLAUDE.md).
+- [x] **Step 9: Verificação funcional real** — suba `pnpm dev`, abra o wizard, canal WhatsApp API Meta, e confirme: (a) sem template, tudo como antes; (b) ao escolher template, a textarea some, o aviso aparece e o preview do celular passa a mostrar o corpo do template com os valores de exemplo; (c) ao voltar pra "Sem template", a textarea volta com o texto preservado; (d) dá pra avançar de etapa nos dois modos. **Mate o servidor pela árvore de processos ao terminar** (`Get-NetTCPConnection -LocalPort <porta>` → `taskkill /PID <pid> /T /F`) — `child.kill()` não mata netos neste projeto (incidente documentado no CLAUDE.md).
 
-- [ ] **Step 10: Commit**
+  **Testado ao vivo** contra produção real (local `pnpm dev` apontando pro Supabase self-hosted de produção, org "DizPara Admin", instância `meta-1333247149872650`, templates aprovados reais `teste_bloco_c_final`/`teste_validacao_01`) via Playwright, login com as credenciais de `Acessos/DizPara.md`: (a) confirmado — textarea/variáveis/aviso anti-ban normais, preview mostra texto livre; (b) confirmado — textarea some, aviso indigo aparece, preview passa a mostrar `Ola [exemplo 1], este e um teste do Bloco C.` (resolvendo `{{nome}}` NAMED do template `teste_bloco_c_final` com o fallback `[exemplo N]`, já que o template não tem `example.body_text` cadastrado); (c) e (d) — **achado real durante o teste, não previsto no plano**: o `CustomSelect` nunca teve uma opção pra "desmarcar" template (Radix `SelectItem` não aceita `value=""`), então depois de escolher um template **não existia nenhuma forma de voltar pra "Sem template" pela própria tela** — o dropdown reaberto só listava os templates aprovados. Corrigido no mesmo Step 7 usando o sentinel `'__none__'` (padrão já usado em `Leads.tsx`/`Radar.tsx`/`TestTriggerModal.tsx`/`FlowConfigPanel.tsx` neste repo) como opção real de "Sem template (texto livre)" na lista, mapeado de volta pra `undefined` no `onValueChange`. Reverificado depois do fix: volta pra "Sem template" reidrata a textarea com o texto original intacto ("Ola {nome}, temos uma condicao especial pra voce hoje!"), e avançar de etapa funciona nos dois modos (só bloqueou por "Nome da campanha" vazio, campo não relacionado a esta task). Console do browser: zero erros/warnings novos atribuíveis a esta mudança — só um 400 pré-existente de refresh-token expirado no boot da sessão de teste (nada a ver com o código) e um warning pré-existente do Radix Select ("uncontrolled to controlled", causado por `value={value || undefined}` dentro de `CustomSelect`, não tocado por esta task). Dev server morto pela árvore (`taskkill /PID <pid> /T /F`) e porta 5173 confirmada livre ao final. Não testado: template em status `draft`/`pending` (a org só tinha `approved`) e canal Evolution/email (fora de escopo desta task).
 
-```bash
-git add src/features/campaigns/components/CampaignCreateModal.tsx
-git commit -m "fix(campanhas): texto livre e template deixam de coexistir no wizard Meta"
-```
+- [x] **Step 10: Commit** (`83cbc36`)
 
 ---
 
