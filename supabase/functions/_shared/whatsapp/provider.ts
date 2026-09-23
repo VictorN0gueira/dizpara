@@ -95,6 +95,12 @@ export async function sendViaMetaOfficial(supabase: any, params: MetaSendParams)
 
   const res = await metaGraphPost(`/${encodeURIComponent(params.phoneNumberId)}/messages`, accessToken as string, body)
   if (!res.ok) {
+    // res.rawBody é repassado cru de propósito -- inclusive quando prefixado
+    // com "NETWORK_ERROR:" (falha de rede/timeout do nosso lado, ver
+    // metaGraphPost em meta.ts). Os chamadores (trigger-processor,
+    // flow-processor, send-whatsapp) passam este rawError direto pra
+    // classifyMetaError, que só reconhece o prefixo se ele sobreviver até
+    // aqui sem transformação -- não normalizar/truncar essa string.
     return { ok: false, status: res.status, rawError: res.rawBody }
   }
 

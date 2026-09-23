@@ -13,6 +13,18 @@ interface MetaErrorBody {
 }
 
 export function classifyMetaError(rawBody: string): WhatsAppErrorKind {
+  // Falha de rede/timeout do NOSSO lado (ver comentário em metaGraphPost,
+  // _shared/whatsapp/meta.ts) -- rawBody aqui não é uma resposta JSON real
+  // da Graph API, então tentar JSON.parse cairia (silenciosamente) no
+  // fallback 'unknown' logo abaixo, e 'unknown' É retentado automaticamente
+  // (TRANSIENT_ERRORS em retry-policy.ts). 'send_timeout' fica DE FORA de
+  // TRANSIENT_ERRORS de propósito -- não sabemos se a Meta já processou o
+  // envio antes da nossa conexão cair, e retentar arrisca duplicar a
+  // mensagem pro mesmo lead. Precisa vir ANTES do JSON.parse abaixo.
+  if (rawBody.startsWith('NETWORK_ERROR:')) {
+    return 'send_timeout'
+  }
+
   let code: number | undefined
   try {
     code = (JSON.parse(rawBody) as MetaErrorBody).error?.code

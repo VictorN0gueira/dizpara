@@ -1,5 +1,6 @@
 import { assertEquals } from 'https://deno.land/std@0.208.0/testing/asserts.ts'
 import { classifyMetaError } from './meta-errors.ts'
+import { isTransientError } from '../retry-policy.ts'
 
 Deno.test('classifyMetaError - mapeia cada código de erro real da Meta pro kind certo', () => {
   const errorJson = (code: number) => JSON.stringify({ error: { code } })
@@ -23,4 +24,29 @@ Deno.test('classifyMetaError - código desconhecido cai em unknown', () => {
 
 Deno.test('classifyMetaError - JSON inválido cai em unknown sem lançar', () => {
   assertEquals(classifyMetaError('não é json'), 'unknown')
+})
+
+// Achado real: metaGraphPost (meta.ts) prefixa com "NETWORK_ERROR:" quando o
+// catch captura falha de rede/timeout do NOSSO lado (fetch nunca completou) --
+// isso NÃO é JSON, então sem a checagem dedicada abaixo cairia no mesmo
+// fallback 'unknown' de um JSON inválido qualquer, e 'unknown' é retentado
+// automaticamente (risco de duplicar a mensagem se a Meta já tiver processado
+// o envio antes do timeout). Mesmo raciocínio de send_timeout no lado
+// Evolution (_shared/send-errors.ts).
+Deno.test('classifyMetaError - falha de rede/timeout do nosso lado (NETWORK_ERROR:) retorna send_timeout, não unknown', () => {
+  assertEquals(classifyMetaError('NETWORK_ERROR:TimeoutError: The operation was aborted due to timeout'), 'send_timeout')
+  assertEquals(classifyMetaError('NETWORK_ERROR:error sending request for url'), 'send_timeout')
+})
+
+Deno.test('classifyMetaError - send_timeout fica fora de TRANSIENT_ERRORS (retry-policy.ts) e não é retentado automaticamente', () => {
+  const kind = classifyMetaError('NETWORK_ERROR:qualquer falha de fetch')
+  assertEquals(kind, 'send_timeout')
+  assertEquals(isTransientError(kind), false)
+})
+
+Deno.test('classifyMetaError - erro HTTP real da Meta (JSON válido) continua classificado normalmente, nunca como send_timeout', () => {
+  // Confirma que o novo branch NETWORK_ERROR: não interfere na classificação
+  // de erros reais -- só dispara quando o rawBody começa literalmente com o
+  // prefixo, nunca por coincidência num JSON de erro real da Graph API.
+  assertEquals(classifyMetaError(JSON.stringify({ error: { code: 131047 } })), 'outside_24h_window')
 })

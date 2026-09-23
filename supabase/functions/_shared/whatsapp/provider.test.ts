@@ -2,6 +2,8 @@
 import { assertEquals } from 'https://deno.land/std@0.208.0/testing/asserts.ts'
 import { sendViaMetaOfficial, markMetaMessageAsRead } from './provider.ts'
 import { buildPositionalParameters } from './template-params.ts'
+import { classifyMetaError } from './meta-errors.ts'
+import { isTransientError } from '../retry-policy.ts'
 
 // deno-lint-ignore no-explicit-any
 function fakeSupabase(rpcResult: { data: unknown; error: unknown }): any {
@@ -86,6 +88,46 @@ Deno.test('sendViaMetaOfficial - falha da Graph API retorna rawError cru', async
     assertEquals(result.ok, false)
     assertEquals(result.status, 400)
     assertEquals(result.rawError, JSON.stringify({ error: { code: 131047 } }))
+  } finally {
+    restore()
+  }
+})
+
+// Achado real (risco de duplicar mensagem): antes desta correção, uma falha
+// de rede/timeout do fetch (nunca chegou a existir uma resposta HTTP real da
+// Meta) virava rawError = mensagem crua do erro JS, que classifyMetaError não
+// distinguia de um erro real -- caía em 'unknown', que É retentado
+// automaticamente até 3x (retry-policy.ts). Se a Meta já tivesse processado
+// o envio antes da nossa conexão cair, o retry mandava a MESMA mensagem de
+// novo pro mesmo lead. Mesmo raciocínio do 'send_timeout' já usado no
+// caminho Evolution (_shared/send-errors.ts) -- aqui replicado pro lado Meta
+// via o prefixo "NETWORK_ERROR:" que metaGraphPost (meta.ts) aplica no catch.
+Deno.test('sendViaMetaOfficial - erro de rede/timeout do fetch (não resposta HTTP real da Meta) classifica como send_timeout e NÃO é retentado automaticamente', async () => {
+  const original = globalThis.fetch
+  // deno-lint-ignore no-explicit-any
+  globalThis.fetch = (async () => { throw new Error('TimeoutError: The operation was aborted due to timeout') }) as any
+  try {
+    const supabase = fakeSupabase({ data: 'fake-token', error: null })
+    const result = await sendViaMetaOfficial(supabase, { instanceId: 'x', phoneNumberId: '123', to: '5581999999999', text: 'oi' })
+    assertEquals(result.ok, false)
+    assertEquals(result.status, 0)
+    assertEquals(result.rawError?.startsWith('NETWORK_ERROR:'), true)
+
+    const kind = classifyMetaError(result.rawError ?? '')
+    assertEquals(kind, 'send_timeout')
+    assertEquals(isTransientError(kind), false)
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+Deno.test('sendViaMetaOfficial - erro HTTP real da Meta continua classificado normalmente, nunca como send_timeout', async () => {
+  const restore = stubFetch({ ok: false, status: 400, body: JSON.stringify({ error: { code: 131047 } }) })
+  try {
+    const supabase = fakeSupabase({ data: 'fake-token', error: null })
+    const result = await sendViaMetaOfficial(supabase, { instanceId: 'x', phoneNumberId: '123', to: '5581999999999', text: 'oi' })
+    const kind = classifyMetaError(result.rawError ?? '')
+    assertEquals(kind, 'outside_24h_window')
   } finally {
     restore()
   }

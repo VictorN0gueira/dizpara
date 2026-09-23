@@ -28,7 +28,23 @@ export async function metaGraphPost(path: string, accessToken: string, body: unk
     const rawBody = await res.text()
     return { ok: res.ok, status: res.status, rawBody }
   } catch (e) {
-    return { ok: false, status: 0, rawBody: e instanceof Error ? e.message : String(e) }
+    // Falha de rede/timeout do NOSSO lado -- o fetch nunca completou, então
+    // isto NÃO é uma resposta HTTP real da Meta (diferente do branch acima,
+    // onde `res.ok=false` ainda é um JSON de erro real da Graph API). Prefixo
+    // detectável ("NETWORK_ERROR:") permite que classifyMetaError
+    // (meta-errors.ts) reconheça esse caso ANTES de tentar JSON.parse e
+    // retorne 'send_timeout' em vez de cair no fallback 'unknown' --
+    // 'unknown' é retentado automaticamente até 3x (retry-policy.ts), e se a
+    // Meta já tiver processado o envio antes da nossa conexão cair/estourar
+    // o timeout, o retry manda a MESMA mensagem de novo pro mesmo lead.
+    // Mesmo raciocínio do 'send_timeout' já usado no caminho Evolution (ver
+    // comentário em _shared/send-errors.ts, linha ~60). Usado só aqui
+    // (metaGraphPost) porque é o único caminho de metaGraphPost/Get/Delete
+    // que alimenta classifyMetaError através de sendViaMetaOfficial/
+    // markMetaMessageAsRead -- metaGraphGet/metaGraphDelete não passam por
+    // classifyMetaError hoje.
+    const message = e instanceof Error ? e.message : String(e)
+    return { ok: false, status: 0, rawBody: `NETWORK_ERROR:${message}` }
   }
 }
 
