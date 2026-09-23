@@ -44,6 +44,29 @@ export const CAMPAIGN_SCHEDULES_LIMITS: Record<string, number> = {
   business: 25,
 }
 
+// Sub-limite de conexões com provider='meta_official' DENTRO do total de
+// whatsapp_instances. IMPORTANTE: manter em sync com:
+//   - migration 524_official_whatsapp_plan_limits.sql (plan_resource_limit, whatsapp_official_instances)
+//   - src/app/providers/OrgContext.tsx OFFICIAL_INSTANCE_LIMITS
+export const OFFICIAL_INSTANCE_LIMITS: Record<string, number> = {
+  basico: 0,
+  inicial: 1,
+  pro: 2,
+  business: 3,
+}
+
+// Automações (triggers clássicos + Fluxos PLUS) que usam uma conexão
+// oficial — cada motor conta SEPARADAMENTE contra este mesmo teto (nunca
+// somado). IMPORTANTE: manter em sync com:
+//   - migration 524_official_whatsapp_plan_limits.sql (plan_resource_limit, official_automations)
+//   - src/app/providers/OrgContext.tsx OFFICIAL_AUTOMATION_LIMITS
+export const OFFICIAL_AUTOMATION_LIMITS: Record<string, number> = {
+  basico: 0,
+  inicial: 2,
+  pro: 5,
+  business: 15,
+}
+
 // Desativa flows excedentes ao limite do novo plano. Usada em downgrade
 // (webhook e ação administrativa), cancelamento e pausa de assinatura.
 // WHERE org_id explícito — service_role bypassa RLS, isolamento manual obrigatório.
@@ -84,4 +107,120 @@ export async function disableExcessFlows(
   } else {
     console.log(`[disableExcessFlows] ${excessCount} flow(s) desativados em ${orgId} (novo limite: ${newFlowLimit})`)
   }
+}
+
+// Desativa automações (triggers clássicos + Fluxos PLUS) que usam conexão
+// oficial (meta_official) acima do novo limite do plano. Cada motor tem seu
+// PRÓPRIO contador (migration 524: enforce_official_automations_limit /
+// enforce_official_flow_automations_limit já tratam assim) -- esta função
+// trata os 2 como pools SEPARADOS, nunca soma antes de comparar com o
+// limite. Mesmo padrão de disableExcessFlows: desativa os MAIS RECENTES
+// primeiro (nunca deleta).
+//
+// ARMADILHA (mesma da migration 524): nunca fazer cast pra uuid do campo
+// instance_id vindo do JSON -- pode ser string vazia numa automação em
+// rascunho. Comparar como texto via Set<string>.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function disableExcessOfficialAutomations(
+  supabase: any,
+  orgId: string,
+  newPlan: string,
+): Promise<void> {
+  const limit = OFFICIAL_AUTOMATION_LIMITS[newPlan] ?? 0
+
+  const { data: officialInstances } = await supabase
+    .from('whatsapp_instances')
+    .select('id')
+    .eq('org_id', orgId)
+    .eq('provider', 'meta_official')
+  const officialInstanceIds = new Set((officialInstances ?? []).map((i: { id: string }) => i.id as string))
+  if (officialInstanceIds.size === 0) return
+
+  // Triggers clássicos -- mesma detecção de enforce_official_automations_limit.
+  interface TriggerRow {
+    id: string
+    action_type?: string
+    action_payload?: { instance_id?: string }
+    actions?: { action_type?: string; action_payload?: { instance_id?: string } }[]
+  }
+  const { data: activeTriggers } = await supabase
+    .from('triggers')
+    .select('id, action_type, action_payload, actions')
+    .eq('org_id', orgId)
+    .eq('enabled', true)
+    .order('created_at', { ascending: false })
+
+  const usesOfficialTrigger = (t: TriggerRow): boolean => {
+    if (t.action_type === 'send_whatsapp' && t.action_payload?.instance_id && officialInstanceIds.has(t.action_payload.instance_id)) return true
+    return (t.actions ?? []).some((a) => a.action_type === 'send_whatsapp' && a.action_payload?.instance_id && officialInstanceIds.has(a.action_payload.instance_id))
+  }
+  const officialTriggers = ((activeTriggers ?? []) as TriggerRow[]).filter(usesOfficialTrigger)
+  const excessTriggerCount = officialTriggers.length - limit
+  if (excessTriggerCount > 0) {
+    const toDisable = officialTriggers.slice(0, excessTriggerCount)
+    const { error } = await supabase.from('triggers').update({ enabled: false }).in('id', toDisable.map((t) => t.id)).eq('org_id', orgId)
+    if (error) console.error(`[disableExcessOfficialAutomations] falha ao desativar triggers excedentes (org ${orgId}):`, error)
+    else console.log(`[disableExcessOfficialAutomations] ${excessTriggerCount} trigger(s) oficial(is) desativado(s) em ${orgId} (novo limite: ${limit})`)
+  }
+
+  // Fluxos PLUS -- mesma detecção de enforce_official_flow_automations_limit.
+  interface FlowRow {
+    id: string
+    nodes?: { data?: { payload?: { instance_id?: string } } }[]
+  }
+  const { data: activeFlows } = await supabase
+    .from('flow_automations')
+    .select('id, nodes')
+    .eq('org_id', orgId)
+    .eq('enabled', true)
+    .order('created_at', { ascending: false })
+
+  const usesOfficialFlow = (f: FlowRow): boolean =>
+    (f.nodes ?? []).some((n) => {
+      const instanceId = n.data?.payload?.instance_id
+      return !!instanceId && officialInstanceIds.has(instanceId)
+    })
+  const officialFlows = ((activeFlows ?? []) as FlowRow[]).filter(usesOfficialFlow)
+  const excessFlowCount = officialFlows.length - limit
+  if (excessFlowCount > 0) {
+    const toDisable = officialFlows.slice(0, excessFlowCount)
+    const { error } = await supabase.from('flow_automations').update({ enabled: false }).in('id', toDisable.map((f) => f.id)).eq('org_id', orgId)
+    if (error) console.error(`[disableExcessOfficialAutomations] falha ao desativar flows excedentes (org ${orgId}):`, error)
+    else console.log(`[disableExcessOfficialAutomations] ${excessFlowCount} fluxo(s) PLUS oficial(is) desativado(s) em ${orgId} (novo limite: ${limit})`)
+  }
+}
+
+// Desconecta (nunca apaga) conexões oficiais (meta_official) acima do novo
+// limite do plano -- sub-limite dentro do total de whatsapp_instances. A
+// migration 524 (enforce_official_instance_limit) só bloqueia CRIAR uma
+// conexão nova acima do limite; esta função fecha o outro lado do
+// downgrade (conexão já existente). Desconecta as MAIS RECENTES primeiro,
+// mesma convenção de disableExcessFlows -- o cliente fica com a(s)
+// conexão(ões) mais antiga(s) ainda ativa(s).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function disableExcessOfficialInstances(
+  supabase: any,
+  orgId: string,
+  newPlan: string,
+): Promise<void> {
+  const limit = OFFICIAL_INSTANCE_LIMITS[newPlan] ?? 0
+  const { data: connectedInstances } = await supabase
+    .from('whatsapp_instances')
+    .select('id')
+    .eq('org_id', orgId)
+    .eq('provider', 'meta_official')
+    .eq('status', 'connected')
+    .order('created_at', { ascending: false })
+
+  const excessCount = (connectedInstances?.length ?? 0) - limit
+  if (excessCount <= 0) return
+
+  const toDisconnect = connectedInstances!.slice(0, excessCount)
+  const { error } = await supabase
+    .from('whatsapp_instances')
+    .update({ status: 'disconnected', webhook_registered: false })
+    .in('id', toDisconnect.map((i: { id: string }) => i.id))
+    .eq('org_id', orgId)
+  if (error) console.error(`[disableExcessOfficialInstances] falha ao desconectar conexoes Meta excedentes (org ${orgId}):`, error)
+  else console.log(`[disableExcessOfficialInstances] ${excessCount} conexao(oes) Meta desconectada(s) em ${orgId} (novo limite: ${limit})`)
 }

@@ -1,0 +1,198 @@
+// Bloco 8, Task 8 (WhatsApp oficial): cobertura de disableExcessOfficialAutomations
+// e disableExcessOfficialInstances -- as duas funções novas que fecham o lado
+// "downgrade com recurso já existente acima do limite" que os triggers de
+// banco (migration 524) não cobrem (eles só bloqueiam CRIAR recurso novo).
+
+import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
+import { disableExcessOfficialAutomations, disableExcessOfficialInstances } from './plan-limits.ts'
+
+// Fake supabase com dispatch genérico por tabela (mesmo padrão de
+// meta-whatsapp-webhook/account-update.test.ts): cada `.eq()`/`.in()`
+// acumula um filtro, `.order()` guarda coluna+direção, e o resultado só é
+// computado no `.then()` (o builder real do supabase-js também é
+// "thenable"). `.update()` não filtra nada sozinho -- só registra o patch e
+// os ids (vindos do `.in('id', [...])` encadeado) em `state.updates`, pra
+// podermos afirmar exatamente quais linhas cada função tentou mutar, sem
+// precisar de um mock por tabela.
+
+interface Filters {
+  // deno-lint-ignore no-explicit-any
+  [key: string]: any
+}
+
+// deno-lint-ignore no-explicit-any
+function matchesFilters(row: Record<string, any>, filters: Filters): boolean {
+  for (const [key, val] of Object.entries(filters)) {
+    if (val && typeof val === 'object' && 'in' in val) {
+      if (!val.in.includes(row[key])) return false
+    } else if (row[key] !== val) {
+      return false
+    }
+  }
+  return true
+}
+
+// deno-lint-ignore no-explicit-any
+function applyOrder(rows: Record<string, any>[], col: string | null, ascending: boolean): Record<string, any>[] {
+  if (!col) return rows
+  const sorted = [...rows].sort((a, b) => (a[col] < b[col] ? -1 : a[col] > b[col] ? 1 : 0))
+  return ascending ? sorted : sorted.reverse()
+}
+
+interface FakeState {
+  // deno-lint-ignore no-explicit-any
+  tables: Record<string, Record<string, any>[]>
+  // deno-lint-ignore no-explicit-any
+  updates: { table: string; ids: string[]; patch: Record<string, any> }[]
+}
+
+function makeFakeState(): FakeState {
+  return { tables: { whatsapp_instances: [], triggers: [], flow_automations: [] }, updates: [] }
+}
+
+// deno-lint-ignore no-explicit-any
+function makeFakeSupabase(state: FakeState): any {
+  return {
+    from(table: string) {
+      const filters: Filters = {}
+      // deno-lint-ignore no-explicit-any
+      let updatePatch: Record<string, any> | null = null
+      let orderCol: string | null = null
+      let orderAscending = true
+
+      const resolve = () => {
+        if (updatePatch) {
+          const ids: string[] = filters.id?.in ?? []
+          state.updates.push({ table, ids, patch: updatePatch })
+          return { error: null }
+        }
+        const rows = state.tables[table]
+        if (!rows) throw new Error(`tabela inesperada no fakeSupabase: ${table}`)
+        const matches = rows.filter((r) => matchesFilters(r, filters))
+        return { data: applyOrder(matches, orderCol, orderAscending), error: null }
+      }
+
+      // deno-lint-ignore no-explicit-any
+      const builder: any = {
+        select() { return builder },
+        eq(col: string, val: unknown) { filters[col] = val; return builder },
+        in(col: string, vals: unknown[]) { filters[col] = { in: vals }; return builder },
+        order(col: string, opts?: { ascending?: boolean }) { orderCol = col; orderAscending = opts?.ascending ?? true; return builder },
+        update(patch: Record<string, unknown>) { updatePatch = patch; return builder },
+        // deno-lint-ignore no-explicit-any
+        then(onFulfilled: any, onRejected: any) {
+          return Promise.resolve(resolve()).then(onFulfilled, onRejected)
+        },
+      }
+      return builder
+    },
+  }
+}
+
+function disabledIds(state: FakeState, table: string): string[] {
+  return state.updates.filter((u) => u.table === table).flatMap((u) => u.ids)
+}
+
+function patchFor(state: FakeState, table: string): Record<string, unknown> | undefined {
+  return state.updates.find((u) => u.table === table)?.patch
+}
+
+const ORG_ID = 'org-1'
+const OFFICIAL_INSTANCE_ID = 'inst-official-1'
+const EVOLUTION_INSTANCE_ID = 'inst-evo-1'
+
+function officialInstance() {
+  return { id: OFFICIAL_INSTANCE_ID, org_id: ORG_ID, provider: 'meta_official', status: 'connected', created_at: '2026-01-01T00:00:00Z' }
+}
+
+// ── disableExcessOfficialAutomations ────────────────────────────────────────
+
+Deno.test('disableExcessOfficialAutomations - desativa so triggers/flows que usam instancia oficial, mantem intactos os que nao usam', async () => {
+  const state = makeFakeState()
+  state.tables.whatsapp_instances = [
+    { id: OFFICIAL_INSTANCE_ID, org_id: ORG_ID, provider: 'meta_official' },
+    { id: EVOLUTION_INSTANCE_ID, org_id: ORG_ID, provider: 'evolution' },
+  ]
+  state.tables.triggers = [
+    { id: 'trig-official', org_id: ORG_ID, enabled: true, created_at: 't1', action_type: 'send_whatsapp', action_payload: { instance_id: OFFICIAL_INSTANCE_ID } },
+    { id: 'trig-evolution', org_id: ORG_ID, enabled: true, created_at: 't2', action_type: 'send_whatsapp', action_payload: { instance_id: EVOLUTION_INSTANCE_ID } },
+    { id: 'trig-sem-acao-whatsapp', org_id: ORG_ID, enabled: true, created_at: 't3', actions: [] },
+  ]
+  state.tables.flow_automations = [
+    { id: 'flow-official', org_id: ORG_ID, enabled: true, created_at: 't1', nodes: [{ data: { payload: { instance_id: OFFICIAL_INSTANCE_ID } } }] },
+    { id: 'flow-evolution', org_id: ORG_ID, enabled: true, created_at: 't2', nodes: [{ data: { payload: { instance_id: EVOLUTION_INSTANCE_ID } } }] },
+  ]
+  const supabase = makeFakeSupabase(state)
+
+  // basico = limite 0 -- qualquer automacao oficial ativa ja excede.
+  await disableExcessOfficialAutomations(supabase, ORG_ID, 'basico')
+
+  assertEquals(disabledIds(state, 'triggers'), ['trig-official'])
+  assertEquals(disabledIds(state, 'flow_automations'), ['flow-official'])
+  assertEquals(patchFor(state, 'triggers'), { enabled: false })
+  assertEquals(patchFor(state, 'flow_automations'), { enabled: false })
+})
+
+Deno.test('disableExcessOfficialAutomations - desativa os mais recentes primeiro quando excede o limite', async () => {
+  const state = makeFakeState()
+  state.tables.whatsapp_instances = [officialInstance()]
+  state.tables.triggers = [
+    { id: 'trig-1-antigo', org_id: ORG_ID, enabled: true, created_at: '2026-01-01T00:00:00Z', action_type: 'send_whatsapp', action_payload: { instance_id: OFFICIAL_INSTANCE_ID } },
+    { id: 'trig-2-meio', org_id: ORG_ID, enabled: true, created_at: '2026-02-01T00:00:00Z', action_type: 'send_whatsapp', action_payload: { instance_id: OFFICIAL_INSTANCE_ID } },
+    { id: 'trig-3-recente', org_id: ORG_ID, enabled: true, created_at: '2026-03-01T00:00:00Z', action_type: 'send_whatsapp', action_payload: { instance_id: OFFICIAL_INSTANCE_ID } },
+  ]
+  const supabase = makeFakeSupabase(state)
+
+  // inicial = limite 2 -- 3 triggers oficiais ativos, excede em 1: só o mais
+  // recente (trig-3-recente) deve ser desativado.
+  await disableExcessOfficialAutomations(supabase, ORG_ID, 'inicial')
+
+  assertEquals(disabledIds(state, 'triggers'), ['trig-3-recente'])
+})
+
+Deno.test('disableExcessOfficialAutomations - nao toca em nada quando nao excede o limite', async () => {
+  const state = makeFakeState()
+  state.tables.whatsapp_instances = [officialInstance()]
+  state.tables.triggers = [
+    { id: 'trig-1', org_id: ORG_ID, enabled: true, created_at: 't1', action_type: 'send_whatsapp', action_payload: { instance_id: OFFICIAL_INSTANCE_ID } },
+    { id: 'trig-2', org_id: ORG_ID, enabled: true, created_at: 't2', action_type: 'send_whatsapp', action_payload: { instance_id: OFFICIAL_INSTANCE_ID } },
+  ]
+  state.tables.flow_automations = [
+    { id: 'flow-1', org_id: ORG_ID, enabled: true, created_at: 't1', nodes: [{ data: { payload: { instance_id: OFFICIAL_INSTANCE_ID } } }] },
+  ]
+  const supabase = makeFakeSupabase(state)
+
+  // inicial = limite 2 -- 2 triggers e 1 flow oficiais, nenhum excede.
+  await disableExcessOfficialAutomations(supabase, ORG_ID, 'inicial')
+
+  assertEquals(state.updates.length, 0)
+})
+
+// ── disableExcessOfficialInstances ──────────────────────────────────────────
+
+Deno.test('disableExcessOfficialInstances - desconecta so meta_official conectada, nao mexe em Evolution nem em meta_official ja desconectada', async () => {
+  const state = makeFakeState()
+  state.tables.whatsapp_instances = [
+    { id: 'inst-official-connected', org_id: ORG_ID, provider: 'meta_official', status: 'connected', created_at: 't1' },
+    { id: 'inst-official-disconnected', org_id: ORG_ID, provider: 'meta_official', status: 'disconnected', created_at: 't2' },
+    { id: 'inst-evo-connected', org_id: ORG_ID, provider: 'evolution', status: 'connected', created_at: 't3' },
+  ]
+  const supabase = makeFakeSupabase(state)
+
+  // basico = limite 0 -- a unica conexao oficial conectada ja excede.
+  await disableExcessOfficialInstances(supabase, ORG_ID, 'basico')
+
+  assertEquals(disabledIds(state, 'whatsapp_instances'), ['inst-official-connected'])
+  assertEquals(patchFor(state, 'whatsapp_instances'), { status: 'disconnected', webhook_registered: false })
+})
+
+Deno.test('disableExcessOfficialInstances - nao desconecta nada quando nao excede o limite', async () => {
+  const state = makeFakeState()
+  state.tables.whatsapp_instances = [officialInstance()]
+  const supabase = makeFakeSupabase(state)
+
+  // inicial = limite 1 -- 1 conexao oficial conectada, nao excede.
+  await disableExcessOfficialInstances(supabase, ORG_ID, 'inicial')
+
+  assertEquals(state.updates.length, 0)
+})

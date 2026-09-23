@@ -2,7 +2,7 @@ import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { logError } from '../_shared/log-error.ts'
-import { PLAN_LIMITS, WHATSAPP_CAMPAIGN_LIMITS, disableExcessFlows } from '../_shared/plan-limits.ts'
+import { PLAN_LIMITS, WHATSAPP_CAMPAIGN_LIMITS, disableExcessFlows, disableExcessOfficialAutomations, disableExcessOfficialInstances } from '../_shared/plan-limits.ts'
 import { isActivatableSubscriptionStatus, isCheckoutSessionPaid } from '../_shared/stripe-payment-gates.ts'
 import { PRICE_TO_PLAN } from '../_shared/stripe-prices.ts'
 
@@ -805,6 +805,8 @@ Deno.serve(async (req) => {
         // Desativa (não deleta) — dados preservados, flow pode ser reativado ao fazer upgrade.
         if (direction === 'downgrade') {
           await disableExcessFlows(supabase, existing.org_id, plan)
+          await disableExcessOfficialAutomations(supabase, existing.org_id, plan)
+          await disableExcessOfficialInstances(supabase, existing.org_id, plan)
         }
 
         await sendTransactionalEmail('plan_change', {
@@ -835,6 +837,8 @@ Deno.serve(async (req) => {
 
       // Desativar flows excedentes antes de rebaixar o plano para basico (limite=1)
       await disableExcessFlows(supabase, existing.org_id, 'basico')
+      await disableExcessOfficialAutomations(supabase, existing.org_id, 'basico')
+      await disableExcessOfficialInstances(supabase, existing.org_id, 'basico')
 
       await supabase.from('subscriptions').update({
         status: 'canceled',
@@ -875,6 +879,8 @@ Deno.serve(async (req) => {
 
       // Desativar flows excedentes antes de rebaixar o plano para inicial (limite=5)
       await disableExcessFlows(supabase, existing.org_id, 'inicial')
+      await disableExcessOfficialAutomations(supabase, existing.org_id, 'inicial')
+      await disableExcessOfficialInstances(supabase, existing.org_id, 'inicial')
 
       const { error: pausedSubErr } = await supabase.from('subscriptions').update({
         status: 'paused',
@@ -968,6 +974,8 @@ Deno.serve(async (req) => {
 
         // Reembolso total da fatura = pagamento desfeito → downgrade imediato
         await disableExcessFlows(supabase, existing.org_id, 'basico')
+        await disableExcessOfficialAutomations(supabase, existing.org_id, 'basico')
+        await disableExcessOfficialInstances(supabase, existing.org_id, 'basico')
 
         await supabase.from('subscriptions').update({
           status: 'unpaid',
