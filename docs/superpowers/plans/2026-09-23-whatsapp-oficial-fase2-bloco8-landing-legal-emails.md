@@ -396,9 +396,9 @@ EOF
 **Files:**
 - Modify: `supabase/functions/_shared/transactional-templates.ts`
 
-- [ ] **Step 1: Releia `planChangeTemplate` inteira (`:510-582`) e os mapas locais do arquivo** (`PLAN_FLOW_LIMITS`, `PLAN_WHATSAPP_LIMITS`, `PLAN_WHATSAPP_CAMPAIGNS`, `PLAN_STORAGE_CAP`, próximos a `:38-40`) antes de editar.
+- [x] **Step 1: Releia `planChangeTemplate` inteira (`:510-582`) e os mapas locais do arquivo** (`PLAN_FLOW_LIMITS`, `PLAN_WHATSAPP_LIMITS`, `PLAN_WHATSAPP_CAMPAIGNS`, `PLAN_STORAGE_CAP`, próximos a `:38-40`) antes de editar.
 
-- [ ] **Step 2: Adicionar os 3 mapas novos**, espelhando `TEMPLATE_LIMITS`/`OFFICIAL_INSTANCE_LIMITS`/`OFFICIAL_AUTOMATION_LIMITS` de `OrgContext.tsx:44,47,50` (frontend) e `_shared/plan-limits.ts` (backend, Task 8 deste bloco — se a Task 8 rodar antes, reuse os mapas de lá em vez de duplicar; se rodar depois, adicione aqui e depois consolide na Task 8). Adicione perto dos outros mapas locais deste arquivo:
+- [x] **Step 2: Adicionar os 3 mapas novos**, espelhando `TEMPLATE_LIMITS`/`OFFICIAL_INSTANCE_LIMITS`/`OFFICIAL_AUTOMATION_LIMITS` de `OrgContext.tsx:44,47,50` (frontend) e `_shared/plan-limits.ts` (backend, Task 8 deste bloco — se a Task 8 rodar antes, reuse os mapas de lá em vez de duplicar; se rodar depois, adicione aqui e depois consolide na Task 8). Adicione perto dos outros mapas locais deste arquivo:
 
 ```ts
 // Fase 2, Bloco 8: mesmos limites do canal oficial (migration 524 /
@@ -409,7 +409,7 @@ const PLAN_TEMPLATE_LIMITS: Record<string, number> = { basico: 0, inicial: 10, p
 const PLAN_OFFICIAL_INSTANCE_LIMITS: Record<string, number> = { basico: 0, inicial: 1, pro: 2, business: 3 }
 ```
 
-- [ ] **Step 3: Estender a lógica de "ganhou/perdeu WhatsApp" pra mencionar o canal oficial.** Código ATUAL (`:529-533`, releia o real antes de editar):
+- [x] **Step 3: Estender a lógica de "ganhou/perdeu WhatsApp" pra mencionar o canal oficial.** Código ATUAL (`:529-533`, releia o real antes de editar):
 
 ```ts
   const gainedWhatsappGroups = fromWhatsappLimit === 0 && toWhatsappLimit > 0
@@ -438,11 +438,11 @@ E inclua `${gainedOfficialChannel}`/`${lostOfficialChannel}` no template string 
 
 **Não mexa em `PLAN_PRICES`** nem em nenhuma outra parte do e-mail que já lida com preço — isso é uma armadilha documentada à parte no CLAUDE.md (`planChangeTemplate` nunca usa o valor real do Stripe), fora do escopo desta task.
 
-- [ ] **Step 4: `deno check` comparado ao baseline** (`transactional-templates.ts`).
+- [x] **Step 4: `deno check` comparado ao baseline** (`transactional-templates.ts`).
 
-- [ ] **Step 5: Rodar a suíte de testes completa** — confirme se existe teste pra `planChangeTemplate` especificamente e que continua passando.
+- [x] **Step 5: Rodar a suíte de testes completa** — confirme se existe teste pra `planChangeTemplate` especificamente e que continua passando. (Nenhum harness de teste existia pra este módulo; não criado do zero, decisão consciente registrada no commit/revisão. `deno test` completo: mesma contagem antes/depois, zero regressão.)
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit** (`3e8fdd8`). Revisão independente: APROVADO, 1 nota LOW (mapa irmão `PLAN_WHATSAPP_LIMITS` também com `inicial: 1` desatualizado desde a migration 524) corrigida de carona — e essa mesma investigação achou o mesmo valor stale em `connect-whatsapp/index.ts`, um bug ATIVO em produção (bloqueava o 2º connect de orgs Starter). Ambos corrigidos no commit `8c05bb1`.
 
 ```bash
 git add supabase/functions/_shared/transactional-templates.ts
