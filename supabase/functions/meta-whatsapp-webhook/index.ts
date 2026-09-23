@@ -246,6 +246,15 @@ async function transcribeMetaAudio(supabase: any, orgId: string, instanceId: str
 // então roteá-lo sem depender do gate de phoneNumberId é seguro por
 // construção (mesmo raciocínio de handleStatuses sobre wa_message_id, só
 // que aqui a unicidade é garantida por índice, não por reforço de query).
+//
+// Bloco 7 (Fase 2): meta_template_id tem UNIQUE INDEX parcial global
+// (idx_whatsapp_templates_meta_template_id, migration 516) -- o .eq()
+// abaixo só pode bater 1 linha em todo o banco, então NÃO há ambiguidade
+// cross-tenant na escrita em si. A lacuna real era só de observabilidade:
+// ao contrário de handleMessages/handleStatuses/handleAccountUpdate no
+// mesmo arquivo, este handler nunca resolvia/logava a org afetada em caso
+// de erro. Resolve org_id via join só pra enriquecer o log com logError
+// (visível em /admin/sistema) -- não muda a lógica de match do UPDATE.
 // deno-lint-ignore no-explicit-any
 async function handleTemplateStatusUpdate(supabase: any, value: Record<string, unknown>): Promise<void> {
   const v = value as { message_template_id?: number; event?: string; reason?: string }
@@ -259,10 +268,31 @@ async function handleTemplateStatusUpdate(supabase: any, value: Record<string, u
     console.warn(`[meta-whatsapp-webhook] message_template_status_update com event não mapeado: "${v.event}"`)
     return
   }
-  const { error } = await supabase.from('whatsapp_templates')
+  const { data: updated, error } = await supabase.from('whatsapp_templates')
     .update({ status, rejection_reason: v.reason ?? null })
     .eq('meta_template_id', String(v.message_template_id))
-  if (error) console.error('[meta-whatsapp-webhook] falha ao gravar message_template_status_update:', error.message)
+    .select('id, instance_id')
+    .maybeSingle()
+  if (error) {
+    console.error('[meta-whatsapp-webhook] falha ao gravar message_template_status_update:', error.message)
+    let orgId: string | null = null
+    if (updated?.instance_id) {
+      const { data: inst } = await supabase.from('whatsapp_instances').select('org_id').eq('id', updated.instance_id).maybeSingle()
+      orgId = inst?.org_id ?? null
+    }
+    await logError(supabase, {
+      functionName: 'meta-whatsapp-webhook/handleTemplateStatusUpdate',
+      // error do Postgrest é um objeto simples (não instanceof Error) -- logError
+      // faz `error instanceof Error ? error.message : String(error)`, então passar
+      // o objeto cru resultaria em "[object Object]" no log. Envolve em Error real
+      // pra preservar a mensagem de verdade, igual ao padrão já usado em
+      // account-update.ts e nos outros logError deste arquivo (sempre com Error).
+      error: error instanceof Error ? error : new Error(error?.message ?? String(error)),
+      context: { metaTemplateId: v.message_template_id, event: v.event },
+      orgId,
+      severity: 'error',
+    })
+  }
 }
 
 // Correlaciona recibos de entrega com campaign_recipients via wa_message_id
