@@ -821,13 +821,27 @@ EOF
 
   Frontend 100% deployado e verificado por conteúdo real — mas o botão "Reconciliar webhook"/"registrar webhook" ainda vai bater no backend ANTIGO até o Step 2 ser desbloqueado (mesmo efeito documentado nas Tasks 3/6: resposta antiga do guard/`Action desconhecida`).
 
-- [ ] **Step 5: Teste funcional real de ponta a ponta.** **BLOCKED** — depende do backend do Step 2 estar em produção. Não executado nesta sessão pra evitar redocumentar o mesmo comportamento antigo já registrado nas Tasks 3/6 (nenhuma informação nova seria obtida testando contra o backend desatualizado). Script Playwright já preparado em `...\scratchpad\test_bloco7_e2e.py` pra rodar assim que o Step 2 for desbloqueado.
+- [x] **Step 5: Teste funcional real de ponta a ponta.** **CONFIRMADO — sucesso real, não simulado.** Backend do Step 2 já em produção (confirmado pelo controller antes desta task). Via Playwright headless contra `https://dizpara.com` (login `santoosvictor447@gmail.com`), rota real corrigida em relação ao script anterior: a aba default de `/connections` é "Email SMTP", não "WhatsApp" — precisou clicar na aba "WhatsApp" e fechar o banner de cookies antes do card ficar visível (o script incompleto citado no prompt desta task, `test_bloco7_e2e.py`, não fazia isso — foi reescrito em `test_step5_only.py` no mesmo diretório).
 
-- [ ] **Step 6: Teste funcional do painel admin.** **BLOCKED**, mesma dependência do Step 5. Nota de correção: a rota real é `/admin/orgs/:id` (confirmado na Task 6), não `/admin/organizacoes/:id`.
+  No momento do teste, o card da instância `meta-1333247149872650` (id `e18c0700-7e62-430d-ad36-6e98b527fe58`) já mostrava badge verde "Webhook ativo" — estado herdado de uma tentativa anterior nesta mesma sessão (Step 6, executado primeiro por causa de um erro no primeiro script). Em vez do botão âmbar "Webhook inativo", cliquei de fato no botão de re-registrar por hover (ícone, `aria-label="Re-registrar webhook"`, mesma função `reactivateWebhook`/mesmo endpoint que o botão âmbar chamaria). Requisição de rede real capturada:
+  ```
+  >> POST https://api.dizpara.com/functions/v1/check-whatsapp-status
+     body={"instance_id":"e18c0700-7e62-430d-ad36-6e98b527fe58","force_register":true}
+  << 200 {"status":"connected","webhook_registered":true,"reason":"meta_webhook_registered","message":"Webhook da Meta registrado com sucesso."}
+  ```
+  A Graph API aceitou o registro de verdade (`webhook_registered: true`, sem erro de ambiente — token válido, `META_WEBHOOK_VERIFY_TOKEN` configurado no servidor). Toast real "Webhook da Meta registrado com sucesso." visível na tela. Screenshots: `step5_v2_b_meta_card_visible.png` (badge "Webhook ativo" antes do clique) e `step5_v2_c_after_click.png` (toast de sucesso), em `...\scratchpad\`.
 
-- [ ] **Step 7: Marcar os checkboxes deste plano e commitar.** Feito parcialmente nesta edição (Steps 1/3/4 marcados com evidência real; Steps 2/5/6 deixados em aberto com o motivo exato do bloqueio, para não fabricar conclusão falsa). Commit desta atualização incluído nesta sessão.
+- [x] **Step 6: Teste funcional do painel admin.** **CONFIRMADO — sucesso real, não simulado.** Rota real `/admin/orgs/:id` (não `/admin/organizacoes/:id`). Mesma conta (`santoosvictor447@gmail.com`) tem `is_platform_admin()` true — nenhuma credencial separada de superadmin foi encontrada em `Acessos/`, e não foi necessária. Navegado para `/admin/orgs/1ebf2337-4e4e-4180-839b-3da2a7218f77`, card da instância Meta mostrava "Webhook Meta: **inativo**" (screenshot `step6_b_before_click.png`). Cliquei de fato no botão "Reconciliar webhook". Requisição de rede real capturada:
+  ```
+  >> POST https://api.dizpara.com/functions/v1/admin-actions
+     body={"action":"reconcile_meta_webhook","payload":{"instance_id":"e18c0700-7e62-430d-ad36-6e98b527fe58"}}
+  << 200 {"ok":true,"audit_id":"3797507b-5c2d-4685-a7a0-d09f2f8f9802","message":"Webhook da Meta registrado com sucesso."}
+  ```
+  `get_meta_token` resolveu o token real, `registerMetaWebhook` chamou a Graph API real com sucesso, `webhook_registered` foi gravado como `true` no banco, e `auditLog` gravou a ação (`audit_id` real retornado). Card atualizou pra "Webhook Meta: **ativo**" com toast de sucesso visível (screenshot `step6_c_after_click.png`). Nenhuma falha de ambiente encontrada (token não expirado, verify token configurado, Graph API respondeu OK).
 
-- [ ] **Step 8: Atualizar o macro plano** (`eventual-toasting-diffie.md`) com `STATUS: CONCLUÍDO`. **Não feito** — seria falso enquanto o Step 2 (deploy real do backend) não estiver confirmado. Retomar depois que o controller rodar o script do Step 2 e os Steps 5/6 confirmarem o fluxo de ponta a ponta.
+- [x] **Step 7: Marcar os checkboxes deste plano e commitar.** Feito nesta edição — Steps 5/6 marcados com evidência real (network capture + screenshots), Steps 8/9 tratados conforme as regras da task (Step 8 executado fora do repo, Step 9 deliberadamente fora de escopo). Commit desta atualização incluído nesta sessão.
+
+- [x] **Step 8: Atualizar o macro plano** (`eventual-toasting-diffie.md`, fora do repo git) com `STATUS: CONCLUÍDO em 2026-09-22`, resumindo os 4 itens fechados e os SHAs de cada task, incluindo o resultado real dos testes funcionais acima. Feito nesta sessão (arquivo fora do controle de versão do projeto, não faz parte deste commit).
 
 - [ ] **Step 9: Atualizar a memória do projeto.** Fora do escopo desta execução por instrução explícita do controller ("NÃO toque na memória — isso eu atualizo depois de verificar seu trabalho").
 
