@@ -1710,10 +1710,15 @@ Deno.serve(async (req) => {
             // Meta nunca ecoa de volta a mensagem enviada (diferente da
             // Evolution). Grupos nunca chegam aqui (bloqueados antes, Bloco
             // B) -- recipient.lead_id sempre existe neste ponto.
+            // Achado 4 (auditoria de robustez, 2026-09-23): `body` fica ''
+            // num envio só de mídia sem legenda (mediaUrl setado, sem
+            // caption) -- sem o placeholder a linha ficava com body='' sem
+            // indicar que mídia foi enviada. Mesmo placeholder já usado pelo
+            // canal Evolution (whatsapp-webhook/index.ts) pro caso análogo.
             if (!isGroupMulti) {
               await supabase.from('whatsapp_messages').insert({
                 org_id: campaign.org_id, instance_id: config.instance_id, lead_id: recipient.lead_id, phone,
-                direction: 'outbound', body, external_id: waMessageIdMulti, status: 'delivered', sent_at: new Date().toISOString(),
+                direction: 'outbound', body: body || '[mídia]', external_id: waMessageIdMulti, status: 'delivered', sent_at: new Date().toISOString(),
               }).then(({ error }: { error: unknown }) => {
                 if (error) console.error('[send-whatsapp] falha ao gravar outbound em whatsapp_messages (multi):', error)
               })
@@ -2687,10 +2692,13 @@ Deno.serve(async (req) => {
         waMessageIdLegacy = metaResultLegacy.waMessageId ?? null
         // WhatsApp API Oficial (Bloco A): ver comentário equivalente no modo
         // multi-instância acima.
+        // Achado 4 (auditoria de robustez, 2026-09-23): ver comentário
+        // equivalente no modo multi-instância acima -- mesmo fallback pro
+        // mesmo gap (envio só de mídia sem legenda gravava body='').
         if (!isGroupLegacy) {
           await supabase.from('whatsapp_messages').insert({
             org_id: campaign.org_id, instance_id: instance!.id, lead_id: recipient.lead_id, phone,
-            direction: 'outbound', body, external_id: waMessageIdLegacy, status: 'delivered', sent_at: new Date().toISOString(),
+            direction: 'outbound', body: body || '[mídia]', external_id: waMessageIdLegacy, status: 'delivered', sent_at: new Date().toISOString(),
           }).then(({ error }: { error: unknown }) => {
             if (error) console.error('[send-whatsapp] falha ao gravar outbound em whatsapp_messages (legado):', error)
           })

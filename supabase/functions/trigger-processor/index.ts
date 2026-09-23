@@ -856,9 +856,17 @@ async function actionSendWhatsApp(
     // sem gravar aqui, o histórico de conversa que o agente de IA
     // qualificador usa (trigger-processor:actionAiQualifyLead) fica cego
     // pro lado "empresa" no canal Meta.
+    //
+    // Achado 4 (auditoria de robustez, 2026-09-23): `message` fica '' quando
+    // o envio é só mídia (payload.media_url) sem legenda -- sem o fallback,
+    // a linha ficava com body='', sem NENHUMA indicação de que mídia foi
+    // enviada. Mesmo placeholder já usado pelo canal Evolution pro caso
+    // equivalente (whatsapp-webhook/index.ts). Não resolve o gap de
+    // media_url/media_type não ficarem gravados na própria linha (problema
+    // mais amplo, compartilhado com o lado Evolution, fora de escopo aqui).
     await supabase.from('whatsapp_messages').insert({
       org_id: trigger.org_id, instance_id: inst.id, lead_id: lead.id, phone: number,
-      direction: 'outbound', body: message, external_id: result.waMessageId ?? null,
+      direction: 'outbound', body: message || '[mídia]', external_id: result.waMessageId ?? null,
       status: 'delivered', sent_at: new Date().toISOString(),
     }).then(({ error }: { error: unknown }) => {
       if (error) console.error('[actionSendWhatsApp] falha ao gravar outbound em whatsapp_messages:', error)

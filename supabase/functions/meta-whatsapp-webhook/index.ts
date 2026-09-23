@@ -18,6 +18,7 @@ import { reportToSentry } from '../_shared/sentry-report.ts'
 import { extractMessageBody, extractMediaInfo, isStructuredReply, type MetaMessage, type MetaStatus } from './extract-meta.ts'
 import { handleAccountUpdate } from './account-update.ts'
 import { handleTemplateStatusUpdate } from './template-status-update.ts'
+import { capItemsPerChange, MAX_ITEMS_PER_CHANGE } from './cap-items-per-change.ts'
 import { handleMessageEcho } from './handle-echo.ts'
 import { handleContactSync } from './handle-contact-sync.ts'
 import { handleHistorySync } from './handle-history-sync.ts'
@@ -638,11 +639,25 @@ async function routeChange(supabase: any, instanceId: string, orgId: string, pho
     return
   }
   const value = change.value
-  if (Array.isArray(value.messages) && value.messages.length > 0) {
-    await handleMessages(supabase, value.messages as MetaMessage[], instanceId, orgId, phoneNumberId)
+
+  // Achado 1 (auditoria de robustez, 2026-09-23): teto por change, além do
+  // teto de changes[] por requisição (MAX_CHANGES_PER_REQUEST acima) -- ver
+  // comentário completo em cap-items-per-change.ts. Itens além do orçamento
+  // são ignorados nesta requisição e a resposta continua 200 (a Meta não
+  // reentrega em 200), então o excesso é perdido de vez -- aceitável porque
+  // um `value.messages[]`/`value.statuses[]` deste tamanho num único change
+  // é sempre sinal de erro de configuração ou abuso, nunca tráfego legítimo.
+  const { messages: cappedMessages, statuses: cappedStatuses, droppedCount } =
+    capItemsPerChange(value.messages, value.statuses, MAX_ITEMS_PER_CHANGE)
+  if (droppedCount > 0) {
+    console.warn(`[meta-whatsapp-webhook] change instance=${instanceId} excede MAX_ITEMS_PER_CHANGE=${MAX_ITEMS_PER_CHANGE} (messages=${value.messages?.length ?? 0}, statuses=${value.statuses?.length ?? 0}) -- ${droppedCount} item(ns) ignorado(s) nesta requisição`)
   }
-  if (Array.isArray(value.statuses) && value.statuses.length > 0) {
-    await handleStatuses(supabase, value.statuses as MetaStatus[], orgId, instanceId)
+
+  if (cappedMessages.length > 0) {
+    await handleMessages(supabase, cappedMessages as MetaMessage[], instanceId, orgId, phoneNumberId)
+  }
+  if (cappedStatuses.length > 0) {
+    await handleStatuses(supabase, cappedStatuses as MetaStatus[], orgId, instanceId)
   }
 }
 

@@ -10,11 +10,14 @@
 //
 // meta_template_id tem índice único parcial GLOBAL (idx_whatsapp_templates_
 // meta_template_id, migration 516) -- diferente de account_update, este
-// evento não precisa resolver phoneNumberId/instância nenhuma: o próprio
-// meta_template_id já identifica uma linha única em qualquer org/instância,
-// então roteá-lo sem depender do gate de phoneNumberId é seguro por
-// construção (mesmo raciocínio de handleStatuses sobre wa_message_id, só
-// que aqui a unicidade é garantida por índice, não por reforço de query).
+// evento não precisa resolver phoneNumberId pra ROTEAR com segurança: o
+// próprio meta_template_id já identifica uma linha única em qualquer
+// org/instância, então roteá-lo sem depender do gate de phoneNumberId é
+// seguro por construção (mesmo raciocínio de handleStatuses sobre
+// wa_message_id, só que aqui a unicidade é garantida por índice, não por
+// reforço de query). Isso NÃO significa que o evento fica isento de
+// rate-limit -- ver Achado 3 abaixo: instance_id é resolvido mesmo assim,
+// só que pra alimentar check_webhook_rate_limit, não pro roteamento.
 //
 // Bloco 7 (Fase 2): meta_template_id tem UNIQUE INDEX parcial global -- o
 // .eq() abaixo só pode bater 1 linha em todo o banco, então NÃO há
@@ -57,18 +60,45 @@ export async function handleTemplateStatusUpdate(supabase: any, value: Record<st
     console.warn(`[meta-whatsapp-webhook] message_template_status_update com event não mapeado: "${v.event}"`)
     return
   }
+
+  // Achado 3 (auditoria LOW, 2026-09-23): resolve instance_id ANTES do
+  // UPDATE (SELECT separado, sem .update() -- mesmo raciocínio do comentário
+  // do cabeçalho: data/error do postgrest-js são mutuamente exclusivos, não
+  // dá pra reaproveitar o retorno de uma mutação que pode falhar). Este
+  // evento é endereçado só por meta_template_id (índice único parcial
+  // global, migration 516) e por isso nunca passa pelo gate de
+  // phoneNumberId do laço principal em index.ts -- ficava sem NENHUM teto de
+  // rate-limit por instância. O mesmo `tpl` resolvido aqui é reaproveitado
+  // no branch de erro abaixo em vez de refazer o SELECT (antes desta
+  // correção, o branch de erro fazia essa mesma consulta de novo).
+  const { data: tpl, error: tplLookupErr } = await supabase.from('whatsapp_templates')
+    .select('instance_id')
+    .eq('meta_template_id', String(v.message_template_id))
+    .maybeSingle()
+  if (tplLookupErr) {
+    console.error('[meta-whatsapp-webhook][template-status] falha ao resolver instance_id do template:', tplLookupErr.message)
+  }
+
+  if (tpl?.instance_id) {
+    const { data: rateOk, error: rateErr } = await supabase.rpc('check_webhook_rate_limit', {
+      p_instance_id: tpl.instance_id, p_kind: 'meta_template_status', p_limit: 30,
+    })
+    if (rateErr) {
+      // Fail-open -- mesmo raciocínio de account-update.ts: uma falha
+      // transitória no rate limiter nunca deve suprimir uma atualização
+      // real de status de template (aprovação/rejeição).
+      console.error('[meta-whatsapp-webhook][template-status] check_webhook_rate_limit falhou:', rateErr.message)
+    } else if (rateOk === false) {
+      console.warn(`[meta-whatsapp-webhook][template-status] rate limit excedido pra instância ${tpl.instance_id} -- evento ignorado`)
+      return
+    }
+  }
+
   const { error } = await supabase.from('whatsapp_templates')
     .update({ status, rejection_reason: v.reason ?? null })
     .eq('meta_template_id', String(v.message_template_id))
   if (error) {
     console.error('[meta-whatsapp-webhook] falha ao gravar message_template_status_update:', error.message)
-    // SELECT separado (sem .update()) -- funciona independente do resultado
-    // do UPDATE acima, ao contrário da tentativa anterior de reaproveitar o
-    // retorno do próprio UPDATE que falhou (ver comentário do cabeçalho).
-    const { data: tpl } = await supabase.from('whatsapp_templates')
-      .select('instance_id')
-      .eq('meta_template_id', String(v.message_template_id))
-      .maybeSingle()
     let orgId: string | null = null
     if (tpl?.instance_id) {
       const { data: inst } = await supabase.from('whatsapp_instances').select('org_id').eq('id', tpl.instance_id).maybeSingle()

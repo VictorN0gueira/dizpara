@@ -54,14 +54,26 @@ export async function handleAccountUpdate(supabase: any, wabaId: string, value: 
   let instanceId: string | null = null
   let orgId: string | null = null
   if (phoneNumberId) {
-    const { data } = await supabase.from('whatsapp_instances').select('id, org_id')
+    // Achado 2 (auditoria LOW, 2026-09-23): antes só `{ data }` era
+    // destructurado -- uma falha real de infra (erro de rede/banco) ficava
+    // indistinguível de "0 candidatas encontradas" nos logs. Mesmo padrão
+    // de destructure+log já usado em pauseCampaignsForDegradedInstance logo
+    // abaixo neste arquivo (directErr/multiErr).
+    const { data, error: lookupByPhoneErr } = await supabase.from('whatsapp_instances').select('id, org_id')
       .eq('phone_number_id', phoneNumberId).eq('provider', 'meta_official').maybeSingle()
+    if (lookupByPhoneErr) {
+      console.error('[meta-whatsapp-webhook][account-update] falha ao buscar instância por phone_number_id:', lookupByPhoneErr.message)
+    }
     instanceId = data?.id ?? null
     orgId = data?.org_id ?? null
   }
   if (!instanceId) {
-    const { data: candidates } = await supabase.from('whatsapp_instances').select('id, org_id')
+    // Mesmo achado 2 -- ver comentário acima.
+    const { data: candidates, error: lookupByWabaErr } = await supabase.from('whatsapp_instances').select('id, org_id')
       .eq('waba_id', wabaId).eq('provider', 'meta_official')
+    if (lookupByWabaErr) {
+      console.error('[meta-whatsapp-webhook][account-update] falha ao buscar instâncias por waba_id:', lookupByWabaErr.message)
+    }
     if (candidates?.length === 1) {
       instanceId = candidates[0].id
       orgId = candidates[0].org_id ?? null
@@ -82,6 +94,29 @@ export async function handleAccountUpdate(supabase: any, wabaId: string, value: 
       })
       return
     }
+  }
+
+  // Achado 3 (auditoria LOW, 2026-09-23): account_update é WABA-wide e por
+  // isso NUNCA passa pelo gate de phoneNumberId do laço principal em
+  // index.ts (só messages/statuses passam por lá, com check_webhook_rate_limit
+  // já aplicado) -- este handler ficava sem NENHUM teto de rate-limit por
+  // instância. Reusa a mesma RPC/tabela do roteamento principal (migrations
+  // 081/347), bucket próprio ('meta_account_update') pra não competir com o
+  // orçamento de mensagens reais (kind='meta_message', limite 120/min).
+  // Limite bem mais baixo aqui porque este evento nunca deveria repetir
+  // dezenas de vezes por minuto pra uma mesma instância em uso legítimo (a
+  // Meta não reporta mudança de qualidade com essa frequência).
+  const { data: accountUpdateRateOk, error: accountUpdateRateErr } = await supabase.rpc('check_webhook_rate_limit', {
+    p_instance_id: instanceId, p_kind: 'meta_account_update', p_limit: 30,
+  })
+  if (accountUpdateRateErr) {
+    // Fail-open: uma falha transitória no rate limiter nunca deve suprimir
+    // uma reação de proteção real (ex.: pausar campanhas por qualidade
+    // RED) -- só loga e segue processando o evento normalmente.
+    console.error('[meta-whatsapp-webhook][account-update] check_webhook_rate_limit falhou:', accountUpdateRateErr.message)
+  } else if (accountUpdateRateOk === false) {
+    console.warn(`[meta-whatsapp-webhook][account-update] rate limit excedido pra instância ${instanceId} -- evento ignorado`)
+    return
   }
 
   const patch: Record<string, string> = {}

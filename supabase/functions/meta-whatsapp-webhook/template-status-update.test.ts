@@ -35,6 +35,13 @@ interface FakeState {
   updatedPatches: Record<string, any>[]
   // deno-lint-ignore no-explicit-any
   errorLogs: Record<string, any>[]
+  // Achado 3 (auditoria LOW, 2026-09-23): controla o retorno simulado de
+  // check_webhook_rate_limit -- default "dentro do limite, sem erro" pra
+  // não quebrar os testes existentes (que não conhecem rate limit).
+  rateLimitOk: boolean
+  rateLimitError: { message: string } | null
+  // deno-lint-ignore no-explicit-any
+  rateLimitCalls: Record<string, any>[]
 }
 
 function makeFakeState(): FakeState {
@@ -45,12 +52,26 @@ function makeFakeState(): FakeState {
     failMessage: 'erro simulado',
     updatedPatches: [],
     errorLogs: [],
+    rateLimitOk: true,
+    rateLimitError: null,
+    rateLimitCalls: [],
   }
 }
 
 // deno-lint-ignore no-explicit-any
 function makeFakeSupabase(state: FakeState): any {
   return {
+    // Achado 3: handleTemplateStatusUpdate agora chama check_webhook_rate_limit
+    // via .rpc() -- sem este stub, todo teste existente quebraria com
+    // "supabase.rpc is not a function".
+    // deno-lint-ignore no-explicit-any
+    rpc(fnName: string, params: Record<string, any>) {
+      if (fnName === 'check_webhook_rate_limit') {
+        state.rateLimitCalls.push(params)
+        return Promise.resolve({ data: state.rateLimitError ? null : state.rateLimitOk, error: state.rateLimitError })
+      }
+      throw new Error(`rpc inesperada no fakeSupabase: ${fnName}`)
+    },
     from(table: string) {
       const filters: Filters = {}
       // deno-lint-ignore no-explicit-any
@@ -157,4 +178,47 @@ Deno.test('handleTemplateStatusUpdate - erro no UPDATE sem instancia resolvivel 
 
   assertEquals(state.errorLogs.length, 1)
   assertEquals(state.errorLogs[0].org_id, null)
+})
+
+// Achado 3 (auditoria LOW, 2026-09-23): os 3 testes abaixo cobrem o rate
+// limit novo adicionado a handleTemplateStatusUpdate.
+Deno.test('handleTemplateStatusUpdate - rate limit excedido pula o UPDATE sem lancar', async () => {
+  const state = makeFakeState()
+  state.templates = [{ id: 'tpl-1', meta_template_id: String(META_TEMPLATE_ID), instance_id: INSTANCE_ID }]
+  state.rateLimitOk = false
+  const supabase = makeFakeSupabase(state)
+
+  await handleTemplateStatusUpdate(supabase, { message_template_id: META_TEMPLATE_ID, event: 'APPROVED' })
+
+  assertEquals(state.updatedPatches.length, 0)
+  assertEquals(state.errorLogs.length, 0)
+  assertEquals(state.rateLimitCalls.length, 1)
+  assertEquals(state.rateLimitCalls[0].p_instance_id, INSTANCE_ID)
+  assertEquals(state.rateLimitCalls[0].p_kind, 'meta_template_status')
+})
+
+Deno.test('handleTemplateStatusUpdate - falha na RPC de rate limit e fail-open (UPDATE continua acontecendo)', async () => {
+  const state = makeFakeState()
+  state.templates = [{ id: 'tpl-1', meta_template_id: String(META_TEMPLATE_ID), instance_id: INSTANCE_ID }]
+  state.rateLimitError = { message: 'falha simulada de infra no rate limiter' }
+  const supabase = makeFakeSupabase(state)
+
+  await handleTemplateStatusUpdate(supabase, { message_template_id: META_TEMPLATE_ID, event: 'APPROVED' })
+
+  // Mesmo com a RPC de rate limit falhando, a atualização real de status
+  // continua acontecendo -- fail-open, nunca suprime uma atualização real.
+  assertEquals(state.updatedPatches.length, 1)
+  assertEquals(state.updatedPatches[0].status, 'approved')
+})
+
+Deno.test('handleTemplateStatusUpdate - sem instancia resolvivel nao chama rate limit (nada pra escopar) e segue com o UPDATE', async () => {
+  const state = makeFakeState()
+  // Nenhum template com esse meta_template_id -- instance_id não resolve,
+  // então não há UUID válido pra passar como p_instance_id.
+  const supabase = makeFakeSupabase(state)
+
+  await handleTemplateStatusUpdate(supabase, { message_template_id: META_TEMPLATE_ID, event: 'APPROVED' })
+
+  assertEquals(state.rateLimitCalls.length, 0)
+  assertEquals(state.updatedPatches.length, 1)
 })

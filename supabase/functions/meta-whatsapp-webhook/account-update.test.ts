@@ -41,15 +41,36 @@ interface FakeState {
   // do Bloco 7 (payload sem sinal reconhecível / waba_id ambíguo).
   // deno-lint-ignore no-explicit-any
   errorLogs: Record<string, any>[]
+  // Achado 3 (auditoria LOW, 2026-09-23): controla o retorno simulado de
+  // check_webhook_rate_limit -- default "dentro do limite, sem erro" pra
+  // não quebrar os testes existentes (que não conhecem rate limit).
+  rateLimitOk: boolean
+  rateLimitError: { message: string } | null
+  // deno-lint-ignore no-explicit-any
+  rateLimitCalls: Record<string, any>[]
 }
 
 function makeFakeState(): FakeState {
-  return { instances: [], campaigns: [], configs: [], notifications: [], pausedIds: [], errorLogs: [] }
+  return {
+    instances: [], campaigns: [], configs: [], notifications: [], pausedIds: [], errorLogs: [],
+    rateLimitOk: true, rateLimitError: null, rateLimitCalls: [],
+  }
 }
 
 // deno-lint-ignore no-explicit-any
 function makeFakeSupabase(state: FakeState): any {
   return {
+    // Achado 3: handleAccountUpdate agora chama check_webhook_rate_limit
+    // via .rpc() -- sem este stub, todo teste existente quebraria com
+    // "supabase.rpc is not a function".
+    // deno-lint-ignore no-explicit-any
+    rpc(fnName: string, params: Record<string, any>) {
+      if (fnName === 'check_webhook_rate_limit') {
+        state.rateLimitCalls.push(params)
+        return Promise.resolve({ data: state.rateLimitError ? null : state.rateLimitOk, error: state.rateLimitError })
+      }
+      throw new Error(`rpc inesperada no fakeSupabase: ${fnName}`)
+    },
     from(table: string) {
       const filters: Filters = {}
       // deno-lint-ignore no-explicit-any
@@ -202,4 +223,44 @@ Deno.test('handleAccountUpdate - waba_id ambiguo (0 ou 2+ candidatas) loga em pl
   assertEquals(state.notifications.length, 0)
   assertEquals(state.errorLogs.length, 1)
   assertEquals(state.errorLogs[0].function_name, 'meta-whatsapp-webhook/account-update')
+})
+
+// Achado 3 (auditoria LOW, 2026-09-23): os 2 testes abaixo cobrem o rate
+// limit novo adicionado a handleAccountUpdate -- confirma que (1) rate
+// limit excedido pula UPDATE/notificações/pausa de campanha sem lançar, e
+// (2) uma falha na própria RPC de rate limit é fail-open (não suprime uma
+// reação de proteção real como pausar campanhas por qualidade RED).
+Deno.test('handleAccountUpdate - rate limit excedido pula UPDATE/notificacoes/pausa de campanha', async () => {
+  const state = makeFakeState()
+  state.instances = [baseInstance()]
+  state.campaigns = [
+    { id: 'camp-direct-1', org_id: ORG_ID, whatsapp_instance_id: INSTANCE_ID, status: 'enviando' },
+  ]
+  state.rateLimitOk = false
+  const supabase = makeFakeSupabase(state)
+
+  await handleAccountUpdate(supabase, WABA_ID, { quality_rating: 'RED' })
+
+  assertEquals(state.pausedIds.length, 0)
+  assertEquals(state.notifications.length, 0)
+  assertEquals(state.rateLimitCalls.length, 1)
+  assertEquals(state.rateLimitCalls[0].p_instance_id, INSTANCE_ID)
+  assertEquals(state.rateLimitCalls[0].p_kind, 'meta_account_update')
+})
+
+Deno.test('handleAccountUpdate - falha na RPC de rate limit e fail-open (continua processando RED normalmente)', async () => {
+  const state = makeFakeState()
+  state.instances = [baseInstance()]
+  state.campaigns = [
+    { id: 'camp-direct-1', org_id: ORG_ID, whatsapp_instance_id: INSTANCE_ID, status: 'enviando' },
+  ]
+  state.rateLimitError = { message: 'falha simulada de infra no rate limiter' }
+  const supabase = makeFakeSupabase(state)
+
+  await handleAccountUpdate(supabase, WABA_ID, { quality_rating: 'RED' })
+
+  // Mesmo com a RPC de rate limit falhando, o RED continua pausando a
+  // campanha e notificando -- fail-open, nunca suprime a proteção real.
+  assertEquals(state.pausedIds, ['camp-direct-1'])
+  assertEquals(state.notifications.length, 1)
 })
