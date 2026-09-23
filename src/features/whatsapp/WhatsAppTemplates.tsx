@@ -448,7 +448,7 @@ export default function WhatsAppTemplatesPage() {
                               if (usedBy.length === 0) return `${base} Nenhuma campanha usa este template.`
                               const nomes = usedBy.slice(0, 3).map(c => `"${c.name}"`).join(', ')
                               const resto = usedBy.length > 3 ? ` e mais ${usedBy.length - 3}` : ''
-                              return `${base} ${usedBy.length} campanha(s) usam ele hoje (${nomes}${resto}) — elas voltam a enviar texto livre, que só é entregue dentro de 24h da última resposta do lead.`
+                              return `${base} Usado hoje em ${usedBy.length} campanha${usedBy.length !== 1 ? 's' : ''} (${nomes}${resto}) — elas voltam a enviar texto livre, que só é entregue dentro de 24h da última resposta do lead.`
                             })(),
                             confirmLabel: 'Excluir',
                             variant: 'destructive',
