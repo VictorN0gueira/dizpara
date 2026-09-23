@@ -319,7 +319,7 @@ git commit -m "feat(templates): mostra e filtra templates pela conexao Meta dona
 
 **Contexto:** `campaigns.whatsapp_template_id` existe desde o Bloco 2 (migration 525) com `ON DELETE SET NULL`. Hoje o diálogo de exclusão (`:381-389`) diz genericamente que "campanhas que já usam esse template não são afetadas retroativamente" — sem dizer quais nem quantas. `campaign_steps.whatsapp_template_id` também existe no schema, mas **nenhuma UI o popula ainda** (follow-up explícito do Bloco 4), então esta task consulta só `campaigns` (YAGNI).
 
-- [ ] **Step 1:** Query nova, ao lado das outras (depois de `:133`), buscando as campanhas que referenciam qualquer template da org:
+- [x] **Step 1:** Query nova, ao lado das outras (depois de `:133`), buscando as campanhas que referenciam qualquer template da org:
 
 ```tsx
 // Uso de template por campanha (campaigns.whatsapp_template_id, migration 525).
@@ -350,7 +350,7 @@ const { data: templateUsage } = useQuery<Map<string, { id: string; name: string 
 
 Acrescente `qc.invalidateQueries({ queryKey: ['whatsapp-template-usage', org?.id] })` dentro de `invalidate()` (`:140-143`).
 
-- [ ] **Step 2:** Badge de uso na linha do template (junto dos badges de categoria/status, `:337-342`):
+- [x] **Step 2:** Badge de uso na linha do template (junto dos badges de categoria/status, `:337-342`):
 
 ```tsx
 {(templateUsage?.get(tpl.id)?.length ?? 0) > 0 && (
@@ -360,33 +360,15 @@ Acrescente `qc.invalidateQueries({ queryKey: ['whatsapp-template-usage', org?.id
 )}
 ```
 
-- [ ] **Step 3:** Diálogo de exclusão passa a nomear as campanhas afetadas. Substitua a `description` (`:383-385`) por uma que liste até 3 nomes e resuma o resto:
+- [x] **Step 3:** Diálogo de exclusão passa a nomear as campanhas afetadas. Substitua a `description` (`:383-385`) por uma que liste até 3 nomes e resuma o resto. (Frase final ajustada pós-implementação pra "Usado hoje em N campanha(s)", evitando a concordância verbal estranha de "N campanha(s) usam" no singular.)
 
-```tsx
-description: (() => {
-  const usedBy = templateUsage?.get(tpl.id) ?? []
-  const base = tpl.meta_template_id
-    ? `"${tpl.name}" será removido da Meta e do DizPara.`
-    : `"${tpl.name}" (rascunho, nunca submetido) será removido.`
-  if (usedBy.length === 0) return `${base} Nenhuma campanha usa este template.`
-  const nomes = usedBy.slice(0, 3).map(c => `"${c.name}"`).join(', ')
-  const resto = usedBy.length > 3 ? ` e mais ${usedBy.length - 3}` : ''
-  return `${base} ${usedBy.length} campanha(s) usam ele hoje (${nomes}${resto}) — elas voltam a enviar texto livre, que só é entregue dentro de 24h da última resposta do lead.`
-})(),
-```
+> **Atenção:** essa última frase precisa ser verdadeira. Confirme em `send-whatsapp/index.ts:1669-1695` que, com `whatsapp_template_id` nulo (efeito do `ON DELETE SET NULL`), o envio realmente cai no caminho de texto livre com checagem de janela de 24h. Se o comportamento real for outro, ajuste o texto — **não** deixe o aviso prometendo algo que o backend não faz. (**Confirmado verdadeiro**: lido `send-whatsapp/index.ts:372-388` e `1638-1708` — com `whatsapp_template_id` nulo, `officialTemplate` resolve `null` e o código cai no `isWithin24hWindow`, erro 131047 se a janela expirou.)
 
-> **Atenção:** essa última frase precisa ser verdadeira. Confirme em `send-whatsapp/index.ts:1669-1695` que, com `whatsapp_template_id` nulo (efeito do `ON DELETE SET NULL`), o envio realmente cai no caminho de texto livre com checagem de janela de 24h. Se o comportamento real for outro, ajuste o texto — **não** deixe o aviso prometendo algo que o backend não faz.
+- [x] **Step 4: `pnpm build`** limpo.
 
-- [ ] **Step 4: `pnpm build`** limpo.
+- [x] **Step 5: Verificação funcional real** — testado ao vivo contra produção (org "DizPara Admin"): template `teste_bloco_c_final` mostra badge "1 campanha"; diálogo de exclusão nomeou a campanha real "Teste - 09"; cancelado sem excluir nada.
 
-- [ ] **Step 5: Verificação funcional real** — na org de teste, com um template vinculado a ao menos 1 campanha, confirme o badge e o texto do diálogo (abra o diálogo e **cancele**, não exclua nada de verdade).
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add src/features/whatsapp/WhatsAppTemplates.tsx
-git commit -m "feat(templates): mostra uso em campanhas e detalha impacto da exclusao"
-```
+- [x] **Step 6: Commit** (`a2b455b`, mais o fix de concordância `3ee4271`)
 
 ---
 
