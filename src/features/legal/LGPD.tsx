@@ -12,7 +12,7 @@ const rights = [
 ]
 
 const bases = [
-  { label: 'Execução de contrato', desc: 'Art. 7º, V — dados necessários para prestar o serviço contratado (conta, campanhas, leads).' },
+  { label: 'Execução de contrato', desc: 'Art. 7º, V — dados necessários para prestar o serviço contratado (conta, campanhas, leads), incluindo o envio de mensagens pelo canal de WhatsApp escolhido por você (Evolution API ou API oficial do WhatsApp Business Platform da Meta).' },
   { label: 'Legítimo interesse', desc: 'Art. 7º, IX — segurança da plataforma, prevenção a fraudes e abuso, e a coleta de dados públicos de estabelecimentos comerciais via Google Maps para prospecção B2B (dados de pessoa jurídica/profissional).' },
   { label: 'Consentimento', desc: 'Art. 7º, I — comunicações de marketing e newsletter (opt-in explícito).' },
   { label: 'Obrigação legal', desc: 'Art. 7º, II — registros fiscais e contábeis obrigatórios por lei.' },
