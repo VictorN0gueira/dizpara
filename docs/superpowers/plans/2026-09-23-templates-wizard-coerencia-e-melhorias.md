@@ -1,0 +1,643 @@
+# Templates + Wizard: coerência mensagem/template, edição de aprovado e melhorias da tela
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Corrigir a incoerência real entre "mensagem personalizável" e "template aprovado" no wizard de campanha (hoje o texto livre é descartado em silêncio e o preview mente sobre o que será enviado), permitir editar template aprovado com reanálise automática pela Meta, e fechar 4 lacunas concretas da tela de Templates.
+
+**Architecture:** Mudança majoritariamente de frontend (React/Vite) — o backend de envio já faz a coisa certa, o bug é de UI. Uma única adição de backend: ação `edit` no Edge Function `manage-whatsapp-templates` chamando `POST /{meta_template_id}` da Graph API. Lógica de preview de template hoje duplicada em 3 arquivos é consolidada num módulo compartilhado antes de ganhar um 4º consumidor.
+
+**Tech Stack:** React 19 + TypeScript + Vite, TanStack Query, Radix (Dialog/Select), Supabase self-hosted (Postgres + Edge Functions em Deno), Meta WhatsApp Cloud API (Graph API v23.0).
+
+---
+
+## Contexto: o que foi confirmado antes de escrever este plano
+
+**O bug central (confirmado lendo o código real, não suposto):**
+
+1. `CampaignCreateModal.tsx:3185-3193` — a textarea de texto livre (com variáveis `{nome}`, `{email}`...) é renderizada SEMPRE que o canal é WhatsApp.
+2. `CampaignCreateModal.tsx:3249-3277` — o seletor "Template aprovado (opcional)" aparece logo abaixo quando `waProvider === 'meta_official'`, sem nenhuma interação com o bloco de texto livre acima.
+3. `send-whatsapp/index.ts:1700` — `text: metaTemplateParamMulti ? undefined : body`. **Com template selecionado, o texto livre é descartado por completo.** O mesmo padrão se repete no modo legado (`:2675`).
+4. `CampaignCreateModal.tsx:4723-4727` — `WhatsAppPhonePreview` recebe SEMPRE `body={activeBody}` (o texto livre), nunca o template. **O preview mente**: mostra um texto que não será enviado.
+
+**Sobre "duas variáveis diferentes" (preocupação da usuária):** não são dois sistemas. Template e texto livre usam o MESMO vocabulário de variáveis (`CAMPAIGN_BODY_VARIABLES` em `src/shared/lib/messageVariables.ts`: nome/email/telefone/cidade/empresa/data/hora — confirmado pelo comentário em `TemplateEditorModal.tsx:17-21`). A diferença é só de SINTAXE, imposta pela Meta: template exige placeholders numerados (`{{1}}`, `{{2}}`) na ordem do `variable_map`, texto livre usa tags nomeadas inline. Não há o que unificar — há o que deixar explícito na UI.
+
+**Decisão da usuária (AskUserQuestion, 2026-09-23):** esconder o texto livre ao escolher template (em vez de reestruturar a etapa em abas), e implementar as 4 melhorias da tela de templates (conexão na lista, contador de caracteres, uso em campanhas, bloco de rejeição melhorado).
+
+**Fatos da Graph API confirmados por pesquisa na documentação oficial (setembro/2026):**
+
+- **Editar template aprovado É possível**: `POST /v23.0/{template-id}` com novo `components` (substituição total do conjunto, não edição parcial). A Meta **reavalia automaticamente** ("the API automatically re-approves the template unless it fails template review"). Limite: **1 edição por 24h, até 10 por 30 dias** para status `APPROVED`. `REJECTED`/`PAUSED` não têm esse limite. Nome e idioma NÃO podem mudar num template já submetido.
+- **Contestar rejeição NÃO tem endpoint de API.** Só existe pela UI do WhatsApp Manager (abrir o template rejeitado → "Request Review" → justificativa → Submit; resposta em 24-48h). O status resultante (`Appeal Requested`) é LEGÍVEL via API, mas não DISPARÁVEL. Portanto este plano **não** cria um botão que finge contestar — cria orientação honesta + link.
+- **Fora de escopo deste plano (projeto separado):** templates com `HEADER`/`FOOTER`/`BUTTONS`/`CAROUSEL`. São suportados pela Meta (carrossel: até 10 cards, só MARKETING; botões: até 10, com regras de mistura entre quick-reply e não-quick-reply), mas exigem editor novo, builder de payload novo e preview novo — tamanho comparável ao estúdio de templates inteiro.
+
+**Bug de "tela travada ao clicar em + Novo template": NÃO reproduzido, fora deste plano por ora.** Uma investigação dedicada (~20 execuções via Playwright, Chromium/Firefox/WebKit + viewport mobile, produção e local, com captura de `console`/`pageerror`) não conseguiu reproduzir o congelamento em nenhum cenário: clique simples, duplo-clique, preenchimento completo, abrir/fechar os 3 selects, fechar por Cancelar/X/backdrop/Escape (inclusive com select aberto), 3 ciclos seguidos, e entrada pelos fluxos de visualizar/duplicar. A hipótese mais promissora (`pointer-events: none` travado por conflito Radix Dialog+Select) foi **descartada com evidência** — `@radix-ui/react-select@2.3.7` não expõe a prop `modal`, e `document.body.style.pointerEvents` sempre voltou a `''` após o fechamento. Nenhum fix foi aplicado (seria palpite). **Pendente de informação da usuária** antes de nova tentativa: navegador/versão/SO, se ocorre em aba anônima sem extensões, print do console do DevTools no instante do clique, qual organização, e se o botão aparece acinzentado ou normal quando trava. Achado colateral registrado (não é a causa, não corrigido aqui): warning React `Select is changing from uncontrolled to controlled`, vindo do select de Conexão enquanto a query de instâncias não resolve.
+
+**Armadilhas do projeto que se aplicam aqui (CLAUDE.md):**
+- `npx tsc --noEmit -p .` é no-op. Use `pnpm build` / `tsc -b`.
+- `_shared/` de Edge Function é versionado à mão no servidor: comparar `md5sum` antes de subir.
+- Deploy de frontend se verifica por **string literal** no chunk real, nunca só pelo hash do `index-*.js`.
+- Espelho manual dessincronizado é a classe de bug mais recorrente deste repo — por isso a Task 1 consolida `extractTemplateBodyText` (hoje duplicada em 2 arquivos) ANTES de acrescentar o 3º consumidor.
+
+---
+
+## File Structure
+
+| Arquivo | Responsabilidade | Ação |
+|---|---|---|
+| `src/shared/lib/whatsappTemplatePreview.ts` | Extrair o corpo de um template e resolver seus placeholders pra exibição | **Criar** (consolida duplicação existente) |
+| `src/features/campaigns/components/CampaignCreateModal.tsx` | Wizard: esconder texto livre em modo template, preview honesto | Modificar |
+| `src/features/campaigns/CampaignDetail.tsx` | Passa a importar o helper compartilhado | Modificar (só o import) |
+| `src/features/whatsapp/WhatsAppTemplates.tsx` | Lista: conexão, uso em campanhas, bloco de rejeição | Modificar |
+| `src/features/whatsapp/components/TemplateEditorModal.tsx` | Editor: contador de caracteres, edição de aprovado, orientação de contestação | Modificar |
+| `supabase/functions/manage-whatsapp-templates/index.ts` | Nova ação `edit` (Graph API `POST /{template-id}`) | Modificar |
+
+---
+
+### Task 1: Helper compartilhado de preview de template
+
+**Por quê primeiro:** `extractTemplateBodyText` já está duplicada byte-a-byte em `CampaignDetail.tsx:81` e `CampaignCreateModal.tsx:248`, e `resolvePreviewText` vive isolada em `TemplateEditorModal.tsx:97`. A Task 2 precisa das duas no wizard — sem consolidar, viraria a 3ª/4ª cópia, exatamente a armadilha de espelho manual que já causou incidente real neste repo.
+
+**Files:**
+- Create: `src/shared/lib/whatsappTemplatePreview.ts`
+- Modify: `src/features/campaigns/CampaignDetail.tsx:81` (remover a cópia local, importar)
+- Modify: `src/features/campaigns/components/CampaignCreateModal.tsx:248` (idem)
+- Modify: `src/features/whatsapp/components/TemplateEditorModal.tsx:74-106` (idem)
+
+- [ ] **Step 1: Leia as 3 implementações atuais** (`CampaignDetail.tsx:81`, `CampaignCreateModal.tsx:248`, `TemplateEditorModal.tsx:79-106`) e confirme se são idênticas ou se divergiram. Se divergiram, a versão de `TemplateEditorModal` é a mais completa (resolve NAMED e POSITIONAL — ver o comentário `:85-96` sobre o artefato visual `{João Silva}` achado em teste real) e deve ser a base.
+
+- [ ] **Step 2: Crie o módulo compartilhado** com as 3 funções, preservando **integralmente** os comentários de "por quê" das versões originais (eles documentam achados reais de produção):
+
+```ts
+// src/shared/lib/whatsappTemplatePreview.ts
+//
+// Leitura/preview de template da API oficial do WhatsApp. Consolidado aqui
+// em 2026-09-23 porque `extractTemplateBodyText` ja existia duplicada em
+// CampaignDetail.tsx e CampaignCreateModal.tsx, e `resolvePreviewText` vivia
+// isolada em TemplateEditorModal.tsx -- o wizard passou a precisar das duas
+// (coerencia mensagem/template), e uma 4a copia manual repetiria a classe de
+// bug de "espelho dessincronizado" ja documentada no CLAUDE.md deste projeto.
+
+interface MetaBodyComponent {
+  type: 'BODY'
+  text: string
+  example?: { body_text?: string[][] }
+}
+
+function isBodyComponent(c: unknown): c is MetaBodyComponent {
+  return typeof c === 'object' && c !== null
+    && (c as Record<string, unknown>).type === 'BODY'
+    && typeof (c as Record<string, unknown>).text === 'string'
+}
+
+/** Corpo cru do template, com os placeholders ainda no formato da Meta. */
+export function extractTemplateBodyText(components: unknown[]): string {
+  return components.find(isBodyComponent)?.text ?? ''
+}
+
+/** Valores de exemplo que a Meta exige em template com variavel. */
+export function extractTemplateExampleValues(components: unknown[]): string[] {
+  return components.find(isBodyComponent)?.example?.body_text?.[0] ?? []
+}
+
+// Resolve tanto {{1}},{{2}}... (POSITIONAL) quanto {{nome}},{{empresa}}...
+// (NAMED) -- achado ao vivo contra dado real de producao (2026-09-21): o
+// template "teste_bloco_c_final" usa NAMED com placeholder `{{nome}}`. Sem o
+// segundo `.split()`, esse `{{nome}}` chegava intacto em WhatsAppPhonePreview,
+// que faz sua PROPRIA substituicao de `{nome}` (chave simples) -- e `{{nome}}`
+// contem `{nome}` como substring, entao sobrava um artefato tipo "{Joao Silva}".
+export function resolveTemplatePreviewText(
+  bodyText: string,
+  variableMap: string[],
+  exampleValues: string[],
+): string {
+  let result = bodyText
+  variableMap.forEach((varName, i) => {
+    const n = i + 1
+    const value = exampleValues[i]?.trim() || `[exemplo ${n}]`
+    result = result.split(`{{${n}}}`).join(value)
+    result = result.split(`{{${varName}}}`).join(value)
+  })
+  return result
+}
+```
+
+- [ ] **Step 3: Troque os 3 call sites por imports do módulo novo** e apague as definições locais. Em `TemplateEditorModal.tsx`, `resolvePreviewText` vira `resolveTemplatePreviewText` (renomeie a chamada em `:312`).
+
+- [ ] **Step 4: `pnpm build`** — precisa passar limpo. (NÃO use `npx tsc --noEmit -p .`, é no-op neste repo.)
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/shared/lib/whatsappTemplatePreview.ts src/features/campaigns/CampaignDetail.tsx src/features/campaigns/components/CampaignCreateModal.tsx src/features/whatsapp/components/TemplateEditorModal.tsx
+git commit -m "refactor(whatsapp): consolida helpers de preview de template num modulo so"
+```
+
+---
+
+### Task 2: Wizard — texto livre e template mutuamente exclusivos
+
+**Files:**
+- Modify: `src/features/campaigns/components/CampaignCreateModal.tsx`
+
+- [ ] **Step 1: Releia o bloco de mensagem** (`:3100-3280`), o seletor de template (`:3249-3277`), o schema zod de `body_text` (perto de `:137`) e o ponto onde `WhatsAppPhonePreview` é montado (`:4721-4728`). Confirme os números de linha reais antes de editar — outras tasks desta sessão podem ter deslocado o arquivo.
+
+- [ ] **Step 2: Derive o estado de "modo template"** perto de onde `activeBody` é calculado (`:2068`):
+
+```tsx
+// Fase pos-Bloco 8 (2026-09-23): com template selecionado, o backend
+// DESCARTA o texto livre (`send-whatsapp/index.ts:1700`:
+// `text: metaTemplateParamMulti ? undefined : body`) -- a Meta so aceita a
+// redacao exata que aprovou. Manter a textarea visivel nesse modo fazia a
+// tela prometer uma personalizacao que nunca era enviada, e o preview do
+// celular mostrava justamente o texto descartado.
+const chosenTemplate = approvedTemplates?.find(t => t.id === watch('whatsapp_template_id'))
+const isTemplateMode = waProvider === 'meta_official' && !!chosenTemplate
+const templatePreviewText = chosenTemplate
+  ? resolveTemplatePreviewText(
+      extractTemplateBodyText(chosenTemplate.components),
+      chosenTemplate.variable_map ?? [],
+      extractTemplateExampleValues(chosenTemplate.components),
+    )
+  : ''
+```
+
+- [ ] **Step 3: Esconda o bloco de texto livre em modo template.** Envolva o bloco que contém a textarea, os botões de variável, o seletor de variante e o aviso anti-ban (aprox. `:3100-3242`) em `{!isTemplateMode && ( ... )}`. **Não** apague nada — só condicione.
+
+- [ ] **Step 4: Aviso explícito no bloco de template** (dentro do `<div>` do seletor, logo acima do `CustomSelect` em `:3257`), visível só quando `isTemplateMode`:
+
+```tsx
+{isTemplateMode && (
+  <div className="flex items-start gap-2 rounded-xl border border-indigo-300/70 bg-indigo-50 dark:bg-indigo-950/20 dark:border-indigo-800/50 px-3 py-2.5">
+    <SealCheck size={14} weight="fill" className="text-indigo-500 flex-shrink-0 mt-0.5" />
+    <p className="text-[11px] leading-relaxed text-indigo-800 dark:text-indigo-300">
+      Esta campanha vai enviar <strong>exatamente o texto do template aprovado</strong> abaixo — a Meta
+      só aceita a redação que ela mesma aprovou. As variáveis do template são preenchidas automaticamente
+      com os dados de cada lead. Para escrever uma mensagem livre, selecione <strong>&quot;Sem template&quot;</strong>
+      (nesse caso, a entrega só acontece dentro de 24h da última resposta do lead).
+    </p>
+  </div>
+)}
+```
+
+Importe `SealCheck` de `@phosphor-icons/react` se ainda não estiver importado neste arquivo (é o ícone já padronizado pra "oficial/Meta" em toda a Fase 2).
+
+- [ ] **Step 5: Preview do celular honesto** (`:4724`):
+
+```tsx
+<WhatsAppPhonePreview
+  body={isTemplateMode ? templatePreviewText : activeBody}
+  mediaPreviewUrl={mediaPreviewUrl}
+  mediaType={mediaType}
+/>
+```
+
+- [ ] **Step 6: Resolva a validação de `body_text`.** Com a textarea escondida, `body_text` pode ficar vazio e travar o submit. **Verifique o schema real** e torne `body_text` obrigatório apenas quando NÃO houver template (`whatsapp_template_id` vazio) — via `.superRefine()` ou `.refine()` no schema do wizard. **Antes de escolher a abordagem**, confirme o que `CampaignDetail.tsx` renderiza pra uma campanha Meta com `body_text` vazio + template vinculado (o Bloco 5 adicionou um bloco de template dedicado lá, `:1644`) — se a tela de detalhe já mostra o template, persistir `body_text` vazio é correto e preferível a gravar lixo com `{{1}}`.
+
+- [ ] **Step 7: Limpar ao trocar de modo.** Ao selecionar um template, o `interactiveMsg` e as variantes extras não fazem sentido (a Meta não renderiza interativas fora de template, e variante A/B de texto livre não se aplica). Verifique o que já existe em `:3018` e `:3067` (já há `setValue('whatsapp_template_id', undefined)` em trocas de instância/canal) e faça o caminho inverso: ao escolher template, limpe `interactiveMsg` e reduza `variantBodies` a 1. **Há precedente registrado** de resíduo em banco por não limpar (`project_wizard_stale_interactive_meta_gap_2026_09_22` na memória) — feche essa ponta aqui.
+
+- [ ] **Step 8: `pnpm build`** limpo.
+
+- [ ] **Step 9: Verificação funcional real** — suba `pnpm dev`, abra o wizard, canal WhatsApp API Meta, e confirme: (a) sem template, tudo como antes; (b) ao escolher template, a textarea some, o aviso aparece e o preview do celular passa a mostrar o corpo do template com os valores de exemplo; (c) ao voltar pra "Sem template", a textarea volta com o texto preservado; (d) dá pra avançar de etapa nos dois modos. **Mate o servidor pela árvore de processos ao terminar** (`Get-NetTCPConnection -LocalPort <porta>` → `taskkill /PID <pid> /T /F`) — `child.kill()` não mata netos neste projeto (incidente documentado no CLAUDE.md).
+
+- [ ] **Step 10: Commit**
+
+```bash
+git add src/features/campaigns/components/CampaignCreateModal.tsx
+git commit -m "fix(campanhas): texto livre e template deixam de coexistir no wizard Meta"
+```
+
+---
+
+### Task 3: Editor — contador de caracteres e limite de 1024
+
+**Files:**
+- Modify: `src/features/whatsapp/components/TemplateEditorModal.tsx`
+
+- [ ] **Step 1:** Adicione a constante perto de `NAME_PATTERN` (`:45`):
+
+```ts
+// Limite de corpo de template da Meta. Sem isso, o usuario so descobria que
+// passou do limite quando a Meta rejeitava -- horas ou ate 24h depois.
+const BODY_MAX_LENGTH = 1024
+```
+
+- [ ] **Step 2:** Contador ao lado do label "Corpo da mensagem" (`:406`), mudando de cor ao estourar:
+
+```tsx
+<label htmlFor="tpl-body" className="text-xs font-semibold">
+  Corpo da mensagem
+  <span className={cn(
+    'ml-2 font-normal tabular-nums',
+    bodyText.length > BODY_MAX_LENGTH ? 'text-destructive' : 'text-muted-foreground',
+  )}>
+    {bodyText.length}/{BODY_MAX_LENGTH}
+  </span>
+</label>
+```
+
+- [ ] **Step 3:** Validação em `validate()` (`:215-235`), logo depois da checagem de corpo vazio:
+
+```ts
+if (bodyText.trim().length > BODY_MAX_LENGTH) {
+  return `O corpo passa do limite da Meta: ${bodyText.trim().length} de ${BODY_MAX_LENGTH} caracteres`
+}
+```
+
+- [ ] **Step 4: `pnpm build`** limpo.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/features/whatsapp/components/TemplateEditorModal.tsx
+git commit -m "feat(templates): contador de caracteres e limite de 1024 no editor"
+```
+
+---
+
+### Task 4: Lista — mostrar a conexão de cada template e filtrar por ela
+
+**Files:**
+- Modify: `src/features/whatsapp/WhatsAppTemplates.tsx`
+
+- [ ] **Step 1:** A query de `instances` já existe (`:68-76`) e `metaInstances` já é derivada (`:77`). Crie um mapa id→rótulo perto dela:
+
+```tsx
+// Todo template pertence a exatamente 1 conexao (whatsapp_templates.instance_id
+// NOT NULL, migration 516) e SO funciona com o numero dela -- foi o achado HIGH
+// do Bloco 2 (template aplicado ao chip errado numa campanha multi-instancia).
+// Com 2-3 conexoes Meta (Pro/Business), a lista sem essa coluna nao deixava
+// distinguir qual template era de qual numero.
+const instanceLabelById = new Map(
+  instances.map(i => [i.id, i.display_name ?? i.display_phone_number ?? i.instance_name]),
+)
+```
+
+- [ ] **Step 2:** Novo estado de filtro, junto dos outros (`:55-57`), e reset de página no `useEffect` de `:64`:
+
+```tsx
+const [instanceFilter, setInstanceFilter] = useState<string>('all')
+// ...
+useEffect(() => { setPage(1) }, [search, statusFilter, instanceFilter])
+```
+
+- [ ] **Step 3:** Aplique o filtro na query (`:116-133`) — acrescente `instanceFilter` à `queryKey` e, dentro da `queryFn`, `if (instanceFilter !== 'all') q = q.eq('instance_id', instanceFilter)`.
+
+- [ ] **Step 4:** `CustomSelect` novo ao lado do filtro de status (`:282-296`), renderizado só quando houver mais de uma conexão Meta (com 1 só, o filtro é ruído):
+
+```tsx
+{metaInstances.length > 1 && (
+  <CustomSelect
+    value={instanceFilter}
+    onValueChange={setInstanceFilter}
+    options={[
+      { value: 'all', label: 'Todas as conexões' },
+      ...metaInstances.map(i => ({
+        value: i.id,
+        label: i.display_name ?? i.display_phone_number ?? i.instance_name,
+      })),
+    ]}
+    size="sm"
+    className="w-52"
+  />
+)}
+```
+
+- [ ] **Step 5:** Mostre a conexão em cada linha da lista, na linha de metadados (`:343-346`, junto de "Criado em"):
+
+```tsx
+{instanceLabelById.get(tpl.instance_id) && (
+  <> · {instanceLabelById.get(tpl.instance_id)}</>
+)}
+```
+
+- [ ] **Step 6: `pnpm build`** limpo + verificação visual real (a org de teste tem ao menos 1 conexão Meta; se tiver só 1, confirme que o seletor NÃO aparece e que o rótulo aparece na linha).
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add src/features/whatsapp/WhatsAppTemplates.tsx
+git commit -m "feat(templates): mostra e filtra templates pela conexao Meta dona"
+```
+
+---
+
+### Task 5: Lista — uso em campanhas e aviso honesto na exclusão
+
+**Files:**
+- Modify: `src/features/whatsapp/WhatsAppTemplates.tsx`
+
+**Contexto:** `campaigns.whatsapp_template_id` existe desde o Bloco 2 (migration 525) com `ON DELETE SET NULL`. Hoje o diálogo de exclusão (`:381-389`) diz genericamente que "campanhas que já usam esse template não são afetadas retroativamente" — sem dizer quais nem quantas. `campaign_steps.whatsapp_template_id` também existe no schema, mas **nenhuma UI o popula ainda** (follow-up explícito do Bloco 4), então esta task consulta só `campaigns` (YAGNI).
+
+- [ ] **Step 1:** Query nova, ao lado das outras (depois de `:133`), buscando as campanhas que referenciam qualquer template da org:
+
+```tsx
+// Uso de template por campanha (campaigns.whatsapp_template_id, migration 525).
+// Query separada e leve (so id/nome/template) em vez de join na query paginada
+// -- a lista de templates e paginada e o uso precisa ser contado sobre a org
+// inteira, nao sobre a pagina atual.
+const { data: templateUsage } = useQuery<Map<string, { id: string; name: string }[]>>({
+  queryKey: ['whatsapp-template-usage', org?.id],
+  queryFn: async () => {
+    const { data, error } = await supabase
+      .from('campaigns')
+      .select('id, name, whatsapp_template_id')
+      .eq('org_id', org!.id)
+      .not('whatsapp_template_id', 'is', null)
+    if (error) throw error
+    const map = new Map<string, { id: string; name: string }[]>()
+    for (const c of data ?? []) {
+      const key = c.whatsapp_template_id as string
+      const list = map.get(key) ?? []
+      list.push({ id: c.id, name: c.name })
+      map.set(key, list)
+    }
+    return map
+  },
+  enabled: !!org?.id,
+})
+```
+
+Acrescente `qc.invalidateQueries({ queryKey: ['whatsapp-template-usage', org?.id] })` dentro de `invalidate()` (`:140-143`).
+
+- [ ] **Step 2:** Badge de uso na linha do template (junto dos badges de categoria/status, `:337-342`):
+
+```tsx
+{(templateUsage?.get(tpl.id)?.length ?? 0) > 0 && (
+  <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-blue-500/10 text-blue-600 dark:text-blue-400">
+    {templateUsage!.get(tpl.id)!.length} campanha{templateUsage!.get(tpl.id)!.length !== 1 ? 's' : ''}
+  </span>
+)}
+```
+
+- [ ] **Step 3:** Diálogo de exclusão passa a nomear as campanhas afetadas. Substitua a `description` (`:383-385`) por uma que liste até 3 nomes e resuma o resto:
+
+```tsx
+description: (() => {
+  const usedBy = templateUsage?.get(tpl.id) ?? []
+  const base = tpl.meta_template_id
+    ? `"${tpl.name}" será removido da Meta e do DizPara.`
+    : `"${tpl.name}" (rascunho, nunca submetido) será removido.`
+  if (usedBy.length === 0) return `${base} Nenhuma campanha usa este template.`
+  const nomes = usedBy.slice(0, 3).map(c => `"${c.name}"`).join(', ')
+  const resto = usedBy.length > 3 ? ` e mais ${usedBy.length - 3}` : ''
+  return `${base} ${usedBy.length} campanha(s) usam ele hoje (${nomes}${resto}) — elas voltam a enviar texto livre, que só é entregue dentro de 24h da última resposta do lead.`
+})(),
+```
+
+> **Atenção:** essa última frase precisa ser verdadeira. Confirme em `send-whatsapp/index.ts:1669-1695` que, com `whatsapp_template_id` nulo (efeito do `ON DELETE SET NULL`), o envio realmente cai no caminho de texto livre com checagem de janela de 24h. Se o comportamento real for outro, ajuste o texto — **não** deixe o aviso prometendo algo que o backend não faz.
+
+- [ ] **Step 4: `pnpm build`** limpo.
+
+- [ ] **Step 5: Verificação funcional real** — na org de teste, com um template vinculado a ao menos 1 campanha, confirme o badge e o texto do diálogo (abra o diálogo e **cancele**, não exclua nada de verdade).
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add src/features/whatsapp/WhatsAppTemplates.tsx
+git commit -m "feat(templates): mostra uso em campanhas e detalha impacto da exclusao"
+```
+
+---
+
+### Task 6: Rejeição — bloco destacado e como contestar de verdade
+
+**Files:**
+- Modify: `src/features/whatsapp/WhatsAppTemplates.tsx`
+- Modify: `src/features/whatsapp/components/TemplateEditorModal.tsx`
+
+**Contexto (pesquisa oficial, setembro/2026):** a Meta **não expõe endpoint de apelação**. Contestar só existe na UI do WhatsApp Manager. Portanto: nada de botão que finge contestar. O que se entrega é orientação honesta + link externo.
+
+- [ ] **Step 1:** Na lista (`WhatsAppTemplates.tsx:347-349`), troque a linha minúscula de motivo por um bloco destacado com orientação e link:
+
+```tsx
+{tpl.status === 'rejected' && (
+  <div className="mt-1.5 rounded-lg border border-red-300/70 bg-red-50 dark:bg-red-950/30 dark:border-red-900/50 px-3 py-2">
+    <p className="text-[11px] text-red-700 dark:text-red-400">
+      <strong>Rejeitado pela Meta{tpl.rejection_reason ? `: ${tpl.rejection_reason}` : ''}.</strong>{' '}
+      Você pode corrigir o texto e reenviar aqui mesmo (botão de editar), ou contestar a decisão —
+      a contestação só existe no WhatsApp Manager da Meta, não temos como abrir no seu lugar.
+    </p>
+    <a
+      href="https://business.facebook.com/wa/manage/message-templates/"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-[11px] font-medium text-red-700 dark:text-red-400 underline mt-1 inline-block"
+    >
+      Abrir o WhatsApp Manager para contestar →
+    </a>
+  </div>
+)}
+```
+
+- [ ] **Step 2:** No editor (`TemplateEditorModal.tsx:475-479`), acrescente a mesma orientação ao bloco de motivo que já existe ali (sem duplicar o link se o layout ficar poluído — julgue ao ver a tela).
+
+- [ ] **Step 3:** Explique o caminho da contestação em 1 frase: no WhatsApp Manager, abrir o template rejeitado → "Request Review" → justificar → a Meta responde em 24-48h. Não prometa prazo garantido.
+
+- [ ] **Step 4: `pnpm build`** limpo + conferência visual (se a org de teste não tiver template rejeitado, confirme ao menos que a tela compila e que o bloco não aparece pros outros status).
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/features/whatsapp/WhatsAppTemplates.tsx src/features/whatsapp/components/TemplateEditorModal.tsx
+git commit -m "feat(templates): bloco de rejeicao destacado com caminho real de contestacao"
+```
+
+---
+
+### Task 7: Backend — ação `edit` para template aprovado
+
+**Files:**
+- Modify: `supabase/functions/manage-whatsapp-templates/index.ts`
+
+**Contexto:** hoje existem 4 ações (`create`, `submit`, `sync`, `delete` — `:88-95`). Editar um aprovado exige `POST /{meta_template_id}`, que não existe em lugar nenhum do backend. A Meta reavalia automaticamente após a edição.
+
+- [ ] **Step 1: Releia `handleSubmit` (`:147-195`) inteira** — é o padrão a seguir (resolução de instância, `get_meta_token`, `metaGraphPost`, tratamento de erro, update local). Releia também o `switch` (`:88-95`) e a interface `RequestBody`.
+
+- [ ] **Step 2: Acrescente o case** no switch:
+
+```ts
+      case 'edit':
+        return await handleEdit(supabase, profile.org_id, body)
+```
+
+- [ ] **Step 3: Implemente `handleEdit`**, logo após `handleSubmit`:
+
+```ts
+// Edicao de template JA submetido a Meta. Diferente de `submit` (que CRIA um
+// template novo na WABA), aqui o POST vai no proprio template-id e a Meta
+// REAVALIA automaticamente -- doc oficial: "After you edit an approved or
+// paused template, the API automatically re-approves the template unless it
+// fails template review". Limite da Meta: 1 edicao/24h e 10/30 dias para
+// APPROVED (REJECTED/PAUSED nao tem esse teto). Nome e idioma NAO podem
+// mudar num template ja submetido -- por isso nao entram no payload.
+// deno-lint-ignore no-explicit-any
+async function handleEdit(supabase: any, orgId: string, body: RequestBody): Promise<Response> {
+  const { template_id, components, variable_map, category } = body
+  if (!template_id) return jsonResponse({ error: 'template_id é obrigatório' }, 400)
+  if (!Array.isArray(components) || components.length === 0) {
+    return jsonResponse({ error: 'components é obrigatório' }, 400)
+  }
+
+  const { data: tpl } = await supabase.from('whatsapp_templates')
+    .select('id, instance_id, meta_template_id, status, category')
+    .eq('id', template_id).eq('org_id', orgId).maybeSingle()
+  if (!tpl) return jsonResponse({ error: 'Template não encontrado' }, 404)
+  if (!tpl.meta_template_id) {
+    return jsonResponse({ error: 'Template ainda não foi submetido à Meta — use "submit"' }, 409)
+  }
+  if (!['approved', 'paused', 'rejected'].includes(tpl.status)) {
+    return jsonResponse({ error: `Template com status "${tpl.status}" não pode ser editado na Meta` }, 409)
+  }
+
+  const { data: instance } = await supabase.from('whatsapp_instances')
+    .select('id').eq('id', tpl.instance_id).eq('org_id', orgId).maybeSingle()
+  if (!instance) return jsonResponse({ error: 'Instância não encontrada' }, 404)
+
+  const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: instance.id })
+  if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
+
+  const editBody: Record<string, unknown> = { components }
+  if (category && category !== tpl.category) editBody.category = category
+
+  const result = await metaGraphPost(`/${encodeURIComponent(tpl.meta_template_id)}`, accessToken as string, editBody)
+  if (!result.ok) {
+    console.error('[manage-whatsapp-templates] Meta rejeitou edição:', result.status, result.rawBody)
+    return jsonResponse({ error: 'A Meta rejeitou a edição do template', detail: result.rawBody }, 502)
+  }
+
+  // Volta pra 'pending' localmente: a reavaliacao da Meta e assincrona e o
+  // resultado real chega pelo webhook message_template_status_update (ou pelo
+  // botao de sincronizar). Nao assumir 'approved' aqui -- a edicao PODE ser
+  // reprovada.
+  const updatePayload: Record<string, unknown> = {
+    status: 'pending', components, synced_at: new Date().toISOString(), rejection_reason: null,
+  }
+  if (Array.isArray(variable_map)) updatePayload.variable_map = variable_map
+  if (category) updatePayload.category = category
+
+  const { error: updateErr } = await supabase.from('whatsapp_templates')
+    .update(updatePayload).eq('id', template_id)
+  if (updateErr) {
+    console.error('[manage-whatsapp-templates] falha ao gravar edição local:', updateErr.message)
+    return jsonResponse({ error: 'Edição aceita pela Meta, mas falhou ao gravar no banco', detail: updateErr.message }, 500)
+  }
+
+  return jsonResponse({ id: template_id, status: 'pending' })
+}
+```
+
+> O `updateErr` é capturado e **retornado como erro** de propósito: um sucesso na Meta com falha no banco deixaria o estado local mentindo sobre o real. Esse é exatamente o achado HIGH da Task 6 do Bloco 7 (`reconcile_meta_webhook` reportava `ok:true` com o `UPDATE` falhando) — não repetir.
+
+- [ ] **Step 4: Estenda a interface `RequestBody`** com `components?`, `variable_map?` e `category?` se ainda não tiver os três.
+
+- [ ] **Step 5: `deno check` comparado ao baseline** (`git stash`/`git stash pop`) — zero erros NOVOS. Rode também a suíte: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions`.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add supabase/functions/manage-whatsapp-templates/index.ts
+git commit -m "feat(templates): acao edit envia alteracao de template aprovado pra Meta"
+```
+
+---
+
+### Task 8: Frontend — usar a ação `edit` para templates aprovados
+
+**Files:**
+- Modify: `src/features/whatsapp/components/TemplateEditorModal.tsx`
+- Modify: `src/features/whatsapp/WhatsAppTemplates.tsx`
+
+- [ ] **Step 1:** Em `TemplateEditorModal.tsx`, hoje `isEditableInPlace` é `status === 'draft' || status === 'rejected'` (`:145`) e tudo o mais vira duplicata. Introduza um terceiro modo, **sem quebrar os dois atuais**:
+
+```ts
+// Rascunho/rejeitado continuam sendo editados localmente (UPDATE direto, sem
+// tocar a Meta -- rascunho nunca foi submetido, rejeitado precisa de um
+// `submit` novo). Aprovado/pausado passam a poder ser editados NA META via a
+// acao 'edit', que dispara reavaliacao automatica. Nome e idioma ficam
+// travados nesse modo: a Meta nao permite alterar nenhum dos dois depois da
+// submissao.
+const isEditableInPlace = !!template && (template.status === 'draft' || template.status === 'rejected')
+const isMetaEditable = !!template && (template.status === 'approved' || template.status === 'paused')
+const isDuplicate = !!template && !isEditableInPlace && !isMetaEditable
+```
+
+- [ ] **Step 2:** Desabilite os campos `name` e `language` quando `isMetaEditable` (a Meta rejeita mudança) e explique numa linha logo abaixo por quê.
+
+- [ ] **Step 3:** No `persist()` (`:251-278`), acrescente o caminho novo ANTES do fallback de `create`:
+
+```ts
+if (isMetaEditable && template) {
+  await callTemplatesEdge({
+    action: 'edit',
+    template_id: template.id,
+    components,
+    variable_map: variableMap,
+    category,
+  })
+  return template.id
+}
+```
+
+- [ ] **Step 4:** Ajuste os rótulos: o botão principal, em modo `isMetaEditable`, deve dizer **"Salvar e reenviar pra análise"** (não "Enviar para aprovação"), e `handleSubmitForApproval` **não** deve chamar `action:'submit'` nesse modo (a edição já dispara a reavaliação — um `submit` depois criaria um template duplicado na WABA). Trate isso explicitamente: se `isMetaEditable`, só `persist()` + toast.
+  Título do modal: `'Editar template aprovado'`.
+
+- [ ] **Step 5:** Aviso de limite da Meta no modo `isMetaEditable`:
+
+```tsx
+<p className="text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 rounded-lg px-3 py-2">
+  Ao salvar, a Meta reavalia o template automaticamente — ele volta para <strong>Em análise</strong> e
+  pode ser aprovado ou reprovado. A Meta permite <strong>1 edição a cada 24h</strong> (máx. 10 por mês)
+  em template aprovado. O nome e o idioma não podem mudar.
+</p>
+```
+
+- [ ] **Step 6:** Em `WhatsAppTemplates.tsx`, `isEditActionDuplicate` (`:332`) precisa deixar de tratar aprovado/pausado como duplicata: agora o ícone/tooltip deve indicar edição real pra esses dois status. Ajuste também `isDuplicateBlocked` (`:333`) — editar um aprovado **não** cria linha nova, logo **não** deve ser bloqueado pelo limite de plano.
+
+- [ ] **Step 7: `pnpm build`** limpo.
+
+- [ ] **Step 8: Verificação funcional real** — este passo precisa de um template **aprovado de verdade** na org de teste. Se não houver, **não invente que testou**: reporte a limitação explicitamente e valide o que der (compilação, modo rascunho/rejeitado intactos, rótulos corretos). Se houver, edite, salve, e confirme que o status vai pra "Em análise" e que a Meta aceitou (via botão de sincronizar).
+
+- [ ] **Step 9: Commit**
+
+```bash
+git add src/features/whatsapp/components/TemplateEditorModal.tsx src/features/whatsapp/WhatsAppTemplates.tsx
+git commit -m "feat(templates): editar template aprovado dispara reanalise na Meta"
+```
+
+---
+
+### Task 9: Deploy e verificação em produção
+
+- [ ] **Step 1: Confirme `git push`** antes de qualquer deploy — o Easypanel builda do GitHub, não do working tree (armadilha já registrada).
+
+- [ ] **Step 2: Backend** — subir `manage-whatsapp-templates/index.ts`. Antes: `grep -n "_shared/" supabase/functions/manage-whatsapp-templates/index.ts` e comparar `md5sum` de cada `_shared/` importado contra o servidor; subir junto os que divergirem (armadilha real: `_shared` desatualizado derrubou uma função inteira em produção). Backup `.bak_<timestamp>`, `docker compose restart functions`, boot-health-check por curl esperando 401/400/403 — **nunca 500**.
+
+> **Pendência acumulada:** `connect-whatsapp/index.ts` e `_shared/transactional-templates.ts` (commit `8c05bb1`, correção do limite `inicial: 1 → 2`) e o commit `3e8fdd8` do Bloco 8 também estão aguardando deploy. Subir no mesmo lote.
+
+- [ ] **Step 3: Frontend** — disparar o build no Easypanel e verificar por **string literal** nova dentro do chunk real (`WhatsAppTemplates-*.js` e o chunk do wizard), não pelo hash do `index-*.js`.
+
+- [ ] **Step 4: Verificação funcional real em produção** na org de teste "DizPara Admin" (`1ebf2337-4e4e-4180-839b-3da2a7218f77`), **nunca** em org de cliente: wizard em modo template (texto livre some, preview honesto), lista mostrando conexão e uso em campanhas, contador de caracteres, bloco de rejeição.
+
+- [ ] **Step 5: Regressão obrigatória** — criar/disparar uma campanha por conexão **Evolution** e confirmar comportamento idêntico ao de antes. A maioria dos bugs reais desta integração veio de mexida no lado Meta afetando o Evolution (ou o contrário).
+
+- [ ] **Step 6:** Atualizar `CLAUDE.md` se algum achado novo desta leva merecer virar armadilha documentada, e a memória do projeto com o estado final.
+
+---
+
+## Verificação (resumo)
+
+- **Task 1:** `pnpm build` limpo; as 3 telas que usam preview de template continuam renderizando igual.
+- **Task 2:** os 4 cenários do Step 9 (com/sem template, ida e volta, submit funcionando nos dois modos).
+- **Task 3:** colar 1100 caracteres no corpo bloqueia o envio com mensagem clara.
+- **Task 4:** com 2+ conexões, o filtro aparece e funciona; com 1, não aparece mas o rótulo sim.
+- **Task 5:** badge com contagem correta; diálogo de exclusão nomeando campanhas reais.
+- **Task 6:** bloco de rejeição visível só em `rejected`, com link externo funcionando.
+- **Task 7:** `deno check` sem erros novos + suíte passando.
+- **Task 8:** template aprovado editável, nome/idioma travados, status indo pra `pending`.
+- **Task 9:** boot-health-check sem 500, string literal no chunk, regressão Evolution limpa.
+
+## Fora de escopo (decidido, não esquecido)
+
+- **Templates com HEADER/FOOTER/BUTTONS/CAROUSEL** — suportados pela Meta, mas exigem editor, builder de payload de envio e preview novos. Projeto próprio.
+- **Botão que contesta rejeição automaticamente** — impossível: a Meta não expõe endpoint de apelação (só a UI do WhatsApp Manager).
+- **Seletor de template por passo de sequência** — follow-up já registrado no Bloco 4; o schema (`campaign_steps.whatsapp_template_id`) existe, a UI não.
+- **Freeze ao abrir "+ Novo template"** — não reproduzido em ~20 tentativas (4 engines, produção e local). Aguardando detalhes da usuária; ver o bloco de contexto no topo deste plano.
