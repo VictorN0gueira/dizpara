@@ -1989,15 +1989,14 @@ function WhatsAppSection() {
                 />
               )}
 
-              {/* Badge de webhook -- hoje só exibido pra Evolution (webhook de
-                  automações internas). A API oficial da Meta JÁ tem assinatura de
-                  webhook da Graph API construída e registrada (meta-embedded-signup-
-                  callback/index.ts, override_callback_uri) desde blocos anteriores
-                  desta Fase 2 -- o comentário antigo aqui estava desatualizado.
-                  Estender este badge pra também refletir o estado do webhook da Meta
-                  é trabalho do Bloco 7 (Auditoria de webhooks), não implementado
-                  aqui -- esta correção é só do TEXTO do comentário. */}
-              {inst.status === 'connected' && inst.provider === 'evolution' && (
+              {/* Badge de webhook -- agora reflete Evolution E Meta (Bloco 7,
+                  Fase 2). Pra Meta, webhook_registered vira true quando o
+                  override_callback_uri foi registrado com sucesso na Graph API
+                  (meta-embedded-signup-callback/index.ts na conexão inicial, ou
+                  check-whatsapp-status/index.ts sob demanda via este mesmo botão
+                  de "registrar webhook" -- reactivateWebhook logo abaixo, reusado
+                  tal como já existia pra Evolution). */}
+              {inst.status === 'connected' && (inst.provider === 'evolution' || isMetaOfficial) && (
                 webhookRegisteringId === inst.id ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border text-brand-blue bg-brand-blue/5 border-brand-blue/20">
                     <CircleNotch size={11} className="animate-spin" />
@@ -2043,8 +2042,8 @@ function WhatsAppSection() {
                   </Button>
                 )}
 
-                {/* Re-registrar webhook — apenas Evolution */}
-                {inst.status === 'connected' && inst.provider === 'evolution' && inst.webhook_registered && (
+                {/* Re-registrar webhook — Evolution e Meta (Bloco 7, Fase 2) */}
+                {inst.status === 'connected' && (inst.provider === 'evolution' || isMetaOfficial) && inst.webhook_registered && (
                   <Button
                     size="sm"
                     variant="ghost"
