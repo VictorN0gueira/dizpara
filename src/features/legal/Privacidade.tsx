@@ -41,7 +41,7 @@ Dados gerados pelo uso da plataforma e por agentes de IA:
 • Conteúdo completo das conversas entre o lead e o agente de IA (quando ativado), incluindo anotações que a própria IA registra sobre o lead durante o atendimento.
 • Áudios de WhatsApp enviados pelo lead são transcritos automaticamente (ver OpenAI/Whisper na seção 5); imagens e documentos recebidos não são armazenados pela plataforma — apenas um indicador de que houve mídia.
 • Se você usa a Radar de Grupos do WhatsApp: nomes e telefones dos administradores dos grupos identificados.
-• Se você conectar um número via API oficial do WhatsApp Business Platform (Meta Cloud API): o conteúdo das mensagens enviadas e recebidas por esse canal é processado pelos servidores da Meta (ver seção 5).`,
+• Se você conecta um número via API oficial do WhatsApp Business Platform (Meta Cloud API): o conteúdo das mensagens enviadas e recebidas por esse canal é processado pelos servidores da Meta (ver seção 5).`,
   },
   {
     title: '3. Para que usamos seus dados',
@@ -69,14 +69,14 @@ Seus dados podem ser tratados pelos seguintes subprocessadores:
 • Registro.br/NIC.br (Brasil): consulta RDAP (WHOIS) do domínio do site do lead, quando você usa o enriquecimento automático de e-mail — busca o contato administrativo/técnico publicamente registrado do domínio.
 • Hostinger (Lituânia/UE): servidor SMTP usado para o envio de e-mails transacionais da própria plataforma (confirmação de conta, convites de equipe, notificações, newsletter do blog, contato/newsletter da página inicial) — diferente do SMTP que você mesmo configura para suas campanhas.
 • Evolution API: gateway usado para conectar sua conta de WhatsApp e enviar/receber mensagens pela plataforma.
-• Meta Platforms, Inc. / WhatsApp LLC (EUA): se você conectar um número via API oficial do WhatsApp Business Platform (Meta Cloud API), o conteúdo das mensagens enviadas e recebidas por esse canal trafega pelos servidores da Meta, sujeitos à política de privacidade dela. O token de acesso dessa conexão é armazenado de forma criptografada (Supabase Vault) nos nossos servidores.
+• Meta Platforms, Inc. / WhatsApp LLC (EUA): se você conectar um número via API oficial do WhatsApp Business Platform (Meta Cloud API), o conteúdo das mensagens enviadas e recebidas por esse canal trafega pelos servidores da Meta, cujo tratamento está sujeito à política de privacidade dela. O token de acesso dessa conexão é armazenado de forma criptografada (Supabase Vault) nos nossos servidores.
 • Anthropic Inc. (EUA): geração de copy de campanhas com IA — apenas o briefing da campanha (nicho, tom, objetivo), sem dados de leads.
 • OpenAI LLC (EUA): (a) qualificação automática de respostas de WhatsApp via modelo de texto — envia as últimas mensagens da conversa, incluindo nome/telefone quando esses dados aparecem no texto (por exemplo, numa mensagem automática que os cita); (b) transcrição de mensagens de áudio de WhatsApp via Whisper — o áudio enviado pelo lead é transmitido à OpenAI para gerar o texto transcrito; (c) geração de embeddings para a Base de Conhecimento dos agentes de IA, quando você usa esse recurso com a credencial padrão da plataforma.
 • Provedores de IA que você conectar por conta própria (BYO — "bring your own"): se você cadastrar sua própria credencial de Anthropic, Gemini (Google), Groq, OpenRouter, DeepSeek ou Grok (xAI) para os agentes de IA da plataforma, os dados relevantes da conversa são enviados ao provedor escolhido por você, sob os termos de privacidade dele — inclusive DeepSeek (sediada na China, fora do espaço de adequação da LGPD para essa transferência internacional, sob sua própria responsabilidade como controlador desses dados).
 • Sentry (EUA): monitoramento de erros da aplicação, incluindo replay de sessão (gravação da tela, com textos e mídias mascarados) quando ocorre um erro — ver seção 6 sobre como isso é controlado por consentimento.
 • Servidores MCP e webhooks configurados por você: se você conectar um servidor MCP externo ou configurar um webhook de saída nos fluxos de automação, os dados do lead/da conversa relevantes ao gatilho são enviados ao destino que você configurou, sob sua responsabilidade como controlador.
 
-Transferência internacional: os subprocessadores acima com sede fora do Brasil processam dados com base em legítimo interesse (LGPD art. 7º, IX) ou, no caso de comunicações de WhatsApp/e-mail, como parte da execução do serviço que você contratou. Dados de CPF não são coletados nem enviados a nenhum desses provedores.
+Transferência internacional: os subprocessadores acima com sede fora do Brasil processam dados com base em legítimo interesse (LGPD art. 7º, IX) ou, no caso da Meta/WhatsApp (conteúdo de mensagens do canal oficial) e de comunicações de WhatsApp/e-mail em geral, como parte da execução do serviço que você contratou (LGPD art. 33, VII). Dados de CPF não são coletados nem enviados a nenhum desses provedores.
 
 Não vendemos, alugamos ou compartilhamos seus dados com anunciantes ou parceiros comerciais.`,
   },
