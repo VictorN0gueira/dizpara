@@ -33,7 +33,7 @@ export const PLAN_FEATURE_MATRIX: PlanFeatureRow[] = [
   { label: 'Base de leads (capacidade total)', basico: '1.500', inicial: '3.500', pro: '10.000', business: '25.000' },
   { label: 'Radar de Oportunidades (monitores)', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
   { label: 'Fluxos PLUS (automações visuais)', basico: '1', inicial: '5', pro: '10', business: '25' },
-  { label: 'Conexões WhatsApp', basico: '—', inicial: '1', pro: '3', business: '5' },
+  { label: 'Conexões WhatsApp', basico: '—', inicial: '2', pro: '3', business: '5' },
   { label: 'Aquecimento automático do número', basico: false, inicial: true, pro: true, business: true },
   { label: 'Campanhas de WhatsApp/mês', basico: '—', inicial: '50', pro: '150', business: '250' },
   { label: 'Campanhas para grupos de WhatsApp', basico: false, inicial: true, pro: true, business: true },

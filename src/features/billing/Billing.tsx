@@ -155,7 +155,7 @@ const plans: Plan[] = [
       { icon: MapPin, text: '450 leads/mês via Google Maps' },
       { icon: Database, text: 'Base de até 3.500 leads guardados' },
       { icon: Broadcast, text: 'Radar de Oportunidades: 3 monitores' },
-      { icon: WhatsappLogo, text: '1 conexão WhatsApp' },
+      { icon: WhatsappLogo, text: '2 conexões WhatsApp (nativa + oficial)' },
       { icon: MegaphoneSimple, text: '50 campanhas de WhatsApp/mês' },
       { icon: ChatsCircle, text: 'Campanhas para grupos de WhatsApp' },
       { icon: CursorClick, text: 'Mensagens com botões no WhatsApp (após aquecimento)' },
