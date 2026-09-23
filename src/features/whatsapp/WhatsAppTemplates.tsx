@@ -404,8 +404,30 @@ export default function WhatsAppTemplatesPage() {
                         <> · {instanceLabelById.get(tpl.instance_id)}</>
                       )}
                     </p>
-                    {tpl.status === 'rejected' && tpl.rejection_reason && (
-                      <p className="text-[11px] text-red-600 dark:text-red-400 mt-0.5">Motivo: {tpl.rejection_reason}</p>
+                    {/* Bloco destacado (Task 6, 2026-09-23): a Meta nao expoe
+                        endpoint de apelacao -- contestar so existe pela UI do
+                        WhatsApp Manager (Request Review -> justificar ->
+                        24-48h). Por isso aqui e so orientacao honesta + link,
+                        nunca um botao que finge contestar automaticamente.
+                        Condicao e so `status === 'rejected'` (sem exigir
+                        rejection_reason) porque o texto interno ja trata a
+                        ausencia dele com o operador ternario abaixo. */}
+                    {tpl.status === 'rejected' && (
+                      <div className="mt-1.5 rounded-lg border border-red-300/70 bg-red-50 dark:bg-red-950/30 dark:border-red-900/50 px-3 py-2">
+                        <p className="text-[11px] text-red-700 dark:text-red-400">
+                          <strong>Rejeitado pela Meta{tpl.rejection_reason ? `: ${tpl.rejection_reason}` : ''}.</strong>{' '}
+                          Você pode corrigir o texto e reenviar aqui mesmo (botão de editar), ou contestar a decisão —
+                          a contestação só existe no WhatsApp Manager da Meta, não temos como abrir no seu lugar.
+                        </p>
+                        <a
+                          href="https://business.facebook.com/wa/manage/message-templates/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] font-medium text-red-700 dark:text-red-400 underline mt-1 inline-block"
+                        >
+                          Abrir o WhatsApp Manager para contestar →
+                        </a>
+                      </div>
                     )}
                   </div>
                   <div className="flex items-center gap-1 flex-shrink-0">

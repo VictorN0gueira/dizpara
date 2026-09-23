@@ -451,10 +451,29 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
               </div>
             )}
 
-            {template?.status === 'rejected' && template.rejection_reason && (
-              <p className="text-[11px] text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 rounded-lg px-3 py-2">
-                Motivo da rejeição pela Meta: {template.rejection_reason}
-              </p>
+            {/* Mesmo bloco destacado de WhatsAppTemplates.tsx (Task 6,
+                2026-09-23), versao compacta pro espaco do modal -- a Meta nao
+                expoe endpoint de apelacao, so a UI do WhatsApp Manager
+                (Solicitar revisao -> justificar -> resposta em 24-48h, sem
+                prazo garantido). Condicao e so `status === 'rejected'`, sem
+                exigir rejection_reason, pelo mesmo motivo do bloco da lista. */}
+            {template?.status === 'rejected' && (
+              <div className="rounded-lg border border-red-300/70 bg-red-50 dark:bg-red-950/30 dark:border-red-900/50 px-3 py-2 space-y-1">
+                <p className="text-[11px] text-red-700 dark:text-red-400">
+                  <strong>Rejeitado pela Meta{template.rejection_reason ? `: ${template.rejection_reason}` : ''}.</strong>{' '}
+                  Corrija o texto acima e reenvie para nova análise, ou conteste a decisão — a contestação só existe
+                  no WhatsApp Manager da Meta (abra o template lá → "Solicitar revisão" → justifique; resposta em
+                  24-48h, sem prazo garantido).
+                </p>
+                <a
+                  href="https://business.facebook.com/wa/manage/message-templates/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[11px] font-medium text-red-700 dark:text-red-400 underline inline-block"
+                >
+                  Abrir o WhatsApp Manager →
+                </a>
+              </div>
             )}
           </div>
 
