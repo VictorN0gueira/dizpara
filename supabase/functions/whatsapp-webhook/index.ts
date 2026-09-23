@@ -67,9 +67,22 @@ Deno.serve(async (req: Request) => {
     return new Response('Payload too large', { status: 413, headers: CORS })
   }
 
+  // Achado de carona (2026-09-23, verificação de deploy): um corpo vazio ou
+  // JSON malformado fazia JSON.parse lançar SyntaxError, que caía no catch
+  // genérico lá embaixo (:186) e virava 500 -- pré-existente desde antes
+  // desta sessão (confirmado no backup de 2026-07-31), não introduzido pela
+  // troca de req.json() por JSON.parse(rawBody) desta correção. JSON
+  // malformado é erro do CLIENTE (payload inválido), não erro nosso -- 400,
+  // não 500.
+  let payload: unknown
   try {
-    const payload = JSON.parse(rawBody)
-    const { event, instance: instanceName, data } = payload
+    payload = JSON.parse(rawBody)
+  } catch {
+    return new Response('Invalid JSON payload', { status: 400, headers: CORS })
+  }
+
+  try {
+    const { event, instance: instanceName, data } = payload as { event?: string; instance?: string; data?: unknown }
 
     if (!event || !instanceName) {
       return new Response('Invalid payload', { status: 400, headers: CORS })
