@@ -206,7 +206,7 @@ Importe `SealCheck` de `@phosphor-icons/react` se ainda não estiver importado n
 **Files:**
 - Modify: `src/features/whatsapp/components/TemplateEditorModal.tsx`
 
-- [ ] **Step 1:** Adicione a constante perto de `NAME_PATTERN` (`:45`):
+- [x] **Step 1:** Adicione a constante perto de `NAME_PATTERN` (`:45`, na prática ficou `:46`):
 
 ```ts
 // Limite de corpo de template da Meta. Sem isso, o usuario so descobria que
@@ -214,7 +214,7 @@ Importe `SealCheck` de `@phosphor-icons/react` se ainda não estiver importado n
 const BODY_MAX_LENGTH = 1024
 ```
 
-- [ ] **Step 2:** Contador ao lado do label "Corpo da mensagem" (`:406`), mudando de cor ao estourar:
+- [x] **Step 2:** Contador ao lado do label "Corpo da mensagem" (`:406`, na prática `:371`), mudando de cor ao estourar:
 
 ```tsx
 <label htmlFor="tpl-body" className="text-xs font-semibold">
@@ -228,7 +228,7 @@ const BODY_MAX_LENGTH = 1024
 </label>
 ```
 
-- [ ] **Step 3:** Validação em `validate()` (`:215-235`), logo depois da checagem de corpo vazio:
+- [x] **Step 3:** Validação em `validate()` (`:215-235`, na prática `:189-192`), logo depois da checagem de corpo vazio:
 
 ```ts
 if (bodyText.trim().length > BODY_MAX_LENGTH) {
@@ -236,13 +236,9 @@ if (bodyText.trim().length > BODY_MAX_LENGTH) {
 }
 ```
 
-- [ ] **Step 4: `pnpm build`** limpo.
+- [x] **Step 4: `pnpm build`** limpo.
 
-- [ ] **Step 5: Commit**
-
-```bash
-git add src/features/whatsapp/components/TemplateEditorModal.tsx
-git commit -m "feat(templates): contador de caracteres e limite de 1024 no editor"
+- [x] **Step 5: Commit** (`72e8e33`)
 ```
 
 ---
