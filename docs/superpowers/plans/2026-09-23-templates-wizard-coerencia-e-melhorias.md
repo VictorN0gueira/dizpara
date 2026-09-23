@@ -515,7 +515,7 @@ async function handleEdit(supabase: any, orgId: string, body: RequestBody): Prom
 - Modify: `src/features/whatsapp/components/TemplateEditorModal.tsx`
 - Modify: `src/features/whatsapp/WhatsAppTemplates.tsx`
 
-- [ ] **Step 1:** Em `TemplateEditorModal.tsx`, hoje `isEditableInPlace` é `status === 'draft' || status === 'rejected'` (`:145`) e tudo o mais vira duplicata. Introduza um terceiro modo, **sem quebrar os dois atuais**:
+- [x] **Step 1:** Em `TemplateEditorModal.tsx`, hoje `isEditableInPlace` é `status === 'draft' || status === 'rejected'` (`:145`) e tudo o mais vira duplicata. Introduza um terceiro modo, **sem quebrar os dois atuais**:
 
 ```ts
 // Rascunho/rejeitado continuam sendo editados localmente (UPDATE direto, sem
@@ -529,9 +529,9 @@ const isMetaEditable = !!template && (template.status === 'approved' || template
 const isDuplicate = !!template && !isEditableInPlace && !isMetaEditable
 ```
 
-- [ ] **Step 2:** Desabilite os campos `name` e `language` quando `isMetaEditable` (a Meta rejeita mudança) e explique numa linha logo abaixo por quê.
+- [x] **Step 2:** Desabilite os campos `name` e `language` quando `isMetaEditable` (a Meta rejeita mudança) e explique numa linha logo abaixo por quê.
 
-- [ ] **Step 3:** No `persist()` (`:251-278`), acrescente o caminho novo ANTES do fallback de `create`:
+- [x] **Step 3:** No `persist()` (`:251-278`), acrescente o caminho novo ANTES do fallback de `create`:
 
 ```ts
 if (isMetaEditable && template) {
@@ -546,10 +546,10 @@ if (isMetaEditable && template) {
 }
 ```
 
-- [ ] **Step 4:** Ajuste os rótulos: o botão principal, em modo `isMetaEditable`, deve dizer **"Salvar e reenviar pra análise"** (não "Enviar para aprovação"), e `handleSubmitForApproval` **não** deve chamar `action:'submit'` nesse modo (a edição já dispara a reavaliação — um `submit` depois criaria um template duplicado na WABA). Trate isso explicitamente: se `isMetaEditable`, só `persist()` + toast.
-  Título do modal: `'Editar template aprovado'`.
+- [x] **Step 4:** Ajuste os rótulos: o botão principal, em modo `isMetaEditable`, deve dizer **"Salvar e reenviar pra análise"** (não "Enviar para aprovação"), e `handleSubmitForApproval` **não** deve chamar `action:'submit'` nesse modo (a edição já dispara a reavaliação — um `submit` depois criaria um template duplicado na WABA). Trate isso explicitamente: se `isMetaEditable`, só `persist()` + toast.
+  Título do modal: `'Editar template aprovado'`. (Decisão adicional, não prevista no plano: o botão "Salvar rascunho" também some em modo `isMetaEditable` — os dois botões disparariam a mesma ação `edit` com rótulos diferentes, risco de duplo clique gastar a janela de 1 edição/24h da Meta à toa.)
 
-- [ ] **Step 5:** Aviso de limite da Meta no modo `isMetaEditable`:
+- [x] **Step 5:** Aviso de limite da Meta no modo `isMetaEditable`:
 
 ```tsx
 <p className="text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 rounded-lg px-3 py-2">
@@ -559,18 +559,15 @@ if (isMetaEditable && template) {
 </p>
 ```
 
-- [ ] **Step 6:** Em `WhatsAppTemplates.tsx`, `isEditActionDuplicate` (`:332`) precisa deixar de tratar aprovado/pausado como duplicata: agora o ícone/tooltip deve indicar edição real pra esses dois status. Ajuste também `isDuplicateBlocked` (`:333`) — editar um aprovado **não** cria linha nova, logo **não** deve ser bloqueado pelo limite de plano.
+- [x] **Step 6:** Em `WhatsAppTemplates.tsx`, `isEditActionDuplicate` (`:332`) precisa deixar de tratar aprovado/pausado como duplicata: agora o ícone/tooltip deve indicar edição real pra esses dois status. Ajuste também `isDuplicateBlocked` (`:333`) — editar um aprovado **não** cria linha nova, logo **não** deve ser bloqueado pelo limite de plano.
 
-- [ ] **Step 7: `pnpm build`** limpo.
+- [x] **Step 7: `pnpm build`** limpo.
 
-- [ ] **Step 8: Verificação funcional real** — este passo precisa de um template **aprovado de verdade** na org de teste. Se não houver, **não invente que testou**: reporte a limitação explicitamente e valide o que der (compilação, modo rascunho/rejeitado intactos, rótulos corretos). Se houver, edite, salve, e confirme que o status vai pra "Em análise" e que a Meta aceitou (via botão de sincronizar).
+- [x] **Step 8: Verificação funcional real** — testado ao vivo contra produção real (org "DizPara Admin", template aprovado `teste_validacao_01`): UI 100% correta (título, nome/idioma travados, aviso, botão único). **Achado importante, não um bug**: o payload de rede disparado bate EXATAMENTE com o contrato do backend (`{action:'edit', template_id, components, variable_map, category}`), mas o servidor de produção respondeu 400 "action inválida" — confirma que o backend de produção ainda não tem o deploy da Task 7 (esperado, Task 9 ainda não rodou). Regressão do modo rascunho confirmada sem erro (criado e excluído um rascunho de teste, `teste_task8_regressao`, zero lixo deixado). **Pendente pra depois do deploy da Task 9**: reverificar o ciclo completo (editar → Meta aceita → status "pending" → sync confirma).
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit** (`e25d3fc`)
 
-```bash
-git add src/features/whatsapp/components/TemplateEditorModal.tsx src/features/whatsapp/WhatsAppTemplates.tsx
-git commit -m "feat(templates): editar template aprovado dispara reanalise na Meta"
-```
+  **Exceção necessária, fora da lista original de arquivos**: `src/features/whatsapp/lib/templatesEdgeClient.ts` também precisou de ajuste — a união `TemplatesEdgeRequest` ainda não tinha a variante `'edit'` (sem ela, `pnpm build` falha, mesma classe de correção que a própria Task 7 precisou fazer em `type Action` no backend).
 
 ---
 
