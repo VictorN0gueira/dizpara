@@ -380,7 +380,7 @@ Acrescente `qc.invalidateQueries({ queryKey: ['whatsapp-template-usage', org?.id
 
 **Contexto (pesquisa oficial, setembro/2026):** a Meta **não expõe endpoint de apelação**. Contestar só existe na UI do WhatsApp Manager. Portanto: nada de botão que finge contestar. O que se entrega é orientação honesta + link externo.
 
-- [ ] **Step 1:** Na lista (`WhatsAppTemplates.tsx:347-349`), troque a linha minúscula de motivo por um bloco destacado com orientação e link:
+- [x] **Step 1:** Na lista (`WhatsAppTemplates.tsx:347-349`), troque a linha minúscula de motivo por um bloco destacado com orientação e link:
 
 ```tsx
 {tpl.status === 'rejected' && (
@@ -402,17 +402,13 @@ Acrescente `qc.invalidateQueries({ queryKey: ['whatsapp-template-usage', org?.id
 )}
 ```
 
-- [ ] **Step 2:** No editor (`TemplateEditorModal.tsx:475-479`), acrescente a mesma orientação ao bloco de motivo que já existe ali (sem duplicar o link se o layout ficar poluído — julgue ao ver a tela).
+- [x] **Step 2:** No editor (`TemplateEditorModal.tsx:475-479`), acrescente a mesma orientação ao bloco de motivo que já existe ali (sem duplicar o link se o layout ficar poluído — julgue ao ver a tela).
 
-- [ ] **Step 3:** Explique o caminho da contestação em 1 frase: no WhatsApp Manager, abrir o template rejeitado → "Request Review" → justificar → a Meta responde em 24-48h. Não prometa prazo garantido.
+- [x] **Step 3:** Explique o caminho da contestação em 1 frase: no WhatsApp Manager, abrir o template rejeitado → "Request Review" → justificar → a Meta responde em 24-48h. Não prometa prazo garantido.
 
-- [ ] **Step 4: `pnpm build`** limpo + conferência visual (se a org de teste não tiver template rejeitado, confirme ao menos que a tela compila e que o bloco não aparece pros outros status).
+- [x] **Step 4: `pnpm build`** limpo + conferência visual. **Ressalva honesta**: a org de teste "DizPara Admin" não tem nenhum template `rejected` (só 2, ambos aprovados) — não deu pra confirmar visualmente o bloco vermelho em si. Confirmado o caminho negativo (status aprovado não mostra o bloco, tela renderiza normal) e por inferência lógica que `pending`/`draft` também não disparam (condição é uma igualdade simples `status === 'rejected'`, sem caso especial). Implementador deliberadamente não criou um template rejeitado fake em produção só pra forçar o teste — decisão correta (mutação de dado real fora do escopo pedido).
 
-- [ ] **Step 5: Commit**
-
-```bash
-git add src/features/whatsapp/WhatsAppTemplates.tsx src/features/whatsapp/components/TemplateEditorModal.tsx
-git commit -m "feat(templates): bloco de rejeicao destacado com caminho real de contestacao"
+- [x] **Step 5: Commit** (`dda932e`)
 ```
 
 ---
