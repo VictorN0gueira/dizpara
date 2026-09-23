@@ -321,15 +321,15 @@ EOF
 **Files:**
 - Modify: `src/features/legal/LGPD.tsx`
 
-- [ ] **Step 1: Releia o arquivo inteiro (159 linhas)** — é estruturado por arrays (`rights`, `bases`), diferente de `Privacidade.tsx`/`Termos.tsx` (que usam `sections` com texto livre). Confirme os arrays reais antes de editar.
+- [x] **Step 1: Releia o arquivo inteiro (159 linhas)** — é estruturado por arrays (`rights`, `bases`), diferente de `Privacidade.tsx`/`Termos.tsx` (que usam `sections` com texto livre). Confirme os arrays reais antes de editar. ⚠️ Fix de revisão (commit `1b416e7`) também atualizou a data "última atualização" (achado MEDIUM: estava desatualizada, criando inconsistência com Privacidade/Termos) e alinhou a terminologia "(Meta Cloud API)".
 
-- [ ] **Step 2: Decidir onde a menção entra** — o array `bases` (`:14-19` aprox, bases legais de tratamento) é o candidato mais natural, já que o canal oficial introduz uma base de tratamento (execução de contrato, envio de mensagens pelo canal escolhido pelo cliente) que hoje só é implicitamente coberta. Adicione uma frase referenciando o WhatsApp (Evolution e/ou Meta) na base legal relevante, ou adicione uma nova entrada se nenhuma existente cobrir isso de forma natural. Releia o array real e o estilo de cada item antes de escrever o texto novo — não invente uma estrutura de dado diferente da já usada no arquivo.
+- [x] **Step 2: Decidir onde a menção entra** — o array `bases` (`:14-19` aprox, bases legais de tratamento) é o candidato mais natural, já que o canal oficial introduz uma base de tratamento (execução de contrato, envio de mensagens pelo canal escolhido pelo cliente) que hoje só é implicitamente coberta. Adicione uma frase referenciando o WhatsApp (Evolution e/ou Meta) na base legal relevante, ou adicione uma nova entrada se nenhuma existente cobrir isso de forma natural. Releia o array real e o estilo de cada item antes de escrever o texto novo — não invente uma estrutura de dado diferente da já usada no arquivo.
 
-- [ ] **Step 3: `pnpm build`**, confirmar limpo.
+- [x] **Step 3: `pnpm build`**, confirmar limpo.
 
-- [ ] **Step 4: Verificação visual real** — confirme em `/legal/lgpd` que o texto novo aparece.
+- [x] **Step 4: Verificação visual real** — confirme em `/legal/lgpd` que o texto novo aparece.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/features/legal/LGPD.tsx
