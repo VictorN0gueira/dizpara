@@ -279,23 +279,23 @@ EOF
 **Files:**
 - Modify: `src/features/legal/Termos.tsx`
 
-- [ ] **Step 1: Releia a seção `'5. Riscos do WhatsApp e Isenção de Responsabilidade por Banimentos'` inteira (`:44-51`), §2 (`:12-22`) e §8 (`:67-71`)** antes de editar.
+- [x] **Step 1: Releia a seção `'5. Riscos do WhatsApp e Isenção de Responsabilidade por Banimentos'` inteira (`:44-51`), §2 (`:12-22`) e §8 (`:67-71`)** antes de editar.
 
-- [ ] **Step 2: Adicionar um parágrafo novo cobrindo o canal oficial**, dentro ou logo após a seção 5 (releia o texto real e decida a posição que fizer mais sentido — a seção hoje é só sobre o canal NÃO-oficial). Conteúdo mínimo a cobrir, em tom consistente com o resto do documento:
+- [x] **Step 2: Adicionar um parágrafo novo cobrindo o canal oficial**, dentro ou logo após a seção 5 (releia o texto real e decida a posição que fizer mais sentido — a seção hoje é só sobre o canal NÃO-oficial). Conteúdo mínimo a cobrir, em tom consistente com o resto do documento:
   - O custo por mensagem do canal oficial (fora da janela de 24h, ou categoria MARKETING) é cobrado pela Meta diretamente ao cliente, não incluído na mensalidade do DizPara.
   - Mensagens fora da janela de 24h de atendimento exigem template pré-aprovado pela Meta.
   - A qualidade/tier do número é avaliada pela Meta e pode ser degradada ou suspensa por ela, fora do controle do DizPara.
   - A conta do WhatsApp Business Account (WABA) pertence ao cliente, não ao DizPara.
 
-- [ ] **Step 3: Mencionar o canal oficial em §2 (Descrição do Serviço)** — releia o texto real (hoje genérico, "Disparo de mensagens via WhatsApp") e avalie se vale citar explicitamente os dois canais (Web via QR / API oficial via Meta) pra maior clareza, seguindo o mesmo estilo do resto da seção.
+- [x] **Step 3: Mencionar o canal oficial em §2 (Descrição do Serviço)** — releia o texto real (hoje genérico, "Disparo de mensagens via WhatsApp") e avalie se vale citar explicitamente os dois canais (Web via QR / API oficial via Meta) pra maior clareza, seguindo o mesmo estilo do resto da seção.
 
-- [ ] **Step 4: Corrigir a inconsistência de data JÁ EXISTENTE** entre as 2 ocorrências do mesmo arquivo (`:91` diz "31 de julho de 2026", `:119` diz "30 de julho de 2026" — confirme os números reais e o texto exato antes de editar). Atualize AMBAS pra data desta mudança, eliminando a divergência.
+- [x] **Step 4: Corrigir a inconsistência de data JÁ EXISTENTE** entre as 2 ocorrências do mesmo arquivo (`:91` diz "31 de julho de 2026", `:119` diz "30 de julho de 2026" — confirme os números reais e o texto exato antes de editar). Atualize AMBAS pra data desta mudança, eliminando a divergência.
 
-- [ ] **Step 5: `pnpm build`**, confirmar limpo.
+- [x] **Step 5: `pnpm build`**, confirmar limpo.
 
-- [ ] **Step 6: Verificação visual real** — confirme em `/legal/termos` que o texto novo aparece e as datas batem.
+- [x] **Step 6: Verificação visual real** — confirme em `/legal/termos` que o texto novo aparece e as datas batem.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/features/legal/Termos.tsx
