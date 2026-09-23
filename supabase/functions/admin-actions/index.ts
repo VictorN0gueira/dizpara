@@ -1817,7 +1817,11 @@ async function reconcileMetaWebhook(ctx: Awaited<ReturnType<typeof requireAdmin>
   if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
 
   const result = await registerMetaWebhook(instance.phone_number_id, accessToken)
-  await ctx.adminClient.from('whatsapp_instances').update({ webhook_registered: result.success }).eq('id', instanceId)
+  const { error: updateErr } = await ctx.adminClient
+    .from('whatsapp_instances')
+    .update({ webhook_registered: result.success })
+    .eq('id', instanceId)
+  if (updateErr) throw updateErr
 
   const auditId = await auditLog(ctx, {
     action: 'reconcile_meta_webhook',
