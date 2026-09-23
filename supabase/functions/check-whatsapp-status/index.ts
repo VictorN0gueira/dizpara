@@ -3,6 +3,7 @@ import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { logError } from '../_shared/log-error.ts'
 import { hasPermission } from '../_shared/permissions.ts'
 import { blockIfDuplicatePhone } from '../_shared/wa-duplicate-phone.ts'
+import { registerMetaWebhook } from '../_shared/meta-webhook-register.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -147,11 +148,39 @@ Deno.serve(async (req) => {
   // Meta recém-conectada era destruída em minutos por essa mesma checagem
   // (chamada automaticamente pelo reconciliador da tela de Conexões e por
   // este mesmo botão de "registrar webhook") -- achado ao vivo em 2026-09-19.
+  //
+  // Bloco 7 (Fase 2): force_register=true é o único caso em que a Meta
+  // participa deste endpoint de verdade -- é o clique do usuário/superadmin
+  // em "registrar webhook" (reactivateWebhook em Connections.tsx, reusado
+  // tal como está). Nesse caso, chama a Graph API via o mesmo helper
+  // compartilhado usado na conexão inicial (Task 1), em vez do fluxo de
+  // connectionState da Evolution, que nunca se aplicaria aqui.
   if (inst.provider === 'meta_official') {
+    if (!force_register || !inst.phone_number_id) {
+      return new Response(JSON.stringify({
+        status: inst.status,
+        reason: 'meta_official_not_applicable',
+        message: 'Verificação de status via Evolution não se aplica a instâncias da API oficial da Meta.',
+      }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+    }
+    const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: inst.id })
+    if (tokenErr || !accessToken) {
+      return new Response(JSON.stringify({
+        status: inst.status,
+        webhook_registered: false,
+        reason: 'meta_token_unavailable',
+        message: 'Token da Meta indisponível para essa instância.',
+      }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+    }
+    const result = await registerMetaWebhook(inst.phone_number_id, accessToken)
+    await supabase.from('whatsapp_instances').update({ webhook_registered: result.success }).eq('id', instance_id)
     return new Response(JSON.stringify({
       status: inst.status,
-      reason: 'meta_official_not_applicable',
-      message: 'Verificação de status via Evolution não se aplica a instâncias da API oficial da Meta.',
+      webhook_registered: result.success,
+      reason: result.success ? 'meta_webhook_registered' : 'meta_webhook_registration_failed',
+      message: result.success
+        ? 'Webhook da Meta registrado com sucesso.'
+        : `Não foi possível registrar o webhook da Meta: ${result.error ?? 'erro desconhecido'}`,
     }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
   }
 
