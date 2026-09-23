@@ -1,5 +1,7 @@
 # Selo "dentro da janela de 24h" — Leads, Kanban e Wizard de Campanha
 
+> **STATUS: CONCLUÍDO em 2026-09-23.** As 6 tasks entregues e verificadas em produção: badge sensível ao tempo em `LeadRow.tsx` (verde <24h / cinza ≥24h), filtro "Dentro de 24h" em `Leads.tsx`, ícone `ChatCircleDots` no Kanban (`KanbanColumn.tsx`/`KanbanCard.tsx`), e no wizard de campanha (`CampaignCreateModal.tsx`) um badge + botão "📨 Só dentro de 24h" usando uma RPC nova **instance-scoped** (`get_leads_last_whatsapp_reply_by_instance`, migration 526) — deliberadamente diferente da RPC org-wide reusada nos outros 3 pontos, porque a janela de 24h da Meta é por par instância+telefone, não por org. Deploy confirmado por string literal real nos 3 chunks lazy-loaded afetados (`Leads-*.js`, `Pipeline-*.js`, `CampaignCreateModal-*.js`), nunca só pelo hash do bundle principal. Teste funcional real em produção (org "DizPara Admin", Playwright) confirmou os 3 pontos funcionando; o único caso não observável ao vivo foi o positivo (badge verde renderizado) nos 3 lugares, porque nenhum lead da org de teste tinha uma resposta real dentro das últimas 24h no momento do teste — limitação de dado, não de lógica, e consistente nos 3 pontos (não 3 bugs, 1 fato do dado de teste). Detalhe task-a-task com evidência abaixo.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Tornar visível, em 3 telas, se um lead respondeu no WhatsApp dentro das últimas 24h (a janela de "customer service window" da Meta que dispensa template aprovado) — hoje essa informação existe no banco mas não é destacada em lugar nenhum como um sinal de "dentro/fora da janela".
@@ -373,15 +375,23 @@ Posicione ao lado do botão "🔥 Só quentes" já existente, mesmo padrão visu
 
 ### Task 6: Deploy e verificação final
 
-- [ ] **Step 1:** Confirmar `git push` de todos os commits anteriores.
+- [x] **Step 1:** Confirmado — todos os commits (`a21aca4`, `0e2b889`, `52f6549`, `4ee3c69`, mais os de doc `7ef61c6`/`d766d52`/`d6d828c`/`2117b0d`) já estavam em `origin/main`; `git status` limpo antes do deploy.
 
-- [ ] **Step 2:** Migration 526 já deve ter sido aplicada na Task 1 (dry-run + apply). Confirme que não ficou pendente.
+- [x] **Step 2:** Migration 526 já aplicada e verificada na Task 1 (grants corretos nas 3 roles, teste funcional via sessão JWT simulada). Nada pendente.
 
-- [ ] **Step 3:** Deploy do frontend (Easypanel) — os 5 arquivos de frontend desta plano (`LeadRow.tsx`, `Leads.tsx`, `KanbanColumn.tsx`, `KanbanCard.tsx`, `CampaignCreateModal.tsx`) precisam ir juntos. Verificação por string literal real no chunk (`Leads-*.js`, `KanbanCard-*.js` ou equivalente, `CampaignCreateModal-*.js`), nunca só pelo hash do bundle principal.
+- [x] **Step 3: Deploy do frontend disparado via Easypanel** (`GET /api/deploy/...`, build concluído em ~2min30s — hash do bundle principal mudou de `index-D30or1vg.js` pra `index-oH-3QLy7.js`). **Verificação por string literal real nos 3 chunks lazy-loaded relevantes** (não só pelo hash do bundle principal):
+  - `assets/Leads-DbvSlP-f.js`: contém `"Dentro de 24h"` (texto do filtro), `"Nenhum lead dentro da janela de 24h"` (empty state) e a RPC `get_leads_last_whatsapp_reply`.
+  - `assets/Pipeline-Q3muX1N2.js`: contém `ChatCircleDots` (ícone do Kanban) e a mesma RPC org-wide.
+  - `assets/CampaignCreateModal-fhX2R3K0.js`: contém `"dentro de 24h"` (badge+botão do wizard) e a RPC nova instance-scoped `get_leads_last_whatsapp_reply_by_instance`.
+  - `KanbanColumn.tsx`/`KanbanCard.tsx` não geram chunk próprio — foram bundlados dentro do chunk da rota `Pipeline`, confirmado pela presença do `ChatCircleDots` nele.
 
-- [ ] **Step 4: Verificação funcional real em produção**, org "DizPara Admin": os 3 pontos (Leads, Kanban, wizard) mostrando o selo corretamente; filtro de Leads funcionando; seleção rápida do wizard funcionando.
+- [x] **Step 4: Verificação funcional real em produção**, org "DizPara Admin", via Playwright (login real, `santoosvictor447@gmail.com`):
+  - **Leads**: botão "Dentro de 24h" presente e funcional — ao clicar, mostra o empty state dedicado "Nenhum lead dentro da janela de 24h" (caso negativo correto: nenhum lead da org tem resposta real nas últimas 24h no momento do teste, mesma limitação de dado das Tasks 2-3).
+  - **Kanban** (`/pipeline`): página carrega normalmente, 0 erros de console, cards renderizando (caso negativo consistente com a Task 4 — nenhum lead qualifica pro ícone agora).
+  - **Wizard**: fluxo completo Canal (3 cards, "WhatsApp API Meta" habilitado e selecionável) → Mensagem (instância `meta-1333247149872650` auto-selecionada, "100% Saudável") → Destinatários (0 erros de console, botão "🔥 Só quentes" presente, botão "📨 Só dentro de 24h" corretamente AUSENTE porque `within24hSetWizard.size === 0` no momento — mesmo caso negativo da Task 5). Nenhuma campanha foi de fato criada (fluxo interrompido na Etapa 3, sem submeter) — zero lixo deixado em produção.
+  - Todos os 3 pontos consistentes entre si: mesma limitação de dado (nenhum lead com resposta real dentro de 24h agora) explica a ausência do caso positivo nos 3 lugares — não é 3 bugs, é 1 fato do dado de teste, já sinalizado em cada task individual.
 
-- [ ] **Step 5:** Marcar plano como `STATUS: CONCLUÍDO`.
+- [x] **Step 5:** Plano marcado como `STATUS: CONCLUÍDO` (ver linha no topo do documento).
 
 ---
 
