@@ -44,6 +44,9 @@ import type {
 } from '@/shared/types/database'
 
 const NAME_PATTERN = /^[a-z][a-z0-9_]{0,511}$/
+// Limite de corpo de template da Meta. Sem isso, o usuario so descobria que
+// passou do limite quando a Meta rejeitava -- horas ou ate 24h depois.
+const BODY_MAX_LENGTH = 1024
 const LANGUAGE_OPTIONS = [
   { value: 'pt_BR', label: 'Português (Brasil)' },
   { value: 'en_US', label: 'Inglês (EUA)' },
@@ -187,6 +190,9 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
       if (!instanceId) return 'Selecione a conexão (instância) da API oficial'
     }
     if (!bodyText.trim()) return 'O corpo do template não pode ficar vazio'
+    if (bodyText.trim().length > BODY_MAX_LENGTH) {
+      return `O corpo passa do limite da Meta: ${bodyText.trim().length} de ${BODY_MAX_LENGTH} caracteres`
+    }
     const expected = variableMap.map((_, i) => i + 1)
     const found = extractPlaceholderNumbers(bodyText)
     const sequentialOk = found.length === expected.length && found.every((n, i) => n === expected[i])
@@ -368,7 +374,15 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
 
             <div className="space-y-1">
               <div className="flex items-center justify-between">
-                <label htmlFor="tpl-body" className="text-xs font-semibold">Corpo da mensagem</label>
+                <label htmlFor="tpl-body" className="text-xs font-semibold">
+                  Corpo da mensagem
+                  <span className={cn(
+                    'ml-2 font-normal tabular-nums',
+                    bodyText.length > BODY_MAX_LENGTH ? 'text-destructive' : 'text-muted-foreground',
+                  )}>
+                    {bodyText.length}/{BODY_MAX_LENGTH}
+                  </span>
+                </label>
                 {!readOnly && (
                   <div className="flex flex-wrap gap-1 justify-end">
                     {CAMPAIGN_BODY_VARIABLES.map(v => (
