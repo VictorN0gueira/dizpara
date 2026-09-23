@@ -226,9 +226,9 @@ EOF
 **Files:**
 - Modify: `src/features/legal/Privacidade.tsx`
 
-- [ ] **Step 1: Releia a seção `'5. Com quem compartilhamos seus dados'` inteira (`:61-79`), §2 (`:16-43`) e §8 (`:103-110`)** antes de editar — confirme que o texto bate com o citado aqui (pode ter mudado desde a pesquisa desta sessão).
+- [x] **Step 1: Releia a seção `'5. Com quem compartilhamos seus dados'` inteira (`:61-79`), §2 (`:16-43`) e §8 (`:103-110`)** antes de editar — confirme que o texto bate com o citado aqui (pode ter mudado desde a pesquisa desta sessão).
 
-- [ ] **Step 2: Adicionar Meta/WhatsApp LLC à lista de subprocessadores.** Código ATUAL (trecho de `:64-70`, dentro do template string da seção 5):
+- [x] **Step 2: Adicionar Meta/WhatsApp LLC à lista de subprocessadores.** ⚠️ Revisão pós-implementação (commit `3602603`) também corrigiu a base legal do parágrafo "Transferência internacional" (art. 7º → art. 33, VII, mais específico pra transferência internacional) e nomeou Meta/WhatsApp explicitamente ali, além de 2 ajustes de gramática. Código ATUAL (histórico, antes desta task) (trecho de `:64-70`, dentro do template string da seção 5): Código ATUAL (trecho de `:64-70`, dentro do template string da seção 5):
 
 ```
 Seus dados podem ser tratados pelos seguintes subprocessadores:
@@ -246,15 +246,15 @@ Releia o texto real (com as reticências preenchidas) antes de editar. ADICIONE 
 • Meta Platforms, Inc. / WhatsApp LLC (EUA): se você conectar um número via API oficial do WhatsApp Business Platform (Meta Cloud API), o conteúdo das mensagens enviadas e recebidas por esse canal trafega pelos servidores da Meta, sujeitos à política de privacidade dela. O token de acesso dessa conexão é armazenado de forma criptografada (Supabase Vault) nos nossos servidores.
 ```
 
-- [ ] **Step 3: Mencionar o canal oficial em §2 (dados coletados), se fizer sentido no texto real** — releia o parágrafo sobre WhatsApp em §2 (`:42-43` aprox, hoje cobre "Radar de Grupos do WhatsApp" e transcrição de áudio) e avalie se uma frase extra é necessária pra cobrir mensagens trafegando pela Meta quando o canal oficial é usado, ou se a menção em §5 (Step 2) já é suficiente. Se decidir adicionar, mantenha o mesmo estilo/tom do resto do parágrafo.
+- [x] **Step 3: Mencionar o canal oficial em §2 (dados coletados), se fizer sentido no texto real** — releia o parágrafo sobre WhatsApp em §2 (`:42-43` aprox, hoje cobre "Radar de Grupos do WhatsApp" e transcrição de áudio) e avalie se uma frase extra é necessária pra cobrir mensagens trafegando pela Meta quando o canal oficial é usado, ou se a menção em §5 (Step 2) já é suficiente. Se decidir adicionar, mantenha o mesmo estilo/tom do resto do parágrafo.
 
-- [ ] **Step 4: Atualizar as 2 ocorrências da data "última atualização"** (`:129` dentro do array de seções e `:156` no JSX fixo — confirme os números reais) pra refletir a data desta mudança. **As duas precisam bater** — é um erro já existente que `Termos.tsx` tem uma divergência de 1 dia entre suas 2 ocorrências (ver Task 4); não repita isso aqui.
+- [x] **Step 4: Atualizar as 2 ocorrências da data "última atualização"** (`:129` dentro do array de seções e `:156` no JSX fixo — confirme os números reais) pra refletir a data desta mudança. **As duas precisam bater** — é um erro já existente que `Termos.tsx` tem uma divergência de 1 dia entre suas 2 ocorrências (ver Task 4); não repita isso aqui.
 
-- [ ] **Step 5: `pnpm build`**, confirmar limpo.
+- [x] **Step 5: `pnpm build`**, confirmar limpo.
 
-- [ ] **Step 6: Verificação visual real** — confirme em `/legal/privacidade` (ou rota real, confirme via Grep de rotas) que o texto novo aparece corretamente.
+- [x] **Step 6: Verificação visual real** — confirme em `/legal/privacidade` (ou rota real, confirme via Grep de rotas) que o texto novo aparece corretamente.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/features/legal/Privacidade.tsx
