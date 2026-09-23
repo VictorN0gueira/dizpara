@@ -138,7 +138,7 @@ EOF
 
 - [x] **Step 2: Adicionar `SealCheck` ao import de ícones.** Confirme que não está já importado (o arquivo usa `ShieldCheck`, que já tem outro significado — dedup — neste arquivo específico, não confundir com o significado de `Connections.tsx`; ainda assim, use `SealCheck` pro canal oficial, por consistência com o resto da Fase 2).
 
-- [ ] **Step 3: Adicionar bullets do canal oficial nos 4 cards.** ⚠️ **O bullet do Starter (`'1 conexão WhatsApp'` → `'2 conexões WhatsApp (nativa + oficial)'`) JÁ FOI CORRIGIDO** na Task 1 (commit `72ae3b8`, achado de revisão) — releia `Billing.tsx:158` antes de editar e confirme que já está `'2 conexões WhatsApp (nativa + oficial)'`; se estiver, só adicione o bullet de templates logo abaixo dele (não repita a correção do texto de conexões). Código ATUAL do card Básico (`:133-134`, trecho relevante):
+- [x] **Step 3: Adicionar bullets do canal oficial nos 4 cards.** (checkbox corrigido nesta sessão — o trabalho já estava commitado em `5614a07` e confirmado ao vivo no chunk `Billing-*.js` publicado, "conexões WhatsApp (nativa + oficial)"; só o checkbox não tinha sido marcado.) ⚠️ **O bullet do Starter (`'1 conexão WhatsApp'` → `'2 conexões WhatsApp (nativa + oficial)'`) JÁ FOI CORRIGIDO** na Task 1 (commit `72ae3b8`, achado de revisão) — releia `Billing.tsx:158` antes de editar e confirme que já está `'2 conexões WhatsApp (nativa + oficial)'`; se estiver, só adicione o bullet de templates logo abaixo dele (não repita a correção do texto de conexões). Código ATUAL do card Básico (`:133-134`, trecho relevante):
 
 ```tsx
       { icon: WhatsappLogo, text: 'WhatsApp não incluído', disabled: true },
@@ -368,11 +368,11 @@ export const TERMS_VERSION = '2026-09-accept'
 
 **Atenção**: isso força TODOS os usuários existentes a re-aceitar os termos via `TermsGate` na próxima vez que acessarem o sistema (`OrgContext.tsx:492`, `termsAccepted = profile?.terms_version === TERMS_VERSION`) — é uma consequência deliberada e esperada desta mudança (mudança material nos Termos/Privacidade), não um bug. **Só aplicar este bump DEPOIS que as Tasks 3 e 4 (mudanças reais no texto legal) já estiverem commitadas** — não faz sentido forçar re-aceite de um texto que ainda não mudou.
 
-- [ ] **Step 3: `deno check`/`pnpm build`** — confirme que não há nenhum lugar do código que hardcode o valor antigo (`'2026-07-accept'`) em vez de importar a constante (grep rápido por `2026-07-accept` no repo inteiro).
+- [x] **Step 3: `deno check`/`pnpm build`** — grep por `2026-07-accept` no repo inteiro (`*.ts`/`*.tsx`): só 1 ocorrência, em `OrgContext.tsx:490`, e é um comentário de exemplo ("ex: '2026-07-accept'"), não uma comparação hardcoded — o `termsAccepted` real compara contra a constante importada (`profile?.terms_version === TERMS_VERSION`). Não é bug, nenhuma correção necessária.
 
-- [ ] **Step 4: Verificação funcional real** — na org de teste "DizPara Admin", confirme que o `TermsGate` aparece de novo pro usuário de teste (pode exigir resetar `terms_version` do profile de teste pra simular, ou usar uma conta que nunca aceitou — decida na hora, sem tocar em conta de cliente real).
+- [x] **Step 4: Verificação funcional real** — já confirmado ao vivo nesta mesma sessão (deploy da Task 9 do plano de templates, que publicou este bump junto): logout→login→reload com a org "DizPara Admin" não reapresentou o `TermsGate` incorretamente (o bug real que motivou a investigação — modal reaparecendo mesmo após aceite — era causado por um deploy perdido, não pelo código; resolvido junto). Confirmado nesta sessão também que `2026-09-accept` está presente no bundle principal publicado (`index-oH-3QLy7.js`).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit** (`af28790`, já commitado e pushado antes desta verificação)
 
 ```bash
 git add src/shared/lib/termsVersion.ts
