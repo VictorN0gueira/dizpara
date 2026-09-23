@@ -117,6 +117,29 @@ async function getInstanceForOrg(supabase: any, orgId: string, instanceId: strin
   return data
 }
 
+// Achado LOW (revisão da Task 7, Bloco C, 2026-09-20): nenhuma das 4 ações
+// originais tinha rate limit -- ficou dormente enquanto não existia UI (Bloco
+// F). Reusa a mesma RPC/tabela já usada pelos webhooks (check_webhook_rate_limit,
+// migration 081/347), com bucket próprio ('template_action') pra não competir
+// com o orçamento de mensagens reais. Fail-open em erro da própria RPC, mesma
+// decisão já usada em account-update.ts/template-status-update.ts -- uma
+// falha transitória no rate limiter não deve bloquear uma ação legítima do
+// usuário no estúdio de templates.
+// deno-lint-ignore no-explicit-any
+async function checkTemplateActionRateLimit(supabase: any, instanceId: string): Promise<Response | null> {
+  const { data: rateOk, error } = await supabase.rpc('check_webhook_rate_limit', {
+    p_instance_id: instanceId, p_kind: 'template_action', p_limit: 20, p_window_seconds: 60,
+  })
+  if (error) {
+    console.error('[manage-whatsapp-templates] check_webhook_rate_limit falhou:', error.message)
+    return null
+  }
+  if (rateOk === false) {
+    return jsonResponse({ error: 'Muitas ações em pouco tempo nesta conexão -- aguarde um momento e tente de novo' }, 429)
+  }
+  return null
+}
+
 // deno-lint-ignore no-explicit-any
 async function handleCreate(supabase: any, orgId: string, body: RequestBody): Promise<Response> {
   const { instance_id, name, language, category, parameter_format, components, variable_map } = body
@@ -131,6 +154,9 @@ async function handleCreate(supabase: any, orgId: string, body: RequestBody): Pr
   }
   const instance = await getInstanceForOrg(supabase, orgId, instance_id)
   if (!instance) return jsonResponse({ error: 'Instância não encontrada' }, 404)
+
+  const rateLimited = await checkTemplateActionRateLimit(supabase, instance.id)
+  if (rateLimited) return rateLimited
 
   const { data, error } = await supabase.from('whatsapp_templates').insert({
     org_id: orgId, instance_id, name, language, category,
@@ -163,6 +189,9 @@ async function handleSubmit(supabase: any, orgId: string, body: RequestBody): Pr
   const { data: instance } = await supabase.from('whatsapp_instances')
     .select('id, waba_id').eq('id', tpl.instance_id).eq('org_id', orgId).maybeSingle()
   if (!instance?.waba_id) return jsonResponse({ error: 'Instância sem WABA configurada' }, 409)
+
+  const rateLimited = await checkTemplateActionRateLimit(supabase, instance.id)
+  if (rateLimited) return rateLimited
 
   const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: instance.id })
   if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
@@ -228,6 +257,9 @@ async function handleEdit(supabase: any, orgId: string, body: RequestBody): Prom
     .select('id').eq('id', tpl.instance_id).eq('org_id', orgId).maybeSingle()
   if (!instance) return jsonResponse({ error: 'Instância não encontrada' }, 404)
 
+  const rateLimited = await checkTemplateActionRateLimit(supabase, instance.id)
+  if (rateLimited) return rateLimited
+
   const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: instance.id })
   if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
 
@@ -282,6 +314,9 @@ async function handleSync(supabase: any, orgId: string, body: RequestBody): Prom
 
   const instance = await getInstanceForOrg(supabase, orgId, instance_id)
   if (!instance?.waba_id) return jsonResponse({ error: 'Instância sem WABA configurada' }, 409)
+
+  const rateLimited = await checkTemplateActionRateLimit(supabase, instance.id)
+  if (rateLimited) return rateLimited
 
   const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: instance.id })
   if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
@@ -352,6 +387,9 @@ async function handleDelete(supabase: any, orgId: string, body: RequestBody): Pr
   const { data: instance } = await supabase.from('whatsapp_instances')
     .select('id, waba_id').eq('id', tpl.instance_id).eq('org_id', orgId).maybeSingle()
   if (!instance?.waba_id) return jsonResponse({ error: 'Instância sem WABA configurada' }, 409)
+
+  const rateLimited = await checkTemplateActionRateLimit(supabase, instance.id)
+  if (rateLimited) return rateLimited
 
   const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: instance.id })
   if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
