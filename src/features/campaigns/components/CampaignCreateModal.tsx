@@ -3368,9 +3368,9 @@ export function CampaignCreateModal({
                               vocabulário de CAMPAIGN_BODY_VARIABLES -- mesma fonte que
                               resolveTemplatePreviewText usa pra montar o preview com valores
                               de exemplo logo abaixo (WhatsAppPhonePreview). */}
-                          {chosenTemplate.variable_map.length > 0 && (
+                          {(chosenTemplate.variable_map ?? []).length > 0 && (
                             <p className="text-[10px] text-muted-foreground pt-1 border-t">
-                              {chosenTemplate.variable_map.map((varName, i) => {
+                              {(chosenTemplate.variable_map ?? []).map((varName, i) => {
                                 const label = CAMPAIGN_BODY_VARIABLES.find(v => v.tag === `{${varName}}`)?.label ?? varName
                                 return `{{${i + 1}}} = ${label}`
                               }).join(' · ')}
