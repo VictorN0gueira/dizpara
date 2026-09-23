@@ -615,7 +615,12 @@ function ScrollReveal({
     <motion.div
       initial={v.hidden}
       whileInView={v.visible}
-      viewport={{ once: false, margin: '-40px' }}
+      // once: true -- com false, a animação (fade + deslocar 48px) disparava
+      // de novo toda vez que o elemento cruzava a borda de visibilidade da
+      // tela durante o scroll (inclusive scroll lento/com bounce no mobile),
+      // fazendo o conteúdo "tremer" repetidamente perto dessa borda -- achado
+      // real reportado pelo usuário no toggle Mensal/Anual da seção de preços.
+      viewport={{ once: true, margin: '-40px' }}
       transition={{ duration: 0.6, delay, ease: [0.16, 1, 0.3, 1] }}
       className={className}
     >
