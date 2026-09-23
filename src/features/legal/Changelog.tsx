@@ -18,6 +18,20 @@ interface Release {
 
 const releases: Release[] = [
   {
+    version: '1.11.0',
+    date: '2026-09-23',
+    highlight: 'API Oficial do WhatsApp (Meta Cloud API)',
+    changes: [
+      { type: 'new', text: 'Conecte um número verificado pela API Oficial do WhatsApp Business Platform (Meta Cloud API) direto na tela de Conexões — inclusive um número que já esteja ativo no WhatsApp Business App do seu celular, em modo coexistência, sem precisar desconectá-lo' },
+      { type: 'new', text: 'Envie mensagens usando modelos (templates) pré-aprovados pela Meta — necessário para iniciar conversa com quem ainda não te respondeu nas últimas 24 horas' },
+      { type: 'new', text: 'Novo estúdio de templates para criar, enviar para aprovação e acompanhar o status de cada modelo de mensagem direto na plataforma' },
+      { type: 'new', text: 'Custo real por mensagem enviada pelo canal oficial, detalhado por campanha, na própria tela de detalhe da campanha' },
+      { type: 'improvement', text: 'Assistente de criação de campanha agora deixa escolher entre WhatsApp via QR Code ou API Oficial da Meta, com avisos claros sobre a diferença entre as duas conexões' },
+      { type: 'improvement', text: 'Tela de Conexões diferencia visualmente conexões via QR Code e conexões oficiais, com aviso de compatibilidade e status do webhook de cada uma' },
+      { type: 'improvement', text: 'Plano Starter passa a incluir a API Oficial do WhatsApp, com limites próprios de templates, conexões e automações' },
+    ],
+  },
+  {
     version: '1.10.0',
     date: '2026-07-30',
     highlight: 'Exclusão de conta corrigida + reforço de LGPD e privacidade',
