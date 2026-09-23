@@ -275,6 +275,12 @@ export default function LeadsPage() {
   const [unsubEmailFilter, setUnsubEmailFilter] = useState(() => urlParams.get('unsubEmail') === 'true')
   const [unsubWaFilter, setUnsubWaFilter] = useState(() => urlParams.get('unsubWa') === 'true')
   const [sourceFilter, setSourceFilter] = useState<string | null>(() => urlParams.get('source'))
+  // Task 3 do plano do selo de 24h — filtro client-side, sem equivalente em
+  // LeadFilters/applyLeadFilters (server-side): reduz a pagina ja carregada
+  // aos leads dentro da janela de 24h (lastWaReplyByLead, calculado mais
+  // abaixo). Por isso, ao contrario dos outros filtros acima, nao entra no
+  // useEffect de sincronizacao com a URL nem em LeadFilters.
+  const [within24hFilter, setWithin24hFilter] = useState(false)
 
   // Deriva os valores de hasEmail/hasPhone a passar pra applyLeadFilters.
   // Quando "Sem contato" está ativo, força os dois para false (email E phone
@@ -332,6 +338,7 @@ export default function LeadsPage() {
     unsubWaFilter,
     !!sourceFilter,
     !!appliedSmartListId,
+    within24hFilter,
   ].filter(Boolean).length
 
   function clearAllFilters() {
@@ -351,6 +358,7 @@ export default function LeadsPage() {
     setUnsubWaFilter(false)
     setSourceFilter(null)
     setAppliedSmartListId(null)
+    setWithin24hFilter(false)
     resetPagination()
     clearSelection()
   }
@@ -871,6 +879,21 @@ export default function LeadsPage() {
   const lastWaReplyByLead = useMemo(
     () => new Map((lastWaReplyData ?? []).map(r => [r.lead_id, r.last_reply_at])),
     [lastWaReplyData],
+  )
+
+  // Task 3 do plano do selo de 24h — filtro "Dentro de 24h", client-side sobre
+  // a página já carregada. lastWaReplyByLead só cobre os leads da página atual
+  // (a paginação principal é server-side via applyLeadFilters) — filtrar no
+  // servidor exigiria JOIN com whatsapp_messages na query principal, fora de
+  // escopo desta v1 (ver "Fora de escopo" no plano do selo de 24h).
+  const isWithin24h = (leadId: string) => {
+    const lastReply = lastWaReplyByLead.get(leadId)
+    return lastReply ? (Date.now() - new Date(lastReply).getTime()) < 24 * 60 * 60 * 1000 : false
+  }
+  const visibleLeads = useMemo(
+    () => (within24hFilter ? leads.filter(l => isWithin24h(l.id)) : leads),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- isWithin24h é recriada a cada render mas só lê lastWaReplyByLead (já listado); incluí-la geraria refiltragem idêntica sem ganho.
+    [leads, within24hFilter, lastWaReplyByLead],
   )
 
   // Realtime: invalida cache quando automações ou outros processos modificam leads
@@ -1747,6 +1770,19 @@ export default function LeadsPage() {
             >
               Opt-out WhatsApp
             </button>
+            {/* Task 3 do plano do selo de 24h — filtro client-side sobre a
+                pagina ja carregada (ver comentario perto de lastWaReplyByLead). */}
+            <button
+              onClick={() => { setWithin24hFilter(v => !v); resetPagination(); clearSelection() }}
+              className={`px-2.5 py-1.5 text-xs rounded-lg font-medium border transition-all duration-150 ${
+                within24hFilter
+                  ? 'bg-green-500/10 border-green-500/40 text-green-700 dark:text-green-400'
+                  : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/40'
+              }`}
+              title="Só leads que responderam no WhatsApp nas últimas 24h (considera apenas os leads já carregados nesta página)"
+            >
+              Dentro de 24h
+            </button>
             <CustomSelect
               value={sourceFilter ?? '__any__'}
               onValueChange={v => { setSourceFilter(v === '__any__' ? null : v); resetPagination(); clearSelection() }}
@@ -2286,11 +2322,22 @@ export default function LeadsPage() {
                 </Button>
               </div>
             </div>
+          ) : within24hFilter && visibleLeads.length === 0 ? (
+            // Task 3 do plano do selo de 24h — distinto do "Nenhum lead
+            // encontrado" acima: aqui existem leads na página, só nenhum
+            // dentro da janela de 24h, então as CTAs de "adicionar"/"buscar"
+            // não fariam sentido.
+            <div className="p-14 text-center">
+              <p className="font-semibold">Nenhum lead dentro da janela de 24h</p>
+              <p className="text-sm text-muted-foreground mt-1">
+                Nenhum lead desta página respondeu no WhatsApp nas últimas 24h.
+              </p>
+            </div>
           ) : (
             <>
               {/* Mobile: card list (< 768px) */}
               <div className="md:hidden divide-y">
-                {leads.map(lead => (
+                {visibleLeads.map(lead => (
                   <button
                     key={lead.id}
                     onClick={() => setViewingLead(lead)}
@@ -2379,7 +2426,7 @@ export default function LeadsPage() {
               </div>
 
               <div className="hidden md:block divide-y">
-                {leads.map(lead => (
+                {visibleLeads.map(lead => (
                   <LeadRow
                     key={lead.id}
                     lead={lead}
@@ -2387,7 +2434,7 @@ export default function LeadsPage() {
                     assignedMember={lead.assigned_to ? (teamMembersById.get(lead.assigned_to) ?? null) : null}
                     lastInteraction={lastInteractionByLead.get(lead.id) ?? null}
                     respondedAt={lastWaReplyByLead.get(lead.id) ?? null}
-                    onToggle={e => selectWithRange(lead.id, e.shiftKey, leads.map(l => l.id))}
+                    onToggle={e => selectWithRange(lead.id, e.shiftKey, visibleLeads.map(l => l.id))}
                     onView={() => setViewingLead(lead)}
                     onEdit={() => setEditingLead(lead)}
                     onToggleFavorite={() => handleToggleFavorite(lead.id)}
