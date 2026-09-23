@@ -1511,10 +1511,16 @@ function WhatsAppSection() {
       const result = await callEdge('check-whatsapp-status', { instance_id: id, force_register: true })
       invalidateWhatsappInstances(qc)
       if (!silent) {
+        // Bloco 7 (Fase 2, achado de revisão): usa result.message do backend
+        // quando disponível -- desde que este botão também dispara pra Meta,
+        // a string fixa "verifique as credenciais da instância" (pensada só
+        // pro fluxo Evolution) escondia o motivo real de falha que o backend
+        // já retorna em texto (ex. "Não foi possível registrar o webhook da
+        // Meta: <motivo>", "Token da Meta indisponível para essa instância").
         if (result?.webhook_registered === false) {
-          toast.error('Não foi possível conectar o número. Verifique as credenciais da instância.')
+          toast.error(result?.message ?? 'Não foi possível conectar o número. Verifique as credenciais da instância.')
         } else {
-          toast.success('Webhook registrado com sucesso!')
+          toast.success(result?.message ?? 'Webhook registrado com sucesso!')
         }
       }
     } catch (err: unknown) {
