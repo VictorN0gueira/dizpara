@@ -561,10 +561,13 @@ EOF
 **Files:**
 - Modify: `supabase/functions/admin-actions/index.ts`
 - Modify: `src/features/admin/AdminOrgDetail.tsx`
+- Modify (não previsto no plano original, achado ao rodar `pnpm build` de verdade): `src/shared/types/database.ts` (união `AdminAction` — sem o novo literal `'reconcile_meta_webhook'`, `tsc -b` falha em `AdminOrgDetail.tsx` por `adminCall` recusar o literal) e `src/features/admin/AdminAudit.tsx` (`ACTION_LABELS: Record<AdminAction, ...>` — mesma união usada como chave exaustiva, `tsc -b` também falha sem a entrada nova). Mesma classe de "mirror manual não sincronizado" já documentada no CLAUDE.md deste projeto (seção `error_kind`/`RecipientErrorKind`), só que aqui o compilador TypeScript pegou a tempo (união exaustiva), ao contrário do caso `Set<string>` do CLAUDE.md.
 
-- [ ] **Step 1: Releia `getOrgWaInstances` (`admin-actions/index.ts:1277-1291`) e a interface `WaInstance` (`AdminOrgDetail.tsx:85-95`)** antes de editar.
+- [x] **Step 1: Releia `getOrgWaInstances` (`admin-actions/index.ts:1277-1291`) e a interface `WaInstance` (`AdminOrgDetail.tsx:85-95`)** antes de editar.
 
-- [ ] **Step 2: Estender o `select` de `getOrgWaInstances`.** Código ATUAL:
+  Confirmado via Grep: os números batem exatamente com o plano (`getOrgWaInstances` em 1277-1291, `forceRecheckWaConnection` em 1760-1792, `WaInstance` em 85-95, `.map(inst => {` em 1102).
+
+- [x] **Step 2: Estender o `select` de `getOrgWaInstances`.** Código ATUAL:
 
 ```ts
 async function getOrgWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
@@ -596,7 +599,7 @@ async function getOrgWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin>>, 
   if (error) throw error
 ```
 
-- [ ] **Step 3: Nova admin action `reconcile_meta_webhook`**, modelada exatamente em `forceRecheckWaConnection` (linhas 1760-1792, releia antes de escrever a nova). Adicione logo depois dela:
+- [x] **Step 3: Nova admin action `reconcile_meta_webhook`**, modelada exatamente em `forceRecheckWaConnection` (linhas 1760-1792, releia antes de escrever a nova). Adicione logo depois dela:
 
 ```ts
 // Bloco 7 (Fase 2) -- equivalente pra Meta do reactivateWebhook que o
@@ -647,7 +650,7 @@ Registre a nova action no `switch` (mesmo padrão de `force_recheck_wa_connectio
     case 'reconcile_meta_webhook': return withCors(await reconcileMetaWebhook(ctx, payload))
 ```
 
-- [ ] **Step 4: Estender `WaInstance` e adicionar UI no `AdminOrgDetail.tsx`.** Código ATUAL da interface (`:85-95`):
+- [x] **Step 4: Estender `WaInstance` e adicionar UI no `AdminOrgDetail.tsx`.** Código ATUAL da interface (`:85-95`):
 
 ```tsx
 interface WaInstance {
@@ -724,15 +727,31 @@ E, dentro do `.map(inst => {...})`, logo depois do bloco de badge de status (lin
 
 Confirme que `ArrowsClockwise` e `CircleNotch` já estão importados no arquivo (já são usados por `forceRecheckConnectionMutation`/botão "Reverificar conexão" — devem estar).
 
-- [ ] **Step 5: `deno check` comparado ao baseline** pra `admin-actions/index.ts`.
+  **Confirmado**: `ArrowsClockwise`/`CircleNotch` já importados. Único desvio real do texto do plano: o bloco novo (`px-5 pb-3 -mt-1 flex items-center justify-between ...`) foi inserido como IRMÃO logo após o `</div>` de fechamento da linha de cabeçalho (nome/status/botão de aquecimento) — não "antes do fechamento" como o texto original sugeria. Colar esse bloco DENTRO do `<div className="px-5 py-3 flex items-center gap-3">` o tornaria mais um item da mesma linha flex (junto do badge de status e do botão de aquecimento), quebrando o layout de "linha própria abaixo" que as classes `px-5 pb-3 -mt-1` claramente pedem — exatamente o mesmo padrão que `{isWarmupOpen && (...)}` já usa como irmão nessa posição. Confirmado visualmente que renderiza como linha própria abaixo do cabeçalho da instância, sem quebrar o layout Evolution.
 
-- [ ] **Step 6: Rodar a suíte de testes completa** (backend).
+- [x] **Step 5: `deno check` comparado ao baseline** pra `admin-actions/index.ts`.
 
-- [ ] **Step 7: `pnpm build`** (frontend), confirmar limpo.
+  Baseline (`git stash`) e depois das mudanças: ambos 0 erros (exit code 0), nenhum erro novo.
 
-- [ ] **Step 8: Verificação funcional real** (Playwright, superadmin — confirme com o usuário/`Acessos/` qual login tem acesso a `/admin/organizacoes/:id`, ou use a mesma sessão admin já estabelecida nesta Fase 2). **Depende do deploy do backend (Task 2 e desta Task 6) já estar em produção** pra clicar de ponta a ponta — mesma ressalva de honestidade da Task 3 se o timing não permitir.
+- [x] **Step 6: Rodar a suíte de testes completa** (backend).
 
-- [ ] **Step 9: Commit**
+  `625 passed | 0 failed` — idêntico ao baseline informado na tarefa (usando `--allow-read=supabase/functions` além de `--allow-env`).
+
+- [x] **Step 7: `pnpm build`** (frontend), confirmar limpo.
+
+  Build limpo na segunda tentativa — a primeira falhou por `tsc -b` (união `AdminAction` sem o literal novo em `src/shared/types/database.ts`), corrigido junto com `ACTION_LABELS` em `AdminAudit.tsx` (ver nota no topo desta Task). Após os 2 arquivos extras, `pnpm build` (tsc -b + vite build + postbuild/generate-seo) rodou limpo.
+
+- [x] **Step 8: Verificação funcional real** (Playwright, superadmin — confirme com o usuário/`Acessos/` qual login tem acesso a `/admin/organizacoes/:id`, ou use a mesma sessão admin já estabelecida nesta Fase 2). **Depende do deploy do backend (Task 2 e desta Task 6) já estar em produção** pra clicar de ponta a ponta — mesma ressalva de honestidade da Task 3 se o timing não permitir.
+
+  Rota real é `/admin/orgs/:id` (não `/admin/organizacoes/:id` — nome do plano era descritivo, não literal). Login confirmado em `Acessos/DizPara.md` (`santoosvictor447@gmail.com`) — mesmo usado na Task 3, é dono da própria org "DizPara Admin" mas com `is_platform_admin()` true, dando acesso a `/admin/orgs/:id` de qualquer org. Testado via Playwright (script Python, `webapp-testing` skill) contra `pnpm exec vite --port 5199` local (que bate no backend de PRODUÇÃO real, `api.dizpara.com`) — login funcionou, navegação a `/admin/orgs/1ebf2337-4e4e-4180-839b-3da2a7218f77` funcionou.
+
+  **Confirmado que o backend de produção ainda NÃO tem as Tasks 2/6 deployadas** (esperado — só a Task 7 faz deploy): a resposta real de `get_org_wa_instances` não trazia `provider`/`webhook_registered`/`phone_number_id` pra nenhuma das 2 instâncias (`teste-zap` e `meta-1333247149872650`), então o bloco novo (gated por `inst.provider === 'meta_official'`) corretamente não renderizava — comportamento esperado do código novo contra um backend antigo, não um bug.
+
+  Pra isolar e confirmar SÓ o comportamento do frontend novo sem depender do deploy, interceptei a resposta de `get_org_wa_instances` via `page.route()` (Playwright) e injetei `provider`/`webhook_registered`/`phone_number_id` sintéticos na instância `meta-1333247149872650` (id real `e18c0700-7e62-430d-ad36-6e98b527fe58`) — técnica de teste, não afeta dado real. Com isso, confirmado visualmente (screenshot) que o card da instância Meta passa a mostrar "Webhook Meta: **inativo**" + botão "Reconciliar webhook" logo abaixo do badge "Conectado", sem sobrepor nem quebrar o card Evolution (`teste-zap`) ao lado. Cliquei de fato no botão — a requisição real capturada foi `POST admin-actions` com `{"action":"reconcile_meta_webhook","payload":{"instance_id":"e18c0700-7e62-430d-ad36-6e98b527fe58"}}`, formato que bate exatamente com o `reconcileMetaWebhook` novo. O backend de produção (ainda sem a Task 6) respondeu com o `default` case existente, `400 {"error":"Action desconhecida: reconcile_meta_webhook"}`, e o toast de erro correspondente apareceu na tela — confirma que o `onError`/`else` do `reconcileMetaWebhookMutation` também funciona.
+
+  **O que NÃO foi verificado** (depende do deploy real da Task 7, fora do escopo desta Task 6): a RPC `get_meta_token` sendo chamada de verdade, a chamada real à Graph API via `registerMetaWebhook`, a escrita real de `webhook_registered` no banco, e o `auditLog` gravando a ação nova em produção. Processo de dev server de teste (`vite --port 5199`) e seu processo `node` neto foram encerrados explicitamente ao final (`taskkill /T /F`) — confirmado via `Get-NetTCPConnection` que a porta ficou livre, evitando o incidente de processo órfão já documentado no CLAUDE.md deste projeto.
+
+- [x] **Step 9: Commit**
 ```bash
 git add supabase/functions/admin-actions/index.ts src/features/admin/AdminOrgDetail.tsx
 git commit -m "$(cat <<'EOF'
@@ -745,6 +764,22 @@ demanda quando o cliente nao conseguir resolver sozinho pelo botao
 equivalente em Conexoes (Task 3). getOrgWaInstances/WaInstance
 ganharam provider/webhook_registered/phone_number_id, que faltavam pro
 painel admin diferenciar Meta de Evolution.
+
+AdminAction (src/shared/types/database.ts) e ACTION_LABELS
+(AdminAudit.tsx) tambem precisaram do literal novo -- pnpm build so
+pegou por serem unioes/Record exaustivos checados pelo tsc, mesma
+classe de mirror manual ja documentada no CLAUDE.md deste projeto.
+
+Verificacao funcional real via Playwright confirmou o fluxo completo
+do FRONTEND contra o backend de PRODUCAO (Task 6 ainda nao deployada):
+card da instancia Meta mostra "Webhook Meta: inativo" + botao
+"Reconciliar webhook" (resposta da API mockada nesse teste especifico
+pra simular os campos novos que so aparecerao apos o deploy), clique
+manda a request real no formato esperado
+(reconcile_meta_webhook/instance_id), backend antigo responde 400
+"Action desconhecida" como esperado. RPC get_meta_token, chamada real
+a Graph API e escrita de webhook_registered no banco so serao
+verificaveis apos o deploy da Task 7.
 
 Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
 EOF

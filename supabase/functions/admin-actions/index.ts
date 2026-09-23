@@ -10,6 +10,7 @@ import {
 import { reconcileConnectedInstances } from '../_shared/wa-connection-check.ts'
 import { WHATSAPP_CAMPAIGN_LIMITS, disableExcessFlows } from '../_shared/plan-limits.ts'
 import { logError } from '../_shared/log-error.ts'
+import { registerMetaWebhook } from '../_shared/meta-webhook-register.ts'
 import { PERMISSION_KEYS, type PermissionKey } from '../_shared/permissions.ts'
 
 const EVO_URL = (Deno.env.get('EVOLUTION_API_URL') ?? 'https://api-evolution-api.d1bqam.easypanel.host').replace(/\/$/, '')
@@ -113,6 +114,7 @@ Deno.serve(async (req) => {
       case 'set_wa_risk_profile':     return withCors(await setWaRiskProfile(ctx, payload))
       case 'clear_wa_throttle':       return withCors(await clearWaThrottle(ctx, payload))
       case 'force_recheck_wa_connection': return withCors(await forceRecheckWaConnection(ctx, payload))
+      case 'reconcile_meta_webhook':   return withCors(await reconcileMetaWebhook(ctx, payload))
       case 'get_wa_instance_health':  return withCors(await getWaInstanceHealth(ctx, payload))
       case 'get_wa_instance_events':  return withCors(await getWaInstanceEvents(ctx, payload))
       case 'get_wa_ip_pool_status':   return withCors(await getWaIpPoolStatus(ctx, payload))
@@ -1280,7 +1282,9 @@ async function getOrgWaInstances(ctx: Awaited<ReturnType<typeof requireAdmin>>, 
     .from('whatsapp_instances')
     // Fase 9.2 do plano Anti-ban v3: risk_profile/throttle_reason/throttle_until
     // pro painel admin renderizar a configuração completa do chip.
-    .select('id, instance_name, phone_number, status, connected_at, created_at, risk_profile, throttle_reason, throttle_until')
+    // Bloco 7 (Fase 2): provider/webhook_registered/phone_number_id pra
+    // diferenciar Meta de Evolution e habilitar reconciliação de webhook.
+    .select('id, instance_name, phone_number, status, connected_at, created_at, risk_profile, throttle_reason, throttle_until, provider, webhook_registered, phone_number_id')
     .eq('org_id', p.org_id as string)
     .order('created_at', { ascending: true })
   if (error) throw error
@@ -1788,6 +1792,46 @@ async function forceRecheckWaConnection(ctx: Awaited<ReturnType<typeof requireAd
       : instance.status === 'connected'
         ? 'Confirmado: a instância está de fato conectada.'
         : `Instância já está marcada como "${instance.status}" — nada a corrigir.`,
+  })
+}
+
+// Bloco 7 (Fase 2) -- equivalente pra Meta do reactivateWebhook que o
+// dono da org já tem em Connections.tsx: reusa o mesmo helper
+// compartilhado (registerMetaWebhook) e get_meta_token, como caminho de
+// suporte/superadmin quando o cliente não conseguir resolver sozinho.
+async function reconcileMetaWebhook(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.instance_id)) return jsonResponse({ error: 'instance_id inválido' }, 400)
+  const instanceId = String(p.instance_id)
+
+  const { data: instance, error: fetchErr } = await ctx.adminClient
+    .from('whatsapp_instances')
+    .select('id, org_id, instance_name, provider, phone_number_id, webhook_registered')
+    .eq('id', instanceId)
+    .maybeSingle()
+  if (fetchErr) throw fetchErr
+  if (!instance) return jsonResponse({ error: 'Instância não encontrada' }, 404)
+  if (instance.provider !== 'meta_official') return jsonResponse({ error: 'Esta ação só se aplica a instâncias da API oficial da Meta' }, 400)
+  if (!instance.phone_number_id) return jsonResponse({ error: 'Instância sem phone_number_id configurado' }, 409)
+
+  const { data: accessToken, error: tokenErr } = await ctx.adminClient.rpc('get_meta_token', { p_instance_id: instanceId })
+  if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
+
+  const result = await registerMetaWebhook(instance.phone_number_id, accessToken)
+  await ctx.adminClient.from('whatsapp_instances').update({ webhook_registered: result.success }).eq('id', instanceId)
+
+  const auditId = await auditLog(ctx, {
+    action: 'reconcile_meta_webhook',
+    target_org_id: instance.org_id,
+    before: { webhook_registered: instance.webhook_registered },
+    after: { webhook_registered: result.success },
+    metadata: { instance_name: instance.instance_name, error: result.error ?? null },
+  })
+  return jsonResponse({
+    ok: result.success,
+    audit_id: auditId,
+    message: result.success
+      ? 'Webhook da Meta registrado com sucesso.'
+      : `Falha ao registrar: ${result.error ?? 'erro desconhecido'}`,
   })
 }
 

@@ -123,6 +123,8 @@ export type AdminAction =
   | 'transfer_member'
   // Bloco E: kill-switch administrativo do canal WhatsApp Oficial (Meta)
   | 'set_official_whatsapp_blocked'
+  // Bloco 7 (Fase 2): reconciliação de webhook Meta via painel admin
+  | 'reconcile_meta_webhook'
 
 export interface DbAdminAuditLog {
   id: string

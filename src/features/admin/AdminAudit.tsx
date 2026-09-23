@@ -56,6 +56,8 @@ const ACTION_LABELS: Record<AdminAction, { label: string; color: string }> = {
   // Bloco E: kill-switch administrativo do canal WhatsApp Oficial (Meta) --
   // 1 action pros 2 sentidos (bloquear/desbloquear), ver before/after no detalhe.
   set_official_whatsapp_blocked: { label: 'Alterou bloqueio WhatsApp Oficial', color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
+  // Bloco 7 (Fase 2): reconciliação de webhook Meta via painel admin
+  reconcile_meta_webhook: { label: 'Reconciliou webhook Meta', color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
 }
 
 const PAGE_SIZE = 50

@@ -92,6 +92,10 @@ interface WaInstance {
   risk_profile: 'conservador' | 'equilibrado' | 'agressivo' | 'livre'
   throttle_reason: string | null
   throttle_until: string | null
+  // Bloco 7 (Fase 2): diferenciar Meta de Evolution e habilitar reconciliação de webhook
+  provider: 'evolution' | 'meta_official'
+  webhook_registered: boolean
+  phone_number_id: string | null
 }
 
 interface EmailCfg {
@@ -538,6 +542,19 @@ export default function AdminOrgDetail() {
       adminCall('force_recheck_wa_connection', { instance_id: vars.instanceId }),
     onSuccess: (d) => {
       toast.success(d['message'] as string)
+      qc.invalidateQueries({ queryKey: ['admin-org-wa', orgId] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+  // Bloco 7 (Fase 2) — equivalente admin do botão "registrar webhook" que o
+  // dono da org já tem em Conexões, pra suporte/superadmin reconciliar sem
+  // depender do cliente clicar sozinho.
+  const reconcileMetaWebhookMutation = useMutation({
+    mutationFn: (vars: { instanceId: string }) =>
+      adminCall('reconcile_meta_webhook', { instance_id: vars.instanceId }),
+    onSuccess: (d) => {
+      if (d['ok']) toast.success(d['message'] as string)
+      else toast.error(d['message'] as string)
       qc.invalidateQueries({ queryKey: ['admin-org-wa', orgId] })
     },
     onError: (e: Error) => toast.error(e.message),
@@ -1134,6 +1151,30 @@ export default function AdminOrgDetail() {
                         </button>
                       )}
                     </div>
+                    {/* Bloco 7 (Fase 2) — só pra instâncias Meta, separado do
+                        painel de aquecimento (isWarmupOpen) que é conceito
+                        Evolution-only (Bloco 3 desta Fase 2). Fallback de
+                        suporte/superadmin equivalente ao botão "registrar
+                        webhook" que o dono da org já tem em Conexões. */}
+                    {inst.provider === 'meta_official' && (
+                      <div className="px-5 pb-3 -mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                        <span>
+                          Webhook Meta: <strong className={inst.webhook_registered ? 'text-green-600' : 'text-amber-600'}>
+                            {inst.webhook_registered ? 'ativo' : 'inativo'}
+                          </strong>
+                        </span>
+                        <Button
+                          size="sm" variant="outline"
+                          className="h-6 text-[10px] px-2"
+                          onClick={() => reconcileMetaWebhookMutation.mutate({ instanceId: inst.id })}
+                          disabled={reconcileMetaWebhookMutation.isPending}
+                          title="Registra novamente o webhook da Graph API pra este número"
+                        >
+                          {reconcileMetaWebhookMutation.isPending ? <CircleNotch size={12} className="animate-spin" /> : <ArrowsClockwise size={12} />}
+                          Reconciliar webhook
+                        </Button>
+                      </div>
+                    )}
                     {isWarmupOpen && (
                       <div className="px-5 pb-4 -mt-1 space-y-2.5 bg-orange-50/50 border-t border-orange-100">
                         <p className="text-[11px] text-muted-foreground pt-3">
