@@ -17,6 +17,7 @@ import { logError } from '../_shared/log-error.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { extractMessageBody, extractMediaInfo, isStructuredReply, type MetaMessage, type MetaStatus } from './extract-meta.ts'
 import { handleAccountUpdate } from './account-update.ts'
+import { handleTemplateStatusUpdate } from './template-status-update.ts'
 import { handleMessageEcho } from './handle-echo.ts'
 import { handleContactSync } from './handle-contact-sync.ts'
 import { handleHistorySync } from './handle-history-sync.ts'
@@ -239,61 +240,12 @@ async function transcribeMetaAudio(supabase: any, orgId: string, instanceId: str
 // `--allow-net` (permissão que o comando de teste padrão deste projeto não
 // concede). Ver comentário completo no topo de account-update.ts.
 
-// meta_template_id tem índice único parcial GLOBAL (idx_whatsapp_templates_
-// meta_template_id, migration 516) -- diferente de account_update, este
-// evento não precisa resolver phoneNumberId/instância nenhuma: o próprio
-// meta_template_id já identifica uma linha única em qualquer org/instância,
-// então roteá-lo sem depender do gate de phoneNumberId é seguro por
-// construção (mesmo raciocínio de handleStatuses sobre wa_message_id, só
-// que aqui a unicidade é garantida por índice, não por reforço de query).
-//
-// Bloco 7 (Fase 2): meta_template_id tem UNIQUE INDEX parcial global
-// (idx_whatsapp_templates_meta_template_id, migration 516) -- o .eq()
-// abaixo só pode bater 1 linha em todo o banco, então NÃO há ambiguidade
-// cross-tenant na escrita em si. A lacuna real era só de observabilidade:
-// ao contrário de handleMessages/handleStatuses/handleAccountUpdate no
-// mesmo arquivo, este handler nunca resolvia/logava a org afetada em caso
-// de erro. Resolve org_id via join só pra enriquecer o log com logError
-// (visível em /admin/sistema) -- não muda a lógica de match do UPDATE.
-// deno-lint-ignore no-explicit-any
-async function handleTemplateStatusUpdate(supabase: any, value: Record<string, unknown>): Promise<void> {
-  const v = value as { message_template_id?: number; event?: string; reason?: string }
-  if (!v.message_template_id) return
-  const statusMap: Record<string, string> = {
-    APPROVED: 'approved', REJECTED: 'rejected', PENDING: 'pending',
-    PAUSED: 'paused', DISABLED: 'disabled',
-  }
-  const status = v.event ? (statusMap[v.event] ?? null) : null
-  if (!status) {
-    console.warn(`[meta-whatsapp-webhook] message_template_status_update com event não mapeado: "${v.event}"`)
-    return
-  }
-  const { data: updated, error } = await supabase.from('whatsapp_templates')
-    .update({ status, rejection_reason: v.reason ?? null })
-    .eq('meta_template_id', String(v.message_template_id))
-    .select('id, instance_id')
-    .maybeSingle()
-  if (error) {
-    console.error('[meta-whatsapp-webhook] falha ao gravar message_template_status_update:', error.message)
-    let orgId: string | null = null
-    if (updated?.instance_id) {
-      const { data: inst } = await supabase.from('whatsapp_instances').select('org_id').eq('id', updated.instance_id).maybeSingle()
-      orgId = inst?.org_id ?? null
-    }
-    await logError(supabase, {
-      functionName: 'meta-whatsapp-webhook/handleTemplateStatusUpdate',
-      // error do Postgrest é um objeto simples (não instanceof Error) -- logError
-      // faz `error instanceof Error ? error.message : String(error)`, então passar
-      // o objeto cru resultaria em "[object Object]" no log. Envolve em Error real
-      // pra preservar a mensagem de verdade, igual ao padrão já usado em
-      // account-update.ts e nos outros logError deste arquivo (sempre com Error).
-      error: error instanceof Error ? error : new Error(error?.message ?? String(error)),
-      context: { metaTemplateId: v.message_template_id, event: v.event },
-      orgId,
-      severity: 'error',
-    })
-  }
-}
+// handleTemplateStatusUpdate mora em template-status-update.ts (Bloco 7,
+// Fase 2, achado de revisão HIGH pós-commit 252f21a) -- extraído pelo mesmo
+// motivo de account-update.ts (Deno.serve no escopo do módulo exige
+// --allow-net num teste que importe index.ts diretamente). Ver comentário
+// completo no topo de template-status-update.ts, incluindo o bug real de
+// resolução de org_id que motivou a extração.
 
 // Correlaciona recibos de entrega com campaign_recipients via wa_message_id
 // -- mesmo padrão de whatsapp-webhook/index.ts:196-235 (handleMessagesUpdate),

@@ -1,0 +1,160 @@
+import { assertEquals, assertNotEquals } from 'https://deno.land/std@0.208.0/testing/asserts.ts'
+import { handleTemplateStatusUpdate } from './template-status-update.ts'
+
+// Fake supabase com dispatch por tabela -- mesmo padrão de
+// account-update.test.ts. Importante pra este teste especificamente: o fake
+// reproduz a mútua exclusividade real de data/error do postgrest-js
+// (PostgrestBuilder.processResponse, confirmado por leitura do código-fonte
+// em node_modules/.pnpm/@supabase+postgrest-js@*/.../PostgrestBuilder.ts) --
+// quando `updatePatch` está setado (ou seja, é a chamada de .update()) e a
+// falha é simulada, o retorno é SEMPRE `data: null` junto com `error`, mesmo
+// que `.select()` esteja encadeado depois do `.update()`. É isso que expõe o
+// bug HIGH original: a primeira versão do handler tentava reaproveitar o
+// retorno do UPDATE que falhou pra resolver a instância/org, o que nunca
+// funciona de verdade contra um cliente Postgrest real.
+
+interface Filters {
+  // deno-lint-ignore no-explicit-any
+  [key: string]: any
+}
+
+// deno-lint-ignore no-explicit-any
+function matchesFilters(row: Record<string, any>, filters: Filters): boolean {
+  for (const [key, val] of Object.entries(filters)) {
+    if (row[key] !== val) return false
+  }
+  return true
+}
+
+interface FakeState {
+  templates: { id: string; meta_template_id: string; instance_id: string | null }[]
+  instances: { id: string; org_id: string }[]
+  updateShouldFail: boolean
+  failMessage: string
+  // deno-lint-ignore no-explicit-any
+  updatedPatches: Record<string, any>[]
+  // deno-lint-ignore no-explicit-any
+  errorLogs: Record<string, any>[]
+}
+
+function makeFakeState(): FakeState {
+  return {
+    templates: [],
+    instances: [],
+    updateShouldFail: false,
+    failMessage: 'erro simulado',
+    updatedPatches: [],
+    errorLogs: [],
+  }
+}
+
+// deno-lint-ignore no-explicit-any
+function makeFakeSupabase(state: FakeState): any {
+  return {
+    from(table: string) {
+      const filters: Filters = {}
+      // deno-lint-ignore no-explicit-any
+      let updatePatch: Record<string, any> | null = null
+      // deno-lint-ignore no-explicit-any
+      let insertRow: Record<string, any> | null = null
+      let isMaybeSingle = false
+
+      const resolve = () => {
+        if (table === 'whatsapp_templates') {
+          if (updatePatch) {
+            state.updatedPatches.push(updatePatch)
+            if (state.updateShouldFail) {
+              // Mútua exclusividade real do postgrest-js: error preenchido
+              // implica data null, mesmo com .select() encadeado no UPDATE.
+              return { data: null, error: { message: state.failMessage } }
+            }
+            return { data: null, error: null }
+          }
+          const matches = state.templates.filter((t) => matchesFilters(t, filters))
+          return isMaybeSingle ? { data: matches[0] ?? null, error: null } : { data: matches, error: null }
+        }
+        if (table === 'whatsapp_instances') {
+          const matches = state.instances.filter((i) => matchesFilters(i, filters))
+          return isMaybeSingle ? { data: matches[0] ?? null, error: null } : { data: matches, error: null }
+        }
+        if (table === 'platform_error_log') {
+          state.errorLogs.push(insertRow ?? {})
+          return { error: null }
+        }
+        throw new Error(`tabela inesperada no fakeSupabase: ${table}`)
+      }
+
+      // deno-lint-ignore no-explicit-any
+      const builder: any = {
+        select() { return builder },
+        eq(col: string, val: unknown) { filters[col] = val; return builder },
+        update(patch: Record<string, unknown>) { updatePatch = patch; return builder },
+        insert(row: Record<string, unknown>) { insertRow = row; return builder },
+        maybeSingle() { isMaybeSingle = true; return builder },
+        // deno-lint-ignore no-explicit-any
+        then(onFulfilled: any, onRejected: any) {
+          return Promise.resolve(resolve()).then(onFulfilled, onRejected)
+        },
+      }
+      return builder
+    },
+  }
+}
+
+const META_TEMPLATE_ID = 12345
+const INSTANCE_ID = 'inst-1'
+const ORG_ID = 'org-1'
+
+Deno.test('handleTemplateStatusUpdate - sucesso (status mapeado) nao loga erro', async () => {
+  const state = makeFakeState()
+  state.templates = [{ id: 'tpl-1', meta_template_id: String(META_TEMPLATE_ID), instance_id: INSTANCE_ID }]
+  const supabase = makeFakeSupabase(state)
+
+  await handleTemplateStatusUpdate(supabase, { message_template_id: META_TEMPLATE_ID, event: 'APPROVED' })
+
+  assertEquals(state.errorLogs.length, 0)
+  assertEquals(state.updatedPatches.length, 1)
+  assertEquals(state.updatedPatches[0].status, 'approved')
+})
+
+Deno.test('handleTemplateStatusUpdate - event nao mapeado retorna cedo sem logar', async () => {
+  const state = makeFakeState()
+  const supabase = makeFakeSupabase(state)
+
+  await handleTemplateStatusUpdate(supabase, { message_template_id: META_TEMPLATE_ID, event: 'ALGUM_EVENTO_DESCONHECIDO' })
+
+  assertEquals(state.errorLogs.length, 0)
+  assertEquals(state.updatedPatches.length, 0)
+})
+
+// Este é o teste que teria pego o bug HIGH: a versão antiga tentava resolver
+// org_id a partir do retorno do próprio UPDATE que falhou -- sempre null no
+// postgrest-js real. Com o fix (SELECT separado por meta_template_id), a
+// instância/org são resolvidas corretamente mesmo com o UPDATE tendo falhado.
+Deno.test('handleTemplateStatusUpdate - erro no UPDATE com instancia resolvivel loga org_id correto e mensagem real (nao "[object Object]")', async () => {
+  const state = makeFakeState()
+  state.templates = [{ id: 'tpl-1', meta_template_id: String(META_TEMPLATE_ID), instance_id: INSTANCE_ID }]
+  state.instances = [{ id: INSTANCE_ID, org_id: ORG_ID }]
+  state.updateShouldFail = true
+  state.failMessage = 'falha real simulada do postgres'
+  const supabase = makeFakeSupabase(state)
+
+  await handleTemplateStatusUpdate(supabase, { message_template_id: META_TEMPLATE_ID, event: 'APPROVED' })
+
+  assertEquals(state.errorLogs.length, 1)
+  assertEquals(state.errorLogs[0].org_id, ORG_ID)
+  assertEquals(state.errorLogs[0].error_message, 'falha real simulada do postgres')
+  assertNotEquals(state.errorLogs[0].error_message, '[object Object]')
+})
+
+Deno.test('handleTemplateStatusUpdate - erro no UPDATE sem instancia resolvivel loga mesmo assim com org_id null', async () => {
+  const state = makeFakeState()
+  // Nenhum template com esse meta_template_id -- instance_id não resolve.
+  state.updateShouldFail = true
+  const supabase = makeFakeSupabase(state)
+
+  await handleTemplateStatusUpdate(supabase, { message_template_id: META_TEMPLATE_ID, event: 'REJECTED' })
+
+  assertEquals(state.errorLogs.length, 1)
+  assertEquals(state.errorLogs[0].org_id, null)
+})
