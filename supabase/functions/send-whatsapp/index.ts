@@ -776,6 +776,19 @@ Deno.serve(async (req) => {
   // Usa instanceSentToday (total da instância), não só desta campanha.
   // Mesma nuance do !unrestricted vs. Number.isFinite documentada no comentário
   // do bloco acima (Check de warmup por instância) — vale igual aqui.
+  //
+  // Achado LOW (2026-09-22, "chip Meta + Modo Livre"): `!unrestricted` aqui
+  // também zera este gate pra um chip meta_official em risk_profile='livre'
+  // -- mesmo com jitteredMaxPerDay corretamente vindo do tier da Meta
+  // (skipWarmupForMeta), a PAUSA/notificação de "limite atingido" nunca
+  // dispararia, deixando leads reservados presos sem processar. Corrigido
+  // NA ORIGEM (migration 529_wa_unrestricted_meta_gate.sql): o trigger
+  // enforce_wa_unrestricted_mode_gate agora rejeita incondicionalmente
+  // risk_profile='livre' pra provider='meta_official', então `unrestricted`
+  // e `isMetaOfficialLegacy`/`skipWarmupForMeta` nunca são true ao mesmo
+  // tempo -- não precisou duplicar `|| skipWarmupForMeta` neste gate (e no
+  // gate irmão do modo multi-instância, instCapHit, mais abaixo) porque a
+  // combinação que causava o bug ficou estruturalmente impossível.
   const instanceCapHit = !unrestricted && Number.isFinite(jitteredMaxPerDay) && instanceSentToday >= jitteredMaxPerDay
   const campaignLimitHit = campaignDailyLimit !== null && sentToday >= campaignDailyLimit
   const dailyLimit: number | null = (() => {
@@ -1228,6 +1241,13 @@ Deno.serve(async (req) => {
       // Meta. Se um novo consumo de instTotalToday/jitteredInstMaxPerDay for
       // adicionado no futuro SEM repetir !unrestrictedInst, ele conta errado
       // pra chips em Modo Livre — não há teste automatizado travando isso.
+      //
+      // Achado LOW (2026-09-22, "chip Meta + Modo Livre") + fix (migration
+      // 529_wa_unrestricted_meta_gate.sql): ver comentário gêmeo em
+      // instanceCapHit, no modo legado acima -- mesmo raciocínio aqui.
+      // `!unrestrictedInst` sozinho é seguro porque o trigger de banco agora
+      // impede estruturalmente `provider='meta_official' AND
+      // risk_profile='livre'` coexistirem na mesma linha.
       const instCapHit = !unrestrictedInst && Number.isFinite(jitteredInstMaxPerDay) && instTotalToday >= jitteredInstMaxPerDay
 
       if (instCapHit) {
