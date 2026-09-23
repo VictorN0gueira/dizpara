@@ -105,14 +105,16 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
   const [submitting, setSubmitting] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
-  // Rascunho e rejeitado podem ser corrigidos NA MESMA linha e reenviados --
-  // handleSubmit (manage-whatsapp-templates/index.ts:155) aceita 'submit' pra
-  // status IN ('draft', 'rejected'). Aprovado/pendente/pausado/desativado só
-  // dá pra "duplicar": cria um rascunho novo, o original fica intacto (decisão
-  // do macro plano -- editar um template aprovado não pode alterar o que a
-  // Meta já aprovou com esse nome).
+  // Rascunho/rejeitado continuam sendo editados localmente (UPDATE direto, sem
+  // tocar a Meta -- rascunho nunca foi submetido, rejeitado precisa de um
+  // `submit` novo). Aprovado/pausado passam a poder ser editados NA META via a
+  // ação 'edit' (Task 8, 2026-09-23), que dispara reavaliação automática.
+  // Nome e idioma ficam travados nesse modo: a Meta não permite alterar
+  // nenhum dos dois depois da submissão. Pendente/desativado continuam sem
+  // caminho de edição in-place -- só "duplicar" (cria rascunho novo).
   const isEditableInPlace = !!template && (template.status === 'draft' || template.status === 'rejected')
-  const isDuplicate = !!template && !isEditableInPlace
+  const isMetaEditable = !!template && (template.status === 'approved' || template.status === 'paused')
+  const isDuplicate = !!template && !isEditableInPlace && !isMetaEditable
   const isCreate = !template
 
   useEffect(() => {
@@ -228,6 +230,20 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
       if (error) throw error
       return template.id
     }
+    // Aprovado/pausado: edição de verdade NA META (action 'edit'), que
+    // substitui o `components` do template já existente e dispara
+    // reavaliação automática -- nunca cria uma linha nova, por isso não
+    // precisa (nem pode) checar o limite de plano de templates aqui.
+    if (isMetaEditable && template) {
+      await callTemplatesEdge({
+        action: 'edit',
+        template_id: template.id,
+        components,
+        variable_map: variableMap,
+        category,
+      })
+      return template.id
+    }
     const result = await callTemplatesEdge({
       action: 'create',
       instance_id: instanceId,
@@ -269,8 +285,20 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
     setSubmitting(true)
     try {
       const id = await persist()
-      await callTemplatesEdge({ action: 'submit', template_id: id })
-      toast.success('Template enviado pra Meta -- a aprovação costuma levar de minutos a 24h.')
+      // Em modo isMetaEditable, `persist()` já chamou action:'edit', que por
+      // si só dispara a reavaliação da Meta -- um 'submit' extra aqui criaria
+      // um SEGUNDO template na WABA (submit sempre faz POST num endpoint de
+      // criação), duplicando o template na Meta. Só os modos rascunho/
+      // duplicar (que ainda não têm meta_template_id ou estão criando um novo)
+      // precisam do submit separado.
+      if (!isMetaEditable) {
+        await callTemplatesEdge({ action: 'submit', template_id: id })
+      }
+      toast.success(
+        isMetaEditable
+          ? 'Template atualizado -- a Meta vai reavaliar e o status volta pra "Em análise".'
+          : 'Template enviado pra Meta -- a aprovação costuma levar de minutos a 24h.'
+      )
       onSaved()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Erro ao enviar template pra aprovação')
@@ -292,6 +320,7 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
   else if (isDuplicate) title = 'Duplicar como novo rascunho'
   else if (template?.status === 'rejected') title = 'Corrigir e reenviar'
   else if (isEditableInPlace) title = 'Editar rascunho'
+  else if (isMetaEditable) title = 'Editar template aprovado'
 
   return (
     <Dialog open={open} onOpenChange={v => { if (!v) onClose() }}>
@@ -304,6 +333,14 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
           <p className="text-xs text-muted-foreground bg-muted/50 rounded-lg px-3 py-2">
             Editar um template {template?.status === 'approved' ? 'aprovado' : 'já submetido'} cria um novo
             rascunho com outro nome -- o original (&quot;{template?.name}&quot;) permanece intacto até você decidir excluí-lo.
+          </p>
+        )}
+
+        {isMetaEditable && !readOnly && (
+          <p className="text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 rounded-lg px-3 py-2">
+            Ao salvar, a Meta reavalia o template automaticamente — ele volta para <strong>Em análise</strong> e
+            pode ser aprovado ou reprovado. A Meta permite <strong>1 edição a cada 24h</strong> (máx. 10 por mês)
+            em template aprovado. O nome e o idioma não podem mudar.
           </p>
         )}
 
@@ -325,7 +362,7 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
                   value={name}
                   onChange={e => setName(sanitizeName(e.target.value))}
                   placeholder="ex: confirmacao_agendamento"
-                  disabled={readOnly || busy}
+                  disabled={readOnly || busy || isMetaEditable}
                 />
               </div>
               <div className="space-y-1">
@@ -334,10 +371,15 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
                   value={language}
                   onValueChange={setLanguage}
                   options={LANGUAGE_OPTIONS}
-                  disabled={readOnly || busy}
+                  disabled={readOnly || busy || isMetaEditable}
                 />
               </div>
             </div>
+            {isMetaEditable && !readOnly && (
+              <p className="text-[11px] text-muted-foreground">
+                Nome e idioma não podem ser alterados depois que o template já foi enviado à Meta.
+              </p>
+            )}
 
             <div className="space-y-1">
               <label className="text-xs font-semibold">Categoria</label>
@@ -486,13 +528,19 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
           <Button variant="ghost" onClick={onClose} disabled={busy}>{readOnly ? 'Fechar' : 'Cancelar'}</Button>
           {!readOnly && (
             <>
-              <Button variant="outline" onClick={handleSaveDraft} disabled={busy}>
-                {saving ? <CircleNotch size={14} className="animate-spin" /> : <FloppyDisk size={14} />}
-                Salvar rascunho
-              </Button>
+              {/* Em modo isMetaEditable não existe "rascunho" -- o template já
+                  está na Meta. Mostrar os dois botões faria os dois disparar a
+                  MESMA ação ('edit', via persist()) com rótulos diferentes,
+                  arriscando um duplo clique gastar as 1/24h da Meta à toa. */}
+              {!isMetaEditable && (
+                <Button variant="outline" onClick={handleSaveDraft} disabled={busy}>
+                  {saving ? <CircleNotch size={14} className="animate-spin" /> : <FloppyDisk size={14} />}
+                  Salvar rascunho
+                </Button>
+              )}
               <Button onClick={handleSubmitForApproval} disabled={busy}>
                 {submitting ? <CircleNotch size={14} className="animate-spin" /> : <PaperPlaneTilt size={14} />}
-                Enviar para aprovação
+                {isMetaEditable ? 'Salvar e reenviar pra análise' : 'Enviar para aprovação'}
               </Button>
             </>
           )}

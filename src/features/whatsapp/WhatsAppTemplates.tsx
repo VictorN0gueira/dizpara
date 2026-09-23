@@ -371,7 +371,7 @@ export default function WhatsAppTemplatesPage() {
               // tpl.id aqui pro botão de sync nunca refletia o estado real.
               const isDeletePending = pendingIds.has(tpl.id)
               const isSyncPending = pendingIds.has(tpl.instance_id)
-              // Pra status != draft/rejected, openEdit(tpl) abre o editor em
+              // Pra status pending/disabled, openEdit(tpl) abre o editor em
               // modo "duplicar" -- TemplateEditorModal.persist() detecta
               // isDuplicate e chama action:'create', o MESMO INSERT que o
               // botão "+ Novo template" dispara. Precisa do mesmo guard de
@@ -381,7 +381,13 @@ export default function WhatsAppTemplatesPage() {
               // qualidade, 2026-09-21 -- segundo caminho pro mesmo bug do
               // commit a620954). Editar um draft/rejected in-place é um
               // UPDATE e não conta pro limite, então não entra nesse guard.
+              // Task 8 (2026-09-23): aprovado/pausado ganharam edição REAL na
+              // Meta (action:'edit', POST no template-id já existente) --
+              // também não cria linha nova, então também não entra no guard
+              // de limite. Só pending (ainda em análise, não dá pra editar na
+              // Meta) e disabled continuam caindo em "duplicar".
               const isEditActionDuplicate = tpl.status !== 'draft' && tpl.status !== 'rejected'
+                && tpl.status !== 'approved' && tpl.status !== 'paused'
               const isDuplicateBlocked = isEditActionDuplicate && (atTemplateLimit || isTemplateCountLoading)
               return (
                 <div key={tpl.id} className="px-5 py-3 flex items-center gap-3 text-sm">

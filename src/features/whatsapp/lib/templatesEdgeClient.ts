@@ -29,6 +29,13 @@ export type TemplatesEdgeRequest =
   | { action: 'submit'; template_id: string }
   | { action: 'sync'; instance_id: string }
   | { action: 'delete'; template_id: string }
+  | {
+      action: 'edit'
+      template_id: string
+      components: Record<string, unknown>[]
+      variable_map: string[]
+      category: WhatsAppTemplateCategory
+    }
 
 /** Extrai um número de uma resposta JSON não tipada, com fallback seguro. */
 export function asNumber(value: unknown, fallback = 0): number {
