@@ -54,6 +54,7 @@ export default function WhatsAppTemplatesPage() {
   const { confirm, dialog } = useAlertDialog()
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | WhatsAppTemplateStatus>('all')
+  const [instanceFilter, setInstanceFilter] = useState<string>('all')
   const [page, setPage] = useState(1)
   const [syncing, setSyncing] = useState(false)
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set())
@@ -61,7 +62,7 @@ export default function WhatsAppTemplatesPage() {
     open: false, template: null, readOnly: false,
   })
 
-  useEffect(() => { setPage(1) }, [search, statusFilter])
+  useEffect(() => { setPage(1) }, [search, statusFilter, instanceFilter])
 
   // Mesma queryKey de Connections.tsx:918 -- compartilha o cache do TanStack
   // Query quando o usuário chega aqui pelo atalho do card de conexão (Task 2).
@@ -75,6 +76,15 @@ export default function WhatsAppTemplatesPage() {
     enabled: !!org?.id,
   })
   const metaInstances = instances.filter(i => i.provider === 'meta_official')
+
+  // Todo template pertence a exatamente 1 conexao (whatsapp_templates.instance_id
+  // NOT NULL, migration 516) e SO funciona com o numero dela -- foi o achado HIGH
+  // do Bloco 2 (template aplicado ao chip errado numa campanha multi-instancia).
+  // Com 2-3 conexoes Meta (Pro/Business), a lista sem essa coluna nao deixava
+  // distinguir qual template era de qual numero.
+  const instanceLabelById = new Map(
+    instances.map(i => [i.id, i.display_name ?? i.display_phone_number ?? i.instance_name]),
+  )
 
   const { data: prices = [] } = useQuery<DbWhatsAppConversationPrice[]>({
     queryKey: ['whatsapp-conversation-prices'],
@@ -114,7 +124,7 @@ export default function WhatsAppTemplatesPage() {
 
   const searchTerm = search.trim()
   const { data: queryResult, isLoading, isFetching } = useQuery<{ templates: DbWhatsAppTemplate[]; total: number }>({
-    queryKey: ['whatsapp-templates', org?.id, searchTerm, statusFilter, page],
+    queryKey: ['whatsapp-templates', org?.id, searchTerm, statusFilter, instanceFilter, page],
     queryFn: async () => {
       const offset = (page - 1) * PAGE_SIZE
       let q = supabase.from('whatsapp_templates')
@@ -124,6 +134,7 @@ export default function WhatsAppTemplatesPage() {
         .range(offset, offset + PAGE_SIZE - 1)
       if (searchTerm) q = q.ilike('name', `%${searchTerm}%`)
       if (statusFilter !== 'all') q = q.eq('status', statusFilter)
+      if (instanceFilter !== 'all') q = q.eq('instance_id', instanceFilter)
       const { data, error, count } = await q
       if (error) throw error
       return { templates: data ?? [], total: count ?? (data ?? []).length }
@@ -294,6 +305,21 @@ export default function WhatsAppTemplatesPage() {
           size="sm"
           className="w-44"
         />
+        {metaInstances.length > 1 && (
+          <CustomSelect
+            value={instanceFilter}
+            onValueChange={setInstanceFilter}
+            options={[
+              { value: 'all', label: 'Todas as conexões' },
+              ...metaInstances.map(i => ({
+                value: i.id,
+                label: i.display_name ?? i.display_phone_number ?? i.instance_name,
+              })),
+            ]}
+            size="sm"
+            className="w-52"
+          />
+        )}
         {isFetching && !isLoading && (
           <CircleNotch size={14} className="animate-spin text-muted-foreground/50 self-center" />
         )}
@@ -343,6 +369,9 @@ export default function WhatsAppTemplatesPage() {
                     <p className="text-[11px] text-muted-foreground">
                       Criado em {new Date(tpl.created_at).toLocaleDateString('pt-BR')}
                       {tpl.synced_at && ` · sincronizado em ${new Date(tpl.synced_at).toLocaleDateString('pt-BR')}`}
+                      {instanceLabelById.get(tpl.instance_id) && (
+                        <> · {instanceLabelById.get(tpl.instance_id)}</>
+                      )}
                     </p>
                     {tpl.status === 'rejected' && tpl.rejection_reason && (
                       <p className="text-[11px] text-red-600 dark:text-red-400 mt-0.5">Motivo: {tpl.rejection_reason}</p>
