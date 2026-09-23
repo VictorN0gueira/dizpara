@@ -1214,9 +1214,9 @@ export default function CampaignDetailPage() {
             <ArrowLeft size={15} />
           </Button>
         </Link>
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-2xl font-bold">{campaign.name}</h2>
+            <h2 className="text-2xl font-bold truncate min-w-0" title={campaign.name}>{campaign.name}</h2>
             <Badge variant={s.variant}>{s.label}</Badge>
             <Badge variant="outline">{isSequence ? 'Sequência' : isEmail ? 'Email' : 'WhatsApp'}</Badge>
             {waInstance?.provider === 'meta_official' && (
@@ -1238,7 +1238,7 @@ export default function CampaignDetailPage() {
           )}
         </div>
 
-        <div className="flex flex-col gap-3 flex-shrink-0 w-full print:hidden">
+        <div className="flex flex-col gap-3 flex-shrink-0 print:hidden">
           {/* Aviso: campanha conflitante usando a mesma conexão */}
           {conflictingCampaigns && conflictingCampaigns.length > 0 && (
             <div className="flex items-start gap-2 rounded-lg border border-yellow-200 dark:border-yellow-800/50 bg-yellow-50 dark:bg-yellow-950/30 px-4 py-3 text-sm text-yellow-800 dark:text-yellow-200">

@@ -2121,9 +2121,11 @@ export function CampaignCreateModal({
     }) ?? null
   })()
 
-  // Wider modal when step 1 + whatsapp (to accommodate phone preview)
+  // Wider modal quando step 1 + whatsapp (acomoda o preview do celular) OU no
+  // step 0 (Canal) -- os 3 cards de canal + o aviso da Meta (bem mais longo
+  // que os outros dois) ficavam espremidos no limite estreito de 780px.
   const showPhonePreview = step === 1 && channel === 'whatsapp'
-  const modalMaxW = fullScreen ? 'max-w-none' : (showPhonePreview ? 'max-w-[980px]' : 'max-w-[780px]')
+  const modalMaxW = fullScreen ? 'max-w-none' : ((showPhonePreview || step === 0) ? 'max-w-[980px]' : 'max-w-[780px]')
   const modalHeight = fullScreen ? 'h-[calc(100%-2rem)]' : 'max-h-[90dvh]'
 
   // Fase 2, Bloco 4: Etapa 0 passa de 2 pra 3 cards -- email, WhatsApp Web
@@ -4843,7 +4845,7 @@ export function CampaignCreateModal({
 
             {/* ── Phone preview panel (step 1 + whatsapp only) — hidden on mobile, shown md+ ── */}
             {showPhonePreview && (
-              <div className="hidden md:flex w-60 flex-shrink-0 border-l overflow-y-auto flex-col" style={{ background: 'rgba(0,0,0,0.02)' }}>
+              <div className="hidden md:flex w-72 flex-shrink-0 border-l overflow-y-auto flex-col" style={{ background: 'rgba(0,0,0,0.02)' }}>
                 <WhatsAppPhonePreview
                   body={isTemplateMode ? templatePreviewText : activeBody}
                   mediaPreviewUrl={mediaPreviewUrl}

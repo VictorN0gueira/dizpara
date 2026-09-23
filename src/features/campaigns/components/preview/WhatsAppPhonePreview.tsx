@@ -34,29 +34,29 @@ export function WhatsAppPhonePreview({
       </p>
 
       {/* Phone frame */}
-      <div className="w-[188px] bg-[#111] rounded-[36px] p-[6px] shadow-2xl border border-white/10 ring-1 ring-white/5">
+      <div className="w-[224px] bg-[#111] rounded-[36px] p-[6px] shadow-2xl border border-white/10 ring-1 ring-white/5">
         {/* Notch */}
         <div className="flex justify-center mb-1">
-          <div className="w-12 h-1 bg-[#333] rounded-full" />
+          <div className="w-14 h-1 bg-[#333] rounded-full" />
         </div>
 
         {/* Screen */}
-        <div className="rounded-[28px] overflow-hidden flex flex-col" style={{ height: 360, background: '#E5DDD5' }}>
+        <div className="rounded-[28px] overflow-hidden flex flex-col" style={{ height: 430, background: '#E5DDD5' }}>
 
           {/* WA Header */}
-          <div className="flex items-center gap-2 px-3 py-2 flex-shrink-0" style={{ background: '#075E54' }}>
+          <div className="flex items-center gap-2 px-3 py-2.5 flex-shrink-0" style={{ background: '#075E54' }}>
             <div
-              className="w-7 h-7 rounded-full flex items-center justify-center text-white font-bold text-[11px] flex-shrink-0"
+              className="w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-xs flex-shrink-0"
               style={{ background: '#128C7E' }}
             >
               J
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-white text-[11px] font-semibold leading-tight">João Silva</p>
-              <p className="text-[9px]" style={{ color: 'rgba(255,255,255,0.6)' }}>online</p>
+              <p className="text-white text-xs font-semibold leading-tight">João Silva</p>
+              <p className="text-[10px]" style={{ color: 'rgba(255,255,255,0.6)' }}>online</p>
             </div>
-            <Phone size={12} className="text-white/60" weight="fill" />
-            <VideoCamera size={12} className="text-white/60" weight="fill" />
+            <Phone size={13} className="text-white/60" weight="fill" />
+            <VideoCamera size={13} className="text-white/60" weight="fill" />
           </div>
 
           {/* Chat background */}
@@ -98,11 +98,11 @@ export function WhatsAppPhonePreview({
                 )}
 
                 {/* Text */}
-                <div className="px-2 py-1.5">
-                  <p className="text-[11px] text-gray-800 whitespace-pre-wrap leading-relaxed break-words">
+                <div className="px-2.5 py-2">
+                  <p className="text-xs text-gray-800 whitespace-pre-wrap leading-relaxed break-words">
                     {previewText.slice(0, 200)}{previewText.length > 200 ? '...' : ''}
                   </p>
-                  <p className="text-[9px] text-right mt-0.5" style={{ color: '#999' }}>
+                  <p className="text-[10px] text-right mt-0.5" style={{ color: '#999' }}>
                     {time} ✓✓
                   </p>
                 </div>
@@ -111,18 +111,18 @@ export function WhatsAppPhonePreview({
           </div>
 
           {/* WA Input bar */}
-          <div className="flex items-center gap-1.5 px-2 py-1.5 flex-shrink-0" style={{ background: '#F0F0F0' }}>
-            <div className="flex-1 rounded-full px-3 py-1 flex items-center" style={{ background: '#fff' }}>
-              <p className="text-[9px]" style={{ color: '#aaa' }}>Mensagem</p>
+          <div className="flex items-center gap-1.5 px-2 py-2 flex-shrink-0" style={{ background: '#F0F0F0' }}>
+            <div className="flex-1 rounded-full px-3 py-1.5 flex items-center" style={{ background: '#fff' }}>
+              <p className="text-[10px]" style={{ color: '#aaa' }}>Mensagem</p>
             </div>
-            <div className="w-6 h-6 rounded-full flex items-center justify-center" style={{ background: '#075E54' }}>
-              <Microphone size={10} className="text-white" weight="fill" />
+            <div className="w-7 h-7 rounded-full flex items-center justify-center" style={{ background: '#075E54' }}>
+              <Microphone size={11} className="text-white" weight="fill" />
             </div>
           </div>
         </div>
       </div>
 
-      <p className="text-[9px] text-muted-foreground mt-2 text-center leading-tight">
+      <p className="text-[10px] text-muted-foreground mt-2 text-center leading-tight">
         Prévia de como o destinatário<br />verá a mensagem
       </p>
     </div>
