@@ -69,9 +69,9 @@
 
 **Por que uma RPC nova em vez de estender a existente**: `get_leads_last_whatsapp_reply(p_lead_ids)` já tem 1 caller em produção (`Leads.tsx:864`) sem parâmetro de instância — mudar sua assinatura quebraria esse caller ou exigiria um parâmetro opcional com comportamento duplo (mais confuso que 2 funções pequenas e explícitas). Mesmo espírito de `get_leads_contacted_today`/`get_leads_last_whatsapp_reply` já existentes: uma função, um propósito.
 
-- [ ] **Step 1: Releia a definição viva da RPC irmã** via `pg_get_functiondef` (dry-run SSH) antes de escrever a nova, pra confirmar que o texto acima ainda bate com o banco real (pode ter sido alterada por alguma migration não capturada nesta sessão).
+- [x] **Step 1: Releia a definição viva da RPC irmã** via `pg_get_functiondef` (dry-run SSH) antes de escrever a nova, pra confirmar que o texto acima ainda bate com o banco real (pode ter sido alterada por alguma migration não capturada nesta sessão). (Confirmado idêntico ao documentado — sem drift.)
 
-- [ ] **Step 2: Escreva a migration**:
+- [x] **Step 2: Escreva a migration**:
 
 ```sql
 -- Migration 526: RPC instance-scoped de "última resposta no WhatsApp" -- irmã
@@ -113,29 +113,13 @@ NOTIFY pgrst, 'reload schema';
 
 O `JOIN whatsapp_instances` + `wi.org_id = my_org_id()` garante isolamento: mesmo que `p_instance_id` viesse de um valor malicioso de outra org, a query não retornaria linha nenhuma (a instância não pertenceria à org do chamador, então `wi.org_id = my_org_id()` nunca bate).
 
-- [ ] **Step 3: Dry-run em transação** (`BEGIN;`/`ROLLBACK;` via SSH) antes de aplicar de verdade — padrão obrigatório deste projeto pra toda migration.
+- [x] **Step 3: Dry-run em transação** (`BEGIN;`/`ROLLBACK;` via SSH) antes de aplicar de verdade — padrão obrigatório deste projeto pra toda migration. (Limpo: `CREATE FUNCTION`/3x `REVOKE`/`GRANT`/`NOTIFY`, função confirmada com `prosecdef=t` dentro da transação, depois `ROLLBACK`.)
 
-- [ ] **Step 4: Aplicar de verdade** (só depois do dry-run limpo) e confirmar `has_function_privilege` pras 3 roles (`public`/`anon`/`authenticated`) ao vivo — `anon` e `public` devem ser `false`, `authenticated` `true`.
+- [x] **Step 4: Aplicar de verdade** (só depois do dry-run limpo) e confirmar `has_function_privilege` pras 3 roles (`public`/`anon`/`authenticated`) ao vivo — `anon` e `public` devem ser `false`, `authenticated` `true`. (Aplicado sem erro. Grants confirmados ao vivo: `public=f`, `anon=f`, `authenticated=t`.)
 
-- [ ] **Step 5: Teste funcional mínimo** — chamar a RPC via SQL direto (`SELECT * FROM get_leads_last_whatsapp_reply_by_instance(ARRAY[<lead_id_real>], '<instance_id_real>')`) contra um lead/instância reais da org "DizPara Admin" que você saiba que trocaram mensagem, confirmar que retorna a linha esperada; e com um `p_instance_id` de outra instância (ou inexistente), confirmar que retorna vazio.
+- [x] **Step 5: Teste funcional mínimo** — chamar a RPC via SQL direto contra um lead/instância reais da org "DizPara Admin". **Achado de teste (não é bug)**: chamar a RPC direto via `psql` como superuser retorna sempre vazio, mesmo pro par correto — `my_org_id()` depende de `auth.uid()`/JWT claims, inexistentes numa sessão psql crua. Corrigido simulando a sessão real (`SET LOCAL request.jwt.claims`, `SET LOCAL role authenticated`, dentro de `BEGIN;`/`ROLLBACK;`, mesmo mecanismo que o PostgREST usa) com um `profile.id` real da org de teste. Com isso: instância REAL (`e18c0700-...`) retornou exatamente 1 linha com o `last_reply_at` esperado (`2026-09-21 17:22:45+00`, batendo com o dado real de `whatsapp_messages`); instância ERRADA/inexistente retornou vazio — confirma o isolamento por instância funcionando.
 
-- [ ] **Step 6: Commit**
-
-```bash
-git add supabase/migrations/526_leads_last_whatsapp_reply_by_instance.sql
-git commit -m "$(cat <<'EOF'
-feat(leads): RPC instance-scoped de ultima resposta no WhatsApp pro wizard
-
-get_leads_last_whatsapp_reply (migration 290) e org-wide -- serve pra
-tela geral de leads, mas nao pro wizard de campanha, onde a janela de
-24h da Meta e por par instancia+telefone, nao por org. RPC irma nova em
-vez de mudar a assinatura da existente (ja tem 1 caller em producao sem
-parametro de instancia).
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-EOF
-)"
-```
+- [x] **Step 6: Commit** (`e563f46`)
 
 ---
 
