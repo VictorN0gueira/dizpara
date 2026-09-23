@@ -52,6 +52,7 @@ import { useOrg } from '@/app/providers/OrgContext'
 import { getWarmupState, MATURE_DAILY_CAP } from '@/shared/lib/warmup'
 import { canUseOfficialWhatsApp } from '@/shared/lib/planFeatures'
 import { resolvePrice } from '@/shared/lib/whatsappConversationPrice'
+import { extractTemplateBodyText } from '@/shared/lib/whatsappTemplatePreview'
 import { formatMessagingLimitTier } from '@/shared/lib/messagingLimitTier'
 import { CAMPAIGN_BODY_VARIABLES } from '@/shared/lib/messageVariables'
 import { Button } from '@/shared/ui/button'
@@ -237,19 +238,6 @@ function toLocalDatetimeValue(iso: string): string {
   const d = new Date(iso)
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
-// Fase 2, Bloco 4 (Task 4): `components` é o shape bruto de template da
-// Graph API (array de objetos {type, text, example?, ...}), não um contrato
-// nosso. `type === 'BODY'` confirmado via SQL ao vivo contra 2 templates
-// reais do banco (teste_bloco_c_final/teste_validacao_01, 2026-09-22) --
-// literal maiúsculo, igual documentado no comentário de DbWhatsAppTemplate
-// em database.ts.
-function extractTemplateBodyText(components: unknown[]): string {
-  const body = components.find((c): c is { type: string; text?: string } =>
-    typeof c === 'object' && c !== null && (c as { type?: unknown }).type === 'BODY'
-  )
-  return body?.text ?? ''
 }
 
 const STEPS = [

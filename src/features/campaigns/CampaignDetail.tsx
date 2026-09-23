@@ -64,6 +64,7 @@ const ReplyCurveChart = lazy(() => import('@/shared/components/charts/LazyCampai
 
 import { PERMANENT_ERROR_KINDS, NOT_SAFE_FOR_BULK_RETRY_KINDS } from '@/shared/lib/retryEligibility'
 import { resolvePrice } from '@/shared/lib/whatsappConversationPrice'
+import { extractTemplateBodyText } from '@/shared/lib/whatsappTemplatePreview'
 import type { DbCampaign, DbCampaignRecipient, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent, DbWhatsappGroup, DbWhatsAppTemplate, DbWhatsAppConversationPrice } from '@/shared/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
@@ -71,19 +72,6 @@ interface RecipientWithLead extends DbCampaignRecipient {
 }
 
 type FilterTab = 'todos' | 'falhou' | 'enviado' | 'pendente'
-
-// Fase 2, Bloco 5 (Task 2): `components` é o shape bruto de template da
-// Graph API (array de objetos {type, text, example?, ...}), não um contrato
-// nosso. `type === 'BODY'` confirmado via SQL ao vivo contra templates reais
-// do banco (mesmo helper de CampaignCreateModal.tsx:242-253, Bloco 4 --
-// reimplementado aqui local, não vale a pena extrair pra um lib compartilhado
-// só por uma função de 5 linhas).
-function extractTemplateBodyText(components: unknown[]): string {
-  const body = components.find((c): c is { type: string; text?: string } =>
-    typeof c === 'object' && c !== null && (c as { type?: unknown }).type === 'BODY'
-  )
-  return body?.text ?? ''
-}
 
 // Cores copiadas de WhatsAppTemplates.tsx:33-49 (STATUS_CONFIG/CATEGORY_CONFIG,
 // não exportados de lá) -- só os campos usados no bloco de template desta tela.

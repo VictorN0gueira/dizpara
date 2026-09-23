@@ -38,6 +38,7 @@ import { CAMPAIGN_BODY_VARIABLES } from '@/shared/lib/messageVariables'
 import { WhatsAppPhonePreview } from '@/features/campaigns/components/preview/WhatsAppPhonePreview'
 import { callTemplatesEdge } from '../lib/templatesEdgeClient'
 import { resolvePrice } from '@/shared/lib/whatsappConversationPrice'
+import { extractTemplateBodyText, extractTemplateExampleValues, resolveTemplatePreviewText } from '@/shared/lib/whatsappTemplatePreview'
 import type {
   DbWhatsAppTemplate, DbWhatsAppInstance, DbWhatsAppConversationPrice, WhatsAppTemplateCategory,
 } from '@/shared/types/database'
@@ -55,18 +56,6 @@ const CATEGORY_OPTIONS: { value: WhatsAppTemplateCategory; label: string }[] = [
   { value: 'AUTHENTICATION', label: 'Autenticação' },
 ]
 
-interface MetaBodyComponent {
-  type: 'BODY'
-  text: string
-  example?: { body_text?: string[][] }
-}
-
-function isBodyComponent(c: unknown): c is MetaBodyComponent {
-  return typeof c === 'object' && c !== null
-    && (c as Record<string, unknown>).type === 'BODY'
-    && typeof (c as Record<string, unknown>).text === 'string'
-}
-
 function sanitizeName(raw: string): string {
   return raw.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '')
 }
@@ -80,29 +69,6 @@ function extractPlaceholderNumbers(text: string): number[] {
   const numbers = new Set<number>()
   for (const m of text.matchAll(/\{\{(\d+)\}\}/g)) numbers.add(Number(m[1]))
   return Array.from(numbers).sort((a, b) => a - b)
-}
-
-// Resolve tanto {{1}},{{2}}... (POSITIONAL, o único formato que este editor
-// CRIA) quanto {{nome}},{{empresa}}... (NAMED) -- achado ao vivo testando
-// contra dado real de produção (2026-09-21): o template "teste_bloco_c_final"
-// (criado num teste manual do Bloco C, ANTES deste editor existir) usa
-// parameter_format='NAMED' com placeholder `{{nome}}` no corpo. Sem o segundo
-// `.split()` abaixo, esse `{{nome}}` sobrevive intacto até chegar em
-// WhatsAppPhonePreview, que faz sua PRÓPRIA substituição de `{nome}` (chave
-// simples) -- e `{{nome}}` contém `{nome}` como substring, then o preview
-// substituía só o miolo e deixava um artefato visual tipo "{João Silva}"
-// (chaves externas sobrando). Resolver os dois formatos aqui, ANTES de
-// entregar o texto pro preview, evita essa colisão pra qualquer template,
-// independente de quando/como ele foi criado.
-function resolvePreviewText(bodyText: string, variableMap: string[], exampleValues: string[]): string {
-  let result = bodyText
-  variableMap.forEach((varName, i) => {
-    const n = i + 1
-    const value = exampleValues[i]?.trim() || `[exemplo ${n}]`
-    result = result.split(`{{${n}}}`).join(value)
-    result = result.split(`{{${varName}}}`).join(value)
-  })
-  return result
 }
 
 function suggestDuplicateName(original: string): string {
@@ -153,11 +119,10 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
       setLanguage(template.language)
       setCategory(template.category)
       setInstanceId(template.instance_id)
-      const bodyComponent = template.components.find(isBodyComponent)
-      setBodyText(bodyComponent?.text ?? '')
+      setBodyText(extractTemplateBodyText(template.components))
       const map = template.variable_map ?? []
       setVariableMap(map)
-      const examples = bodyComponent?.example?.body_text?.[0] ?? []
+      const examples = extractTemplateExampleValues(template.components)
       setExampleValues(map.map((_, i) => examples[i] ?? ''))
       setVariableIds(map.map(() => crypto.randomUUID()))
     } else {
@@ -309,7 +274,7 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
   }
 
   const price = resolvePrice(category, prices)
-  const previewText = resolvePreviewText(bodyText, variableMap, exampleValues) || 'Corpo do template aparecerá aqui...'
+  const previewText = resolveTemplatePreviewText(bodyText, variableMap, exampleValues) || 'Corpo do template aparecerá aqui...'
   const busy = saving || submitting
   const instanceOptions = instances.map(i => ({
     value: i.id,
