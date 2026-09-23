@@ -62,9 +62,9 @@
 - Modify: `src/features/campaigns/components/CampaignCreateModal.tsx:248` (idem)
 - Modify: `src/features/whatsapp/components/TemplateEditorModal.tsx:74-106` (idem)
 
-- [ ] **Step 1: Leia as 3 implementações atuais** (`CampaignDetail.tsx:81`, `CampaignCreateModal.tsx:248`, `TemplateEditorModal.tsx:79-106`) e confirme se são idênticas ou se divergiram. Se divergiram, a versão de `TemplateEditorModal` é a mais completa (resolve NAMED e POSITIONAL — ver o comentário `:85-96` sobre o artefato visual `{João Silva}` achado em teste real) e deve ser a base.
+- [x] **Step 1: Leia as 3 implementações atuais** (`CampaignDetail.tsx:81`, `CampaignCreateModal.tsx:248`, `TemplateEditorModal.tsx:79-106`) e confirme se são idênticas ou se divergiram. Se divergiram, a versão de `TemplateEditorModal` é a mais completa (resolve NAMED e POSITIONAL — ver o comentário `:85-96` sobre o artefato visual `{João Silva}` achado em teste real) e deve ser a base. (As duas cópias de `extractTemplateBodyText` eram byte-idênticas no corpo; só o comentário divergia.)
 
-- [ ] **Step 2: Crie o módulo compartilhado** com as 3 funções, preservando **integralmente** os comentários de "por quê" das versões originais (eles documentam achados reais de produção):
+- [x] **Step 2: Crie o módulo compartilhado** com as 3 funções, preservando **integralmente** os comentários de "por quê" das versões originais (eles documentam achados reais de produção):
 
 ```ts
 // src/shared/lib/whatsappTemplatePreview.ts
@@ -120,16 +120,11 @@ export function resolveTemplatePreviewText(
 }
 ```
 
-- [ ] **Step 3: Troque os 3 call sites por imports do módulo novo** e apague as definições locais. Em `TemplateEditorModal.tsx`, `resolvePreviewText` vira `resolveTemplatePreviewText` (renomeie a chamada em `:312`).
+- [x] **Step 3: Troque os 3 call sites por imports do módulo novo** e apague as definições locais. Em `TemplateEditorModal.tsx`, `resolvePreviewText` vira `resolveTemplatePreviewText` (renomeie a chamada em `:312`).
 
-- [ ] **Step 4: `pnpm build`** — precisa passar limpo. (NÃO use `npx tsc --noEmit -p .`, é no-op neste repo.)
+- [x] **Step 4: `pnpm build`** — precisa passar limpo. (NÃO use `npx tsc --noEmit -p .`, é no-op neste repo.)
 
-- [ ] **Step 5: Commit**
-
-```bash
-git add src/shared/lib/whatsappTemplatePreview.ts src/features/campaigns/CampaignDetail.tsx src/features/campaigns/components/CampaignCreateModal.tsx src/features/whatsapp/components/TemplateEditorModal.tsx
-git commit -m "refactor(whatsapp): consolida helpers de preview de template num modulo so"
-```
+- [x] **Step 5: Commit** (`4b74877`)
 
 ---
 
