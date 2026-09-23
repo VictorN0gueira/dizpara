@@ -26,12 +26,20 @@
 //      instância meta_official está conectada àquela WABA (caso comum: 1
 //      número por WABA). Múltiplas instâncias na mesma WABA sem um campo
 //      de número no payload = ambíguo, nunca adivinha, só loga.
+import { logError } from '../_shared/log-error.ts'
+
 // deno-lint-ignore no-explicit-any
 export async function handleAccountUpdate(supabase: any, wabaId: string, value: Record<string, unknown>): Promise<void> {
   const qualityRating = (value as { current_limit?: string; quality_rating?: string }).quality_rating ?? null
   const messagingLimitTier = (value as { current_limit?: string }).current_limit ?? null
   if (!qualityRating && !messagingLimitTier) {
     console.warn('[meta-whatsapp-webhook] account_update recebido sem quality_rating/current_limit reconhecível -- payload real:', JSON.stringify(value).slice(0, 500))
+    await logError(supabase, {
+      functionName: 'meta-whatsapp-webhook/account-update',
+      error: new Error('account_update sem quality_rating/current_limit reconhecível'),
+      context: { wabaId, payload: JSON.stringify(value).slice(0, 500) },
+      severity: 'warning',
+    })
     return
   }
 
@@ -55,7 +63,20 @@ export async function handleAccountUpdate(supabase: any, wabaId: string, value: 
       instanceId = candidates[0].id
       orgId = candidates[0].org_id ?? null
     } else {
+      // Bloco 7 (Fase 2): esse caso não é raro -- é o esperado quando uma
+      // org tem 2+ números na mesma WABA (o payload de account_update não
+      // traz phone_number_id, só entry.id/waba_id) ou quando 0 instâncias
+      // batem (waba_id desatualizado/instância removida). Antes, o evento
+      // inteiro (incluindo um possível RED que pausaria campanhas) era
+      // descartado só com console.warn, sem nenhuma visibilidade pra
+      // ninguém -- agora fica visível em /admin/sistema via logError.
       console.warn(`[meta-whatsapp-webhook] account_update: não foi possível resolver instância única pra waba_id=${wabaId} (${candidates?.length ?? 0} candidatas) -- payload real:`, JSON.stringify(value).slice(0, 500))
+      await logError(supabase, {
+        functionName: 'meta-whatsapp-webhook/account-update',
+        error: new Error(`account_update: não foi possível resolver instância única pra waba_id=${wabaId} (${candidates?.length ?? 0} candidatas)`),
+        context: { wabaId, candidateCount: candidates?.length ?? 0, qualityRating, messagingLimitTier },
+        severity: 'warning',
+      })
       return
     }
   }
