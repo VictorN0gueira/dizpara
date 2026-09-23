@@ -24,9 +24,14 @@ function buildWebhookUrl(instanceWebhookSecret: string): string {
   return `${SUPABASE_URL_BASE}/functions/v1/whatsapp-webhook?token=${encodeURIComponent(instanceWebhookSecret)}`
 }
 
+// Mesmos valores de src/app/providers/OrgContext.tsx WHATSAPP_LIMITS —
+// achado real 2026-09-23: ficou em `inicial: 1` depois que a migration 524
+// (Fase 2, Bloco 1) subiu o total pra 2 (1 Evolution + 1 Meta oficial
+// simultâneas), bloqueando na prática o 2º connect de orgs Starter mesmo com
+// o trigger do banco já permitindo -- este pré-check roda ANTES do INSERT.
 const WHATSAPP_LIMITS: Record<string, number> = {
   basico: 0,
-  inicial: 1,
+  inicial: 2,
   pro: 3,
   business: 5,
 }

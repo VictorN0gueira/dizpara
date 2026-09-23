@@ -46,7 +46,7 @@ const PLAN_FLOW_LIMITS: Record<string, string> = {
 // supabase/functions/connect-whatsapp/index.ts — manter em sincronia.
 const PLAN_WHATSAPP_LIMITS: Record<string, number> = {
   basico: 0,
-  inicial: 1,
+  inicial: 2,
   pro: 3,
   business: 5,
 }
