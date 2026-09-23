@@ -108,6 +108,28 @@ export function KanbanColumn({
     return map
   }, [channelRows])
 
+  // Mesmo padrao de channelMap acima -- busca em lote por leadIds da coluna.
+  // Usa a RPC org-wide (get_leads_last_whatsapp_reply, migration 290), nao a
+  // instance-scoped (migration 526, so pro wizard) -- o Kanban e visao geral,
+  // mesmo raciocinio ja usado em Leads.tsx.
+  const { data: lastWaReplyData } = useQuery<{ lead_id: string; last_reply_at: string }[]>({
+    queryKey: ['leads-last-whatsapp-reply', orgId, leadIds.join(',')],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_leads_last_whatsapp_reply' as never, { p_lead_ids: leadIds } as never)
+      if (error) throw error
+      return (data ?? []) as { lead_id: string; last_reply_at: string }[]
+    },
+    enabled: leadIds.length > 0,
+  })
+  const within24hSet = useMemo(() => {
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000
+    return new Set(
+      (lastWaReplyData ?? [])
+        .filter(r => new Date(r.last_reply_at).getTime() >= cutoff)
+        .map(r => r.lead_id),
+    )
+  }, [lastWaReplyData])
+
   // IntersectionObserver — scroll infinito dentro da coluna
   useEffect(() => {
     if (!bottomRef.current || !hasNextPage) return
@@ -251,6 +273,7 @@ export function KanbanColumn({
                 onClick={onCardClick}
                 onEditLead={onEditLead}
                 channels={channelMap.get(lead.id)}
+                isWithin24h={within24hSet.has(lead.id)}
                 assignedMember={teamMembers.find(m => m.id === lead.assigned_to) ?? null}
                 isSelected={selectedIds.has(lead.id)}
                 onSelect={shiftKey => onSelect(lead.id, shiftKey, leads.map(l => l.id))}

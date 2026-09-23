@@ -1,5 +1,5 @@
 import { useDraggable } from '@dnd-kit/core'
-import { Envelope, Star, WhatsappLogo } from '@phosphor-icons/react'
+import { ChatCircleDots, Envelope, Star, WhatsappLogo } from '@phosphor-icons/react'
 import { LeadScoreBadge } from '@/features/leads/components/LeadScoreBadge'
 import { MemberAvatar } from '@/shared/ui/MemberAvatar'
 import { SourceBadge, LeadContactInfo, LeadTagsFooter, LeadAvatar, AiQualifierBadge, LeadQualitySignals, LeadScoreBar, CardQuickActions, SelectCheckbox } from './LeadCardParts'
@@ -12,12 +12,13 @@ interface KanbanCardProps {
   onClick: (lead: DbLead) => void
   onEditLead: (lead: DbLead) => void
   channels?: Set<string>
+  isWithin24h?: boolean
   assignedMember?: DbOrgMember | null
   isSelected?: boolean
   onSelect?: (shiftKey: boolean) => void
 }
 
-export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, assignedMember = null, isSelected = false, onSelect }: KanbanCardProps) {
+export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, isWithin24h = false, assignedMember = null, isSelected = false, onSelect }: KanbanCardProps) {
   const { isFavorited, toggleFavorite, isTogglingFavorite } = useLeadFavorite()
   const favorited = isFavorited(lead.id)
   const togglingFavorite = isTogglingFavorite(lead.id)
@@ -127,6 +128,11 @@ export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, as
               </span>
             )}
           </div>
+        )}
+        {isWithin24h && (
+          <span title="Respondeu no WhatsApp nas últimas 24h">
+            <ChatCircleDots size={11} weight="fill" className="text-green-500 opacity-80" />
+          </span>
         )}
       </div>
 
