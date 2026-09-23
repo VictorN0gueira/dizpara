@@ -130,15 +130,15 @@ O `JOIN whatsapp_instances` + `wi.org_id = my_org_id()` garante isolamento: mesm
 
 **Contexto:** hoje o badge "respondeu · há Xh" (`:145-153`) é sempre verde, não importa se foi há 10 minutos ou há 6 meses. Precisa distinguir "dentro da janela de 24h" (ainda dá pra mandar texto livre) de "respondeu, mas já passou da janela" (só template resolve).
 
-- [ ] **Step 1: Releia o componente real** (`LeadRow.tsx`, o bloco `:139-160` inteiro) — confirme a prop `respondedAt` (tipo, de onde vem) e os imports já existentes (`formatDistanceToNow`, `ptBR`, `ChatCircleDots`).
+- [x] **Step 1: Releia o componente real** (`LeadRow.tsx`, o bloco `:139-160` inteiro) — confirme a prop `respondedAt` (tipo, de onde vem) e os imports já existentes (`formatDistanceToNow`, `ptBR`, `ChatCircleDots`).
 
-- [ ] **Step 2: Derive "dentro da janela"** logo antes do JSX do badge:
+- [x] **Step 2: Derive "dentro da janela"** logo antes do JSX do badge:
 
 ```tsx
 const isWithin24h = respondedAt ? (Date.now() - new Date(respondedAt).getTime()) < 24 * 60 * 60 * 1000 : false
 ```
 
-- [ ] **Step 3: Ajuste o badge** pra refletir os dois estados — mantenha o verde + destaque quando `isWithin24h`, mude pra um estilo neutro/cinza (ainda informativo, mas sem sugerir "responde agora") quando não:
+- [x] **Step 3: Ajuste o badge** pra refletir os dois estados — mantenha o verde + destaque quando `isWithin24h`, mude pra um estilo neutro/cinza (ainda informativo, mas sem sugerir "responde agora") quando não:
 
 ```tsx
 {respondedAt && (
@@ -163,24 +163,9 @@ const isWithin24h = respondedAt ? (Date.now() - new Date(respondedAt).getTime())
 
 Confirme que `cn` (utilitário de classnames) já está importado neste arquivo — se não, importe de `@/shared/lib/utils`.
 
-- [ ] **Step 4: `pnpm build`** limpo.
+- [x] **Step 4: `pnpm build`** limpo.
 
-- [ ] **Step 5: Commit**
-
-```bash
-git add src/features/leads/components/LeadRow.tsx
-git commit -m "$(cat <<'EOF'
-feat(leads): badge de resposta no WhatsApp distingue dentro/fora da janela de 24h
-
-O badge "respondeu ha Xh" era sempre verde, sem distinguir 10 minutos de
-6 meses atras -- nao dava pra saber, so olhando, se o lead ainda esta
-dentro da janela de 24h da Meta (texto livre funciona) ou nao (so
-template resolve).
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-EOF
-)"
-```
+- [x] **Step 5: Commit** (`a21aca4`). Verificado ao vivo contra produção: lead com resposta antiga mostra corretamente o badge cinza "respondeu · há Xd". **Ressalva honesta**: a org de teste não tinha, no momento, nenhum lead com resposta há menos de 24h — o estado verde "dentro de 24h" foi confirmado só por leitura de código (lógica idêntica ao plano), não visualmente ao vivo.
 
 ---
 
