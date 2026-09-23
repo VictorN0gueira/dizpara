@@ -4,9 +4,11 @@
 // padrão de auth de manage-whatsapp-instance/index.ts (JWT de usuário
 // comum, owner/admin da org, permissão can_access_connections).
 //
-// 4 ações, todas via POST com {action, ...}:
+// 5 ações, todas via POST com {action, ...}:
 //   create  -- INSERT local, status='draft', sem chamar a Meta
 //   submit  -- POST /{waba_id}/message_templates, marca 'pending'
+//   edit    -- POST /{meta_template_id} num template JÁ aprovado/pausado/
+//              rejeitado -- substitui components, Meta reavalia sozinha
 //   sync    -- GET /{waba_id}/message_templates (paginado), atualiza status
 //   delete  -- DELETE por nome na Meta (se já submetido) + DELETE local
 //
@@ -28,7 +30,7 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
 
-type Action = 'create' | 'submit' | 'sync' | 'delete'
+type Action = 'create' | 'submit' | 'sync' | 'delete' | 'edit'
 type TemplateCategory = 'MARKETING' | 'UTILITY' | 'AUTHENTICATION'
 type ParameterFormat = 'POSITIONAL' | 'NAMED'
 
@@ -93,6 +95,8 @@ Deno.serve(async (req) => {
         return await handleSync(supabase, profile.org_id, body)
       case 'delete':
         return await handleDelete(supabase, profile.org_id, body)
+      case 'edit':
+        return await handleEdit(supabase, profile.org_id, body)
       default:
         return jsonResponse({ error: '"action" inválida' }, 400)
     }
@@ -192,6 +196,72 @@ async function handleSubmit(supabase: any, orgId: string, body: RequestBody): Pr
   if (updateErr) console.error('[manage-whatsapp-templates] falha ao gravar status pending:', updateErr.message)
 
   return jsonResponse({ id: template_id, status: 'pending', meta_template_id: metaTemplateId })
+}
+
+// Edicao de template JA submetido a Meta. Diferente de `submit` (que CRIA um
+// template novo na WABA), aqui o POST vai no proprio template-id e a Meta
+// REAVALIA automaticamente -- doc oficial: "After you edit an approved or
+// paused template, the API automatically re-approves the template unless it
+// fails template review". Limite da Meta: 1 edicao/24h e 10/30 dias para
+// APPROVED (REJECTED/PAUSED nao tem esse teto). Nome e idioma NAO podem
+// mudar num template ja submetido -- por isso nao entram no payload.
+// deno-lint-ignore no-explicit-any
+async function handleEdit(supabase: any, orgId: string, body: RequestBody): Promise<Response> {
+  const { template_id, components, variable_map, category } = body
+  if (!template_id) return jsonResponse({ error: 'template_id é obrigatório' }, 400)
+  if (!Array.isArray(components) || components.length === 0) {
+    return jsonResponse({ error: 'components é obrigatório' }, 400)
+  }
+
+  const { data: tpl } = await supabase.from('whatsapp_templates')
+    .select('id, instance_id, meta_template_id, status, category')
+    .eq('id', template_id).eq('org_id', orgId).maybeSingle()
+  if (!tpl) return jsonResponse({ error: 'Template não encontrado' }, 404)
+  if (!tpl.meta_template_id) {
+    return jsonResponse({ error: 'Template ainda não foi submetido à Meta — use "submit"' }, 409)
+  }
+  if (!['approved', 'paused', 'rejected'].includes(tpl.status)) {
+    return jsonResponse({ error: `Template com status "${tpl.status}" não pode ser editado na Meta` }, 409)
+  }
+
+  const { data: instance } = await supabase.from('whatsapp_instances')
+    .select('id').eq('id', tpl.instance_id).eq('org_id', orgId).maybeSingle()
+  if (!instance) return jsonResponse({ error: 'Instância não encontrada' }, 404)
+
+  const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: instance.id })
+  if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
+
+  const editBody: Record<string, unknown> = { components }
+  if (category && category !== tpl.category) editBody.category = category
+
+  const result = await metaGraphPost(`/${encodeURIComponent(tpl.meta_template_id)}`, accessToken as string, editBody)
+  if (!result.ok) {
+    console.error('[manage-whatsapp-templates] Meta rejeitou edição:', result.status, result.rawBody)
+    return jsonResponse({ error: 'A Meta rejeitou a edição do template', detail: result.rawBody }, 502)
+  }
+
+  // Volta pra 'pending' localmente: a reavaliacao da Meta e assincrona e o
+  // resultado real chega pelo webhook message_template_status_update (ou pelo
+  // botao de sincronizar). Nao assumir 'approved' aqui -- a edicao PODE ser
+  // reprovada.
+  const updatePayload: Record<string, unknown> = {
+    status: 'pending', components, synced_at: new Date().toISOString(), rejection_reason: null,
+  }
+  if (Array.isArray(variable_map)) updatePayload.variable_map = variable_map
+  if (category) updatePayload.category = category
+
+  const { error: updateErr } = await supabase.from('whatsapp_templates')
+    .update(updatePayload).eq('id', template_id)
+  if (updateErr) {
+    // Sucesso na Meta com falha ao gravar localmente NAO pode virar um
+    // `console.error` engolido -- o estado local ficaria mentindo sobre o
+    // status real (mesma classe do achado HIGH ja corrigido antes em
+    // reconcile_meta_webhook, que reportava ok:true com o UPDATE falhando).
+    console.error('[manage-whatsapp-templates] falha ao gravar edição local:', updateErr.message)
+    return jsonResponse({ error: 'Edição aceita pela Meta, mas falhou ao gravar no banco', detail: updateErr.message }, 500)
+  }
+
+  return jsonResponse({ id: template_id, status: 'pending' })
 }
 
 const META_STATUS_MAP: Record<string, string> = {
