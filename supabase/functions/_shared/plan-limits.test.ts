@@ -196,3 +196,40 @@ Deno.test('disableExcessOfficialInstances - nao desconecta nada quando nao exced
 
   assertEquals(state.updates.length, 0)
 })
+
+// ── Achado LOW (2026-09-23): fallback de plano desconhecido consistente ────
+// entre as 3 funções de downgrade deste arquivo. disableExcessFlows sempre
+// usou `?? 1` (fallback conservador); as duas funções novas de WhatsApp
+// oficial tinham `?? 0`, que desativaria/desconectaria TUDO que for oficial
+// pra um `newPlan` não mapeado (nunca deveria acontecer nos callers reais,
+// mas nenhum teste travava isso). Estes dois testes fixam o `?? 1`.
+
+Deno.test('disableExcessOfficialAutomations - plano desconhecido usa fallback conservador (?? 1), nao desativa tudo', async () => {
+  const state = makeFakeState()
+  state.tables.whatsapp_instances = [officialInstance()]
+  state.tables.triggers = [
+    { id: 'trig-1-antigo', org_id: ORG_ID, enabled: true, created_at: '2026-01-01T00:00:00Z', action_type: 'send_whatsapp', action_payload: { instance_id: OFFICIAL_INSTANCE_ID } },
+    { id: 'trig-2-recente', org_id: ORG_ID, enabled: true, created_at: '2026-02-01T00:00:00Z', action_type: 'send_whatsapp', action_payload: { instance_id: OFFICIAL_INSTANCE_ID } },
+  ]
+  const supabase = makeFakeSupabase(state)
+
+  // 'plano-inexistente' nao esta em OFFICIAL_AUTOMATION_LIMITS -- com o
+  // fallback antigo (?? 0) os 2 triggers seriam desativados; com `?? 1`
+  // (fallback correto) só o mais recente excede o limite de 1.
+  await disableExcessOfficialAutomations(supabase, ORG_ID, 'plano-inexistente')
+
+  assertEquals(disabledIds(state, 'triggers'), ['trig-2-recente'])
+})
+
+Deno.test('disableExcessOfficialInstances - plano desconhecido usa fallback conservador (?? 1), mantem 1 conexao', async () => {
+  const state = makeFakeState()
+  state.tables.whatsapp_instances = [officialInstance()]
+  const supabase = makeFakeSupabase(state)
+
+  // Com o fallback antigo (?? 0) esta única conexão conectada seria
+  // desconectada; com `?? 1` (fallback correto) ela fica, igual a um plano
+  // 'inicial' de verdade.
+  await disableExcessOfficialInstances(supabase, ORG_ID, 'plano-inexistente')
+
+  assertEquals(state.updates.length, 0)
+})

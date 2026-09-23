@@ -126,7 +126,14 @@ export async function disableExcessOfficialAutomations(
   orgId: string,
   newPlan: string,
 ): Promise<void> {
-  const limit = OFFICIAL_AUTOMATION_LIMITS[newPlan] ?? 0
+  // Fallback `?? 1` (nunca `?? 0`): mesmo raciocínio de disableExcessFlows
+  // logo acima -- um `newPlan` fora dos 4 valores conhecidos nunca deveria
+  // acontecer nos 5 callers reais (stripe-webhook, admin-actions), mas se
+  // acontecer (typo, plano novo ainda não mapeado aqui), falhar pro lado
+  // conservador (permite 1) é muito mais seguro que desativar TODAS as
+  // automações oficiais da org de uma vez -- achado LOW de consistência
+  // entre as 3 funções deste arquivo, 2026-09-23.
+  const limit = OFFICIAL_AUTOMATION_LIMITS[newPlan] ?? 1
 
   const { data: officialInstances } = await supabase
     .from('whatsapp_instances')
@@ -203,7 +210,10 @@ export async function disableExcessOfficialInstances(
   orgId: string,
   newPlan: string,
 ): Promise<void> {
-  const limit = OFFICIAL_INSTANCE_LIMITS[newPlan] ?? 0
+  // Mesmo fallback `?? 1` de disableExcessOfficialAutomations acima (ver
+  // comentário lá) -- plano desconhecido nunca deveria chegar aqui, mas se
+  // chegar, desconectar TODAS as conexões Meta da org é pior que deixar 1.
+  const limit = OFFICIAL_INSTANCE_LIMITS[newPlan] ?? 1
   const { data: connectedInstances } = await supabase
     .from('whatsapp_instances')
     .select('id')
