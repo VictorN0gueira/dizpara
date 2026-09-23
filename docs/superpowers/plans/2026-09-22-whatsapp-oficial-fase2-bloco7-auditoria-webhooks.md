@@ -169,9 +169,9 @@ EOF
 **Files:**
 - Modify: `supabase/functions/check-whatsapp-status/index.ts`
 
-- [ ] **Step 1: Releia a região `:143-156`** (guard `meta_official_not_applicable`) e confirme onde `force_register` é lido (linha ~126, `const force_register = body.force_register === true`).
+- [x] **Step 1: Releia a região `:143-156`** (guard `meta_official_not_applicable`) e confirme onde `force_register` é lido (linha ~126, `const force_register = body.force_register === true`).
 
-- [ ] **Step 2: Estender o guard pra tratar `force_register` como um caminho novo.** Código ATUAL:
+- [x] **Step 2: Estender o guard pra tratar `force_register` como um caminho novo.** Código ATUAL:
 
 ```ts
   // Instância meta_official não existe na Evolution -- qualquer chamada
@@ -241,11 +241,11 @@ Adicione `import { registerMetaWebhook } from '../_shared/meta-webhook-register.
 
 **Atenção**: confirme se `phone_number_id` está de fato no `select('*')` da instância (linha ~133, já é `select('*')`, então deve vir junto — só confirme que a coluna se chama exatamente `phone_number_id` em `whatsapp_instances`, grep rápido se tiver dúvida).
 
-- [ ] **Step 3: `deno check` comparado ao baseline** (mesmo padrão do Step 4 da Task 1, agora pra `check-whatsapp-status/index.ts`).
+- [x] **Step 3: `deno check` comparado ao baseline** (mesmo padrão do Step 4 da Task 1, agora pra `check-whatsapp-status/index.ts`).
 
-- [ ] **Step 4: Rodar a suíte de testes completa** (mesmo comando da Task 1, Step 5).
+- [x] **Step 4: Rodar a suíte de testes completa** (mesmo comando da Task 1, Step 5).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 ```bash
 git add supabase/functions/check-whatsapp-status/index.ts
 git commit -m "$(cat <<'EOF'
@@ -272,9 +272,9 @@ EOF
 **Files:**
 - Modify: `src/features/settings/Connections.tsx`
 
-- [ ] **Step 1: Releia a região `:1992-2059`** (comentário do badge, badge em si, botão de re-registrar por hover) — confirme os números de linha reais (podem ter deslocado desde o Bloco 6).
+- [x] **Step 1: Releia a região `:1992-2059`** (comentário do badge, badge em si, botão de re-registrar por hover) — confirme os números de linha reais (podem ter deslocado desde o Bloco 6).
 
-- [ ] **Step 2: Atualizar o comentário e estender a condição do badge.** Código ATUAL:
+- [x] **Step 2: Atualizar o comentário e estender a condição do badge.** Código ATUAL:
 
 ```tsx
               {/* Badge de webhook -- hoje só exibido pra Evolution (webhook de
@@ -301,7 +301,7 @@ SUBSTITUA por:
               {inst.status === 'connected' && (inst.provider === 'evolution' || isMetaOfficial) && (
 ```
 
-- [ ] **Step 3: Estender a condição do botão de re-registrar por hover.** Código ATUAL:
+- [x] **Step 3: Estender a condição do botão de re-registrar por hover.** Código ATUAL:
 
 ```tsx
                 {/* Re-registrar webhook — apenas Evolution */}
@@ -317,11 +317,13 @@ SUBSTITUA por:
 
 **Não mude** o botão "Desconectar" (condição `inst.status === 'connected' && inst.provider === 'evolution'`, alguns parágrafos acima) — ele chama uma API de logout que só existe na Evolution, não tem equivalente pra Meta.
 
-- [ ] **Step 4: `pnpm build`** (nunca `npx tsc --noEmit -p .`), confirmar limpo.
+- [x] **Step 4: `pnpm build`** (nunca `npx tsc --noEmit -p .`), confirmar limpo.
 
-- [ ] **Step 5: Verificação visual/funcional real** (Playwright, org "DizPara Admin", login `santoosvictor447@gmail.com`, senha em `Acessos/DizPara.md`) — **depende do deploy do backend da Task 2 já estar em produção** pra testar de ponta a ponta (o clique real no botão precisa do endpoint novo). Se o backend ainda não estiver deployado quando esta task rodar, teste ao menos visualmente que o badge aparece pro card Meta (mesmo que o clique ainda bata no comportamento antigo) e documente honestamente essa limitação temporal — o teste funcional completo (clique → sucesso) fica confirmado só na Task 7 (deploy final), quando backend e frontend já estarão os dois em produção.
+- [x] **Step 5: Verificação visual/funcional real** (Playwright, org "DizPara Admin", login `santoosvictor447@gmail.com`, senha em `Acessos/DizPara.md`) — **depende do deploy do backend da Task 2 já estar em produção** pra testar de ponta a ponta (o clique real no botão precisa do endpoint novo). Se o backend ainda não estiver deployado quando esta task rodar, teste ao menos visualmente que o badge aparece pro card Meta (mesmo que o clique ainda bata no comportamento antigo) e documente honestamente essa limitação temporal — o teste funcional completo (clique → sucesso) fica confirmado só na Task 7 (deploy final), quando backend e frontend já estarão os dois em produção.
 
-- [ ] **Step 6: Commit**
+  Confirmado via Playwright contra `pnpm dev` local (que bate no backend de produção real, `api.dizpara.com`): logado como `santoosvictor447@gmail.com`, org ativa "DizPara Admin" confirmada na tela. O card da instância `meta-1333247149872650` (status Conectado) mostra o badge amarelo "Webhook inativo" -- confirma visualmente que o badge agora é exibido pra Meta (antes desta task, não aparecia nenhum badge de webhook pra esse provider). Cliquei de fato no botão (não só observei) -- a chamada de rede pra `check-whatsapp-status` foi capturada e o backend respondeu `{"status":"connected","reason":"meta_official_not_applicable",...}`, ou seja, o comportamento ANTIGO do guard (Task 2 ainda não deployada em produção nesta sessão, só commitada localmente) -- exatamente a limitação temporal prevista neste Step. Nenhuma escrita ocorreu no banco (o guard antigo retorna cedo sem tocar `webhook_registered`). Teste funcional completo (clique → sucesso real) fica confirmado só na Task 7, após o deploy do backend.
+
+- [x] **Step 6: Commit**
 ```bash
 git add src/features/settings/Connections.tsx
 git commit -m "$(cat <<'EOF'
@@ -346,9 +348,9 @@ EOF
 **Files:**
 - Modify: `supabase/functions/meta-whatsapp-webhook/account-update.ts`
 
-- [ ] **Step 1: Releia o arquivo inteiro** (182 linhas) — já foi lido nesta sessão, mas releia antes de editar pra confirmar que nada mudou.
+- [x] **Step 1: Releia o arquivo inteiro** (182 linhas) — já foi lido nesta sessão, mas releia antes de editar pra confirmar que nada mudou.
 
-- [ ] **Step 2: Substituir os 2 `console.warn` que hoje descartam o evento silenciosamente por `logError`.** Código ATUAL (linha ~33-36):
+- [x] **Step 2: Substituir os 2 `console.warn` que hoje descartam o evento silenciosamente por `logError`.** Código ATUAL (linha ~33-36):
 
 ```ts
   const qualityRating = (value as { current_limit?: string; quality_rating?: string }).quality_rating ?? null
@@ -425,11 +427,11 @@ Adicione `import { logError } from '../_shared/log-error.ts'` no topo do arquivo
 
 **Não mude a lógica de resolução em si** (a ordem `phone_number_id` primeiro, `waba_id` como fallback) — ela já está correta. Esta task só torna a falha visível, não tenta resolver a ambiguidade de forma diferente.
 
-- [ ] **Step 3: `deno check` comparado ao baseline** (mesmo padrão das tasks anteriores, agora pra `account-update.ts`).
+- [x] **Step 3: `deno check` comparado ao baseline** (mesmo padrão das tasks anteriores, agora pra `account-update.ts`).
 
-- [ ] **Step 4: Rodar a suíte de testes completa.** Este arquivo tem teste próprio (mencionado no comentário de topo do arquivo) — confirme especificamente que os testes de `account-update` continuam passando, não só a contagem total.
+- [x] **Step 4: Rodar a suíte de testes completa.** Este arquivo tem teste próprio (mencionado no comentário de topo do arquivo) — confirme especificamente que os testes de `account-update` continuam passando, não só a contagem total.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 ```bash
 git add supabase/functions/meta-whatsapp-webhook/account-update.ts
 git commit -m "$(cat <<'EOF'
@@ -456,9 +458,9 @@ EOF
 **Files:**
 - Modify: `supabase/functions/meta-whatsapp-webhook/index.ts`
 
-- [ ] **Step 1: Releia a função `handleTemplateStatusUpdate` inteira** (por volta da linha 250-266) e o comentário logo acima dela (linhas ~242-248, se existir) antes de editar.
+- [x] **Step 1: Releia a função `handleTemplateStatusUpdate` inteira** (por volta da linha 250-266) e o comentário logo acima dela (linhas ~242-248, se existir) antes de editar.
 
-- [ ] **Step 2: Resolver org via join, só pra fins de log/contexto — sem mudar a lógica do `UPDATE`.** Código ATUAL:
+- [x] **Step 2: Resolver org via join, só pra fins de log/contexto — sem mudar a lógica do `UPDATE`.** ⚠️ **CORREÇÃO PÓS-IMPLEMENTAÇÃO**: o código "SUBSTITUA por" abaixo (sugerido por este plano) tinha um bug real de HIGH severidade, achado numa revisão independente — `.update().select('id, instance_id').maybeSingle()` encadeado nunca retorna `data` quando `error` existe (postgrest-js: `data`/`error` são mutuamente exclusivos por construção), então `updated?.instance_id` é sempre `null` dentro do `if (error)` e `orgId` nunca é resolvido de verdade. Fix real aplicado (commit `eeb1a17`): SELECT **separado**, sem `.update()`, na mesma tabela/filtro. Função também extraída pra `template-status-update.ts` (padrão testável, como `account-update.ts`), com `template-status-update.test.ts` novo cobrindo o cenário que expôs o bug. Código ATUAL (histórico, antes desta task):
 
 ```ts
 async function handleTemplateStatusUpdate(supabase: any, value: Record<string, unknown>): Promise<void> {
@@ -530,11 +532,11 @@ async function handleTemplateStatusUpdate(supabase: any, value: Record<string, u
 
 Adicione `import { logError } from '../_shared/log-error.ts'` no topo do arquivo, se ainda não estiver importado (confirme antes de duplicar o import).
 
-- [ ] **Step 3: `deno check` comparado ao baseline.**
+- [x] **Step 3: `deno check` comparado ao baseline.**
 
-- [ ] **Step 4: Rodar a suíte de testes completa** — confirme especificamente os testes de `handleTemplateStatusUpdate`, se existirem.
+- [x] **Step 4: Rodar a suíte de testes completa** — confirme especificamente os testes de `handleTemplateStatusUpdate`, se existirem.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 ```bash
 git add supabase/functions/meta-whatsapp-webhook/index.ts
 git commit -m "$(cat <<'EOF'
