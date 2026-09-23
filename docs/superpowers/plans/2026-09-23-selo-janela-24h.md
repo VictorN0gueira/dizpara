@@ -299,9 +299,9 @@ Confirme que `ChatCircleDots` (Phosphor) já está importado ou importe.
 
 **Contexto:** aqui a precisão importa de verdade — usa a RPC instance-scoped da Task 1, filtrada pela conexão que vai efetivamente disparar (`selectedMetaInstanceId`). Só faz sentido mostrar isso quando o canal é Meta oficial (Evolution não tem essa restrição de janela).
 
-- [ ] **Step 1: Releia o recipient picker real** (`displayLeads.map(lead => {...})`, procure a string "Selecione os leads que receberão esta campanha" pra achar o bloco atualizado — números de linha de hoje cedo podem ter mudado). Confirme `selectedMetaInstanceId` e `waProvider` já em escopo (ambos usados por outras partes do arquivo, Bloco 4).
+- [x] **Step 1: Releia o recipient picker real** (`displayLeads.map(lead => {...})`, procure a string "Selecione os leads que receberão esta campanha" pra achar o bloco atualizado — números de linha de hoje cedo podem ter mudado). Confirme `selectedMetaInstanceId` e `waProvider` já em escopo (ambos usados por outras partes do arquivo, Bloco 4).
 
-- [ ] **Step 2: Query em lote**, só quando `waProvider === 'meta_official'`:
+- [x] **Step 2: Query em lote**, só quando `waProvider === 'meta_official'`:
 
 ```tsx
 // So relevante pro canal Meta oficial -- Evolution nao tem janela de 24h.
@@ -332,7 +332,7 @@ const within24hSetWizard = useMemo(() => {
 }, [within24hDataWizard])
 ```
 
-- [ ] **Step 3: Badge por lead**, no `.map()` de `displayLeads`, junto de onde o nome/contato do lead já é exibido — só quando `waProvider === 'meta_official'`:
+- [x] **Step 3: Badge por lead**, no `.map()` de `displayLeads`, junto de onde o nome/contato do lead já é exibido — só quando `waProvider === 'meta_official'`:
 
 ```tsx
 {waProvider === 'meta_official' && within24hSetWizard.has(lead.id) && (
@@ -342,7 +342,7 @@ const within24hSetWizard = useMemo(() => {
 )}
 ```
 
-- [ ] **Step 4: Filtro/atalho**, mesmo espírito do já existente "🔥 Só quentes" (`:3580-3596`, seleciona só leads com score 71+) — um botão "📨 Só dentro de 24h" que seleciona só os leads com `within24hSetWizard.has(lead.id)`, visível só quando `waProvider === 'meta_official'` e `within24hSetWizard.size > 0`:
+- [x] **Step 4: Filtro/atalho**, mesmo espírito do já existente "🔥 Só quentes" (`:3580-3596`, seleciona só leads com score 71+) — um botão "📨 Só dentro de 24h" que seleciona só os leads com `within24hSetWizard.has(lead.id)`, visível só quando `waProvider === 'meta_official'` e `within24hSetWizard.size > 0`:
 
 ```tsx
 {waProvider === 'meta_official' && within24hSetWizard.size > 0 && (
@@ -363,27 +363,11 @@ const within24hSetWizard = useMemo(() => {
 
 Posicione ao lado do botão "🔥 Só quentes" já existente, mesmo padrão visual.
 
-- [ ] **Step 5: `pnpm build`** limpo.
+- [x] **Step 5: `pnpm build`** limpo.
 
-- [ ] **Step 6: Verificação visual real** — org "DizPara Admin", canal WhatsApp API Meta, etapa Destinatários: confirme que o badge aparece nos leads certos (compare contra quem você sabe que respondeu recentemente) e que o botão de seleção rápida funciona. Confirme também que, em canal Evolution, nada disso aparece (nem a query dispara, `enabled` cobre isso, mas confirme visualmente).
+- [x] **Step 6: Verificação visual real** — org "DizPara Admin", canal WhatsApp API Meta: RPC disparou só pra esse canal (confirmado via rede) e trouxe o mesmo lead/instância/timestamp da Task 1 (`80f528ce-886d-4030-b36f-be0fbca8d18d` / `e18c0700-7e62-430d-ad36-6e98b527fe58`, resposta de `2026-09-21T17:22:45+00:00`, ~48.5h antes do teste) — corretamente FORA da janela de 24h, então nem o badge nem o botão apareceram pra esse lead (comportamento certo, não bug). **Não confirmado visualmente**: o caso POSITIVO (badge verde renderizado) — nenhum lead na org de teste tem resposta real dentro das últimas 24h no momento do teste, mesma limitação de dado já registrada nas Tasks 2-4.
 
-- [ ] **Step 7: Commit**
-
-```bash
-git add src/features/campaigns/components/CampaignCreateModal.tsx
-git commit -m "$(cat <<'EOF'
-feat(campanhas): selo e selecao rapida "dentro de 24h" no wizard (canal Meta)
-
-Usa a RPC instance-scoped (migration 526) filtrada pela conexao que vai
-efetivamente disparar -- diferente do selo geral de Leads.tsx/Kanban,
-aqui precisa ser exato: a janela de 24h da Meta e por par
-instancia+telefone. So aparece no canal Meta oficial (Evolution nao tem
-essa restricao).
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-EOF
-)"
-```
+- [x] **Step 7: Commit** (`4ee3c69`, verificado via `git show` pelo controller — diff bate exatamente com os Steps 2-4 desta task)
 
 ---
 
