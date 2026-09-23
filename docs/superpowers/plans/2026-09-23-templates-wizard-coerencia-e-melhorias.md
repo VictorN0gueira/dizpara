@@ -420,16 +420,16 @@ Acrescente `qc.invalidateQueries({ queryKey: ['whatsapp-template-usage', org?.id
 
 **Contexto:** hoje existem 4 ações (`create`, `submit`, `sync`, `delete` — `:88-95`). Editar um aprovado exige `POST /{meta_template_id}`, que não existe em lugar nenhum do backend. A Meta reavalia automaticamente após a edição.
 
-- [ ] **Step 1: Releia `handleSubmit` (`:147-195`) inteira** — é o padrão a seguir (resolução de instância, `get_meta_token`, `metaGraphPost`, tratamento de erro, update local). Releia também o `switch` (`:88-95`) e a interface `RequestBody`.
+- [x] **Step 1: Releia `handleSubmit` (`:147-195`) inteira** — é o padrão a seguir (resolução de instância, `get_meta_token`, `metaGraphPost`, tratamento de erro, update local). Releia também o `switch` (`:88-95`) e a interface `RequestBody`.
 
-- [ ] **Step 2: Acrescente o case** no switch:
+- [x] **Step 2: Acrescente o case** no switch:
 
 ```ts
       case 'edit':
         return await handleEdit(supabase, profile.org_id, body)
 ```
 
-- [ ] **Step 3: Implemente `handleEdit`**, logo após `handleSubmit`:
+- [x] **Step 3: Implemente `handleEdit`**, logo após `handleSubmit`:
 
 ```ts
 // Edicao de template JA submetido a Meta. Diferente de `submit` (que CRIA um
@@ -495,18 +495,17 @@ async function handleEdit(supabase: any, orgId: string, body: RequestBody): Prom
 }
 ```
 
-> O `updateErr` é capturado e **retornado como erro** de propósito: um sucesso na Meta com falha no banco deixaria o estado local mentindo sobre o real. Esse é exatamente o achado HIGH da Task 6 do Bloco 7 (`reconcile_meta_webhook` reportava `ok:true` com o `UPDATE` falhando) — não repetir.
+> O `updateErr` é capturado e **retornado como erro** de propósito: um sucesso na Meta com falha no banco deixaria o estado local mentindo sobre o real. Esse é exatamente o achado HIGH da Task 6 do Bloco 7 (`reconcile_meta_webhook` reportava `ok:true` com o `UPDATE` falhando) — não repetir. **Confirmado correto por revisão de segurança independente**: o 500 retornado aqui nunca é convertido em 200 pelo try/catch mais externo do arquivo (ele só intercepta exceção lançada, não `Response` retornada).
 
-- [ ] **Step 4: Estenda a interface `RequestBody`** com `components?`, `variable_map?` e `category?` se ainda não tiver os três.
+- [x] **Step 4: Estenda a interface `RequestBody`** com `components?`, `variable_map?` e `category?` se ainda não tiver os três. (Já existiam todos os três — nenhuma mudança necessária.)
 
-- [ ] **Step 5: `deno check` comparado ao baseline** (`git stash`/`git stash pop`) — zero erros NOVOS. Rode também a suíte: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions`.
+- [x] **Step 5: `deno check` comparado ao baseline** (`git stash`/`git stash pop`) — zero erros NOVOS (0 antes, 0 depois). Suíte: `624 passed / 1 failed`, idêntico antes/depois (a falha é pré-existente, `_shared/stripe-prices.test.ts`, não relacionada).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit** (`0976266`)
 
-```bash
-git add supabase/functions/manage-whatsapp-templates/index.ts
-git commit -m "feat(templates): acao edit envia alteracao de template aprovado pra Meta"
-```
+  **Correção necessária no código do plano**: `type Action` (linha ~33 do arquivo real) precisava incluir `'edit'` na união — sem isso, `deno check` falha (TS2678, literal não pertence ao tipo). Não estava explícito no plano, mas é obrigatório; implementador identificado e corrigido corretamente.
+
+  **Revisão de segurança independente (2026-09-23): APROVADO, zero CRITICAL/HIGH.** Confirmado sem gap de isolamento cross-org (tracing completo da cadeia JWT→profile.org_id→2 SELECTs org-scoped antes de qualquer chamada à Meta ou escrita). 1 achado MEDIUM real, corrigido no mesmo dia (commit `4be7c18`): `category` era gravada otimisticamente no banco logo após a Meta aceitar a edição, sem esperar confirmação — inconsistente com a mesma cautela já aplicada a `status` (que fica `'pending'`, nunca assume `'approved'`). Corrigido: `category` some do UPDATE otimista, só o `sync`/webhook estabelece o valor real; também adicionada validação de `category` contra o enum (paridade com `handleCreate`) e reforçado `.eq('org_id', orgId)` no UPDATE final (defesa em profundidade). Achados LOW não corrigidos (não bloqueantes, aceitos como estão): sem validação de forma de `components` (mesmo padrão de `handleCreate`/`handleSubmit`, não é regressão); resposta de sucesso da Meta não é parseada (aceitável — a doc indica resposta minimalista pra este endpoint, resultado real vem do webhook); rate limit da Meta (1 edição/24h) não é checado localmente (aceitável — Task 8 vai avisar preventivamente no frontend).
 
 ---
 
