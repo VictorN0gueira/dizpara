@@ -352,9 +352,9 @@ EOF
 **Files:**
 - Modify: `src/shared/lib/termsVersion.ts`
 
-- [ ] **Step 1: Releia o arquivo** (é 1 `const` só, `:5`, hoje `'2026-07-accept'`) — confirme o valor real.
+- [x] **Step 1: Releia o arquivo** (é 1 `const` só, `:5`, hoje `'2026-07-accept'`) — confirme o valor real.
 
-- [ ] **Step 2: Bump da versão.** Código ATUAL:
+- [x] **Step 2: Bump da versão.** Código ATUAL:
 
 ```ts
 export const TERMS_VERSION = '2026-07-accept'
