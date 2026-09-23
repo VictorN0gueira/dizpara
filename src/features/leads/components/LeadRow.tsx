@@ -18,6 +18,7 @@ import {
 } from '@phosphor-icons/react'
 import type { DbLead, DbOrgMember, LeadStatus } from '@/shared/types/database'
 import { statusConfig } from '@/shared/lib/leadStatusConfig'
+import { cn } from '@/shared/lib/utils'
 import { LeadScoreBadge } from '@/features/leads/components/LeadScoreBadge'
 import { LeadQualitySignals } from '@/features/leads/components/LeadQualitySignals'
 import { MemberAvatar } from '@/shared/ui/MemberAvatar'
@@ -94,6 +95,11 @@ function LeadRowImpl({
 }: LeadRowProps) {
   const s = statusConfig[lead.status]
   const initial = lead.name.trim().charAt(0).toUpperCase()
+  // Selo "dentro da janela de 24h" -- janela de customer service da Meta que
+  // dispensa template aprovado pra texto livre (ver docs/superpowers/plans/
+  // 2026-09-23-selo-janela-24h.md, Task 2). Antes o badge era sempre verde,
+  // sem distinguir 10 minutos de 6 meses atras.
+  const isWithin24h = respondedAt ? (Date.now() - new Date(respondedAt).getTime()) < 24 * 60 * 60 * 1000 : false
 
   return (
     <div className={`px-5 py-3 flex items-center gap-3 hover:bg-muted/20 transition-colors group ${selected ? 'bg-brand-blue/3' : ''}`}>
@@ -144,11 +150,20 @@ function LeadRowImpl({
           )}
           {respondedAt && (
             <span
-              className="text-[9px] px-1.5 py-0.5 rounded-md bg-green-100 dark:bg-green-950/40 text-green-700 dark:text-green-400 flex-shrink-0 font-medium flex items-center gap-0.5"
-              title={`Respondeu no WhatsApp em ${new Date(respondedAt).toLocaleString('pt-BR')}`}
+              className={cn(
+                'text-[9px] px-1.5 py-0.5 rounded-md flex-shrink-0 font-medium flex items-center gap-0.5',
+                isWithin24h
+                  ? 'bg-green-100 dark:bg-green-950/40 text-green-700 dark:text-green-400'
+                  : 'bg-muted text-muted-foreground',
+              )}
+              title={
+                isWithin24h
+                  ? `Dentro da janela de 24h -- respondeu no WhatsApp em ${new Date(respondedAt).toLocaleString('pt-BR')}`
+                  : `Fora da janela de 24h -- última resposta no WhatsApp em ${new Date(respondedAt).toLocaleString('pt-BR')}`
+              }
             >
               <ChatCircleDots size={9} weight="fill" />
-              respondeu · {formatDistanceToNow(new Date(respondedAt), { locale: ptBR })}
+              {isWithin24h ? 'dentro de 24h' : `respondeu · ${formatDistanceToNow(new Date(respondedAt), { locale: ptBR })}`}
             </span>
           )}
           {lead.source === 'manual' && (
