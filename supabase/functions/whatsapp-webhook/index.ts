@@ -17,6 +17,7 @@ import {
   type EvoMessageUpdate,
   type InteractiveReply,
 } from './extract.ts'
+import { MAX_BODY_BYTES, readBodyLimited } from './body-limit.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -55,14 +56,19 @@ Deno.serve(async (req: Request) => {
   // e o rate limit por instância só depois disso. Um payload anormalmente
   // grande antes de qualquer autenticação amplifica o custo de cada
   // requisição não autenticada (parse de JSON + I/O). A Evolution nunca
-  // manda mais que poucos KB por evento real.
-  const contentLength = Number(req.headers.get('content-length') ?? '0')
-  if (contentLength > 256_000) {
+  // manda mais que poucos KB por evento real. Lido em stream contando bytes
+  // reais (readBodyLimited, ver comentário de MAX_BODY_BYTES acima) -- nunca
+  // confiando só no header Content-Length, que é contornável via
+  // Transfer-Encoding: chunked.
+  let rawBody: string
+  try {
+    rawBody = await readBodyLimited(req, MAX_BODY_BYTES)
+  } catch {
     return new Response('Payload too large', { status: 413, headers: CORS })
   }
 
   try {
-    const payload = await req.json()
+    const payload = JSON.parse(rawBody)
     const { event, instance: instanceName, data } = payload
 
     if (!event || !instanceName) {
