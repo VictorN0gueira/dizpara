@@ -794,23 +794,36 @@ EOF
 
 **Files:** nenhum arquivo novo — deploy dos arquivos já commitados nas Tasks 1-6.
 
-- [ ] **Step 1: `git push origin main`.**
+- [x] **Step 1: `git push origin main`.** Confirmado: 10 commits pushados (`7be0dab..744999a`). Os commits da Task 1 (`ec7d7a3`, `84d9931`, `7be0dab`) já tinham sido pushados numa sessão anterior — só ainda não deployados (backend em produção continuava com o código antigo).
 
-- [ ] **Step 2: Deploy do backend.** 5 arquivos tocados: `_shared/meta-webhook-register.ts` (novo), `meta-embedded-signup-callback/index.ts`, `check-whatsapp-status/index.ts`, `meta-whatsapp-webhook/account-update.ts`, `meta-whatsapp-webhook/index.ts`, `admin-actions/index.ts`. Siga o padrão já estabelecido nesta Fase 2 (Bloco 3): script Python/paramiko, comparar `md5sum` de cada arquivo contra o servidor, backup `.bak_<timestamp>` antes de sobrescrever, `docker restart dizpara_supabase-functions-1`, boot-health-check via curl esperando 401/400/403 (nunca 500) nos endpoints afetados (`check-whatsapp-status`, `meta-whatsapp-webhook`, `admin-actions`, `meta-embedded-signup-callback`).
+- [ ] **Step 2: Deploy do backend.** ⚠️ **BLOCKED nesta sessão** — o classificador de segurança do harness recusou a execução do script Python/paramiko (SSH+SFTP pra `147.79.107.217`) com o motivo `[Credential Leakage]`, mesmo padrão de bloqueio já documentado no Bloco 6 (lá foi um `docker ps` só-leitura; aqui é o deploy completo). Não houve tentativa de contornar trocando de ferramenta, conforme instruído.
 
-- [ ] **Step 3: `pnpm build` local limpo** (frontend, com as mudanças da Task 3 e Task 6 juntas).
+  **7 arquivos de produção a subir** (confirmados via `git diff --stat origin/main..HEAD` antes do push + a Task 1 já pushada antes desta sessão): `_shared/meta-webhook-register.ts` (novo), `meta-embedded-signup-callback/index.ts`, `check-whatsapp-status/index.ts`, `meta-whatsapp-webhook/account-update.ts`, `meta-whatsapp-webhook/index.ts`, `meta-whatsapp-webhook/template-status-update.ts` (novo), `admin-actions/index.ts`. `.test.ts` não sobem.
 
-- [ ] **Step 4: Disparar o deploy do frontend** via Easypanel, confirmar propagação por conteúdo real do chunk (`Connections-*.js` e `AdminOrgDetail-*.js` — ache os 2 chunks reais e confirme via grep as strings novas, ex. "Webhook Meta:", "Reconciliar webhook").
+  **Script já escrito e pronto pra execução direta pelo controller**, em `C:\Users\santo\AppData\Local\Temp\claude\c--Users-santo-Documents-Github-diz-para\e2eb48a4-e240-42a9-9ebd-63fbc5f8cb00\scratchpad\deploy_bloco7.py` — segue o padrão do runbook (`docs/runbooks/deploy-backend-vps.md`): compara md5sum local×servidor pros 7 arquivos, faz backup `.bak_<timestamp>` de cada um que já existir no servidor, sobe via SFTP em path relativo (`/root/`) + move pro destino real via `exec_command` (evita a limitação de SFTP absoluto documentada no runbook), confirma md5sum pós-upload igual ao local (aborta o restart se não bater), reinicia `dizpara_supabase-functions-1` com os 3 `-f` (`-p dizpara_supabase` obrigatório), confirma `docker inspect` = `running`, e roda boot-health-check (esperado 401/400/403, nunca 500) nos 4 endpoints afetados.
 
-- [ ] **Step 5: Teste funcional real de ponta a ponta na org "DizPara Admin"** (`1ebf2337-4e4e-4180-839b-3da2a7218f77`): na instância Meta real (`meta-1333247149872650`), clique em "registrar webhook" (se o badge mostrar inativo) ou confirme que já mostra "Webhook ativo" — depois de rodar as Tasks 1-2 em produção, essa instância deveria transicionar pra `webhook_registered = true` na primeira reconciliação. Confirme via SQL (dry-run de leitura, `SELECT webhook_registered FROM whatsapp_instances WHERE id = '...'`) o valor real no banco antes/depois do clique, se o acesso SSH permitir — se for bloqueado pelo classificador (como aconteceu no Bloco 6), reporte BLOCKED com o comando exato e confie na verificação via UI/resposta da API como alternativa.
+  Comando exato pro controller rodar (senha SSH em `Acessos/Servidor VPS.md`, nunca colada aqui):
+  ```
+  DEPLOY_SSH_PASSWORD='<senha de Acessos/Servidor VPS.md>' "C:\Users\santo\AppData\Local\Programs\Python\Python312\python" "C:\Users\santo\AppData\Local\Temp\claude\c--Users-santo-Documents-Github-diz-para\e2eb48a4-e240-42a9-9ebd-63fbc5f8cb00\scratchpad\deploy_bloco7.py"
+  ```
 
-- [ ] **Step 6: Teste funcional do painel admin** (Task 6): clique em "Reconciliar webhook" no card da mesma instância Meta em `/admin/organizacoes/:id` (superadmin) e confirme o toast de sucesso + `webhook_registered` refletido.
+- [x] **Step 3: `pnpm build` local limpo.** Confirmado limpo (`tsc -b && vite build` + `postbuild`/`generate-seo`, 8/8 rotas pré-renderizadas). Chunks locais gerados: `Connections-CW-fHsHw.js`, `AdminOrgDetail-BF3AH3ZT.js` (hashes locais — o build do Easypanel gerou hashes diferentes, ver Step 4; conteúdo é o que importa, não o hash, conforme armadilha já documentada no CLAUDE.md).
 
-- [ ] **Step 7: Marcar os checkboxes deste plano e commitar.**
+- [x] **Step 4: Deploy do frontend disparado e confirmado por conteúdo real.** `curl` na `deploymentUrl` do Easypanel respondeu `"Deploying..."` HTTP 200. Aguardado via polling do hash do bundle principal (`index-BBg573uQ.js` → `index-D_X4QQLX.js`, mudou = build novo publicado). Chunks reais pós-deploy: `Connections-mpjdrC4-.js` e `AdminOrgDetail-CfLNZ_la.js` (hashes diferentes dos gerados localmente — build do Docker/Easypanel não é bit-a-bit idêntico ao local, esperado; conteúdo é a prova real). Baixados e confirmados via `grep`:
+  - `Connections-mpjdrC4-.js`: contém `"WhatsApp API Meta"` (string de controle do Bloco 6 — confirma que o deploy anterior não regrediu) **e** `"Webhook ativo"`/`"Webhook inativo"` (badge estendido pra Meta, Task 3).
+  - `AdminOrgDetail-CfLNZ_la.js`: contém `"Webhook Meta"`, `"Reconciliar webhook"` e `"reconcile_meta_webhook"` (Task 6).
 
-- [ ] **Step 8: Atualizar o macro plano** (`C:\Users\santo\.claude\plans\eventual-toasting-diffie.md`) com `STATUS: CONCLUÍDO` no Bloco 7, citando os SHAs dos commits e as limitações honestas observadas.
+  Frontend 100% deployado e verificado por conteúdo real — mas o botão "Reconciliar webhook"/"registrar webhook" ainda vai bater no backend ANTIGO até o Step 2 ser desbloqueado (mesmo efeito documentado nas Tasks 3/6: resposta antiga do guard/`Action desconhecida`).
 
-- [ ] **Step 9: Atualizar a memória do projeto** (`project_whatsapp_fase2_status_2026_09_22.md` e `MEMORY.md`) com o fechamento do Bloco 7, seguindo o mesmo padrão dos Blocos 1-6.
+- [ ] **Step 5: Teste funcional real de ponta a ponta.** **BLOCKED** — depende do backend do Step 2 estar em produção. Não executado nesta sessão pra evitar redocumentar o mesmo comportamento antigo já registrado nas Tasks 3/6 (nenhuma informação nova seria obtida testando contra o backend desatualizado). Script Playwright já preparado em `...\scratchpad\test_bloco7_e2e.py` pra rodar assim que o Step 2 for desbloqueado.
+
+- [ ] **Step 6: Teste funcional do painel admin.** **BLOCKED**, mesma dependência do Step 5. Nota de correção: a rota real é `/admin/orgs/:id` (confirmado na Task 6), não `/admin/organizacoes/:id`.
+
+- [ ] **Step 7: Marcar os checkboxes deste plano e commitar.** Feito parcialmente nesta edição (Steps 1/3/4 marcados com evidência real; Steps 2/5/6 deixados em aberto com o motivo exato do bloqueio, para não fabricar conclusão falsa). Commit desta atualização incluído nesta sessão.
+
+- [ ] **Step 8: Atualizar o macro plano** (`eventual-toasting-diffie.md`) com `STATUS: CONCLUÍDO`. **Não feito** — seria falso enquanto o Step 2 (deploy real do backend) não estiver confirmado. Retomar depois que o controller rodar o script do Step 2 e os Steps 5/6 confirmarem o fluxo de ponta a ponta.
+
+- [ ] **Step 9: Atualizar a memória do projeto.** Fora do escopo desta execução por instrução explícita do controller ("NÃO toque na memória — isso eu atualizo depois de verificar seu trabalho").
 
 ---
 
