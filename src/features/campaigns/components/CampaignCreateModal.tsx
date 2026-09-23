@@ -52,7 +52,7 @@ import { useOrg } from '@/app/providers/OrgContext'
 import { getWarmupState, MATURE_DAILY_CAP } from '@/shared/lib/warmup'
 import { canUseOfficialWhatsApp } from '@/shared/lib/planFeatures'
 import { resolvePrice } from '@/shared/lib/whatsappConversationPrice'
-import { extractTemplateBodyText } from '@/shared/lib/whatsappTemplatePreview'
+import { extractTemplateBodyText, extractTemplateExampleValues, resolveTemplatePreviewText } from '@/shared/lib/whatsappTemplatePreview'
 import { formatMessagingLimitTier } from '@/shared/lib/messagingLimitTier'
 import { CAMPAIGN_BODY_VARIABLES } from '@/shared/lib/messageVariables'
 import { Button } from '@/shared/ui/button'
@@ -1416,8 +1416,14 @@ export function CampaignCreateModal({
         // Validação manual de campos obrigatórios por canal (z.string().optional() passa string vazia)
         // Mensagem interativa (WhatsApp) usa o texto como legenda do card, não
         // como mensagem principal — só bloqueia por falta de texto quando NÃO
-        // há interativa configurada (achado real, 2026-07-31).
-        if (!(channel === 'whatsapp' && interactiveMsg) && !watch('body_text')?.trim()) {
+        // há interativa configurada (achado real, 2026-07-31). Mesmo raciocínio
+        // pra template Meta selecionado (isTemplateMode): a textarea de texto
+        // livre fica escondida nesse modo (ver bloco !isTemplateMode mais abaixo),
+        // então body_text vazio é esperado e não deve bloquear o avanço --
+        // body_text nunca é usado em modo template (nem enviado pelo backend,
+        // nem exibido em CampaignDetail.tsx, que lê o texto do template a
+        // partir de whatsapp_template_id).
+        if (!(channel === 'whatsapp' && (interactiveMsg || isTemplateMode)) && !watch('body_text')?.trim()) {
           setFieldError('body_text', { message: 'Mensagem obrigatória' })
           return
         }
@@ -2055,6 +2061,22 @@ export function CampaignCreateModal({
   const nameValue = watch('name')
   const activeBody = variantBodies[activeVariant] ?? ''
   register('body_text') // rastreado via setValue em updateVariant
+
+  // Fase pos-Bloco 8 (2026-09-23): com template selecionado, o backend
+  // DESCARTA o texto livre (`send-whatsapp/index.ts`:
+  // `text: metaTemplateParamMulti ? undefined : body`) -- a Meta so aceita a
+  // redacao exata que aprovou. Manter a textarea visivel nesse modo fazia a
+  // tela prometer uma personalizacao que nunca era enviada, e o preview do
+  // celular mostrava justamente o texto descartado.
+  const chosenTemplate = approvedTemplates?.find(t => t.id === watch('whatsapp_template_id'))
+  const isTemplateMode = waProvider === 'meta_official' && !!chosenTemplate
+  const templatePreviewText = chosenTemplate
+    ? resolveTemplatePreviewText(
+        extractTemplateBodyText(chosenTemplate.components),
+        chosenTemplate.variable_map ?? [],
+        extractTemplateExampleValues(chosenTemplate.components),
+      )
+    : ''
 
   const channelColor = channel === 'email' ? 'text-brand-blue' : 'text-green-500'
   const StepIcon = STEPS[step].icon
@@ -3065,6 +3087,14 @@ export function CampaignCreateModal({
 
                   {!isSequence && (
                   <>
+                  {/* Fase pos-Bloco 8 (2026-09-23): todo o editor de texto livre
+                      (variantes, variáveis, textarea, aviso anti-ban) some em
+                      modo template -- ver isTemplateMode acima. Texto livre e
+                      template são EXCLUDENTES no backend (send-whatsapp/index.ts:
+                      `text: metaTemplateParamMulti ? undefined : body`); manter
+                      os dois visíveis prometia uma personalização que nunca era
+                      enviada de verdade. */}
+                  {!isTemplateMode && (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <Label htmlFor="body_text">Mensagem *</Label>
@@ -3228,6 +3258,7 @@ export function CampaignCreateModal({
                       </div>
                     )}
                   </div>
+                  )}
 
                   {/* Fase 2, Bloco 4 (Task 4): seletor de template aprovado --
                       só campanha simples com canal Meta selecionado e
@@ -3242,25 +3273,68 @@ export function CampaignCreateModal({
                       <p className="text-[11px] text-muted-foreground">
                         Sem template, a mensagem só é entregue a leads que responderam nas últimas 24h — fora dessa janela, o envio falha sem custo. Com um template aprovado, a mensagem é entregue a qualquer hora, com custo por mensagem cobrado pela Meta.
                       </p>
+                      {isTemplateMode && (
+                        <div className="flex items-start gap-2 rounded-xl border border-indigo-300/70 bg-indigo-50 dark:bg-indigo-950/20 dark:border-indigo-800/50 px-3 py-2.5">
+                          <SealCheck size={14} weight="fill" className="text-indigo-500 flex-shrink-0 mt-0.5" />
+                          <p className="text-[11px] leading-relaxed text-indigo-800 dark:text-indigo-300">
+                            Esta campanha vai enviar <strong>exatamente o texto do template aprovado</strong> abaixo — a Meta
+                            só aceita a redação que ela mesma aprovou. As variáveis do template são preenchidas automaticamente
+                            com os dados de cada lead. Para escrever uma mensagem livre, selecione <strong>&quot;Sem template&quot;</strong>
+                            (nesse caso, a entrega só acontece dentro de 24h da última resposta do lead).
+                          </p>
+                        </div>
+                      )}
                       <CustomSelect
-                        value={watch('whatsapp_template_id') ?? ''}
-                        onValueChange={v => setValue('whatsapp_template_id', v || undefined)}
+                        // Achado ao vivo (verificação da Task 2, 2026-09-23): o
+                        // Radix Select usado pelo CustomSelect não aceita
+                        // SelectItem com value="" (é o valor reservado pra "sem
+                        // seleção"), então sem um item real pra "Sem template" a
+                        // lista só continha os templates aprovados -- depois de
+                        // escolher um, não existia NENHUMA forma de voltar pra
+                        // texto livre pela própria tela (confirmado testando no
+                        // navegador: o dropdown reaberto só mostrava os 2
+                        // templates, sem opção de limpar). Sentinela '__none__'
+                        // é o mesmo padrão já usado em Leads.tsx/Radar.tsx/
+                        // TestTriggerModal.tsx/FlowConfigPanel.tsx pra resolver
+                        // exatamente isso.
+                        value={watch('whatsapp_template_id') || '__none__'}
+                        onValueChange={v => {
+                          const nextId = v === '__none__' ? undefined : v
+                          setValue('whatsapp_template_id', nextId)
+                          // Texto livre e template são excludentes (mesmo raciocínio
+                          // do isTemplateMode acima) -- ao ESCOLHER um template
+                          // (nextId definido), mensagem interativa (Meta não renderiza
+                          // botões/lista fora de texto livre) e variantes de teste
+                          // A/B (Meta só aceita 1 redação fixa por template) deixam
+                          // de fazer sentido. Só limpa ao SELECIONAR um template real,
+                          // nunca ao voltar pra "Sem template" -- aí o usuário reganha
+                          // a tela de texto livre como estava, sem perder o que tinha
+                          // digitado.
+                          if (nextId) {
+                            if (interactiveMsg) handleSelectInteractiveKind(null)
+                            if (variantBodies.length > 1) {
+                              const kept = variantBodies[activeVariant] ?? variantBodies[0] ?? ''
+                              setVariantBodies([kept])
+                              setActiveVariant(0)
+                              setValue('body_text', kept)
+                            }
+                          }
+                        }}
                         placeholder="Sem template (texto livre)"
-                        options={(approvedTemplates ?? []).map(t => ({
-                          value: t.id,
-                          label: t.name,
-                          sublabel: `${t.category} · ${t.language}`,
-                        }))}
+                        options={[
+                          { value: '__none__', label: 'Sem template (texto livre)' },
+                          ...(approvedTemplates ?? []).map(t => ({
+                            value: t.id,
+                            label: t.name,
+                            sublabel: `${t.category} · ${t.language}`,
+                          })),
+                        ]}
                       />
-                      {(() => {
-                        const chosen = approvedTemplates?.find(t => t.id === watch('whatsapp_template_id'))
-                        if (!chosen) return null
-                        return (
-                          <div className="rounded-xl bg-muted/30 p-3 text-xs space-y-1">
-                            <p className="font-mono whitespace-pre-wrap">{extractTemplateBodyText(chosen.components)}</p>
-                          </div>
-                        )
-                      })()}
+                      {chosenTemplate && (
+                        <div className="rounded-xl bg-muted/30 p-3 text-xs space-y-1">
+                          <p className="font-mono whitespace-pre-wrap">{extractTemplateBodyText(chosenTemplate.components)}</p>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -4709,7 +4783,7 @@ export function CampaignCreateModal({
             {showPhonePreview && (
               <div className="hidden md:flex w-60 flex-shrink-0 border-l overflow-y-auto flex-col" style={{ background: 'rgba(0,0,0,0.02)' }}>
                 <WhatsAppPhonePreview
-                  body={activeBody}
+                  body={isTemplateMode ? templatePreviewText : activeBody}
                   mediaPreviewUrl={mediaPreviewUrl}
                   mediaType={mediaType}
                 />
