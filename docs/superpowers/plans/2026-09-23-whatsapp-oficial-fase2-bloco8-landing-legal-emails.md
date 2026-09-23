@@ -469,9 +469,9 @@ EOF
 - Modify: `supabase/functions/stripe-webhook/index.ts`
 - Modify: `supabase/functions/admin-actions/index.ts`
 
-- [ ] **Step 1: Releia `disableExcessFlows` inteira (`plan-limits.ts:60-87`)** e a migration `524_official_whatsapp_plan_limits.sql` (triggers `enforce_official_automations_limit`/`enforce_official_flow_automations_limit`, pra reusar a MESMA lógica de detecção de uso de instância oficial) antes de escrever qualquer código novo.
+- [x] **Step 1: Releia `disableExcessFlows` inteira (`plan-limits.ts:60-87`)** e a migration `524_official_whatsapp_plan_limits.sql` (triggers `enforce_official_automations_limit`/`enforce_official_flow_automations_limit`, pra reusar a MESMA lógica de detecção de uso de instância oficial) antes de escrever qualquer código novo.
 
-- [ ] **Step 2: Adicionar os 2 mapas de limite novos**, em `plan-limits.ts`, logo depois de `CAMPAIGN_SCHEDULES_LIMITS` (`:40-45`):
+- [x] **Step 2: Adicionar os 2 mapas de limite novos**, em `plan-limits.ts`, logo depois de `CAMPAIGN_SCHEDULES_LIMITS` (`:40-45`):
 
 ```ts
 // Sub-limite de conexões com provider='meta_official' DENTRO do total de
@@ -498,7 +498,7 @@ export const OFFICIAL_AUTOMATION_LIMITS: Record<string, number> = {
 }
 ```
 
-- [ ] **Step 3: Adicionar `disableExcessOfficialAutomations`**, logo depois de `disableExcessFlows`:
+- [x] **Step 3: Adicionar `disableExcessOfficialAutomations`**, logo depois de `disableExcessFlows`:
 
 ```ts
 // Desativa automações (triggers clássicos + Fluxos PLUS) que usam conexão
@@ -583,7 +583,7 @@ export async function disableExcessOfficialAutomations(
 }
 ```
 
-- [ ] **Step 4: Adicionar `disableExcessOfficialInstances`**, logo depois de `disableExcessOfficialAutomations`:
+- [x] **Step 4: Adicionar `disableExcessOfficialInstances`**, logo depois de `disableExcessOfficialAutomations`:
 
 ```ts
 // Desconecta (nunca apaga) conexões oficiais (meta_official) acima do novo
@@ -622,9 +622,9 @@ export async function disableExcessOfficialInstances(
 }
 ```
 
-- [ ] **Step 5: Escrever testes unitários pras 2 funções novas**, no mesmo diretório (`_shared/`, confirme se já existe um `plan-limits.test.ts` — se sim, adicione ali; se não, crie um novo seguindo o padrão de fake supabase já usado em `account-update.test.ts`/`meta-webhook-register.test.ts` deste projeto). Cobrir pelo menos: (a) `disableExcessOfficialAutomations` desativa só os triggers/flows que de fato usam instância oficial, mantendo intactos os que não usam; (b) desativa os mais recentes primeiro quando excede o limite; (c) não toca em nada quando não excede; (d) `disableExcessOfficialInstances` desconecta só instâncias `meta_official` `connected`, não mexe em Evolution nem em instâncias já desconectadas; (e) não desconecta nada quando não excede.
+- [x] **Step 5: Escrever testes unitários pras 2 funções novas** — criado `_shared/plan-limits.test.ts` (não existia ainda), seguindo o padrão de fake supabase de `account-update.test.ts`. 5 testes cobrindo exatamente os 5 cenários pedidos (a-e). Revisor independente confirmou, rodando os testes ele mesmo (não só lendo o código), que cada assert de fato verifica o que o nome do teste alega — incluindo o teste de ordenação (3 triggers em datas diferentes, limite 2, só o mais recente desativado) e o de seletividade por `status`/`provider`.
 
-- [ ] **Step 6: Chamar as 2 funções novas nos mesmos 5 pontos onde `disableExcessFlows` já é chamada.** Em `stripe-webhook/index.ts`, adicione o import (`import { ..., disableExcessOfficialAutomations, disableExcessOfficialInstances } from '../_shared/plan-limits.ts'`) e, logo depois de CADA uma das 4 chamadas existentes (`:807`, `:837`, `:877`, `:970` — releia os números reais antes de editar), adicione:
+- [x] **Step 6: Chamar as 2 funções novas nos mesmos 5 pontos onde `disableExcessFlows` já é chamada.** Revisor independente comparou argumento a argumento os 5 pontos (4 em `stripe-webhook/index.ts:807-809,839-841,881-883,976-978`, 1 em `admin-actions/index.ts:212-214`) contra a chamada irmã de `disableExcessFlows` no mesmo ponto — mesmo client, mesmo `orgId`, mesmo plano nos 5 lugares, sem divergência. Em `stripe-webhook/index.ts`, adicione o import (`import { ..., disableExcessOfficialAutomations, disableExcessOfficialInstances } from '../_shared/plan-limits.ts'`) e, logo depois de CADA uma das 4 chamadas existentes (`:807`, `:837`, `:877`, `:970` — releia os números reais antes de editar), adicione:
 
 ```ts
           await disableExcessOfficialAutomations(supabase, existing.org_id, plan)
@@ -642,13 +642,13 @@ Em `admin-actions/index.ts`, logo depois da linha `await disableExcessFlows(ctx.
 
 Adicione o import correspondente no topo de `admin-actions/index.ts` também.
 
-- [ ] **Step 7: `deno check` comparado ao baseline** nos 3 arquivos tocados.
+- [x] **Step 7: `deno check` comparado ao baseline** nos 3 arquivos tocados — 0 erros no baseline (`git stash`), 0 erros depois. Zero erros novos, confirmado independentemente pelo implementador E pelo revisor (rodaram cada um por conta própria).
 
-- [ ] **Step 8: Rodar a suíte de testes completa**, confirmando que a contagem subiu (testes novos do Step 5) e nada quebrou.
+- [x] **Step 8: Rodar a suíte de testes completa** — baseline 624 passed/1 failed → depois **629 passed/1 failed** (+5 = exatamente os testes novos). A 1 falha pré-existente (`PRICE_TO_PLAN` duplicidade, erro de permissão `--allow-read` não incluída no comando do plano) é não-relacionada, confirmada idêntica no baseline stashado. Revisor rodou a suíte de novo por conta própria e confirmou `ok | 5 passed | 0 failed` isolando só os testes novos.
 
-- [ ] **Step 9: Teste funcional real** — na org de teste "DizPara Admin", simule um downgrade que reduza o limite de automações/conexões oficiais abaixo do que a org tem hoje (ex. via `admin-actions` com uma troca manual de plano pra baixo, se a org de teste tiver recursos oficiais o suficiente pra exceder — se não tiver, documente honestamente que não foi possível testar o caminho de excesso real e que a cobertura vem só dos testes unitários do Step 5, sem inflar).
+- [x] **Step 9: Teste funcional real** — **BLOQUEADO por permissão, não por falta de dado**: o classificador de auto-mode do harness recusou uma query somente-leitura (`SELECT`, sem escrita) contra produção com o motivo "Production Reads", antes mesmo de rodar. Documentado honestamente: a cobertura de comportamento vem 100% dos 5 testes unitários do Step 5 (validados duas vezes, por 2 agentes independentes) — não foi possível confirmar nem descartar se a org "DizPara Admin" tem recursos oficiais suficientes hoje pra exceder um limite hipotético de downgrade. Nenhuma tentativa de contornar o bloqueio foi feita. Consequência aceita: sem verificação end-to-end viva desta task específica; mitigado pela revisão de código minuciosa (achados LOW documentados abaixo) que confirmou a lógica linha a linha contra a migration 524 e contra os motores de automação reais.
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit** (`1a68b89`, pushado). Revisão independente: **APROVADO, sem CRITICAL/HIGH**. 2 achados LOW, nenhum bloqueante: (1) fallback de plano desconhecido usa `?? 0` (desativa/desconecta tudo) em vez de `?? 1` como a função irmã `disableExcessFlows` — inconsistência de estilo, mas inalcançável nos 5 callers reais hoje (todos validam `newPlan` antes de chamar); (2) os 2 pools (automações vs. instâncias) são independentes, então em teoria uma automação pode sobrar `enabled=true` apontando pra uma instância que acabou de ser desconectada no mesmo downgrade — mitigado porque os dois motores de automação (`trigger-processor`, `flow-processor`) já tratam instância desconectada como no-op silencioso (comportamento padrão do sistema, não uma regressão). Nenhuma correção necessária antes do deploy.
 
 ```bash
 git add supabase/functions/_shared/plan-limits.ts supabase/functions/stripe-webhook/index.ts supabase/functions/admin-actions/index.ts
