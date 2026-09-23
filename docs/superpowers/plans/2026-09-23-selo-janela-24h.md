@@ -235,9 +235,9 @@ EOF
 
 **Contexto:** o Kanban não busca nada de WhatsApp hoje. `channelMap` (`KanbanColumn.tsx:84-109`) é o precedente exato a copiar — query em lote por `leadIds` da coluna, guardada num `Map`, passada como prop nova pro `KanbanCard`.
 
-- [ ] **Step 1: Releia `KanbanColumn.tsx` inteiro**, com atenção especial ao bloco `channelMap` (`:84-109`) — confirme a query real (`queryKey`, fonte de `leadIds`) pra replicar o padrão exato, e o ponto onde `KanbanCard` é renderizado (`:246-258`).
+- [x] **Step 1: Releia `KanbanColumn.tsx` inteiro**, com atenção especial ao bloco `channelMap` (`:84-109`) — confirme a query real (`queryKey`, fonte de `leadIds`) pra replicar o padrão exato, e o ponto onde `KanbanCard` é renderizado (`:246-258`).
 
-- [ ] **Step 2: Query em lote**, seguindo o padrão de `channelMap`, usando a RPC org-wide já existente (`get_leads_last_whatsapp_reply` — aqui NÃO precisa da versão instance-scoped da Task 1, o Kanban é uma visão geral, mesmo raciocínio de `Leads.tsx`):
+- [x] **Step 2: Query em lote**, seguindo o padrão de `channelMap`, usando a RPC org-wide já existente (`get_leads_last_whatsapp_reply` — aqui NÃO precisa da versão instance-scoped da Task 1, o Kanban é uma visão geral, mesmo raciocínio de `Leads.tsx`):
 
 ```tsx
 // Mesmo padrao de channelMap acima -- busca em lote por leadIds da coluna.
@@ -265,7 +265,7 @@ const within24hSet = useMemo(() => {
 
 Ajuste `leadIds`/`orgId` pros nomes reais de variável já usados em `channelMap` (releia antes de escrever — pode ser `leads.map(l => l.id)` inline, ou uma variável já memoizada).
 
-- [ ] **Step 3: Passe como prop nova pro `KanbanCard`**, ao lado de `channels`:
+- [x] **Step 3: Passe como prop nova pro `KanbanCard`**, ao lado de `channels`:
 
 ```tsx
 <KanbanCard
@@ -276,7 +276,7 @@ Ajuste `leadIds`/`orgId` pros nomes reais de variável já usados em `channelMap
 />
 ```
 
-- [ ] **Step 4: `KanbanCard.tsx`** — nova prop na interface (`:9-18`):
+- [x] **Step 4: `KanbanCard.tsx`** — nova prop na interface (`:9-18`) (destructurada também na assinatura da função, `isWithin24h = false`, necessário pra prop chegar ao JSX — não estava explícito no plano):
 
 ```tsx
 interface KanbanCardProps {
@@ -299,25 +299,11 @@ E renderize um indicador pequeno no mesmo bloco de `channels` (`:117-130`), só 
 
 Confirme que `ChatCircleDots` (Phosphor) já está importado ou importe.
 
-- [ ] **Step 5: `pnpm build`** limpo.
+- [x] **Step 5: `pnpm build`** limpo.
 
-- [ ] **Step 6: Verificação visual real** — org "DizPara Admin", tela `/pipeline`, confirme que algum lead com resposta recente mostra o ícone novo no card, e que leads sem resposta recente não mostram nada extra.
+- [x] **Step 6: Verificação visual real** — org "DizPara Admin", `/pipeline`: 32 cards carregados, zero erros de console, zero badges (caso negativo confirmado — nenhum lead da org tem resposta há menos de 24h no momento, consistente com o mesmo achado das Tasks 2/3). **Não confirmado visualmente**: o ícone realmente aparecendo (nenhum exemplo positivo disponível na org de teste) — limitação de dados, não de lógica (idêntica à já commitada em `LeadRow.tsx`/`Leads.tsx`).
 
-- [ ] **Step 7: Commit**
-
-```bash
-git add src/features/pipeline/components/KanbanColumn.tsx src/features/pipeline/components/KanbanCard.tsx
-git commit -m "$(cat <<'EOF'
-feat(pipeline): indicador "dentro de 24h" no card do Kanban
-
-Mesmo padrao ja usado pra channelMap (busca em lote por leadIds da
-coluna, Map passado como prop pro card) -- reusa a RPC org-wide de
-ultima resposta no WhatsApp (migration 290), ja usada em Leads.tsx.
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-EOF
-)"
-```
+- [x] **Step 7: Commit** (`0e2b889`)
 
 ---
 
