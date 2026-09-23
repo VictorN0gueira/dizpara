@@ -15,7 +15,7 @@ Estes termos devem ser lidos em conjunto com nossa Política de Privacidade e co
 
 • Coleta de dados de empresas via Google Maps Places API, incluindo nome, telefone, e-mail, endereço e avaliações;
 • Disparo de campanhas por e-mail via servidor SMTP configurado pelo próprio usuário;
-• Disparo de mensagens via WhatsApp;
+• Disparo de mensagens via WhatsApp — conexão não-oficial via QR code (Evolution API) ou conexão oficial via API Oficial do WhatsApp Business Platform (Meta Cloud API);
 • Dashboard de acompanhamento de métricas de campanhas;
 • Gestão multi-usuário com isolamento de dados por organização.
 
@@ -41,14 +41,16 @@ Cada conta está vinculada a uma única organização. Você é responsável por
 O DizPara pode suspender contas que violem estas diretrizes sem aviso prévio.`,
   },
   {
-    title: '5. Riscos do WhatsApp e Isenção de Responsabilidade por Banimentos',
+    title: '5. Riscos do WhatsApp e Isenção de Responsabilidade (Canal Não-Oficial e Canal Oficial)',
     body: `O envio de mensagens em massa via WhatsApp está sujeito às políticas de uso e aos algoritmos de detecção de spam da Meta/WhatsApp, que estão fora do controle do DizPara. Banimentos, suspensões temporárias ou restrições de número podem ocorrer mesmo quando as boas práticas da plataforma são seguidas integralmente.
 
 O DizPara oferece mecanismos de mitigação de risco (aquecimento gradual de número, controle de velocidade de envio, limites diários, variação de conteúdo, pausas automáticas, entre outros) como cortesia técnica, mas NÃO GARANTE a ausência de banimento e NÃO SE RESPONSABILIZA por banimentos, suspensões, restrições ou qualquer penalidade aplicada pelo WhatsApp/Meta ao número do usuário, nem por perdas financeiras, comerciais ou de qualquer natureza decorrentes dessas ações.
 
 O usuário é o único responsável pela decisão de uso do seu número de WhatsApp para disparo em massa, pelo conteúdo enviado e pelo volume de envio escolhido, e declara estar ciente do risco inerente a essa atividade.
 
-O DizPara oferece, ainda, um "Modo Livre" opcional por número conectado, que desliga as proteções automáticas de ritmo, horário e volume descritas acima mediante aceite de termo específico, com data, hora e IP registrados como prova. Ativar o Modo Livre transfere integralmente ao usuário o risco de banimento que, nos demais perfis, é mitigado por essas proteções — a isenção desta seção 5 se aplica com ainda mais força nesse cenário, já que a própria cautela técnica foi desligada por escolha do usuário. O direito de descadastro do lead (opt-out) nunca é afetado pelo Modo Livre, em nenhuma hipótese.`,
+O DizPara oferece, ainda, um "Modo Livre" opcional por número conectado, que desliga as proteções automáticas de ritmo, horário e volume descritas acima mediante aceite de termo específico, com data, hora e IP registrados como prova. Ativar o Modo Livre transfere integralmente ao usuário o risco de banimento que, nos demais perfis, é mitigado por essas proteções — a isenção desta seção 5 se aplica com ainda mais força nesse cenário, já que a própria cautela técnica foi desligada por escolha do usuário. O direito de descadastro do lead (opt-out) nunca é afetado pelo Modo Livre, em nenhuma hipótese.
+
+Os riscos descritos acima (aquecimento, algoritmo de banimento, Modo Livre) dizem respeito especificamente ao canal WhatsApp não-oficial (conexão via QR code). Para quem conectar um número pela API Oficial do WhatsApp Business Platform (Meta Cloud API), aplicam-se regras próprias, também fora do controle do DizPara: o custo por mensagem enviada fora da janela de 24h de atendimento — ou de categoria Marketing, mesmo dentro da janela — é cobrado pela Meta diretamente ao cliente, à parte da mensalidade do DizPara; mensagens fora dessa janela de 24h exigem um modelo de mensagem (template) previamente aprovado pela Meta; a qualidade e o tier (limite de volume de envio) do número são avaliados pela própria Meta e podem ser reduzidos, suspensos ou banidos por ela a qualquer momento, independentemente de qualquer ação do DizPara; e a conta do WhatsApp Business Account (WABA) usada nessa conexão pertence ao cliente, não ao DizPara. As isenções de responsabilidade previstas nesta seção 5 se aplicam também ao canal oficial, no que for cabível.`,
   },
   {
     title: '6. Planos e Pagamento',
@@ -88,7 +90,7 @@ Já a opção "Excluir conta" (Configurações) apaga a organização e todos os
 
 Caso alguma disposição destes termos seja considerada inválida ou inexequível, as demais permanecem em plena vigência.
 
-Última atualização: 31 de julho de 2026.`,
+Última atualização: 23 de setembro de 2026.`,
   },
 ]
 
@@ -116,7 +118,7 @@ export default function TermosPage() {
               <h1 className="text-3xl font-extrabold text-white">Termos de Uso</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 30 de julho de 2026</p>
+          <p className="text-white/60">Última atualização: 23 de setembro de 2026</p>
         </div>
       </section>
 
