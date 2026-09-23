@@ -231,6 +231,10 @@ async function handleEdit(supabase: any, orgId: string, body: RequestBody): Prom
   const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: instance.id })
   if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
 
+  if (category && !VALID_CATEGORIES.includes(category)) {
+    return jsonResponse({ error: `Categoria inválida -- use uma de: ${VALID_CATEGORIES.join(', ')}` }, 400)
+  }
+
   const editBody: Record<string, unknown> = { components }
   if (category && category !== tpl.category) editBody.category = category
 
@@ -243,15 +247,18 @@ async function handleEdit(supabase: any, orgId: string, body: RequestBody): Prom
   // Volta pra 'pending' localmente: a reavaliacao da Meta e assincrona e o
   // resultado real chega pelo webhook message_template_status_update (ou pelo
   // botao de sincronizar). Nao assumir 'approved' aqui -- a edicao PODE ser
-  // reprovada.
+  // reprovada. Mesma cautela vale pra `category`: achado real de revisao
+  // (MEDIUM) -- a Meta pode nao aplicar a categoria pedida exatamente como
+  // enviada (reclassificacao automatica), entao gravar o valor otimisticamente
+  // deixaria o banco mentindo ate o proximo sync/webhook. `category` fica de
+  // fora do UPDATE aqui -- o sync/webhook e que estabelece o valor real.
   const updatePayload: Record<string, unknown> = {
     status: 'pending', components, synced_at: new Date().toISOString(), rejection_reason: null,
   }
   if (Array.isArray(variable_map)) updatePayload.variable_map = variable_map
-  if (category) updatePayload.category = category
 
   const { error: updateErr } = await supabase.from('whatsapp_templates')
-    .update(updatePayload).eq('id', template_id)
+    .update(updatePayload).eq('id', template_id).eq('org_id', orgId)
   if (updateErr) {
     // Sucesso na Meta com falha ao gravar localmente NAO pode virar um
     // `console.error` engolido -- o estado local ficaria mentindo sobre o
