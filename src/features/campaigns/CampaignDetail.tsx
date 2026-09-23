@@ -2276,8 +2276,10 @@ export default function CampaignDetailPage() {
         </div>
       )}
 
-      {/* Aviso de aquecimento — número de WhatsApp novo (não faz sentido numa campanha já concluída) */}
-      {!isEmail && waInstance && campaign.status !== 'concluida' && (() => {
+      {/* Aviso de aquecimento — número de WhatsApp novo (não faz sentido numa campanha já concluída).
+          Só se aplica ao canal Evolution/WhatsApp Web -- a API oficial da Meta não tem aquecimento
+          gradual (usa o teto do messaging_limit_tier, ver Bloco 3 da Fase 2 do WhatsApp oficial). */}
+      {!isEmail && waInstance && waInstance.provider !== 'meta_official' && campaign.status !== 'concluida' && (() => {
         const w = getWarmupState(waInstance.connected_at)
         if (!w.isWarmup) return null
         return (

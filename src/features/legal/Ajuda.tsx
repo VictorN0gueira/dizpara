@@ -914,7 +914,7 @@ const SECTIONS: Section[] = [
             <H2>Como conectar uma instância WhatsApp</H2>
             <Steps items={[
               'Acesse Conexões → WhatsApp no menu lateral.',
-              'Clique em "Adicionar Instância" e dê um nome para identificar o número (ex: "WhatsApp Vendas").',
+              'Clique em "WhatsApp API Web" e dê um nome para identificar o número (ex: "WhatsApp Vendas").',
               'Um QR Code será exibido na tela.',
               'No celular que deseja conectar, abra o WhatsApp → Menu (⋮) → Dispositivos vinculados → Vincular dispositivo.',
               'Aponte a câmera para o QR Code exibido no DizPara.',

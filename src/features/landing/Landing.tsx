@@ -1311,7 +1311,7 @@ export default function LandingPage() {
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-foreground">Precisa de mais? Plano Business personalizado</p>
-                  <p className="text-xs text-muted-foreground">+10.000 leads · múltiplas instâncias WhatsApp · onboarding e contrato comercial sob medida</p>
+                  <p className="text-xs text-muted-foreground">+10.000 leads · múltiplas instâncias WhatsApp (nativa + API Oficial Meta, até 100 templates) · onboarding e contrato comercial sob medida</p>
                 </div>
               </div>
               <span className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue whitespace-nowrap group-hover:gap-2.5 transition-all">

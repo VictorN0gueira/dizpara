@@ -1680,7 +1680,10 @@ export function CampaignCreateModal({
             // CampaignDetail.tsx).
             body_text: (isSequence || isTemplateMode) ? null : variantBodies[0],
             body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
-            interactive: (isSequence || channel !== 'whatsapp') ? null : normalizeForPersist(interactiveMsg),
+            // Também nunca persiste interativa em canal Meta oficial -- a Cloud API não
+            // tem esse tipo de mensagem e send-whatsapp/index.ts já ignora isso na prática,
+            // mas evita resíduo cosmético no banco (achado LOW, Bloco 4).
+            interactive: (isSequence || channel !== 'whatsapp' || waProvider === 'meta_official') ? null : normalizeForPersist(interactiveMsg),
             media_url: isSequence ? null : (uploadedMediaUrl ?? null),
             media_type: isSequence ? null : (uploadedMediaType ?? null),
             send_speed: sendSpeed,
@@ -1734,7 +1737,10 @@ export function CampaignCreateModal({
           // campaign_schedules acima (achado HIGH, revisão do commit 1a9c9d5).
           body_text: (isSequence || isTemplateMode) ? null : variantBodies[0],
           body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
-          interactive: (isSequence || channel !== 'whatsapp') ? null : normalizeForPersist(interactiveMsg),
+          // Também nunca persiste interativa em canal Meta oficial -- a Cloud API não
+          // tem esse tipo de mensagem e send-whatsapp/index.ts já ignora isso na prática,
+          // mas evita resíduo cosmético no banco (achado LOW, Bloco 4).
+          interactive: (isSequence || channel !== 'whatsapp' || waProvider === 'meta_official') ? null : normalizeForPersist(interactiveMsg),
           email_config_id: isSequence ? null : (data.email_config_id || null),
           whatsapp_instance_id: isSequence ? null : (data.whatsapp_instance_id || null),
           // Fase 2, Bloco 4 (Task 4): nunca persistir um template Meta se o
@@ -1905,7 +1911,10 @@ export function CampaignCreateModal({
             // campaign_schedules acima (achado HIGH, revisão do commit 1a9c9d5).
             body_text: (isSequence || isTemplateMode) ? null : variantBodies[0],
             body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
-            interactive: (isSequence || channel !== 'whatsapp') ? null : normalizeForPersist(interactiveMsg),
+            // Também nunca persiste interativa em canal Meta oficial -- a Cloud API não
+            // tem esse tipo de mensagem e send-whatsapp/index.ts já ignora isso na prática,
+            // mas evita resíduo cosmético no banco (achado LOW, Bloco 4).
+            interactive: (isSequence || channel !== 'whatsapp' || waProvider === 'meta_official') ? null : normalizeForPersist(interactiveMsg),
             email_config_id: isSequence ? null : (data.email_config_id || null),
             whatsapp_instance_id: isSequence ? null : (data.whatsapp_instance_id || null),
             // Fase 2, Bloco 4 (Task 4): nunca persistir um template Meta se o

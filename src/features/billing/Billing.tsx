@@ -235,7 +235,6 @@ const plans: Plan[] = [
       { icon: Broadcast, text: 'Radar de Oportunidades ilimitado' },
       { icon: EnvelopeSimple, text: 'Contas de e-mail conforme demanda' },
       { icon: WhatsappLogo, text: 'Múltiplas instâncias WhatsApp' },
-      { icon: SealCheck, text: 'WhatsApp API Oficial (Meta) — até 100 templates aprovados' },
       { icon: MegaphoneSimple, text: '250 campanhas de WhatsApp/mês' },
       { icon: ChatsCircle, text: 'Campanhas para grupos de WhatsApp' },
       { icon: CursorClick, text: 'Mensagens com botões no WhatsApp (após aquecimento)' },
@@ -1467,7 +1466,7 @@ export default function BillingPage() {
               Business
               {plan === 'business' && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-lime text-brand-navy">Plano atual</span>}
             </p>
-            <p className="text-xs text-muted-foreground">+10.000 leads · múltiplas instâncias WhatsApp · onboarding e contrato comercial sob medida · preço sob consulta</p>
+            <p className="text-xs text-muted-foreground">+10.000 leads · múltiplas instâncias WhatsApp (nativa + API Oficial Meta, até 100 templates) · onboarding e contrato comercial sob medida · preço sob consulta</p>
           </div>
         </div>
         <span className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue whitespace-nowrap group-hover:gap-2.5 transition-all">
