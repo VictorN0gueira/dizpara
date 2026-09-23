@@ -1151,6 +1151,33 @@ export function CampaignCreateModal({
     })
   }, [leads, leadTagFilter, channel])
 
+  // Só relevante pro canal Meta oficial -- Evolution não tem janela de 24h.
+  // Usa a RPC instance-scoped (migration 526), filtrada pela conexão que vai
+  // EFETIVAMENTE disparar -- diferente da RPC org-wide usada em Leads.tsx/
+  // Kanban, aqui precisa ser exata: a janela da Meta é por par
+  // instância+telefone, um lead pode ter respondido pra OUTRO número da
+  // mesma org e mesmo assim falhar aqui.
+  const { data: within24hDataWizard } = useQuery<{ lead_id: string; last_reply_at: string }[]>({
+    queryKey: ['leads-last-whatsapp-reply-instance', selectedMetaInstanceId, displayLeads.map(l => l.id).join(',')],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_leads_last_whatsapp_reply_by_instance' as never, {
+        p_lead_ids: displayLeads.map(l => l.id),
+        p_instance_id: selectedMetaInstanceId,
+      } as never)
+      if (error) throw error
+      return (data ?? []) as { lead_id: string; last_reply_at: string }[]
+    },
+    enabled: waProvider === 'meta_official' && !!selectedMetaInstanceId && displayLeads.length > 0,
+  })
+  const within24hSetWizard = useMemo(() => {
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000
+    return new Set(
+      (within24hDataWizard ?? [])
+        .filter(r => new Date(r.last_reply_at).getTime() >= cutoff)
+        .map(r => r.lead_id),
+    )
+  }, [within24hDataWizard])
+
   // ── Aviso de variáveis sem dados ─────────────────────────────────────────────
   // Detecta quais variáveis ({empresa}, {cidade}, etc.) o template usa e verifica
   // quantos destinatários selecionados estão sem o dado preenchido — leads manuais
@@ -3656,6 +3683,20 @@ export function CampaignCreateModal({
                               🔥 Só quentes
                             </button>
                           )}
+                          {waProvider === 'meta_official' && within24hSetWizard.size > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = new Set(selectedLeads)
+                                displayLeads.forEach(l => { if (within24hSetWizard.has(l.id)) next.add(l.id) })
+                                setSelectedLeads(next)
+                              }}
+                              className="text-xs font-semibold whitespace-nowrap px-2 py-0.5 rounded-md bg-green-100 dark:bg-green-950/40 text-green-700 dark:text-green-400 border border-green-300/60 dark:border-green-800 hover:bg-green-200 dark:hover:bg-green-900/50 transition-colors"
+                              title="Selecionar só os leads dentro da janela de 24h"
+                            >
+                              📨 Só dentro de 24h
+                            </button>
+                          )}
                           <button type="button" onClick={toggleAll} className="text-xs text-brand-blue hover:underline font-semibold whitespace-nowrap">
                             {(() => {
                               const contactLeads = displayLeads.filter(l => channel === 'email' ? !!l.email : !!l.phone)
@@ -3728,6 +3769,11 @@ export function CampaignCreateModal({
                                 <div className="flex items-center gap-1.5">
                                   <p className="text-sm font-medium truncate">{lead.name}</p>
                                   <LeadScoreBadge score={lead.lead_score} size="sm" />
+                                  {waProvider === 'meta_official' && within24hSetWizard.has(lead.id) && (
+                                    <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-green-100 dark:bg-green-950/40 text-green-700 dark:text-green-400 font-medium flex-shrink-0">
+                                      dentro de 24h
+                                    </span>
+                                  )}
                                 </div>
                                 <p className={`text-xs truncate ${hasContact ? 'text-muted-foreground' : 'text-muted-foreground/60'}`}>
                                   {contact ?? `sem ${channel === 'email' ? 'email' : 'telefone'}`}
