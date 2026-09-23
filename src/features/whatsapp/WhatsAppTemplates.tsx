@@ -122,6 +122,31 @@ export default function WhatsAppTemplatesPage() {
   // a org já no limite (achado de revisão de qualidade, 2026-09-21).
   const atTemplateLimit = templateCount >= templateLimit
 
+  // Uso de template por campanha (campaigns.whatsapp_template_id, migration 525).
+  // Query separada e leve (so id/nome/template) em vez de join na query paginada
+  // -- a lista de templates e paginada e o uso precisa ser contado sobre a org
+  // inteira, nao sobre a pagina atual.
+  const { data: templateUsage } = useQuery<Map<string, { id: string; name: string }[]>>({
+    queryKey: ['whatsapp-template-usage', org?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('campaigns')
+        .select('id, name, whatsapp_template_id')
+        .eq('org_id', org!.id)
+        .not('whatsapp_template_id', 'is', null)
+      if (error) throw error
+      const map = new Map<string, { id: string; name: string }[]>()
+      for (const c of data ?? []) {
+        const key = c.whatsapp_template_id as string
+        const list = map.get(key) ?? []
+        list.push({ id: c.id, name: c.name })
+        map.set(key, list)
+      }
+      return map
+    },
+    enabled: !!org?.id,
+  })
+
   const searchTerm = search.trim()
   const { data: queryResult, isLoading, isFetching } = useQuery<{ templates: DbWhatsAppTemplate[]; total: number }>({
     queryKey: ['whatsapp-templates', org?.id, searchTerm, statusFilter, instanceFilter, page],
@@ -151,6 +176,7 @@ export default function WhatsAppTemplatesPage() {
   function invalidate() {
     qc.invalidateQueries({ queryKey: ['whatsapp-templates', org?.id] })
     qc.invalidateQueries({ queryKey: ['whatsapp-templates-count', org?.id] })
+    qc.invalidateQueries({ queryKey: ['whatsapp-template-usage', org?.id] })
   }
 
   // Tempo real -- reflete sync/aprovação/rejeição feita em segundo plano
@@ -365,6 +391,11 @@ export default function WhatsAppTemplatesPage() {
                       <span className="text-[11px] text-muted-foreground uppercase">{tpl.language}</span>
                       <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', cc.bg, cc.text)}>{cc.label}</span>
                       <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', sc.bg, sc.text)}>{sc.label}</span>
+                      {(templateUsage?.get(tpl.id)?.length ?? 0) > 0 && (
+                        <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                          {templateUsage!.get(tpl.id)!.length} campanha{templateUsage!.get(tpl.id)!.length !== 1 ? 's' : ''}
+                        </span>
+                      )}
                     </div>
                     <p className="text-[11px] text-muted-foreground">
                       Criado em {new Date(tpl.created_at).toLocaleDateString('pt-BR')}
@@ -409,9 +440,16 @@ export default function WhatsAppTemplatesPage() {
                           size="sm" variant="outline" disabled={isDeletePending}
                           onClick={() => confirm({
                             title: 'Excluir template?',
-                            description: tpl.meta_template_id
-                              ? `"${tpl.name}" será removido da Meta e do DizPara -- campanhas que já usam esse template não são afetadas retroativamente, mas ele deixa de estar disponível pra novos envios.`
-                              : `"${tpl.name}" (rascunho, nunca submetido) será removido.`,
+                            description: (() => {
+                              const usedBy = templateUsage?.get(tpl.id) ?? []
+                              const base = tpl.meta_template_id
+                                ? `"${tpl.name}" será removido da Meta e do DizPara.`
+                                : `"${tpl.name}" (rascunho, nunca submetido) será removido.`
+                              if (usedBy.length === 0) return `${base} Nenhuma campanha usa este template.`
+                              const nomes = usedBy.slice(0, 3).map(c => `"${c.name}"`).join(', ')
+                              const resto = usedBy.length > 3 ? ` e mais ${usedBy.length - 3}` : ''
+                              return `${base} ${usedBy.length} campanha(s) usam ele hoje (${nomes}${resto}) — elas voltam a enviar texto livre, que só é entregue dentro de 24h da última resposta do lead.`
+                            })(),
                             confirmLabel: 'Excluir',
                             variant: 'destructive',
                             onConfirm: () => deleteTemplate(tpl),
