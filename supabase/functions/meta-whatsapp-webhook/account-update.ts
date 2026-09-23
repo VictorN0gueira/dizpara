@@ -33,11 +33,14 @@ export async function handleAccountUpdate(supabase: any, wabaId: string, value: 
   const qualityRating = (value as { current_limit?: string; quality_rating?: string }).quality_rating ?? null
   const messagingLimitTier = (value as { current_limit?: string }).current_limit ?? null
   if (!qualityRating && !messagingLimitTier) {
-    console.warn('[meta-whatsapp-webhook] account_update recebido sem quality_rating/current_limit reconhecível -- payload real:', JSON.stringify(value).slice(0, 500))
+    // payloadPreview computado uma única vez e reusado no console.warn e no
+    // context do logError abaixo (achado de revisão de código, correção LOW).
+    const payloadPreview = JSON.stringify(value).slice(0, 500)
+    console.warn('[meta-whatsapp-webhook] account_update recebido sem quality_rating/current_limit reconhecível -- payload real:', payloadPreview)
     await logError(supabase, {
       functionName: 'meta-whatsapp-webhook/account-update',
       error: new Error('account_update sem quality_rating/current_limit reconhecível'),
-      context: { wabaId, payload: JSON.stringify(value).slice(0, 500) },
+      context: { wabaId, payload: payloadPreview },
       severity: 'warning',
     })
     return

@@ -36,10 +36,15 @@ interface FakeState {
   // deno-lint-ignore no-explicit-any
   notifications: Record<string, any>[]
   pausedIds: string[]
+  // Achado de revisão (MEDIUM): captura as chamadas de logError (insert em
+  // platform_error_log) pra permitir asserção simples nos 2 branches novos
+  // do Bloco 7 (payload sem sinal reconhecível / waba_id ambíguo).
+  // deno-lint-ignore no-explicit-any
+  errorLogs: Record<string, any>[]
 }
 
 function makeFakeState(): FakeState {
-  return { instances: [], campaigns: [], configs: [], notifications: [], pausedIds: [] }
+  return { instances: [], campaigns: [], configs: [], notifications: [], pausedIds: [], errorLogs: [] }
 }
 
 // deno-lint-ignore no-explicit-any
@@ -61,6 +66,12 @@ function makeFakeSupabase(state: FakeState): any {
         }
         if (table === 'notifications') {
           state.notifications.push(insertRow ?? {})
+          return { error: null }
+        }
+        if (table === 'platform_error_log') {
+          // logError (_shared/log-error.ts) só faz um .insert() aqui -- não
+          // precisa de matcher de filtro, só capturar a chamada e nunca lançar.
+          state.errorLogs.push(insertRow ?? {})
           return { error: null }
         }
         if (table === 'campaign_instance_configs') {
@@ -155,4 +166,40 @@ Deno.test('handleAccountUpdate - quality_rating normal (GREEN) nao notifica nem 
 
   assertEquals(state.pausedIds.length, 0)
   assertEquals(state.notifications.length, 0)
+})
+
+// Bloco 7 (Fase 2), achado de revisão (MEDIUM): os 2 testes abaixo cobrem os
+// 2 branches que passaram a chamar logError -- antes, nenhum teste existente
+// atravessava esses caminhos (os 3 acima sempre resolvem 1 unica instancia
+// com quality_rating presente).
+Deno.test('handleAccountUpdate - payload sem quality_rating/current_limit reconhecivel loga em platform_error_log e retorna sem lancar', async () => {
+  const state = makeFakeState()
+  state.instances = [baseInstance()]
+  const supabase = makeFakeSupabase(state)
+
+  await handleAccountUpdate(supabase, WABA_ID, { some_unknown_field: 'xyz' })
+
+  assertEquals(state.pausedIds.length, 0)
+  assertEquals(state.notifications.length, 0)
+  assertEquals(state.errorLogs.length, 1)
+  assertEquals(state.errorLogs[0].function_name, 'meta-whatsapp-webhook/account-update')
+})
+
+Deno.test('handleAccountUpdate - waba_id ambiguo (0 ou 2+ candidatas) loga em platform_error_log e retorna sem lancar', async () => {
+  // Sem phone_number_id no payload e 2 instâncias na mesma WABA -- o fallback
+  // por waba_id não consegue resolver uma única candidata (caso real esperado
+  // de orgs com 2+ números na mesma WABA, documentado no comentário do handler).
+  const state = makeFakeState()
+  state.instances = [
+    baseInstance(),
+    { id: 'inst-red-2', org_id: ORG_ID, waba_id: WABA_ID, provider: 'meta_official' },
+  ]
+  const supabase = makeFakeSupabase(state)
+
+  await handleAccountUpdate(supabase, WABA_ID, { quality_rating: 'RED' })
+
+  assertEquals(state.pausedIds.length, 0)
+  assertEquals(state.notifications.length, 0)
+  assertEquals(state.errorLogs.length, 1)
+  assertEquals(state.errorLogs[0].function_name, 'meta-whatsapp-webhook/account-update')
 })
