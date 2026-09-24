@@ -2235,6 +2235,28 @@ function WhatsAppSection() {
                       Gerenciar templates
                       <CaretRight size={11} />
                     </RouterLink>
+                    {/* Achado ao vivo em 2026-09-23/24 (Bloco 0 da Fase 3):
+                        cadastrar forma de pagamento é uma etapa manual no
+                        WhatsApp Manager que o usuário precisava achar
+                        sozinho (e os links diretos pro business_id específico
+                        se mostraram instáveis ao vivo) -- atalho permanente
+                        pra página inicial do WhatsApp Manager, de onde a
+                        navegação pra Cobrança e pagamentos é confiável. Fica
+                        ao lado de "Gerenciar templates" mesmo sem nenhum
+                        problema de pagamento detectado (diferente do banner
+                        vermelho reativo acima, que só aparece após uma falha
+                        real de envio). */}
+                    <a
+                      href="https://business.facebook.com/wa/manage/home/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand-blue hover:underline flex-shrink-0"
+                      title="Abre o WhatsApp Manager da Meta — em Cobrança e pagamentos você cadastra ou troca o cartão desta conexão"
+                    >
+                      <CurrencyCircleDollar size={13} />
+                      Gerenciar pagamento
+                      <CaretRight size={11} />
+                    </a>
                   </div>
                 </div>
               )}

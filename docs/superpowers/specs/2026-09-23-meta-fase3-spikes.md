@@ -41,10 +41,23 @@ Status: **em andamento** (S1, S5, S6 concluídos; S2, S3, S4-envio e formato do 
 - **A Meta recategoriza sozinha**: os 2 templates antigos da org de teste foram criados como `UTILITY` e hoje são `MARKETING` (`previous_category: UTILITY`), mas o banco local ainda diz `UTILITY`. Confirma que o `sync` precisa atualizar `category` (custo estimado e regra de janela dependem disso).
 - Pendente: teto de tamanho do payload de quick reply (vai no envio T1, payload de 200 chars).
 
-## S2 / S3 / S4-envio / formato do clique — aguardando
+## S2 / S4-livre — mensagem livre ✅ (2026-09-24, instância reconectada via coexistência)
 
-Script pronto (`spike_sends.py`, modos `free` e `template`). Bloqueios:
-1. WABA de teste com 141006 → envio de template (business-initiated) bloqueado até o usuário cadastrar cartão (em andamento, 2026-09-23).
-2. Janela de 24h fechada (última mensagem recebida em 2026-09-21) → mensagem livre só depois de o usuário mandar uma mensagem pro número de teste.
+Todos os 7 casos aceitos pela Graph API (200, `wamid` devolvido) pra `+55 81 8445-1243`:
+- **F1** botões de resposta livres (3), incluindo 1 com `id` de 250 chars (`dzp1.0.` + 243 chars) — aceito sem erro. Teto real de `id` ainda não confirmado (pode truncar/rejeitar só acima de 256).
+- **F2** lista (2 seções, 3 linhas) — aceita.
+- **F3** `cta_url` livre — aceita.
+- **F4** carrossel livre 2 cards com botão `cta_url` (link) — aceito.
+- **F5** carrossel livre 2 cards com botão `quick_reply` — aceito.
+- **F6** imagem por `link` — aceita.
+- **F7** imagem por `id` (upload via `POST /{phone_number_id}/media`, `media_id_len=16`) — aceita.
 
-Casos a rodar: F1 botões livres (com id de 250 chars), F2 lista, F3 cta_url, F4 carrossel livre com link, F5 carrossel livre com resposta rápida, F6/F7 imagem por link vs id; T1 template rico com header por `link` + payload de 200 chars, T2 header por `id`, T3 NAMED (`parameter_name`), T4 carrossel de template.
+**Pendente**: confirmar entrega/renderização real no aparelho (pedir pro usuário conferir o WhatsApp) e capturar o payload do webhook ao clicar em cada tipo de botão (formato `interactive.button_reply.id` / `list_reply.id` / carrossel — nenhum clique ainda testado ao vivo).
+
+## S1-template / S3 (NAMED) / S4-template / formato do clique em template — aguardando
+
+**Achado extra (2026-09-24)**: a reconexão via coexistência criou uma **WABA nova** (`28186340344359347`, mesmo negócio "Head 7") — templates não migram entre WABAs mesmo sendo o mesmo negócio/número. Os 2 templates de spike + os 2 antigos (`teste_bloco_c_final`/`teste_validacao_01`) tiveram que ser recriados do zero na WABA nova (confirma a decisão do plano: template pertence à WABA, não ao número/instância).
+
+**Cartão cadastrado e confirmado** (print do usuário: MasterCard ****0376, padrão, moeda "Real brasileiro BRL", negócio "Head 7" correto) — mas `GET /{phone_number_id}?fields=health_status` continua reportando `141006` minutos depois. Deriva pra **atraso de propagação do lado da Meta**, não falha de cadastro — health_status é conhecido por não refletir mudanças de billing instantaneamente. Re-checar mais tarde antes de tentar de novo.
+
+Os 2 templates recriados (`dzp_spike_rico_img`, `dzp_spike_carrossel`) seguem `PENDING` (análise da Meta, tempo variável). Script pronto (`spike_sends.py`, modo `template`) pra rodar assim que os dois destravarem: T1 header por `link` + payload de 200 chars, T2 header por `id`, T3 NAMED (`parameter_name`), T4 carrossel de template.
