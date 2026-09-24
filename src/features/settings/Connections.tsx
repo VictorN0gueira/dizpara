@@ -1713,6 +1713,22 @@ function WhatsAppSection() {
           </div>
         </div>
 
+        {/* Achado ao vivo em 2026-09-23: o popup de login da Meta ("WhatsApp
+            API Meta") às vezes recusa com "Este app não está disponível /
+            precisa de uma permissão suportada" quando o navegador já tem uma
+            sessão do Facebook aberta -- some ao fazer logout e login de novo
+            no Facebook antes de tentar. Causa é do lado do próprio popup da
+            Meta (config/permissões do app conferidas e corretas), não temos
+            como corrigir isso no nosso código -- só orientar o caminho que
+            resolve. */}
+        <div className="flex items-start gap-3 p-3.5 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded-xl">
+          <Warning size={16} weight="fill" className="text-amber-600 flex-shrink-0 mt-0.5" />
+          <div className="text-xs text-amber-800 dark:text-amber-400 space-y-0.5">
+            <p className="font-bold">Deu erro "app não disponível" ao conectar via Meta?</p>
+            <p>Saia da sua conta do Facebook no navegador e entre de novo antes de tentar conectar — é um comportamento do próprio login do Facebook quando a sessão já está aberta há um tempo.</p>
+          </div>
+        </div>
+
         {/* QR Code panel */}
         {qrState && (
           <div className="border-2 border-green-200 dark:border-green-800 rounded-2xl p-5 bg-green-50/50 dark:bg-green-950/10 space-y-4">
