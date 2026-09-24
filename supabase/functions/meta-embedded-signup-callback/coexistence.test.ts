@@ -328,6 +328,19 @@ Deno.test('classifyDuplicateInstance - meta_official em outra org: mensagem gene
   assertEquals(message, `O número ${TARGET_PHONE} já está conectado em outra organização da plataforma.`)
 })
 
+// Achado ao vivo em 2026-09-23: antes deste fix, este mesmo caso (mesma org,
+// não Evolution) caía no `else` genérico e dizia "outra organização" mesmo
+// sendo a própria org do usuário -- normalmente uma instância Meta órfã cujo
+// número foi apagado direto no WhatsApp Manager, nunca revalidada localmente.
+Deno.test('classifyDuplicateInstance - meta_official na MESMA org: pede pra desconectar em Conexoes, nao fala "outra organizacao"', () => {
+  const dup = candidate({ id: 'stale-1', org_id: ORG_ID, provider: 'meta_official' })
+  const { message } = classifyDuplicateInstance(dup, TARGET_PHONE, ORG_ID)
+  assertEquals(
+    message,
+    `O número ${TARGET_PHONE} já aparece conectado (API oficial da Meta) nesta organização, mas a conexão pode estar desatualizada. Desconecte a instância antiga em Conexões antes de reconectar.`,
+  )
+})
+
 // ---------------------------------------------------------------------------
 // triggerSingleSync / triggerInitialSync -- Task 5, Step 1: disparo dos 2
 // syncs iniciais (smb_app_state_sync=contatos, history=mensagens).

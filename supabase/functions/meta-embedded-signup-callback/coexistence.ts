@@ -268,8 +268,14 @@ export interface DuplicatePhoneClassification {
 // Constrói a mensagem de duplicata real -- só é chamada quando
 // findDuplicateCandidate já confirmou que NÃO é uma reconexão. Distingue
 // Evolution (o cliente pode resolver sozinho desconectando em Conexões) de
-// uma instância meta_official em outra organização (não pode resolver
-// sozinho, é dado de outra conta).
+// meta_official em outra organização (não pode resolver sozinho, é dado de
+// outra conta) de meta_official NESTA MESMA organização (achado ao vivo em
+// 2026-09-23: o ramo `else` sempre dizia "outra organização" mesmo quando
+// `dup.org_id === currentOrgId` -- na prática é quase sempre uma instância
+// Meta órfã/desatualizada da PRÓPRIA org, ex. o número foi apagado direto no
+// WhatsApp Manager e o `status` local nunca foi revalidado; agora que
+// `manage-whatsapp-instance` sabe desconectar uma instância meta_official
+// -- ver ação `logout` -- a mensagem já indica o caminho real de resolver).
 export function classifyDuplicateInstance(
   dup: DuplicateInstanceCandidate,
   displayPhoneNumber: string,
@@ -282,6 +288,11 @@ export function classifyDuplicateInstance(
       message: sameOrg
         ? `O número ${displayPhoneNumber} já está conectado via WhatsApp Web (Evolution) nesta organização. Desconecte-o primeiro em Conexões antes de usar o canal oficial da Meta no mesmo número.`
         : `O número ${displayPhoneNumber} já está conectado via WhatsApp Web (Evolution) em outra organização da plataforma.`,
+    }
+  }
+  if (sameOrg) {
+    return {
+      message: `O número ${displayPhoneNumber} já aparece conectado (API oficial da Meta) nesta organização, mas a conexão pode estar desatualizada. Desconecte a instância antiga em Conexões antes de reconectar.`,
     }
   }
   return {

@@ -2028,20 +2028,25 @@ function WhatsAppSection() {
               {/* Botões por estado — visíveis ao hover */}
               <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
 
-                {/* Desconectar (logout) — apenas Evolution (chama a REST API da Evolution, não existe pra Meta) */}
-                {inst.status === 'connected' && inst.provider === 'evolution' && (
+                {/* Desconectar (logout) — Evolution e Meta (Meta liberado em 2026-09-23:
+                    antes não tinha NENHUM caminho de correção quando um número era
+                    apagado direto no WhatsApp Manager, a instância ficava presa em
+                    "Conectado" pra sempre — achado ao vivo mexendo na Fase 3). */}
+                {inst.status === 'connected' && (inst.provider === 'evolution' || isMetaOfficial) && (
                   <Button
                     size="sm"
                     variant="outline"
                     className="h-7 text-xs gap-1"
                     onClick={() => confirm({
                       title: `Desconectar "${getWaInstanceDisplayName(inst)}"?`,
-                      description: 'O número será deslogado do WhatsApp. Você poderá reconectar depois via QR Code.',
+                      description: isMetaOfficial
+                        ? 'A instância será marcada como desconectada. Use se o número foi removido/desvinculado direto no WhatsApp Manager da Meta — reconectar depois exige um novo Embedded Signup.'
+                        : 'O número será deslogado do WhatsApp. Você poderá reconectar depois via QR Code.',
                       confirmLabel: 'Desconectar',
                       onConfirm: () => logoutMutation.mutate(inst.id),
                     })}
                     disabled={logoutMutation.isPending}
-                    title="Deslogar do WhatsApp (mantém instância)"
+                    title={isMetaOfficial ? 'Marcar como desconectada' : 'Deslogar do WhatsApp (mantém instância)'}
                   >
                     {logoutMutation.isPending ? <CircleNotch size={12} className="animate-spin" /> : <SignOut size={12} />}
                     Desconectar

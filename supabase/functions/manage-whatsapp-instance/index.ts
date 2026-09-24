@@ -111,14 +111,19 @@ Deno.serve(async (req) => {
     })
   }
 
-  // logout/restart/connectionState chamam a REST API da Evolution direto --
-  // uma instância meta_official nunca existe lá, então bateriam 404 e (em
-  // logout/restart) apagariam a linha do banco, achando que "foi removida
+  // restart/connectionState chamam a REST API da Evolution direto -- uma
+  // instância meta_official nunca existe lá, então bateriam 404 e (em
+  // restart) apagariam a linha do banco, achando que "foi removida
   // externamente" (mesmo bug do check-whatsapp-status, achado ao vivo em
   // 2026-09-19). 'delete' fica de fora do guard: já apaga o banco primeiro e
   // trata a chamada à Evolution como best-effort, então é seguro pra
-  // qualquer provider.
-  if (inst.provider === 'meta_official' && action !== 'delete' && action !== 'rename') {
+  // qualquer provider. 'logout' saiu do guard em 2026-09-23: agora tem
+  // branch dedicado pra meta_official dentro do case abaixo (nunca chama a
+  // Evolution) -- era a única forma de "desconectar" uma instância Meta com
+  // campanhas vinculadas (delete batia em FK 23503), e uma instância cujo
+  // número foi apagado direto no WhatsApp Manager ficava presa em
+  // "Conectado" pra sempre sem nenhum caminho de correção pelo usuário.
+  if (inst.provider === 'meta_official' && !['delete', 'rename', 'logout'].includes(action)) {
     return new Response(JSON.stringify({
       error: 'Esta ação ainda não está disponível para instâncias da API oficial da Meta.',
     }), { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } })
@@ -232,6 +237,26 @@ Deno.serve(async (req) => {
 
       // ─── LOGOUT — desconecta da Evolution API, mantém registro no banco ──
       case 'logout': {
+        // meta_official nunca tem sessão na Evolution -- "desconectar" aqui é
+        // só marcar o registro local. A Cloud API não tem conceito de
+        // "logout de sessão"; o número real muitas vezes já foi apagado ou
+        // desvinculado direto no WhatsApp Manager, que é justamente o caso
+        // que deixava a instância presa em "Conectado" pra sempre (achado ao
+        // vivo em 2026-09-23, ver CLAUDE.md e Bloco 5 da Fase 3 do plano de
+        // WhatsApp oficial -- este fix cobre a lacuna imediata; a detecção
+        // automática de desconexão fica pra lá).
+        if (inst.provider === 'meta_official') {
+          await supabase
+            .from('whatsapp_instances')
+            .update({ status: 'disconnected', webhook_registered: false })
+            .eq('id', instance_id)
+            .eq('org_id', profile.org_id)
+
+          return new Response(JSON.stringify({ ok: true, action: 'logout' }), {
+            headers: { ...CORS, 'Content-Type': 'application/json' },
+          })
+        }
+
         const res = await fetch(`${evoUrl}/instance/logout/${encodeURIComponent(instanceName)}`, {
           method: 'DELETE',
           headers: { apikey: apiKey },
@@ -240,11 +265,23 @@ Deno.serve(async (req) => {
         if (!res.ok) {
           // 404 = instância apagada externamente na Evolution → remove do banco
           if (res.status === 404) {
-            await supabase
+            const { error: delErr } = await supabase
               .from('whatsapp_instances')
               .delete()
               .eq('id', instance_id)
               .eq('org_id', profile.org_id)
+            // Achado ao vivo em 2026-09-23 (mesma revisão do fix de cima):
+            // esse DELETE nunca conferia o erro -- se a instância tivesse
+            // campanhas/histórico vinculados (FK 23503), o erro era engolido
+            // e a resposta dizia "deleted:true" mesmo sem apagar nada.
+            if (delErr) {
+              if (delErr.code === '23503') {
+                return new Response(JSON.stringify({
+                  error: 'Instância removida da Evolution, mas não é possível apagar o registro local: há campanhas ou histórico vinculados.',
+                }), { status: 409, headers: { ...CORS, 'Content-Type': 'application/json' } })
+              }
+              throw new Error(delErr.message)
+            }
             return new Response(JSON.stringify({ ok: true, action: 'logout', deleted: true }), {
               headers: { ...CORS, 'Content-Type': 'application/json' },
             })
