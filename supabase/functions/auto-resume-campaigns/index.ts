@@ -243,6 +243,63 @@ Deno.serve(async (req) => {
       console.log(`[auto-resume/next_batch] rate_limit campanha=${rlC.id} retomada=${rlRes?.ok ?? false}`)
     }
 
+    // Bloco 6a (Fase 3): campanha pausada esperando aprovação de template --
+    // retoma sozinha quando o template aprova. Roda no trigger next_batch
+    // (cron 1/min, dizpara-resume-next-batch) -- rápido o suficiente como
+    // rede de segurança pro fast-path do webhook (Task 7,
+    // meta-whatsapp-webhook/template-status-update.ts, que já retoma na
+    // hora assim que o status muda, sem esperar o próximo tick deste cron).
+    // 'template_unavailable' (reprovado/pausado/desativado/nunca enviado) e
+    // 'meta_billing' NÃO retomam sozinhos -- exigem ação humana (corrigir e
+    // reenviar o template, ou configurar pagamento da conta Meta); só
+    // recebem lembrete periódico (ver bloco 'daily' mais abaixo). Mesmo
+    // padrão de claim atômico já estabelecido nos blocos acima (rate_limit,
+    // scheduled) -- 0 linhas retornadas = outra instância do cron já pegou.
+    const { data: pendingTemplateCampaigns } = await supabase
+      .from('campaigns')
+      .select('id, org_id, name, channel, whatsapp_template_id, next_batch_step_id')
+      .eq('status', 'pausada')
+      .eq('pause_reason', 'template_pending')
+      .not('whatsapp_template_id', 'is', null)
+      .limit(20)
+
+    for (const tc of pendingTemplateCampaigns ?? []) {
+      try {
+        const { data: tpl } = await supabase.from('whatsapp_templates').select('status').eq('id', tc.whatsapp_template_id).maybeSingle()
+        if (tpl?.status !== 'approved') continue
+
+        const { data: tplClaimed } = await supabase
+          .from('campaigns')
+          .update({ status: 'enviando', pause_reason: null })
+          .eq('id', tc.id)
+          .eq('status', 'pausada')
+          .eq('pause_reason', 'template_pending')
+          .select('id')
+          .maybeSingle()
+        if (!tplClaimed) continue // outra instância do cron já retomou
+
+        // deno-lint-ignore no-explicit-any
+        const tplStepId = (tc as any).next_batch_step_id as string | null
+        let tplChannel = tc.channel
+        if (tplStepId) {
+          const { data: tplStep } = await supabase.from('campaign_steps').select('channel').eq('id', tplStepId).single()
+          if (tplStep?.channel) tplChannel = tplStep.channel
+        }
+        const tplFn = tplChannel === 'email' ? 'send-email' : 'send-whatsapp'
+        const tplBody: Record<string, string> = { campaign_id: tc.id }
+        if (tplStepId) tplBody.step_id = tplStepId
+        const tplRes = await fetch(`${SUPABASE_URL}/functions/v1/${tplFn}`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(20_000),
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SERVICE_KEY}` },
+          body: JSON.stringify(tplBody),
+        }).catch(() => null)
+        console.log(`[auto-resume/next_batch] template_pending campanha=${tc.id} retomada=${tplRes?.ok ?? false}`)
+      } catch (e) {
+        console.error(`[auto-resume-campaigns] falha ao tentar retomar campanha ${tc.id} (template_pending):`, e instanceof Error ? e.message : String(e))
+      }
+    }
+
     // Resetar chips paused_limit com next_batch_at vencido (rate_limit por instância)
     const { error: chipResetErr } = await supabase
       .from('campaign_instance_configs')
@@ -539,6 +596,40 @@ Deno.serve(async (req) => {
 
   const resumedCount = results.filter(r => r.dispatched).length
   console.log(`[auto-resume] Total: ${campaigns.length} candidatas, ${resumedCount} retomadas.`)
+
+  // Bloco 6a (Fase 3), Passo 3: template_unavailable/meta_billing exigem
+  // ação humana (corrigir/contestar o template, ou configurar pagamento) --
+  // nunca retomam sozinhos, diferente de template_pending acima. Lembrete
+  // periódico (1x/dia, aqui no trigger 'daily') pra não deixar a campanha
+  // esquecida indefinidamente -- mesmo padrão de dedup por janela de tempo
+  // já usado pelo alerta de "alta taxa de falhas" em send-whatsapp/index.ts
+  // (checa notificação recente antes de inserir outra).
+  const { data: stuckTemplateCampaigns } = await supabase
+    .from('campaigns')
+    .select('id, org_id, name')
+    .eq('status', 'pausada')
+    .in('pause_reason', ['template_unavailable', 'meta_billing'])
+    .limit(50)
+
+  for (const stc of stuckTemplateCampaigns ?? []) {
+    const twentyHoursAgo = new Date(Date.now() - 20 * 60 * 60_000).toISOString()
+    const { count: recentReminder } = await supabase
+      .from('notifications')
+      .select('id', { count: 'exact', head: true })
+      .eq('org_id', stc.org_id)
+      .eq('link', `/campaigns/${stc.id}`)
+      .like('title', '%precisa de atenção%')
+      .gte('created_at', twentyHoursAgo)
+    if (recentReminder) continue
+    const { error: reminderErr } = await supabase.from('notifications').insert({
+      org_id: stc.org_id,
+      title: `Campanha "${stc.name}" ainda precisa de atenção`,
+      body: 'Esta campanha continua pausada esperando uma ação sua: corrija/reenvie o template rejeitado, ou configure o pagamento da conta Meta. Ela não retoma sozinha até isso ser resolvido.',
+      type: 'warning',
+      link: `/campaigns/${stc.id}`,
+    })
+    if (reminderErr) console.warn('[auto-resume] falha ao inserir lembrete template_unavailable/meta_billing:', reminderErr.message)
+  }
 
   return new Response(JSON.stringify({ resumed: resumedCount, results }), {
     headers: { 'Content-Type': 'application/json' },
