@@ -27,7 +27,12 @@ export interface InteractiveComposerProps {
   value: InteractiveMessage | null
   onChange: (next: InteractiveMessage | null) => void
   disabled?: boolean
-  gateReason?: 'warmup' | 'no_connection'
+  // 'ok' aceito pro tipo bater 1:1 com evaluateInteractiveGate(...).reason
+  // (interactiveGate.ts) -- os 2 call sites (Task 2) repassam `gate?.reason`
+  // direto, sem mapear 'ok' pra undefined antes. Só 'warmup'/'no_connection'
+  // realmente renderizam algo abaixo; 'ok' nunca aparece de qualquer forma
+  // porque os avisos só desenham quando `disabled` também é true.
+  gateReason?: 'ok' | 'warmup' | 'no_connection'
   gateDayNumber?: number
   onUploadCarouselImage: (file: File, cardIndex: number) => Promise<string>
 }

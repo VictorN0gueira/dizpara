@@ -79,15 +79,12 @@ import { MetaModeSelector } from '@/features/campaigns/components/wizard/meta/Me
 import { interpolateVars } from '@/shared/lib/messageVars'
 import { MediaUploadSection } from '@/features/campaigns/components/MediaUploadSection'
 import { SectorTemplatesModal } from '@/features/campaigns/components/SectorTemplatesModal'
-import { InteractiveKindPicker } from '@/features/campaigns/components/InteractiveKindPicker'
-import { ButtonsEditor } from '@/features/campaigns/components/ButtonsEditor'
-import { ListEditor } from '@/features/campaigns/components/ListEditor'
-import { CtaEditor } from '@/features/campaigns/components/CtaEditor'
-import { PixEditor } from '@/features/campaigns/components/PixEditor'
-import { PollEditor } from '@/features/campaigns/components/PollEditor'
-import { LocationEditor } from '@/features/campaigns/components/LocationEditor'
-import { ContactEditor } from '@/features/campaigns/components/ContactEditor'
-import { CarouselEditor } from '@/features/campaigns/components/CarouselEditor'
+// Bloco 6b-2 (Task 2): os 2 blocos quase-duplicados de "Mensagem interativa"
+// (campanha simples + por passo de sequência) agora usam o composer único
+// abaixo -- InteractiveKindPicker/ButtonsEditor/ListEditor/CtaEditor/
+// PixEditor/PollEditor/LocationEditor/ContactEditor/CarouselEditor saíram
+// daqui porque InteractiveComposer já os importa internamente.
+import { InteractiveComposer } from '@/features/campaigns/components/wizard/meta/InteractiveComposer'
 import { evaluateInteractiveGate, campaignTypeAllowsInteractive } from '@/shared/lib/interactiveGate'
 import { RecurrenceEditor } from './RecurrenceEditor'
 import { RecurrenceQuotaForecast } from './RecurrenceQuotaForecast'
@@ -3027,75 +3024,15 @@ export function CampaignCreateModal({
                               : null
                             const stepPickerDisabled = stepGate?.allowed === false
                             return (
-                              <div className="space-y-2 pt-2 border-t">
-                                <Label className="text-xs flex items-center gap-1.5">
-                                  <ChatsCircle size={12} className="text-muted-foreground" />
-                                  Mensagem interativa <span className="text-muted-foreground font-normal">(opcional)</span>
-                                </Label>
-                                {stepPickerDisabled && stepGate?.reason === 'warmup' && (
-                                  <p className="text-[10px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/20 border border-amber-300/70 dark:border-amber-800/50 rounded-lg px-2 py-1">
-                                    Botões e listas liberam no dia {stepGate.dayNumber} de 10 do aquecimento.
-                                  </p>
-                                )}
-                                <InteractiveKindPicker
-                                  selected={seqStep.interactive?.kind ?? null}
+                              <div className="pt-2 border-t">
+                                <InteractiveComposer
+                                  value={seqStep.interactive ?? null}
+                                  onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
                                   disabled={stepPickerDisabled}
-                                  onSelect={kind => setSequenceSteps(prev => prev.map((s, i) => {
-                                    if (i !== idx) return s
-                                    if (kind === null) return { ...s, interactive: null }
-                                    const { next } = switchKind(s.interactive ?? null, kind, {})
-                                    return { ...s, interactive: next }
-                                  }))}
+                                  gateReason={stepGate?.reason}
+                                  gateDayNumber={stepGate?.dayNumber}
+                                  onUploadCarouselImage={uploadCarouselImage}
                                 />
-                                {seqStep.interactive?.kind === 'reply' && (
-                                  <ButtonsEditor
-                                    value={seqStep.interactive}
-                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
-                                  />
-                                )}
-                                {seqStep.interactive?.kind === 'list' && (
-                                  <ListEditor
-                                    value={seqStep.interactive}
-                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
-                                  />
-                                )}
-                                {seqStep.interactive?.kind === 'cta' && (
-                                  <CtaEditor
-                                    value={seqStep.interactive}
-                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
-                                  />
-                                )}
-                                {seqStep.interactive?.kind === 'pix' && (
-                                  <PixEditor
-                                    value={seqStep.interactive}
-                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
-                                  />
-                                )}
-                                {seqStep.interactive?.kind === 'poll' && (
-                                  <PollEditor
-                                    value={seqStep.interactive}
-                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
-                                  />
-                                )}
-                                {seqStep.interactive?.kind === 'location' && (
-                                  <LocationEditor
-                                    value={seqStep.interactive}
-                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
-                                  />
-                                )}
-                                {seqStep.interactive?.kind === 'contact' && (
-                                  <ContactEditor
-                                    value={seqStep.interactive}
-                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
-                                  />
-                                )}
-                                {seqStep.interactive?.kind === 'carousel' && (
-                                  <CarouselEditor
-                                    value={seqStep.interactive}
-                                    onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
-                                    onUploadImage={uploadCarouselImage}
-                                  />
-                                )}
                               </div>
                             )
                           })()}
@@ -3523,55 +3460,14 @@ export function CampaignCreateModal({
                       mas a opção nem deve aparecer aqui — oferecer algo que não funciona como
                       anunciado é pior que não oferecer. */}
                   {interactiveAllowedForCampaignType && !isSequence && recipientMode !== 'whatsapp_groups' && (
-                    <div className="space-y-2.5 pt-1">
-                      <Label className="flex items-center gap-1.5">
-                        <ChatsCircle size={12} className="text-muted-foreground" />
-                        Mensagem interativa <span className="text-muted-foreground font-normal">(opcional)</span>
-                      </Label>
-
-                      {interactivePickerDisabled && interactiveGate?.reason === 'warmup' && (
-                        <p className="text-[11px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/20 border border-amber-300/70 dark:border-amber-800/50 rounded-lg px-2.5 py-1.5">
-                          Botões e listas liberam quando o número terminar o aquecimento (dia {interactiveGate.dayNumber} de 10).
-                        </p>
-                      )}
-                      {interactivePickerDisabled && interactiveGate?.reason === 'no_connection' && (
-                        <p className="text-[11px] text-muted-foreground bg-muted/40 border border-dashed rounded-lg px-2.5 py-1.5">
-                          Selecione uma conexão WhatsApp conectada para liberar botões e listas.
-                        </p>
-                      )}
-
-                      <InteractiveKindPicker
-                        selected={interactiveMsg?.kind ?? null}
-                        onSelect={handleSelectInteractiveKind}
-                        disabled={interactivePickerDisabled}
-                      />
-
-                      {interactiveMsg?.kind === 'reply' && (
-                        <ButtonsEditor value={interactiveMsg} onChange={setInteractiveMsg} />
-                      )}
-                      {interactiveMsg?.kind === 'list' && (
-                        <ListEditor value={interactiveMsg} onChange={setInteractiveMsg} />
-                      )}
-                      {interactiveMsg?.kind === 'cta' && (
-                        <CtaEditor value={interactiveMsg} onChange={setInteractiveMsg} />
-                      )}
-                      {interactiveMsg?.kind === 'pix' && (
-                        <PixEditor value={interactiveMsg} onChange={setInteractiveMsg} />
-                      )}
-                      {interactiveMsg?.kind === 'poll' && (
-                        <PollEditor value={interactiveMsg} onChange={setInteractiveMsg} />
-                      )}
-                      {interactiveMsg?.kind === 'location' && (
-                        <LocationEditor value={interactiveMsg} onChange={setInteractiveMsg} />
-                      )}
-                      {interactiveMsg?.kind === 'contact' && (
-                        <ContactEditor value={interactiveMsg} onChange={setInteractiveMsg} />
-                      )}
-                      {interactiveMsg?.kind === 'carousel' && (
-                        <CarouselEditor value={interactiveMsg} onChange={setInteractiveMsg} onUploadImage={uploadCarouselImage} />
-                      )}
-
-                    </div>
+                    <InteractiveComposer
+                      value={interactiveMsg}
+                      onChange={setInteractiveMsg}
+                      disabled={interactivePickerDisabled}
+                      gateReason={interactiveGate?.reason}
+                      gateDayNumber={interactiveGate?.dayNumber}
+                      onUploadCarouselImage={uploadCarouselImage}
+                    />
                   )}
                   </>
                   )}
