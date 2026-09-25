@@ -290,6 +290,37 @@ Deno.test('sendViaMetaOfficial - params.template tem prioridade sobre text/media
   }
 })
 
+Deno.test('sendViaMetaOfficial - interactiveBody é mesclado direto no payload, ignorando text/template/mediaUrl', async () => {
+  const { restore, getCapturedBody } = stubFetchCapture({ ok: true, status: 200, body: JSON.stringify({ messages: [{ id: 'wamid.INT1' }] }) })
+  try {
+    const supabase = fakeSupabase({ data: 'fake-access-token', error: null })
+    const result = await sendViaMetaOfficial(supabase, {
+      instanceId: 'inst-1',
+      phoneNumberId: '123456',
+      to: '5581999999999',
+      text: 'isso nunca deveria ser enviado',
+      mediaUrl: 'https://example.com/ignorado.jpg',
+      mediaType: 'image',
+      interactiveBody: {
+        type: 'interactive',
+        interactive: { type: 'button', body: { text: 'oi' }, action: { buttons: [{ type: 'reply', reply: { id: '1', title: 'Ok' } }] } },
+      },
+    })
+    assertEquals(result.ok, true)
+    assertEquals(result.waMessageId, 'wamid.INT1')
+    const body = getCapturedBody() as Record<string, unknown>
+    assertEquals(body.messaging_product, 'whatsapp')
+    assertEquals(body.to, '5581999999999')
+    assertEquals(body.type, 'interactive')
+    assertEquals(body.interactive, { type: 'button', body: { text: 'oi' }, action: { buttons: [{ type: 'reply', reply: { id: '1', title: 'Ok' } }] } })
+    assertEquals('template' in body, false)
+    assertEquals('text' in body, false)
+    assertEquals('image' in body, false)
+  } finally {
+    restore()
+  }
+})
+
 Deno.test('sendViaMetaOfficial - parametros invalidos no template bloqueiam o envio sem chamar a Meta', async () => {
   const { restore, getCapturedBody, wasFetchCalled } = stubFetchCapture({ ok: true, status: 200, body: '{}' })
   try {

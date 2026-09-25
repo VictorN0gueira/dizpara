@@ -39,6 +39,11 @@ export interface MetaSendParams {
   mediaUrl?: string
   mediaType?: 'image' | 'video' | 'document' | 'audio'
   template?: MetaTemplateParams
+  // Fase 3 (Bloco 2b): corpo pronto de buildMetaInteractiveMessage
+  // (meta-interactive-build.ts) -- mesclado direto no payload de envio,
+  // tem prioridade sobre template/mediaUrl/text quando presente (o
+  // chamador nunca deve preencher mais de um desses ao mesmo tempo).
+  interactiveBody?: Record<string, unknown>
 }
 
 export interface MetaSendResult {
@@ -72,7 +77,11 @@ export async function sendViaMetaOfficial(supabase: any, params: MetaSendParams)
   }
 
   const body: Record<string, unknown> = { messaging_product: 'whatsapp', to: params.to }
-  if (params.template) {
+  if (params.interactiveBody) {
+    // Fase 3 (Bloco 2b): corpo pronto (montado por buildMetaInteractiveMessage)
+    // -- mesclado direto na raiz do payload, ignorando text/template/mediaUrl.
+    Object.assign(body, params.interactiveBody)
+  } else if (params.template) {
     // Parâmetros já validados no topo da função -- aqui é só montagem do payload.
     body.type = 'template'
     body.template = {
