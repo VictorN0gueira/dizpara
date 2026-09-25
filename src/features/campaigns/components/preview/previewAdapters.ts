@@ -37,15 +37,20 @@ function mediaHeaderFromExampleHandle(format: 'IMAGE' | 'VIDEO' | 'DOCUMENT', ex
   return { kind: 'image', url: exampleHandle ?? null }
 }
 
-export function fromTemplate(parsed: ParsedTemplate, bodyOverride?: string): PreviewMessage {
+export function fromTemplate(
+  parsed: ParsedTemplate,
+  bodyOverride?: string,
+  headerMediaUrlOverride?: string,
+  cardMediaUrlOverrides?: (string | undefined)[],
+): PreviewMessage {
   const body = bodyOverride ?? parsed.body
 
   if (parsed.isCarousel) {
     return {
       kind: 'carousel',
       body,
-      cards: parsed.cards.map((card): PreviewCard => ({
-        header: card.header ? mediaHeaderFromExampleHandle(card.header.format, card.header.exampleHandle) : null,
+      cards: parsed.cards.map((card, i): PreviewCard => ({
+        header: card.header ? mediaHeaderFromExampleHandle(card.header.format, cardMediaUrlOverrides?.[i] ?? card.header.exampleHandle) : null,
         body: card.body,
         buttons: card.buttons.map(templateButtonToPreview),
       })),
@@ -59,7 +64,7 @@ export function fromTemplate(parsed: ParsedTemplate, bodyOverride?: string): Pre
       // mostra placeholder genérico quando há variável, mesma convenção
       // de buildTemplateComponents ao montar o exemplo pro submit.
       ? { kind: 'text', text: parsed.header.hasVariable ? parsed.header.text.replace(/\{\{1\}\}/, '[exemplo]') : parsed.header.text }
-      : mediaHeaderFromExampleHandle(parsed.header.format, parsed.header.exampleHandle)
+      : mediaHeaderFromExampleHandle(parsed.header.format, headerMediaUrlOverride ?? parsed.header.exampleHandle)
     : null
 
   return { kind: 'bubble', header, body, footer: parsed.footer, buttons: parsed.buttons.map(templateButtonToPreview) }

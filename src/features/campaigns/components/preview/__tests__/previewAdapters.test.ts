@@ -64,6 +64,23 @@ describe('fromTemplate', () => {
       cards: [{ header: { kind: 'image', url: 'https://x.com/a.png' }, body: 'card1', buttons: [{ kind: 'reply', label: 'q' }] }],
     })
   })
+
+  it('headerMediaUrlOverride tem prioridade sobre exampleHandle (preview local antes do submit)', () => {
+    const tpl: ParsedTemplate = { ...EMPTY_TEMPLATE, header: { format: 'IMAGE', exampleHandle: 'https://meta.cdn/x.png' } }
+    expect(fromTemplate(tpl, undefined, 'https://local.signed/preview.png')).toMatchObject({ header: { kind: 'image', url: 'https://local.signed/preview.png' } })
+  })
+
+  it('cardMediaUrlOverrides aplica por índice, mantendo exampleHandle nos cards sem override', () => {
+    const tpl: ParsedTemplate = {
+      ...EMPTY_TEMPLATE, isCarousel: true,
+      cards: [
+        { header: { format: 'IMAGE', exampleHandle: 'https://meta.cdn/a.png' }, body: 'c1', buttons: [] },
+        { header: { format: 'IMAGE', exampleHandle: 'https://meta.cdn/b.png' }, body: 'c2', buttons: [] },
+      ],
+    }
+    const result = fromTemplate(tpl, undefined, undefined, ['https://local.signed/a.png', undefined])
+    expect(result).toMatchObject({ cards: [{ header: { url: 'https://local.signed/a.png' } }, { header: { url: 'https://meta.cdn/b.png' } }] })
+  })
 })
 
 describe('fromInteractive', () => {
