@@ -47,6 +47,7 @@
 // teste falhava com a versão antiga, prova de que o bug era real).
 import { logError } from '../_shared/log-error.ts'
 import { translateRejectionReason } from '../_shared/whatsapp/template-rejection.ts'
+import { resumeCampaignsWaitingForTemplate } from '../_shared/campaign-template-resume.ts'
 
 // deno-lint-ignore no-explicit-any
 export async function handleTemplateStatusUpdate(supabase: any, value: Record<string, unknown>): Promise<void> {
@@ -72,8 +73,13 @@ export async function handleTemplateStatusUpdate(supabase: any, value: Record<st
   // rate-limit por instância. O mesmo `tpl` resolvido aqui é reaproveitado
   // no branch de erro abaixo em vez de refazer o SELECT (antes desta
   // correção, o branch de erro fazia essa mesma consulta de novo).
+  // Bloco 6a (Fase 3), Task 7: `id` (não só instance_id) agora também é
+  // lido aqui -- é a PK interna (whatsapp_templates.id) que
+  // campaigns.whatsapp_template_id referencia, precisa dela pro fast-path
+  // de retomada logo abaixo (resumeCampaignsWaitingForTemplate espera o id
+  // interno, nunca o meta_template_id numérico da Meta).
   const { data: tpl, error: tplLookupErr } = await supabase.from('whatsapp_templates')
-    .select('instance_id')
+    .select('id, instance_id')
     .eq('meta_template_id', String(v.message_template_id))
     .maybeSingle()
   if (tplLookupErr) {
@@ -126,5 +132,16 @@ export async function handleTemplateStatusUpdate(supabase: any, value: Record<st
       orgId,
       severity: 'error',
     })
+    return
+  }
+
+  // Bloco 6a (Fase 3), Task 7: fast-path de retomada -- sem isso, uma
+  // campanha só retoma na próxima vez que o cron auto-resume-campaigns
+  // rodar (até 1min de espera, trigger next_batch). Mesma função usada por
+  // auto-resume-campaigns (Task 6), só que já escopada a ESTE template (o
+  // evento que acabou de chegar), sem precisar varrer todos os templates
+  // pendentes do banco.
+  if (tpl?.id) {
+    await resumeCampaignsWaitingForTemplate(supabase, tpl.id, status)
   }
 }

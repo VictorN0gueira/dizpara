@@ -10,6 +10,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { logCampaignEvent } from '../_shared/campaign-events.ts'
 import { logError } from '../_shared/log-error.ts'
+import { resumeCampaignsWaitingForTemplate } from '../_shared/campaign-template-resume.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -243,60 +244,38 @@ Deno.serve(async (req) => {
       console.log(`[auto-resume/next_batch] rate_limit campanha=${rlC.id} retomada=${rlRes?.ok ?? false}`)
     }
 
-    // Bloco 6a (Fase 3): campanha pausada esperando aprovação de template --
-    // retoma sozinha quando o template aprova. Roda no trigger next_batch
-    // (cron 1/min, dizpara-resume-next-batch) -- rápido o suficiente como
-    // rede de segurança pro fast-path do webhook (Task 7,
-    // meta-whatsapp-webhook/template-status-update.ts, que já retoma na
-    // hora assim que o status muda, sem esperar o próximo tick deste cron).
-    // 'template_unavailable' (reprovado/pausado/desativado/nunca enviado) e
-    // 'meta_billing' NÃO retomam sozinhos -- exigem ação humana (corrigir e
-    // reenviar o template, ou configurar pagamento da conta Meta); só
-    // recebem lembrete periódico (ver bloco 'daily' mais abaixo). Mesmo
-    // padrão de claim atômico já estabelecido nos blocos acima (rate_limit,
-    // scheduled) -- 0 linhas retornadas = outra instância do cron já pegou.
+    // Bloco 6a (Fase 3), Task 7: campanha pausada esperando aprovação de
+    // template -- retoma sozinha quando o template aprova (ou marca
+    // template_unavailable se foi reprovado/pausado/desativado desde a
+    // última checagem). Roda no trigger next_batch (cron 1/min,
+    // dizpara-resume-next-batch) -- rápido o suficiente como rede de
+    // segurança pro fast-path do webhook
+    // (meta-whatsapp-webhook/template-status-update.ts), que já chama a
+    // MESMA função (resumeCampaignsWaitingForTemplate,
+    // _shared/campaign-template-resume.ts) na hora que o status muda, sem
+    // esperar o próximo tick deste cron. Diferente do webhook (que já sabe
+    // o templateId+status do próprio evento), aqui varremos os templates
+    // DISTINTOS entre as campanhas pendentes e consultamos o status real de
+    // cada um -- 'meta_billing' não tem template associado, então não passa
+    // por aqui (só recebe o lembrete periódico do bloco 'daily' abaixo).
     const { data: pendingTemplateCampaigns } = await supabase
       .from('campaigns')
-      .select('id, org_id, name, channel, whatsapp_template_id, next_batch_step_id')
+      .select('whatsapp_template_id')
       .eq('status', 'pausada')
       .eq('pause_reason', 'template_pending')
       .not('whatsapp_template_id', 'is', null)
-      .limit(20)
+      .limit(200)
 
-    for (const tc of pendingTemplateCampaigns ?? []) {
+    const distinctPendingTemplateIds = [...new Set(
+      (pendingTemplateCampaigns ?? []).map((c: { whatsapp_template_id: string }) => c.whatsapp_template_id),
+    )]
+    for (const templateId of distinctPendingTemplateIds) {
       try {
-        const { data: tpl } = await supabase.from('whatsapp_templates').select('status').eq('id', tc.whatsapp_template_id).maybeSingle()
-        if (tpl?.status !== 'approved') continue
-
-        const { data: tplClaimed } = await supabase
-          .from('campaigns')
-          .update({ status: 'enviando', pause_reason: null })
-          .eq('id', tc.id)
-          .eq('status', 'pausada')
-          .eq('pause_reason', 'template_pending')
-          .select('id')
-          .maybeSingle()
-        if (!tplClaimed) continue // outra instância do cron já retomou
-
-        // deno-lint-ignore no-explicit-any
-        const tplStepId = (tc as any).next_batch_step_id as string | null
-        let tplChannel = tc.channel
-        if (tplStepId) {
-          const { data: tplStep } = await supabase.from('campaign_steps').select('channel').eq('id', tplStepId).single()
-          if (tplStep?.channel) tplChannel = tplStep.channel
-        }
-        const tplFn = tplChannel === 'email' ? 'send-email' : 'send-whatsapp'
-        const tplBody: Record<string, string> = { campaign_id: tc.id }
-        if (tplStepId) tplBody.step_id = tplStepId
-        const tplRes = await fetch(`${SUPABASE_URL}/functions/v1/${tplFn}`, {
-          method: 'POST',
-          signal: AbortSignal.timeout(20_000),
-          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SERVICE_KEY}` },
-          body: JSON.stringify(tplBody),
-        }).catch(() => null)
-        console.log(`[auto-resume/next_batch] template_pending campanha=${tc.id} retomada=${tplRes?.ok ?? false}`)
+        const { data: tpl } = await supabase.from('whatsapp_templates').select('status').eq('id', templateId).maybeSingle()
+        if (!tpl?.status) continue
+        await resumeCampaignsWaitingForTemplate(supabase, templateId, tpl.status)
       } catch (e) {
-        console.error(`[auto-resume-campaigns] falha ao tentar retomar campanha ${tc.id} (template_pending):`, e instanceof Error ? e.message : String(e))
+        console.error(`[auto-resume-campaigns] falha ao tentar retomar campanhas do template ${templateId}:`, e instanceof Error ? e.message : String(e))
       }
     }
 

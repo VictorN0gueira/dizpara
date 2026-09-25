@@ -29,6 +29,14 @@ function matchesFilters(row: Record<string, any>, filters: Filters): boolean {
 interface FakeState {
   templates: { id: string; meta_template_id: string; instance_id: string | null }[]
   instances: { id: string; org_id: string }[]
+  // Bloco 6a (Fase 3), Task 7: handleTemplateStatusUpdate agora chama
+  // resumeCampaignsWaitingForTemplate (_shared/campaign-template-resume.ts)
+  // após um UPDATE bem-sucedido -- vazio por padrão em todo teste deste
+  // arquivo (o comportamento de retomada em si é coberto por
+  // campaign-template-resume.test.ts), só precisa existir pra não quebrar
+  // com "tabela inesperada".
+  // deno-lint-ignore no-explicit-any
+  campaigns: Record<string, any>[]
   updateShouldFail: boolean
   failMessage: string
   // deno-lint-ignore no-explicit-any
@@ -48,6 +56,7 @@ function makeFakeState(): FakeState {
   return {
     templates: [],
     instances: [],
+    campaigns: [],
     updateShouldFail: false,
     failMessage: 'erro simulado',
     updatedPatches: [],
@@ -101,6 +110,11 @@ function makeFakeSupabase(state: FakeState): any {
         if (table === 'platform_error_log') {
           state.errorLogs.push(insertRow ?? {})
           return { error: null }
+        }
+        if (table === 'campaigns') {
+          // Sempre vazio nestes testes -- ver comentário em FakeState.campaigns.
+          const matches = state.campaigns.filter((c) => matchesFilters(c, filters))
+          return { data: matches, error: null }
         }
         throw new Error(`tabela inesperada no fakeSupabase: ${table}`)
       }
