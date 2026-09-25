@@ -226,6 +226,31 @@ Deno.test('handleHistorySync - formato achatado (value.messages[]) grava inbound
   assertEquals(state.syncLogRows.length, 0)
 })
 
+// Bug real (Bloco 5, Task 3, mesma classe do bug corrigido em
+// handle-contact-sync.ts na Task 2): o formato achatado processava e gravava
+// as mensagens, mas nunca marcava whatsapp_history_sync_log como concluído
+// -- a linha 'in_progress' gravada por triggerSingleSync antes da chamada de
+// rede (coexistence.ts:350-360) ficava travada pra sempre. Sem sinal de
+// fase/chunk neste formato, qualquer entrega válida (mesmo com
+// messages=[], sem nenhuma mensagem nova) é tratada como o sync inteiro
+// concluído.
+Deno.test('handleHistorySync - formato achatado marca whatsapp_history_sync_log como completed', async () => {
+  const state = makeFakeState()
+  state.leads = [leadWithPhone(CONTACT_PHONE)]
+  state.syncLogRows = [{
+    instance_id: INSTANCE_ID, org_id: ORG_ID, sync_type: 'history', phase: 0, status: 'in_progress',
+  }]
+  const supabase = makeFakeSupabase(state)
+
+  await handleHistorySync(supabase, INSTANCE_ID, ORG_ID, {
+    metadata: { display_phone_number: BUSINESS_PHONE },
+    messages: [], // formato achatado, sem nenhuma mensagem processável, ainda assim é uma entrega válida
+  })
+
+  assertEquals(state.syncLogRows.length, 1)
+  assertEquals(state.syncLogRows[0].status, 'completed')
+})
+
 Deno.test('handleHistorySync - mídia grava placeholder, nunca tenta baixar', async () => {
   const state = makeFakeState()
   state.leads = [leadWithPhone(CONTACT_PHONE)]
