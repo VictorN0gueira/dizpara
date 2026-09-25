@@ -73,6 +73,7 @@ import { useSampleLead } from '@/features/campaigns/components/preview/useSample
 import { parseTemplateComponents } from '@/shared/lib/whatsappTemplate/parse'
 import { deriveBindingSlots } from '@/shared/lib/whatsappTemplate/bindings'
 import { useMetaMessageState } from '@/features/campaigns/lib/useMetaMessageState'
+import { buildMetaMessagePayload } from '@/features/campaigns/lib/buildMetaMessagePayload'
 import { TemplateBindingsForm } from '@/features/campaigns/components/wizard/meta/TemplateBindingsForm'
 import { MetaModeSelector } from '@/features/campaigns/components/wizard/meta/MetaModeSelector'
 import { interpolateVars } from '@/shared/lib/messageVars'
@@ -1707,17 +1708,14 @@ export function CampaignCreateModal({
             // de campanha avulsa (mais abaixo neste arquivo) gravavam
             // whatsapp_template_id; a recorrência (campaign_schedules) nunca
             // gravava (bug real, campanha recorrente perdia o vínculo de
-            // template a cada ocorrência materializada). message_mode/
-            // template_bindings idem -- primeira vez que qualquer um dos 3
-            // pontos os grava. `messageMode`/`templateBindings` ainda não
-            // existem como estado do wizard (Bloco 6b cria isso) -- fixos em
-            // `null` por ora, o que resolveMessageMode() (backend) já trata
-            // como "legado, infere pelo whatsapp_template_id".
-            // TODO Bloco 6b: gravar message_mode/template_bindings reais
-            // quando o estado existir no wizard.
-            whatsapp_template_id: (!isSequence && waProvider === 'meta_official') ? (data.whatsapp_template_id || null) : null,
-            message_mode: null,
-            template_bindings: null,
+            // template a cada ocorrência materializada).
+            // Bloco 6b-1: os 3 pontos de gravação (este, UPDATE e INSERT mais
+            // abaixo) agora usam buildMetaMessagePayload -- calcula
+            // whatsapp_template_id/message_mode/template_bindings UMA vez a
+            // partir de metaMessageState, eliminando os ternários
+            // quase-idênticos que já causaram 3 achados HIGH de divergência
+            // real entre os 3 pontos (ver plano macro da Fase 3).
+            ...buildMetaMessagePayload({ isSequence, waProvider, state: metaMessageState }),
             send_speed: sendSpeed,
             daily_limit: dailyLimitEnabled ? dailyLimit : null,
             random_interval: randomInterval,
@@ -1778,7 +1776,10 @@ export function CampaignCreateModal({
           // Fase 2, Bloco 4 (Task 4): nunca persistir um template Meta se o
           // canal final não for Meta -- cobre o caso do usuário escolher um
           // template e depois trocar de canal/provider antes de salvar.
-          whatsapp_template_id: (!isSequence && waProvider === 'meta_official') ? (data.whatsapp_template_id || null) : null,
+          // Bloco 6b-1: whatsapp_template_id/message_mode/template_bindings
+          // calculados juntos por buildMetaMessagePayload -- ver comentário
+          // equivalente no INSERT de campaign_schedules acima.
+          ...buildMetaMessagePayload({ isSequence, waProvider, state: metaMessageState }),
           status,
           scheduled_at: scheduleMode && scheduledAt ? new Date(scheduledAt).toISOString() : null,
           campaign_type: isSequence ? 'sequence' : campaignType,
@@ -1952,7 +1953,10 @@ export function CampaignCreateModal({
             // Fase 2, Bloco 4 (Task 4): nunca persistir um template Meta se o
             // canal final não for Meta -- cobre o caso do usuário escolher um
             // template e depois trocar de canal/provider antes de salvar.
-            whatsapp_template_id: (!isSequence && waProvider === 'meta_official') ? (data.whatsapp_template_id || null) : null,
+            // Bloco 6b-1: whatsapp_template_id/message_mode/template_bindings
+            // calculados juntos por buildMetaMessagePayload -- ver comentário
+            // equivalente no INSERT de campaign_schedules acima.
+            ...buildMetaMessagePayload({ isSequence, waProvider, state: metaMessageState }),
             total_recipients: selectedLeads.size + selectedWaGroups.size,
             status,
             scheduled_at: scheduleMode && scheduledAt ? new Date(scheduledAt).toISOString() : null,

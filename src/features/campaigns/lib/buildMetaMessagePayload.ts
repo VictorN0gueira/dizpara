@@ -19,7 +19,12 @@ export interface MetaMessagePayloadInput {
 export interface MetaMessagePayload {
   whatsapp_template_id: string | null
   message_mode: MetaMessageState['mode'] | null
-  template_bindings: MetaMessageState['bindings'] | null
+  // DbCampaign.template_bindings/campaign_schedules.campaign_template.template_bindings
+  // são tipados como `Record<string, unknown> | null` (coluna JSON genérica) --
+  // mesmo padrão de cast já usado neste arquivo pra audience_filters em
+  // CampaignCreateModal.tsx. Cast feito aqui, uma única vez, em vez de nos 3
+  // call sites que fazem spread deste payload.
+  template_bindings: Record<string, unknown> | null
 }
 
 export function buildMetaMessagePayload({ isSequence, waProvider, state }: MetaMessagePayloadInput): MetaMessagePayload {
@@ -29,6 +34,6 @@ export function buildMetaMessagePayload({ isSequence, waProvider, state }: MetaM
   return {
     whatsapp_template_id: state.template?.id ?? null,
     message_mode: state.mode,
-    template_bindings: state.bindings ?? null,
+    template_bindings: (state.bindings as unknown as Record<string, unknown>) ?? null,
   }
 }
