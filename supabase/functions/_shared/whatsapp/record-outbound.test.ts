@@ -1,0 +1,81 @@
+import { assertEquals } from 'https://deno.land/std@0.208.0/testing/asserts.ts'
+import { recordOutbound } from './record-outbound.ts'
+
+// deno-lint-ignore no-explicit-any
+function fakeSupabase(errorResult: { message: string } | null = null): { supabase: any; getPayload: () => unknown; getTable: () => string | undefined } {
+  let payload: unknown
+  let table: string | undefined
+  const supabase = {
+    from: (t: string) => {
+      table = t
+      return {
+        insert: (p: unknown) => {
+          payload = p
+          return Promise.resolve({ error: errorResult })
+        },
+      }
+    },
+  }
+  return { supabase, getPayload: () => payload, getTable: () => table }
+}
+
+const BASE = {
+  orgId: 'org-1', instanceId: 'inst-1', leadId: 'lead-1', phone: '5581999999999',
+}
+
+Deno.test('recordOutbound - grava body com o texto REAL renderizado, nao um generico', async () => {
+  const { supabase, getPayload, getTable } = fakeSupabase()
+  await recordOutbound({
+    supabase, ...BASE, renderedText: 'Ola Maria, tudo bem?', waMessageId: 'wamid.1', variant: 'template', hasInteractive: false,
+  })
+  assertEquals(getTable(), 'whatsapp_messages')
+  const payload = getPayload() as Record<string, unknown>
+  assertEquals(payload.body, 'Ola Maria, tudo bem?')
+  assertEquals(payload.external_id, 'wamid.1')
+  assertEquals(payload.direction, 'outbound')
+  assertEquals(payload.status, 'delivered')
+  assertEquals(payload.org_id, 'org-1')
+  assertEquals(payload.instance_id, 'inst-1')
+  assertEquals(payload.lead_id, 'lead-1')
+  assertEquals(payload.phone, '5581999999999')
+  assertEquals('interactive_sent' in payload, false)
+})
+
+Deno.test('recordOutbound - renderedText vazio vira placeholder de midia', async () => {
+  const { supabase, getPayload } = fakeSupabase()
+  await recordOutbound({ supabase, ...BASE, renderedText: '', waMessageId: 'wamid.2', variant: 'template', hasInteractive: false })
+  const payload = getPayload() as Record<string, unknown>
+  assertEquals(payload.body, '[mídia]')
+})
+
+Deno.test('recordOutbound - interactive_sent gravado (true) so quando variant=free E hasInteractive', async () => {
+  const { supabase, getPayload } = fakeSupabase()
+  await recordOutbound({ supabase, ...BASE, renderedText: 'Voce tem interesse?', waMessageId: 'wamid.3', variant: 'free', hasInteractive: true })
+  const payload = getPayload() as Record<string, unknown>
+  assertEquals(payload.interactive_sent, true)
+})
+
+Deno.test('recordOutbound - variant=free sem interativa NAO grava interactive_sent', async () => {
+  const { supabase, getPayload } = fakeSupabase()
+  await recordOutbound({ supabase, ...BASE, renderedText: 'Oi', waMessageId: 'wamid.4', variant: 'free', hasInteractive: false })
+  const payload = getPayload() as Record<string, unknown>
+  assertEquals('interactive_sent' in payload, false)
+})
+
+Deno.test('recordOutbound - variant=template com hasInteractive=true (nao deveria acontecer) tambem NAO grava interactive_sent', async () => {
+  const { supabase, getPayload } = fakeSupabase()
+  await recordOutbound({ supabase, ...BASE, renderedText: 'Ola', waMessageId: 'wamid.5', variant: 'template', hasInteractive: true })
+  const payload = getPayload() as Record<string, unknown>
+  assertEquals('interactive_sent' in payload, false)
+})
+
+Deno.test('recordOutbound - erro no insert eh logado e nao lanca', async () => {
+  const { supabase } = fakeSupabase({ message: 'boom' })
+  let threw = false
+  try {
+    await recordOutbound({ supabase, ...BASE, renderedText: 'Oi', waMessageId: null, variant: 'free', hasInteractive: false })
+  } catch {
+    threw = true
+  }
+  assertEquals(threw, false)
+})
