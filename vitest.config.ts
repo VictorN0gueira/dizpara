@@ -18,7 +18,15 @@ export default defineConfig({
     // incompatíveis com o loader ESM do Node — vitest sempre os reportava como
     // "failed" (33 arquivos), mascarando falhas reais nos testes de src/. Essas
     // functions são cobertas por `deno test`/`deno check`, não por este runner.
-    exclude: ['**/node_modules/**', '**/e2e/**', '**/supabase/functions/**'],
+    // .claude/worktrees/** são cópias isoladas do repo criadas por subagentes
+    // (Agent tool, isolation:"worktree") -- quando um worktree não é limpo
+    // depois do merge, o diretório físico continua dentro da árvore do repo
+    // principal e o `node_modules` dele traz uma instância PRÓPRIA de
+    // react/react-dom, diferente da instância carregada pelos testes do repo
+    // principal -- vitest descobria os `*.test.tsx` de lá como se fossem
+    // testes reais e falhava com "Invalid hook call" (dois React
+    // coexistindo). Achado ao vivo em 2026-09-25 (Bloco 6b-1).
+    exclude: ['**/node_modules/**', '**/e2e/**', '**/supabase/functions/**', '**/.claude/worktrees/**'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json'],
