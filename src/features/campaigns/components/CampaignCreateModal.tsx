@@ -757,15 +757,20 @@ export function CampaignCreateModal({
   // `selectedInstance` (já calculado acima a partir de `_watchedInstanceId` +
   // `whatsappInstances`), sem depender do efeito separado de `waProvider`.
   const selectedMetaInstanceId = selectedInstance?.provider === 'meta_official' ? selectedInstance.id : undefined
-  const { data: approvedTemplates } = useQuery<DbWhatsAppTemplate[]>({
-    queryKey: ['whatsapp-templates-approved', selectedMetaInstanceId],
+  // Bloco 6b-1 (Fase 3): também traz templates 'pending' (não só 'approved')
+  // -- o usuário PODE escolher um template ainda em análise da Meta, o
+  // Bloco 6a já trata isso no backend com o gate `template_pending`
+  // (pausando a campanha até aprovar). Renomeado approvedTemplates ->
+  // selectableTemplates pra refletir que agora inclui pendentes.
+  const { data: selectableTemplates } = useQuery<DbWhatsAppTemplate[]>({
+    queryKey: ['whatsapp-templates-selectable', selectedMetaInstanceId],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('whatsapp_templates')
         .select('*')
         .eq('org_id', org!.id)
         .eq('instance_id', selectedMetaInstanceId!)
-        .eq('status', 'approved')
+        .in('status', ['approved', 'pending'])
         .order('name')
       if (error) throw error
       return (data ?? []) as DbWhatsAppTemplate[]
@@ -2135,13 +2140,13 @@ export function CampaignCreateModal({
   // acima (ver comentário de `selectedMetaInstanceId`, ~linha 744) -- em modo
   // edição/duplicação, `waProvider` só resolve depois do useEffect
   // assíncrono, então havia uma janela em que `chosenTemplate` já tinha
-  // resolvido (via `approvedTemplates`) mas `waProvider` ainda não: a
+  // resolvido (via `selectableTemplates`) mas `waProvider` ainda não: a
   // textarea de texto livre reaparecia, o preview do celular voltava a
   // mostrar texto obsoleto, e clicar "Avançar" nessa janela com body_text
   // vazio bloqueava com "Mensagem obrigatória" indevidamente. Usa
   // `selectedMetaInstanceId` (derivado SINCRONAMENTE de `selectedInstance`),
   // pelo mesmo motivo que a query de templates acima já usa.
-  const chosenTemplate = approvedTemplates?.find(t => t.id === watch('whatsapp_template_id'))
+  const chosenTemplate = selectableTemplates?.find(t => t.id === watch('whatsapp_template_id'))
   const isTemplateMode = !!selectedMetaInstanceId && !!chosenTemplate
   const templatePreviewText = chosenTemplate
     ? resolveTemplatePreviewText(
@@ -3420,10 +3425,14 @@ export function CampaignCreateModal({
                         placeholder="Sem template (texto livre)"
                         options={[
                           { value: '__none__', label: 'Sem template (texto livre)' },
-                          ...(approvedTemplates ?? []).map(t => ({
+                          ...(selectableTemplates ?? []).map(t => ({
                             value: t.id,
                             label: t.name,
-                            sublabel: `${t.category} · ${t.language}`,
+                            // Bloco 6b-1: template 'pending' também é escolhível (o
+                            // Bloco 6a já pausa a campanha via gate `template_pending`
+                            // até aprovar) -- selo visual distingue do aprovado, sem
+                            // bloquear a escolha.
+                            sublabel: t.status === 'pending' ? 'Aguardando aprovação da Meta' : `${t.category} · ${t.language}`,
                           })),
                         ]}
                       />
@@ -4198,7 +4207,7 @@ export function CampaignCreateModal({
                       escolhido, explica a regra de janela de 24h (texto livre,
                       categoria SERVICE, grátis) em vez de superestimar. */}
                   {usesMetaOfficialInstance && selectedLeads.size > 0 && (() => {
-                    const chosenTemplate = approvedTemplates?.find(t => t.id === watch('whatsapp_template_id'))
+                    const chosenTemplate = selectableTemplates?.find(t => t.id === watch('whatsapp_template_id'))
                     const recipientCount = selectedLeads.size
 
                     if (!chosenTemplate) {
