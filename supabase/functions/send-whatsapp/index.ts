@@ -1,10 +1,18 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { classifyWhatsAppError, ERROR_KIND_LABEL, type ClassifiedError } from '../_shared/send-errors.ts'
-import { sendViaMetaOfficial } from '../_shared/whatsapp/provider.ts'
-import { buildNamedParameters, buildPositionalParameters } from '../_shared/whatsapp/template-params.ts'
-import type { MetaTemplateParams } from '../_shared/whatsapp/provider.ts'
 import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
-import { isWithin24hWindow } from '../_shared/whatsapp/window-check.ts'
+// Bloco 6a (Fase 3): religa o pipeline de envio com os módulos puros do
+// Bloco 2a/2b (template-send.ts, template-bindings.ts) e a coluna
+// message_mode (migration 531) -- ver docs/superpowers/plans/2026-09-25-
+// whatsapp-oficial-fase3-bloco6a-pipeline-backend.md. sendViaMetaOfficial/
+// buildNamedParameters/buildPositionalParameters/isWithin24hWindow/
+// MetaTemplateParams deixaram de ser usados diretamente aqui -- agora vivem
+// dentro de dispatchMetaMessage (_shared/whatsapp/meta-dispatch.ts).
+import { resolveMessageMode, type MessageMode } from '../_shared/whatsapp/message-mode.ts'
+import { validateBindings, type TemplateBindings } from '../_shared/whatsapp/template-bindings.ts'
+import { parseTemplateComponents } from '../_shared/whatsapp/template-parse.ts'
+import { dispatchMetaMessage, type OfficialTemplateRow } from '../_shared/whatsapp/meta-dispatch.ts'
+import { recordOutbound } from '../_shared/whatsapp/record-outbound.ts'
 import { getWarmupState, clampSpeed, stepDownSpeed, applyVolumeRange } from '../_shared/warmup.ts'
 import { isRiskProfile, isUnrestricted, getHealthThrottle, DEFAULT_RISK_PROFILE, type RiskProfile } from '../_shared/risk-profile.ts'
 import { chipPersona } from '../_shared/chip-persona.ts'
@@ -369,22 +377,51 @@ Deno.serve(async (req) => {
   // -- todo template pertence a exatamente 1 número/instância, e em modo
   // multi-instância o chip que vai enviar pode não ser o dono do template
   // (achado HIGH da revisão de qualidade, já previsto na Task 5 do plano).
-  let officialTemplate: {
+  // Bloco 6a (Fase 3): components/media_assets são o que faltava pra montar
+  // header/footer/botões de verdade (buildTemplateSendComponents) em vez do
+  // hardcode `[{type:'body', parameters}]` de sempre -- sem esses 2 campos o
+  // pipeline era estruturalmente incapaz de montar um template rico.
+  // whatsapp_instances(waba_id) é um join aninhado pela FK instance_id, só
+  // pra saber a WABA dona do template (Sub-tarefa 5.3 -- comparação correta
+  // é por waba_id, não por instance_id: o template pertence à WABA inteira,
+  // não a um número específico).
+  // Interface NOMEADA em vez de inline: achado ao vivo rodando `deno check`
+  // (Sub-tarefa 5.6) -- um cast `valor as typeof officialTemplate` dentro do
+  // próprio bloco que atribui `officialTemplate` faz o TypeScript resolver o
+  // tipo da variável como `never` em todo o resto da função (mesmo quirk
+  // documentado abaixo em SequenceStepRow). Um tipo nomeado, sem
+  // autorreferência circular via `typeof`, evita o problema.
+  interface OfficialTemplateRowLocal {
     name: string
     language: string
-    parameter_format: string
+    parameter_format: 'NAMED' | 'POSITIONAL'
     variable_map: string[]
     instance_id: string
-  } | null = null
+    components: unknown[]
+    media_assets: { header?: string } | null
+    whatsapp_instances: { waba_id: string | null } | null
+  }
+  // Bloco 6a (Fase 3): components/media_assets são o que faltava pra montar
+  // header/footer/botões de verdade (buildTemplateSendComponents) em vez do
+  // hardcode `[{type:'body', parameters}]` de sempre -- sem esses 2 campos o
+  // pipeline era estruturalmente incapaz de montar um template rico.
+  // whatsapp_instances(waba_id) é um join aninhado pela FK instance_id, só
+  // pra saber a WABA dona do template (Sub-tarefa 5.3 -- comparação correta
+  // é por waba_id, não por instance_id: o template pertence à WABA inteira,
+  // não a um número específico).
+  let officialTemplate: OfficialTemplateRowLocal | null = null
   if (campaign.whatsapp_template_id) {
     const { data: templateRow } = await supabase
       .from('whatsapp_templates')
-      .select('name, language, parameter_format, variable_map, instance_id')
+      .select('name, language, parameter_format, variable_map, instance_id, components, media_assets, whatsapp_instances(waba_id)')
       .eq('id', campaign.whatsapp_template_id)
       .eq('status', 'approved')
       .eq('org_id', campaign.org_id)
       .maybeSingle()
-    officialTemplate = templateRow ?? null
+    // whatsapp_instances(waba_id) infere como array sem tipos de schema
+    // gerados, nunca objeto único -- cast via `unknown` pro tipo NOMEADO
+    // (não `typeof officialTemplate`, ver comentário acima).
+    officialTemplate = (templateRow as unknown as OfficialTemplateRowLocal) ?? null
   }
 
   // Feature flag por org (Fase 7 da feature de interativas) — kill switch de
@@ -401,12 +438,39 @@ Deno.serve(async (req) => {
 
   // Para campanhas de sequência: buscar dados específicos do step
   // (body_text, media_url, media_type e a instância WA do step)
-  // deno-lint-ignore no-explicit-any
-  let sequenceStep: { body_text: string | null; media_url: string | null; media_type: string | null; interactive: unknown; whatsapp_instances: any } | null = null
+  // Bloco 6a (Fase 3): whatsapp_template_id/message_mode/template_bindings
+  // também podem viver no STEP (campanha de sequência), não só na campanha
+  // -- migration 531 adicionou as 3 colunas nos dois lugares.
+  //
+  // Interface NOMEADA em vez de inline (divergência do plano, achado ao vivo
+  // rodando `deno check`, Sub-tarefa 5.6): a baseline já usava um cast
+  // `stepRow as typeof sequenceStep` que era frágil (o shape inferido da
+  // select string do supabase-js, com whatsapp_instances(*) virando array em
+  // vez de objeto único sem tipos de schema gerados, nunca "overlapa" o
+  // suficiente com o tipo declarado) -- mas o problema real vai além do erro
+  // de overlap: um cast `valor as typeof X` DENTRO do próprio bloco que
+  // atribui `X` faz o TypeScript resolver o tipo de `X` como `never` em todo
+  // o resto da função (autorreferência circular via `typeof` no meio de uma
+  // atribuição). Um tipo nomeado sem essa autorreferência resolve os dois
+  // problemas de uma vez -- confirmado ao vivo: `deno check` zerou os 7
+  // erros em cascata "does not exist on type never" que a baseline já tinha
+  // pra sequenceStep, sem precisar tocar em nenhum call-site further abaixo.
+  interface SequenceStepRow {
+    body_text: string | null
+    media_url: string | null
+    media_type: string | null
+    interactive: unknown
+    whatsapp_template_id: string | null
+    message_mode: string | null
+    template_bindings: Record<string, unknown> | null
+    // deno-lint-ignore no-explicit-any
+    whatsapp_instances: any
+  }
+  let sequenceStep: SequenceStepRow | null = null
   if (step_id) {
     const { data: stepRow } = await supabase
       .from('campaign_steps')
-      .select('body_text, media_url, media_type, interactive, whatsapp_instances(*)')
+      .select('body_text, media_url, media_type, interactive, whatsapp_template_id, message_mode, template_bindings, whatsapp_instances(*)')
       .eq('id', step_id)
       .eq('campaign_id', campaign_id)
       .single()
@@ -415,7 +479,7 @@ Deno.serve(async (req) => {
         status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
       })
     }
-    sequenceStep = stepRow as typeof sequenceStep
+    sequenceStep = stepRow as unknown as SequenceStepRow
   }
 
   // Interativa da campanha/step (Fase 7) — null em qualquer um destes casos
@@ -448,6 +512,79 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: 'Campanha não encontrada' }), {
       status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
+  }
+
+  // Bloco 6a (Fase 3): gate de disponibilidade do template Meta ANTES de
+  // debitar a cota de disparo da campanha (chamada logo abaixo) -- antes
+  // deste bloco a cota era descontada mesmo com template pendente/rejeitado,
+  // e o envio caía num fallback de texto livre que falhava fora da janela
+  // de 24h. message_mode/whatsapp_template_id/template_bindings podem vir
+  // do STEP (sequência) quando a campanha em si não os tem -- por isso
+  // dependem de sequenceStep já resolvido acima.
+  const linkedTemplateId: string | null = campaign.whatsapp_template_id ?? sequenceStep?.whatsapp_template_id ?? null
+  const resolvedMessageMode: MessageMode = resolveMessageMode(
+    (campaign.message_mode ?? sequenceStep?.message_mode ?? null) as MessageMode | null,
+    !!linkedTemplateId,
+  )
+  const templateBindingsForGate = (campaign.template_bindings ?? sequenceStep?.template_bindings ?? null) as TemplateBindings | null
+
+  if ((resolvedMessageMode === 'template' || resolvedMessageMode === 'combined') && linkedTemplateId && !officialTemplate) {
+    // officialTemplate só é resolvido acima quando status='approved' -- se
+    // chegou aqui com um template vinculado mas sem resolução, o motivo é
+    // status pendente/rejeitado/pausado/desativado/rascunho (ou org
+    // diferente, o que não deveria acontecer). Segunda leitura, sem o
+    // filtro de status, só pra decidir a mensagem certa pro usuário.
+    const { data: templateStatusRow } = await supabase
+      .from('whatsapp_templates')
+      .select('status')
+      .eq('id', linkedTemplateId)
+      .eq('org_id', campaign.org_id)
+      .maybeSingle()
+    const templateStatus = templateStatusRow?.status as string | undefined
+    // 'pending' é o único status que se resolve sozinho (aprovação da Meta,
+    // ver auto-resume-campaigns/template-status-update.ts) -- enum real
+    // (src/shared/types/database.ts: WhatsAppTemplateStatus) não tem
+    // 'in_appeal'; draft/rejected/paused/disabled (e qualquer status
+    // inesperado) exigem ação humana, então caem todos em
+    // 'template_unavailable'.
+    const pauseReason: 'template_pending' | 'template_unavailable' = templateStatus === 'pending' ? 'template_pending' : 'template_unavailable'
+    await supabase.from('campaigns').update({ status: 'pausada', pause_reason: pauseReason, next_batch_step_id: step_id ?? null }).eq('id', campaign_id)
+    await logCampaignEvent(supabase, {
+      campaignId: campaign_id, orgId: campaign.org_id,
+      eventType: pauseReason === 'template_pending' ? 'paused_template_pending' : 'paused_template_unavailable',
+      severity: 'warning',
+      metadata: { template_id: linkedTemplateId, template_status: templateStatus ?? null },
+    })
+    await supabase.from('notifications').insert({
+      org_id: campaign.org_id,
+      title: pauseReason === 'template_pending'
+        ? `Campanha "${campaign.name}" pausada — aguardando aprovação do template`
+        : `Campanha "${campaign.name}" pausada — template indisponível`,
+      body: pauseReason === 'template_pending'
+        ? 'O template vinculado a esta campanha ainda está em análise pela Meta. Retoma sozinha assim que for aprovado.'
+        : 'O template vinculado a esta campanha não está disponível (rejeitado, pausado, desativado ou nunca enviado pra aprovação). Corrija o template ou desvincule-o da campanha antes de usar "Retomar".',
+      type: 'warning',
+      link: `/campaigns/${campaign_id}`,
+    })
+    return new Response(JSON.stringify({ sent: 0, paused: true, pause_reason: pauseReason }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' },
+    })
+  }
+
+  // Bindings mal configurados são um problema de CONFIGURAÇÃO da campanha,
+  // não de disponibilidade do template -- não pausa a campanha inteira
+  // (diferente do gate acima). Calculado 1x aqui e aplicado a CADA
+  // destinatário nos dois loops abaixo (multi e legado), mesmo padrão já
+  // usado por metaOfficialBlockedLegacy/metaOfficialBlockedInst (Bloco E,
+  // mais abaixo): marca 'falhou' + `continue`, sem tentar nenhum envio de
+  // rede pra este destinatário.
+  let templateBindingIssuesMsg: string | null = null
+  if (templateBindingsForGate && officialTemplate) {
+    const parsedForBindingsCheck = parseTemplateComponents(officialTemplate.components)
+    const bindingIssues = validateBindings(parsedForBindingsCheck, templateBindingsForGate, campaign.org_id)
+    if (bindingIssues.length > 0) {
+      templateBindingIssuesMsg = bindingIssues.map(i => i.message).join('; ')
+    }
   }
 
   // ── Cota mensal de CAMPANHAS de WhatsApp por plano (migration 279) ─────────
@@ -556,7 +693,7 @@ Deno.serve(async (req) => {
   const isMultiInstanceMode = !!instanceConfigs && instanceConfigs.length > 0
 
   // Para steps de sequência, usa a instância do step (cada step pode ter sua própria instância)
-  const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null; interactive_consec_degradations: number | null; risk_profile: string | null; throttle_reason: string | null; provider: string | null; phone_number_id: string | null; quality_rating: string | null; messaging_limit_tier: string | null } | null
+  const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null; interactive_consec_degradations: number | null; risk_profile: string | null; throttle_reason: string | null; provider: string | null; phone_number_id: string | null; quality_rating: string | null; messaging_limit_tier: string | null; waba_id: string | null } | null
   if (!isMultiInstanceMode && (!instance || instance.status !== 'connected')) {
     // Ultimate Code Review 5.6: try_count_whatsapp_campaign_dispatch (acima)
     // já debitou a cota mensal do ciclo antes deste check — sem isto, uma
@@ -1468,6 +1605,20 @@ Deno.serve(async (req) => {
           totalFailedMulti++
           continue
         }
+        // Bloco 6a (Fase 3): template_bindings mal configurado é um erro de
+        // CONFIGURAÇÃO da campanha (não de disponibilidade do template) --
+        // calculado 1x acima (templateBindingIssuesMsg), aplicado a TODO
+        // destinatário deste chip, mesmo padrão de marcar 'falhou' +
+        // `continue` do bloqueio de qualidade/elegibilidade logo acima.
+        if (templateBindingIssuesMsg) {
+          await supabase.from('campaign_recipients').update({
+            status: 'falhou',
+            error_msg: templateBindingIssuesMsg,
+            error_kind: 'template_invalid',
+          }).eq('id', recipient.id)
+          totalFailedMulti++
+          continue
+        }
         // Grupo de WhatsApp (recipient_type='wa_group'): destinatário sem lead_id,
         // identificado por group_jid (formato "...@g.us"). Nunca deve tocar leads/
         // Kanban/qualificação por IA — grupo é só para campanhas de marketing.
@@ -1640,6 +1791,10 @@ Deno.serve(async (req) => {
           // (whatsapp-webhook.ts). null quando a extração falha — degrada
           // silenciosamente (o envio em si nunca é afetado por isso).
           let waMessageIdMulti: string | null = null
+          // Bloco 6a (Fase 3): variante de fato usada neste envio
+          // (campaign_recipients.message_variant, migration 531) -- só
+          // preenchida no caminho Meta; fica null no caminho Evolution.
+          let messageVariantMulti: 'template' | 'free' | null = null
           let attemptInteractiveMulti = false
           if (campaignInteractive && !mediaUrl && !isGroupMulti && chipInteractiveGate?.allowed &&
               instConsecDegradations < INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD) {
@@ -1657,90 +1812,85 @@ Deno.serve(async (req) => {
 
           if (isMetaOfficialInst) {
             // WhatsApp API Oficial (Bloco B): um único caminho cobre texto E
-            // mídia — sendViaMetaOfficial já aceita os dois (ver
-            // _shared/whatsapp/provider.ts). Este branch vem ANTES de
+            // mídia — dispatchMetaMessage já aceita os dois (ver
+            // _shared/whatsapp/meta-dispatch.ts). Este branch vem ANTES de
             // mediaUrl/attemptInteractiveMulti de propósito: instância Meta
             // sempre usa este caminho, nunca cai em interativa (não suportada
             // ainda — ver nota "Antes de começar" no topo do plano).
             //
-            // WhatsApp API Oficial (Bloco C + Fase 2/Bloco 2): com template
-            // aprovado vinculado à campanha (officialTemplate, resolvido uma
-            // vez fora do loop) E pertencente à MESMA instância que vai
-            // enviar (config.instance_id), a janela de 24h NÃO se aplica --
-            // template reabre a conversa mesmo fora da janela, é literalmente
-            // pra isso que ele existe. Sem template (ou template não mais
-            // aprovado/de outra org/de outra instância), mantém a checagem
-            // de sempre: texto livre só dentro de 24h da última mensagem que
-            // o LEAD mandou. Reusa o pipeline de erro existente nesse caso:
-            // joga um erro no MESMO shape que a Graph API usaria (código
-            // 131047), e o catch abaixo (`classifyMetaError`) já sabe
-            // classificar isso como 'outside_24h_window' sem nenhuma
-            // mudança na lógica de retry.
+            // Bloco 6a (Fase 3): dispatchMetaMessage substitui o hardcode
+            // anterior (só {type:'body', parameters}) -- agora monta
+            // header/footer/botões de verdade via buildTemplateSendComponents
+            // quando o modo inclui 'template', e cai pro texto livre (com
+            // checagem de janela de 24h, e fallback template->free->template
+            // em caso de corrida no modo 'combined') quando não. Ver
+            // _shared/whatsapp/meta-dispatch.ts pro contrato completo -- o
+            // erro sintético 131047 fora da janela é preservado no mesmo
+            // shape de sempre, então classifyMetaError (catch abaixo)
+            // continua classificando sem nenhuma mudança na lógica de retry.
             //
-            // Checagem de instance_id (achado HIGH da revisão): todo
-            // template pertence a exatamente 1 whatsapp_instances
-            // (whatsapp_templates.instance_id NOT NULL, migration 516). Em
-            // modo multi-instância a instância que envia varia por chip
-            // (config), e o template pode ter sido vinculado a uma
-            // instância diferente da que está processando este destinatário
-            // agora -- se não bater, cai no fallback gracioso (tratado como
-            // "sem template" abaixo), nunca envia o template pra instância
-            // errada. Recomendação já registrada na Task 5 do plano.
-            const templateBelongsToInstanceMulti = officialTemplate?.instance_id === config.instance_id
-            let metaTemplateParamMulti: MetaTemplateParams | undefined
-            if (officialTemplate && templateBelongsToInstanceMulti) {
-              // Guard explícito em vez de `lead!`: grupos sempre dão
-              // `continue` antes de chegar aqui e há um `if (!lead) continue`
-              // bem antes neste mesmo bloco, mas essa garantia depende da
-              // ORDEM do código, não de um tipo -- um refactor futuro que
-              // reordene os blocos quebraria isso silenciosamente com `lead!`.
-              // Falha alto e visível aqui em vez disso (mesma classe de bug
-              // documentada no CLAUDE.md: lógica assumida por distância).
-              if (!lead) throw new Error('[send-whatsapp] lead ausente ao montar parametros de template Meta -- nao deveria acontecer (grupo bloqueado antes)')
-              const parametersMulti = officialTemplate.parameter_format === 'NAMED'
-                ? buildNamedParameters(officialTemplate.variable_map, lead)
-                : buildPositionalParameters(officialTemplate.variable_map, lead)
-              metaTemplateParamMulti = {
-                name: officialTemplate.name,
-                language: officialTemplate.language,
-                components: parametersMulti.length > 0 ? [{ type: 'body', parameters: parametersMulti }] : [],
-              }
-            } else {
-              const withinWindowMulti = await isWithin24hWindow(supabase, config.instance_id, phone)
-              if (!withinWindowMulti) {
-                throw new Error(JSON.stringify({
-                  error: { code: 131047, message: 'Message failed to send because more than 24 hours have passed since the customer last replied to this number.' },
-                }))
-              }
-            }
-            const metaResultMulti = await sendViaMetaOfficial(supabase, {
+            // Checagem de WABA (achado HIGH da revisão, Sub-tarefa 5.3): todo
+            // template pertence a uma WABA inteira, não a um número
+            // específico -- comparar por waba_id (não mais por instance_id)
+            // é o que corrige o bug real de rejeitar um template só porque
+            // o chip que está enviando não é o MESMO número que o criou,
+            // mesmo pertencendo à mesma WABA. Em modo multi-instância o chip
+            // que envia varia por config; se a WABA não bater, cai pro modo
+            // 'free' (mesmo fallback gracioso de antes desta task -- nunca
+            // envia o template pela WABA errada).
+            const templateBelongsToWabaMulti = !!(officialTemplate?.whatsapp_instances?.waba_id && officialTemplate.whatsapp_instances.waba_id === instData.waba_id)
+            const effectiveTemplateMulti: OfficialTemplateRow | undefined = templateBelongsToWabaMulti ? officialTemplate! : undefined
+            const effectiveModeMulti: MessageMode = effectiveTemplateMulti ? resolvedMessageMode : 'free'
+
+            // Guard explícito em vez de `lead!`: grupos sempre dão `continue`
+            // antes de chegar aqui e há um `if (!lead) continue` bem antes
+            // neste mesmo bloco, mas essa garantia depende da ORDEM do
+            // código, não de um tipo -- um refactor futuro que reordene os
+            // blocos quebraria isso silenciosamente com `lead!`. Falha alto
+            // e visível aqui em vez disso (mesma classe de bug documentada
+            // no CLAUDE.md: lógica assumida por distância).
+            if (!lead) throw new Error('[send-whatsapp] lead ausente ao montar envio Meta -- nao deveria acontecer (grupo bloqueado antes)')
+
+            // accessTokenForMedia é buscado separadamente do token que
+            // sendViaMetaOfficial (dentro de dispatchMetaMessage) já busca
+            // pra si mesma -- só é de fato usado quando o header do template
+            // tem mídia (resolveSendTimeMedia). 2a chamada de RPC é aceitável
+            // (RPC barata, não é rede externa) -- ver nota no meta-dispatch.ts.
+            const { data: accessTokenForMediaMulti } = await supabase.rpc('get_meta_token', { p_instance_id: config.instance_id })
+            const dispatchResultMulti = await dispatchMetaMessage({
+              supabase,
+              mode: effectiveModeMulti,
               instanceId: config.instance_id,
               phoneNumberId: instData.phone_number_id ?? '',
               to: phone,
-              text: metaTemplateParamMulti ? undefined : body,
-              template: metaTemplateParamMulti,
-              mediaUrl: mediaUrl || undefined,
-              mediaType: (mediaType || undefined) as 'image' | 'video' | 'document' | 'audio' | undefined,
-            })
-            if (!metaResultMulti.ok) {
-              throw Object.assign(new Error(metaResultMulti.rawError ?? 'Falha desconhecida no envio via API oficial'), { status: metaResultMulti.status })
+              lead,
+              leadId: recipient.lead_id ?? undefined,
+              officialTemplate: effectiveTemplateMulti,
+              templateBindings: templateBindingsForGate,
+              freeText: body,
+              freeMediaUrl: mediaUrl || undefined,
+              freeMediaType: (mediaType || undefined) as 'image' | 'video' | 'document' | 'audio' | undefined,
+            }, (accessTokenForMediaMulti as string | null) ?? '')
+
+            if (!dispatchResultMulti.result.ok) {
+              throw Object.assign(new Error(dispatchResultMulti.result.rawError ?? 'Falha desconhecida no envio via API oficial'), { status: dispatchResultMulti.result.status })
             }
-            waMessageIdMulti = metaResultMulti.waMessageId ?? null
+            waMessageIdMulti = dispatchResultMulti.result.waMessageId ?? null
+            messageVariantMulti = dispatchResultMulti.variant
             // WhatsApp API Oficial (Bloco A): grava o outbound aqui porque a
             // Meta nunca ecoa de volta a mensagem enviada (diferente da
             // Evolution). Grupos nunca chegam aqui (bloqueados antes, Bloco
-            // B) -- recipient.lead_id sempre existe neste ponto.
-            // Achado 4 (auditoria de robustez, 2026-09-23): `body` fica ''
-            // num envio só de mídia sem legenda (mediaUrl setado, sem
-            // caption) -- sem o placeholder a linha ficava com body='' sem
-            // indicar que mídia foi enviada. Mesmo placeholder já usado pelo
-            // canal Evolution (whatsapp-webhook/index.ts) pro caso análogo.
+            // B) -- recipient.lead_id sempre existe neste ponto. Bloco 6a:
+            // recordOutbound grava o texto REAL enviado (renderedText, com
+            // variáveis de template resolvidas), nunca o body_text genérico
+            // da campanha -- corrige o achado real do plano macro ("histórico
+            // da IA errado" pra envio via template).
             if (!isGroupMulti) {
-              await supabase.from('whatsapp_messages').insert({
-                org_id: campaign.org_id, instance_id: config.instance_id, lead_id: recipient.lead_id, phone,
-                direction: 'outbound', body: body || '[mídia]', external_id: waMessageIdMulti, status: 'delivered', sent_at: new Date().toISOString(),
-              }).then(({ error }: { error: unknown }) => {
-                if (error) console.error('[send-whatsapp] falha ao gravar outbound em whatsapp_messages (multi):', error)
+              await recordOutbound({
+                supabase, orgId: campaign.org_id, instanceId: config.instance_id,
+                leadId: recipient.lead_id as string, phone,
+                renderedText: dispatchResultMulti.renderedText, waMessageId: waMessageIdMulti,
+                variant: dispatchResultMulti.variant, hasInteractive: false,
               })
             }
           } else if (mediaUrl && mediaType) {
@@ -1838,6 +1988,7 @@ Deno.serve(async (req) => {
             interactive_degraded: interactiveDegradedFlag,
             interactive_degraded_reason: interactiveDegradedReasonFlag,
             wa_message_id: waMessageIdMulti,
+            message_variant: messageVariantMulti,
           }).eq('id', recipient.id)
 
           // Grupo nunca deve tocar leads/Kanban/qualificação por IA — só contato
@@ -2477,6 +2628,16 @@ Deno.serve(async (req) => {
       failed++
       continue
     }
+    // Bloco 6a (Fase 3): ver comentário equivalente no modo multi-instância acima.
+    if (templateBindingIssuesMsg) {
+      await supabase.from('campaign_recipients').update({
+        status: 'falhou',
+        error_msg: templateBindingIssuesMsg,
+        error_kind: 'template_invalid',
+      }).eq('id', recipient.id)
+      failed++
+      continue
+    }
     // Grupo de WhatsApp (recipient_type='wa_group'): destinatário sem lead_id,
     // identificado por group_jid. Nunca deve tocar leads/Kanban/qualificação
     // por IA — grupo é só para campanhas de marketing.
@@ -2645,6 +2806,8 @@ Deno.serve(async (req) => {
       // Fase 2 do plano Anti-ban v3 — ver comentário equivalente no modo
       // multi-instância acima.
       let waMessageIdLegacy: string | null = null
+      // Bloco 6a (Fase 3): ver comentário equivalente no modo multi-instância acima.
+      let messageVariantLegacy: 'template' | 'free' | null = null
       let attemptInteractiveLegacy = false
       if (campaignInteractive && !mediaUrl && !isGroupLegacy && chipInteractiveGateLegacy?.allowed &&
           legacyConsecDegradations < INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD && instance?.id) {
@@ -2664,63 +2827,56 @@ Deno.serve(async (req) => {
         // WhatsApp API Oficial (Bloco B): ver comentário equivalente no modo
         // multi-instância acima — um único caminho cobre texto e mídia.
         //
-        // WhatsApp API Oficial (Bloco C + Fase 2/Bloco 2): ver comentário
-        // equivalente no modo multi-instância acima -- com template
-        // aprovado vinculado à campanha, a janela de 24h não se aplica.
+        // Bloco 6a (Fase 3): ver comentário equivalente no modo
+        // multi-instância acima -- dispatchMetaMessage substitui o hardcode
+        // anterior e monta header/footer/botões de verdade quando o modo
+        // inclui 'template'.
         //
-        // Checagem de instance_id (achado HIGH da revisão): mesma checagem
-        // do modo multi acima. No legado normalmente só existe 1
-        // whatsapp_instances por campanha (instance é fixo pra toda a
-        // campanha), então isso tende a ser sempre verdadeiro -- mas a
-        // checagem existe por defesa em profundidade, pra nunca depender
-        // dessa suposição caso o legado algum dia deixe de ser 1:1.
-        const templateBelongsToInstanceLegacy = officialTemplate?.instance_id === instance!.id
-        let metaTemplateParamLegacy: MetaTemplateParams | undefined
-        if (officialTemplate && templateBelongsToInstanceLegacy) {
-          // Guard explícito em vez de `lead!` -- ver comentário equivalente
-          // no modo multi-instância acima (mesma razão: não confiar em
-          // ordem de código como garantia implícita de non-null).
-          if (!lead) throw new Error('[send-whatsapp] lead ausente ao montar parametros de template Meta -- nao deveria acontecer (grupo bloqueado antes)')
-          const parametersLegacy = officialTemplate.parameter_format === 'NAMED'
-            ? buildNamedParameters(officialTemplate.variable_map, lead)
-            : buildPositionalParameters(officialTemplate.variable_map, lead)
-          metaTemplateParamLegacy = {
-            name: officialTemplate.name,
-            language: officialTemplate.language,
-            components: parametersLegacy.length > 0 ? [{ type: 'body', parameters: parametersLegacy }] : [],
-          }
-        } else {
-          const withinWindowLegacy = await isWithin24hWindow(supabase, instance!.id, phone)
-          if (!withinWindowLegacy) {
-            throw new Error(JSON.stringify({
-              error: { code: 131047, message: 'Message failed to send because more than 24 hours have passed since the customer last replied to this number.' },
-            }))
-          }
-        }
-        const metaResultLegacy = await sendViaMetaOfficial(supabase, {
+        // Checagem de WABA (Sub-tarefa 5.3): mesma checagem do modo multi
+        // acima, agora por waba_id em vez de instance_id. No legado
+        // normalmente só existe 1 whatsapp_instances por campanha (instance
+        // é fixo pra campanha inteira), então isso tende a ser sempre
+        // verdadeiro -- mas a checagem existe por defesa em profundidade,
+        // pra nunca depender dessa suposição caso o legado deixe de ser 1:1.
+        const templateBelongsToWabaLegacy = !!(officialTemplate?.whatsapp_instances?.waba_id && officialTemplate.whatsapp_instances.waba_id === instance?.waba_id)
+        const effectiveTemplateLegacy: OfficialTemplateRow | undefined = templateBelongsToWabaLegacy ? officialTemplate! : undefined
+        const effectiveModeLegacy: MessageMode = effectiveTemplateLegacy ? resolvedMessageMode : 'free'
+
+        // Guard explícito em vez de `lead!` -- ver comentário equivalente
+        // no modo multi-instância acima (mesma razão: não confiar em
+        // ordem de código como garantia implícita de non-null).
+        if (!lead) throw new Error('[send-whatsapp] lead ausente ao montar envio Meta -- nao deveria acontecer (grupo bloqueado antes)')
+
+        const { data: accessTokenForMediaLegacy } = await supabase.rpc('get_meta_token', { p_instance_id: instance!.id })
+        const dispatchResultLegacy = await dispatchMetaMessage({
+          supabase,
+          mode: effectiveModeLegacy,
           instanceId: instance!.id,
           phoneNumberId: instance!.phone_number_id ?? '',
           to: phone,
-          text: metaTemplateParamLegacy ? undefined : body,
-          template: metaTemplateParamLegacy,
-          mediaUrl: mediaUrl || undefined,
-          mediaType: (mediaType || undefined) as 'image' | 'video' | 'document' | 'audio' | undefined,
-        })
-        if (!metaResultLegacy.ok) {
-          throw Object.assign(new Error(metaResultLegacy.rawError ?? 'Falha desconhecida no envio via API oficial'), { status: metaResultLegacy.status })
+          lead,
+          leadId: recipient.lead_id ?? undefined,
+          officialTemplate: effectiveTemplateLegacy,
+          templateBindings: templateBindingsForGate,
+          freeText: body,
+          freeMediaUrl: mediaUrl || undefined,
+          freeMediaType: (mediaType || undefined) as 'image' | 'video' | 'document' | 'audio' | undefined,
+        }, (accessTokenForMediaLegacy as string | null) ?? '')
+
+        if (!dispatchResultLegacy.result.ok) {
+          throw Object.assign(new Error(dispatchResultLegacy.result.rawError ?? 'Falha desconhecida no envio via API oficial'), { status: dispatchResultLegacy.result.status })
         }
-        waMessageIdLegacy = metaResultLegacy.waMessageId ?? null
+        waMessageIdLegacy = dispatchResultLegacy.result.waMessageId ?? null
+        messageVariantLegacy = dispatchResultLegacy.variant
         // WhatsApp API Oficial (Bloco A): ver comentário equivalente no modo
-        // multi-instância acima.
-        // Achado 4 (auditoria de robustez, 2026-09-23): ver comentário
-        // equivalente no modo multi-instância acima -- mesmo fallback pro
-        // mesmo gap (envio só de mídia sem legenda gravava body='').
+        // multi-instância acima. Bloco 6a: recordOutbound grava o texto REAL
+        // enviado, nunca o body_text genérico da campanha.
         if (!isGroupLegacy) {
-          await supabase.from('whatsapp_messages').insert({
-            org_id: campaign.org_id, instance_id: instance!.id, lead_id: recipient.lead_id, phone,
-            direction: 'outbound', body: body || '[mídia]', external_id: waMessageIdLegacy, status: 'delivered', sent_at: new Date().toISOString(),
-          }).then(({ error }: { error: unknown }) => {
-            if (error) console.error('[send-whatsapp] falha ao gravar outbound em whatsapp_messages (legado):', error)
+          await recordOutbound({
+            supabase, orgId: campaign.org_id, instanceId: instance!.id,
+            leadId: recipient.lead_id as string, phone,
+            renderedText: dispatchResultLegacy.renderedText, waMessageId: waMessageIdLegacy,
+            variant: dispatchResultLegacy.variant, hasInteractive: false,
           })
         }
       } else if (mediaUrl && mediaType) {
@@ -2826,6 +2982,7 @@ Deno.serve(async (req) => {
         interactive_degraded: interactiveDegradedFlagLegacy,
         interactive_degraded_reason: interactiveDegradedReasonFlagLegacy,
         wa_message_id: waMessageIdLegacy,
+        message_variant: messageVariantLegacy,
       }).eq('id', recipient.id)
 
       // Grupo nunca deve tocar leads/Kanban/qualificação por IA — só contato
