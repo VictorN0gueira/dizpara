@@ -192,7 +192,7 @@ async function handleSubmit(supabase: any, orgId: string, body: RequestBody): Pr
   if (!template_id) return jsonResponse({ error: 'template_id é obrigatório' }, 400)
 
   const { data: tpl } = await supabase.from('whatsapp_templates')
-    .select('id, instance_id, name, language, category, components, status, parameter_format')
+    .select('id, instance_id, name, language, category, components, status, parameter_format, media_assets')
     .eq('id', template_id).eq('org_id', orgId).maybeSingle()
   if (!tpl) return jsonResponse({ error: 'Template não encontrado' }, 404)
   if (!['draft', 'rejected'].includes(tpl.status)) {
@@ -209,6 +209,28 @@ async function handleSubmit(supabase: any, orgId: string, body: RequestBody): Pr
   const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: instance.id })
   if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
 
+  // Fase 3 (Bloco 4a): revalida a forma de `components` via o módulo puro
+  // do Bloco 2a ANTES de submeter -- hoje `components` era tratado como blob
+  // opaco, sem nenhum limite checado (a Meta é quem rejeitava, com 502 cru).
+  // resolveTemplateMedia gera um header_handle FRESCO se o template tiver
+  // header de mídia sem exampleHandle ainda (nunca reaproveita handle antigo).
+  let parsed = parseTemplateComponents(tpl.components as unknown[])
+  try {
+    parsed = await resolveTemplateMedia(supabase, parsed, (tpl.media_assets ?? {}) as TemplateMediaAssets, accessToken as string, META_APP_ID)
+  } catch (err) {
+    return jsonResponse({ error: 'Falha ao processar mídia do template', detail: err instanceof Error ? err.message : String(err) }, 502)
+  }
+  const issues = validateTemplateForSubmit(parsed, { category: tpl.category })
+  if (issues.length > 0) {
+    return jsonResponse({ error: 'Template inválido para submissão', issues }, 400)
+  }
+  const resolvedComponents = buildTemplateComponents(parsed)
+
+  // Grava o header_handle recém-gerado de volta no banco ANTES de submeter --
+  // se a chamada pra Meta falhar por outro motivo, o handle já resolvido não
+  // se perde (evita gerar um handle novo desnecessariamente numa retentativa).
+  await supabase.from('whatsapp_templates').update({ components: resolvedComponents }).eq('id', tpl.id)
+
   // Achado real de teste ao vivo (2026-09-20): a Meta INTERPRETA
   // '{{nome}}' como POSICIONAL por padrão se `parameter_format` não vier
   // explícito no corpo da submissão -- template com placeholder nomeado
@@ -216,7 +238,7 @@ async function handleSubmit(supabase: any, orgId: string, body: RequestBody): Pr
   // quando NAMED, pra não mudar o comportamento de templates POSITIONAL
   // já testados/aceitos sem ele.
   const submitBody: Record<string, unknown> = {
-    name: tpl.name, language: tpl.language, category: tpl.category, components: tpl.components,
+    name: tpl.name, language: tpl.language, category: tpl.category, components: resolvedComponents,
   }
   if (tpl.parameter_format === 'NAMED') submitBody.parameter_format = 'NAMED'
 
