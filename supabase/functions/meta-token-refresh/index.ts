@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { logError } from '../_shared/log-error.ts'
+import { fetchWabaHealth } from '../_shared/whatsapp/waba-health.ts'
 
 // Cron diário de renovação do token de acesso da Meta (WhatsApp API
 // Oficial, Fase 1). Token do System User criado pela Embedded Signup
@@ -144,6 +145,40 @@ Deno.serve(async (req: Request) => {
       console.error(`[meta-token-refresh] erro inesperado na instância ${inst.id}:`, err)
       await logError(supabase, { functionName: 'meta-token-refresh', error: err, orgId: inst.org_id, context: { step: 'unexpected', instanceId: inst.id } })
       failed++
+    }
+  }
+
+  // Bloco 5 (Fase 3): saúde/pagamento da WABA -- roda em TODAS as instâncias
+  // meta_official conectadas (não só as com token vencendo), já que é o
+  // único cron diário deste canal e refresh_waba_health via
+  // check-whatsapp-status só dispara quando alguém abre a tela de Conexões.
+  const { data: allMetaInstances } = await supabase
+    .from('whatsapp_instances')
+    .select('id, phone_number_id')
+    .eq('provider', 'meta_official')
+    .eq('status', 'connected')
+
+  for (const inst of allMetaInstances ?? []) {
+    if (!inst.phone_number_id) continue
+    try {
+      const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: inst.id })
+      if (tokenErr || !accessToken) continue
+      const health = await fetchWabaHealth(inst.phone_number_id, accessToken)
+      if (health.isGone) {
+        await supabase.from('whatsapp_instances').update({ status: 'disconnected' }).eq('id', inst.id)
+        continue
+      }
+      if (health.ok) {
+        await supabase.from('whatsapp_instances').update({
+          billing_status: health.billingStatus,
+          billing_checked_at: new Date().toISOString(),
+          waba_health: health.rawHealth,
+          ...(health.qualityRating ? { quality_rating: health.qualityRating } : {}),
+          ...(health.messagingLimitTier ? { messaging_limit_tier: health.messagingLimitTier } : {}),
+        }).eq('id', inst.id)
+      }
+    } catch (e) {
+      console.error(`[meta-token-refresh] falha ao checar saude da WABA da instancia ${inst.id} (Bloco 5):`, e instanceof Error ? e.message : String(e))
     }
   }
 

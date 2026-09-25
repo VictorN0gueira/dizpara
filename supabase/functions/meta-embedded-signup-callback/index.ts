@@ -5,6 +5,7 @@ import { logError } from '../_shared/log-error.ts'
 import { phoneFingerprint } from '../_shared/wa-duplicate-phone.ts'
 import { canUseOfficialWhatsApp } from '../_shared/plan-features.ts'
 import { registerMetaWebhook } from '../_shared/meta-webhook-register.ts'
+import { fetchWabaHealth } from '../_shared/whatsapp/waba-health.ts'
 import {
   validateWabaOwnership,
   resolveIsOnBizApp,
@@ -564,6 +565,22 @@ Deno.serve(async (req) => {
   // sincronizados da primeira vez).
   if (isOnBizApp === true && !isReconnect) {
     await triggerInitialSync(supabase, GRAPH_BASE, saved.id, org.id, phone_number_id, accessToken)
+  }
+
+  // Bloco 5 (Fase 3): melhor esforço -- popula billing_status/waba_health já
+  // na conexão inicial, sem esperar o primeiro refresh sob demanda ou o cron
+  // diário. Nunca bloqueia a conexão: qualquer falha aqui só fica em log.
+  try {
+    const health = await fetchWabaHealth(phone_number_id, accessToken)
+    if (health.ok) {
+      await supabase.from('whatsapp_instances').update({
+        billing_status: health.billingStatus,
+        billing_checked_at: new Date().toISOString(),
+        waba_health: health.rawHealth,
+      }).eq('id', saved!.id)
+    }
+  } catch (e) {
+    console.error('[meta-embedded-signup-callback] falha ao checar saude da WABA pos-conexao (nao bloqueante):', e instanceof Error ? e.message : String(e))
   }
 
   return new Response(JSON.stringify(saved), {

@@ -44,10 +44,15 @@ interface FakeSyncedContact {
 interface FakeState {
   leads: FakeLead[]
   syncedContacts: FakeSyncedContact[]
+  // Registra cada UPDATE feito em whatsapp_history_sync_log -- usado só pra
+  // confirmar que o fix do bug de sync travado em 0% (Bloco 5, Task 2) grava
+  // a conclusão do sync; não precisa de estado de linha completo, só do
+  // rastro de chamadas.
+  historySyncLogUpdates: { filters: Filters; payload: Record<string, unknown> }[]
 }
 
 function makeFakeState(): FakeState {
-  return { leads: [], syncedContacts: [] }
+  return { leads: [], syncedContacts: [], historySyncLogUpdates: [] }
 }
 
 // deno-lint-ignore no-explicit-any
@@ -83,6 +88,10 @@ function makeFakeSupabase(state: FakeState): any {
             }
             return { error: null }
           }
+        }
+        if (table === 'whatsapp_history_sync_log' && mode === 'update') {
+          state.historySyncLogUpdates.push({ filters: { ...filters }, payload: row as Record<string, unknown> })
+          return { error: null }
         }
         throw new Error(`tabela/modo inesperado no fakeSupabase: ${table}/${mode}`)
       }
@@ -223,4 +232,25 @@ Deno.test('handleContactSync - value/state_sync ausentes: nao lanca, nao grava',
   await handleContactSync(supabase, INSTANCE_ID, ORG_ID, {})
 
   assertEquals(state.syncedContacts.length, 0)
+})
+
+// Bug real (Bloco 5, Task 2, ver memória project_meta_sync_stuck_at_zero_2026_09_25):
+// triggerSingleSync grava whatsapp_history_sync_log com status='in_progress'
+// ANTES de pedir o sync à Meta, mas nada marcava a linha como 'completed'
+// depois -- a barra de progresso da UI ficava travada em "Sincronizando...
+// 0%" pra sempre, mesmo com o sync bem-sucedido. smb_app_state_sync é um
+// disparo ÚNICO (sem phase/chunk_order como o sync de histórico paginado),
+// então qualquer entrega válida deste webhook -- mesmo com state_sync=[]
+// (nenhum contato novo) -- é o sync inteiro concluído.
+Deno.test('handleContactSync marca whatsapp_history_sync_log como completed apos processar o payload', async () => {
+  const state = makeFakeState()
+  const supabase = makeFakeSupabase(state)
+
+  await handleContactSync(supabase, INSTANCE_ID, ORG_ID, { state_sync: [] })
+
+  assertEquals(state.historySyncLogUpdates.length, 1)
+  const update = state.historySyncLogUpdates[0]
+  assertEquals(update.filters.instance_id, INSTANCE_ID)
+  assertEquals(update.filters.sync_type, 'smb_app_state_sync')
+  assertEquals(update.payload.status, 'completed')
 })

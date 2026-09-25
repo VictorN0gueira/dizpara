@@ -78,6 +78,19 @@ export async function handleContactSync(
     // existente (idempotente), nunca duplica nem erra.
     if (error) console.error('[handle-contact-sync] falha ao gravar contato sincronizado:', error.message)
   }
+
+  // smb_app_state_sync é um sync de disparo ÚNICO (não paginado como
+  // `history`, que tem phase/chunk_order) -- qualquer entrega válida deste
+  // webhook, mesmo com state_sync=[] (nenhum contato novo), é o sync inteiro
+  // concluído. Sem isso, a linha gravada por triggerSingleSync
+  // (coexistence.ts:350-360, status='in_progress' antes da chamada de rede)
+  // nunca é atualizada -- a UI (CoexistenceSyncStatus.tsx) fica mostrando
+  // "Sincronizando... 0%" pra sempre mesmo com sucesso total. Bug real
+  // confirmado ao vivo em 2026-09-25 (ver CLAUDE.md/memória do projeto).
+  const { error: logError } = await supabase.from('whatsapp_history_sync_log')
+    .update({ status: 'completed', progress: 100, completed_at: new Date().toISOString() })
+    .eq('instance_id', instanceId).eq('sync_type', 'smb_app_state_sync').eq('phase', 0)
+  if (logError) console.error('[handle-contact-sync] falha ao marcar sync de contatos como concluído:', logError.message)
 }
 
 // findLead copiada EXATAMENTE de meta-whatsapp-webhook/index.ts:655-688

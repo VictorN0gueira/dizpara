@@ -4,6 +4,7 @@ import { logError } from '../_shared/log-error.ts'
 import { hasPermission } from '../_shared/permissions.ts'
 import { blockIfDuplicatePhone } from '../_shared/wa-duplicate-phone.ts'
 import { registerMetaWebhook } from '../_shared/meta-webhook-register.ts'
+import { fetchWabaHealth } from '../_shared/whatsapp/waba-health.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -125,6 +126,7 @@ Deno.serve(async (req) => {
   }
   const instance_id = body.instance_id
   const force_register = body.force_register === true // strict boolean — rejeita "yes", 1, truthy
+  const refresh_waba_health = body.refresh_waba_health === true
   if (!instance_id) {
     return new Response(JSON.stringify({ error: 'instance_id required' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
@@ -156,7 +158,7 @@ Deno.serve(async (req) => {
   // compartilhado usado na conexão inicial (Task 1), em vez do fluxo de
   // connectionState da Evolution, que nunca se aplicaria aqui.
   if (inst.provider === 'meta_official') {
-    if (!force_register || !inst.phone_number_id) {
+    if ((!force_register && !refresh_waba_health) || !inst.phone_number_id) {
       return new Response(JSON.stringify({
         status: inst.status,
         reason: 'meta_official_not_applicable',
@@ -172,10 +174,47 @@ Deno.serve(async (req) => {
         message: 'Token da Meta indisponível para essa instância.',
       }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
     }
+
+    // Saúde/pagamento (Bloco 5, Fase 3) -- roda ANTES do registro de webhook
+    // pra que, se o número tiver sido apagado na Meta, a resposta já reflita
+    // 'disconnected' sem tentar registrar webhook num número morto.
+    let effectiveStatus = inst.status
+    if (refresh_waba_health) {
+      const health = await fetchWabaHealth(inst.phone_number_id, accessToken)
+      if (health.isGone) {
+        effectiveStatus = 'disconnected'
+        await supabase.from('whatsapp_instances').update({ status: 'disconnected' }).eq('id', instance_id)
+      } else if (health.ok) {
+        await supabase.from('whatsapp_instances').update({
+          billing_status: health.billingStatus,
+          billing_checked_at: new Date().toISOString(),
+          waba_health: health.rawHealth,
+          ...(health.qualityRating ? { quality_rating: health.qualityRating } : {}),
+          ...(health.messagingLimitTier ? { messaging_limit_tier: health.messagingLimitTier } : {}),
+        }).eq('id', instance_id)
+      }
+    }
+
+    if (effectiveStatus === 'disconnected') {
+      return new Response(JSON.stringify({
+        status: 'disconnected',
+        reason: 'meta_phone_number_gone',
+        message: 'Este número não foi encontrado na Meta -- provavelmente foi removido/desvinculado direto no WhatsApp Manager.',
+      }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+    }
+
+    if (!force_register) {
+      return new Response(JSON.stringify({
+        status: effectiveStatus,
+        reason: 'meta_waba_health_refreshed',
+        message: 'Saúde da WABA atualizada.',
+      }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+    }
+
     const result = await registerMetaWebhook(inst.phone_number_id, accessToken)
     await supabase.from('whatsapp_instances').update({ webhook_registered: result.success }).eq('id', instance_id)
     return new Response(JSON.stringify({
-      status: inst.status,
+      status: effectiveStatus,
       webhook_registered: result.success,
       reason: result.success ? 'meta_webhook_registered' : 'meta_webhook_registration_failed',
       message: result.success

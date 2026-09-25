@@ -120,12 +120,23 @@ export async function handleHistorySync(
 
   // Formato achatado: value.messages[] -- usado quando a Meta não agrupa por
   // fase/thread (mesmo shape de `messages` normal). Sem bloco de fase aqui,
-  // não há progresso pra atualizar em whatsapp_history_sync_log -- só grava
-  // as mensagens em si.
+  // a Meta nunca confirmou como esse formato reflete múltiplas entregas
+  // (payload real nunca visto ao vivo neste projeto -- ver cabeçalho do
+  // arquivo) -- tratamos QUALQUER entrega neste formato como o sync inteiro
+  // concluído: alternativa seria deixar a barra de progresso travada em 0%
+  // pra sempre (bug real confirmado ao vivo em 2026-09-25, mesma classe do
+  // fix de smb_app_state_sync em handle-contact-sync.ts).
+  const isFlatFormat = value?.messages !== undefined
   for (const msg of value?.messages ?? []) {
     const contactPhone = msg?.history_context?.from_me ? msg?.to : msg?.from
     if (!contactPhone) continue
     await persistHistoryMessage(supabase, instanceId, orgId, contactPhone, businessPhone, msg)
+  }
+  if (isFlatFormat) {
+    const { error } = await supabase.from('whatsapp_history_sync_log')
+      .update({ status: 'completed', progress: 100, completed_at: new Date().toISOString() })
+      .eq('instance_id', instanceId).eq('sync_type', 'history').eq('phase', 0)
+    if (error) console.error('[handle-history-sync] falha ao marcar sync de historico (formato achatado) como concluido:', error.message)
   }
 }
 

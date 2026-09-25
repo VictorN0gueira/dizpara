@@ -54,6 +54,7 @@ import type { DbEmailConfig, DbWhatsAppInstance } from '@/shared/types/database'
 import { formatMessagingLimitTier } from '@/shared/lib/messagingLimitTier'
 import { InstanceHealthBadge } from '@/features/whatsapp/components/InstanceHealthBadge'
 import { CoexistenceSyncStatus } from '@/features/whatsapp/components/CoexistenceSyncStatus'
+import { MetaActivationChecklist } from '@/features/whatsapp/components/MetaActivationChecklist'
 
 // ─── WhatsApp Oficial (Meta) — badges de qualidade/limite (Bloco F, Task 2) ────
 
@@ -1134,14 +1135,18 @@ function WhatsAppSection() {
     }
     reconciledRef.current = true
     localStorage.setItem(reconcileKey, String(Date.now()))
-    const candidates = instances.filter(i =>
+    const evolutionCandidates = instances.filter(i =>
       i.provider === 'evolution' &&
       (i.status === 'connected' || i.status === 'qr_pending' || i.status === 'disconnected')
     )
-    if (candidates.length === 0) return
+    // Bloco 5 (Fase 3): paridade com Evolution -- revalida se o número Meta
+    // ainda existe de verdade na Graph API. Só instâncias 'connected' (uma já
+    // 'disconnected' não precisa reconfirmar todo carregamento de página).
+    const metaCandidates = instances.filter(i => i.provider === 'meta_official' && i.status === 'connected')
+    if (evolutionCandidates.length === 0 && metaCandidates.length === 0) return
     ;(async () => {
       let anyChanged = false
-      for (const inst of candidates) {
+      for (const inst of evolutionCandidates) {
         try {
           // force_register=true para instâncias connected: garante que o webhook
           // na Evolution inclui o header de auth (fix para instâncias criadas sem ele)
@@ -1152,6 +1157,14 @@ function WhatsAppSection() {
           if (r?.deleted || (r?.status && r.status !== inst.status)) anyChanged = true
         } catch {
           // Silencioso — não interrompe a UI por erro de reconciliação
+        }
+      }
+      for (const inst of metaCandidates) {
+        try {
+          const r = await callEdge('check-whatsapp-status', { instance_id: inst.id, refresh_waba_health: true })
+          if (r?.status && r.status !== inst.status) anyChanged = true
+        } catch {
+          // Silencioso — mesmo raciocínio do bloco Evolution acima
         }
       }
       if (anyChanged) refetchInstances()
@@ -2098,6 +2111,26 @@ function WhatsAppSection() {
                   </Button>
                 )}
 
+                {/* Reconectar — Meta, quando a instância foi marcada
+                    desconectada (número apagado/desvinculado no WhatsApp
+                    Manager, Bloco 5). Reusa connectMetaOfficial (mesma
+                    função do botão genérico "Conectar API oficial" do topo
+                    da página) -- o backend casa por phone_number_id
+                    (meta-embedded-signup-callback/index.ts:295-298) e
+                    atualiza a linha existente em vez de duplicar. */}
+                {isMetaOfficial && inst.status === 'disconnected' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs gap-1"
+                    onClick={connectMetaOfficial}
+                    disabled={metaConnecting}
+                  >
+                    {metaConnecting ? <CircleNotch size={12} className="animate-spin" /> : <QrCode size={12} />}
+                    Reconectar
+                  </Button>
+                )}
+
                 {/* Reiniciar — apenas Evolution (chama /instance/restart, não existe pra Meta) */}
                 {inst.provider === 'evolution' && inst.status !== 'qr_pending' && (
                   <Button
@@ -2213,6 +2246,10 @@ function WhatsAppSection() {
                   )}
 
                   {showCoexistenceStatus && <CoexistenceSyncStatus instanceId={inst.id} />}
+
+                  {isMetaOfficial && inst.status === 'connected' && (
+                    <MetaActivationChecklist instance={inst} />
+                  )}
 
                   {/* Custo estimado do ciclo + atalho pro estúdio de
                       templates (Bloco F, Tasks 1 e 2). */}
