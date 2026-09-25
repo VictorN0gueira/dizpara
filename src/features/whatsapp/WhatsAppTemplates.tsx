@@ -23,6 +23,7 @@ import { useAlertDialog } from '@/shared/ui/alert-dialog'
 import { cn } from '@/shared/lib/utils'
 import { TemplateEditorModal } from './components/TemplateEditorModal'
 import { callTemplatesEdge, asNumber } from './lib/templatesEdgeClient'
+import { parseTemplateComponents } from '@/shared/lib/whatsappTemplate/parse'
 import type {
   DbWhatsAppTemplate, DbWhatsAppInstance, DbWhatsAppConversationPrice,
   WhatsAppTemplateStatus, WhatsAppTemplateCategory,
@@ -55,6 +56,10 @@ export default function WhatsAppTemplatesPage() {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | WhatsAppTemplateStatus>('all')
   const [instanceFilter, setInstanceFilter] = useState<string>('all')
+  // Filtro de tipo (Padrão/Carrossel) -- client-side sobre a página atual
+  // (a lista já é paginada server-side por busca/status/instância; carrossel
+  // vs padrão só existe dentro de `components`, que o backend não indexa).
+  const [typeFilter, setTypeFilter] = useState<'all' | 'standard' | 'carousel'>('all')
   const [page, setPage] = useState(1)
   const [syncing, setSyncing] = useState(false)
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set())
@@ -62,7 +67,7 @@ export default function WhatsAppTemplatesPage() {
     open: false, template: null, readOnly: false,
   })
 
-  useEffect(() => { setPage(1) }, [search, statusFilter, instanceFilter])
+  useEffect(() => { setPage(1) }, [search, statusFilter, instanceFilter, typeFilter])
 
   // Mesma queryKey de Connections.tsx:918 -- compartilha o cache do TanStack
   // Query quando o usuário chega aqui pelo atalho do card de conexão (Task 2).
@@ -168,6 +173,15 @@ export default function WhatsAppTemplatesPage() {
     placeholderData: prev => prev,
   })
   const templates = queryResult?.templates ?? []
+  // Filtro de tipo aplicado só sobre a página já carregada -- totalCount/
+  // totalPages continuam refletindo a contagem real do servidor (sem esse
+  // filtro), então a paginação pode mostrar menos itens que o esperado numa
+  // página com filtro de tipo ativo (limitação conhecida de um filtro
+  // client-side sobre lista paginada server-side).
+  const filteredTemplates = typeFilter === 'all' ? templates : templates.filter(tpl => {
+    const parsed = parseTemplateComponents(tpl.components as unknown[])
+    return typeFilter === 'carousel' ? parsed.isCarousel : !parsed.isCarousel
+  })
   const totalCount = queryResult?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
 
@@ -197,22 +211,39 @@ export default function WhatsAppTemplatesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [org?.id])
 
+  // Monta a mensagem combinada updated/imported/skipped_by_plan (Bloco 4a) --
+  // achado ao vivo do deploy do Bloco 4a (2026-09-25): a UI só lia o campo
+  // antigo `synced_count` (sempre ausente na resposta nova), então o toast
+  // sempre mostrava "0 templates atualizados" mesmo quando o sync IMPORTAVA
+  // um template novo da Meta.
+  function formatSyncMessage(updated: number, imported: number, skipped: number): string {
+    const parts: string[] = []
+    if (updated > 0) parts.push(`${updated} atualizado${updated !== 1 ? 's' : ''}`)
+    if (imported > 0) parts.push(`${imported} importado${imported !== 1 ? 's' : ''}`)
+    if (skipped > 0) parts.push(`${skipped} pulado${skipped !== 1 ? 's' : ''} por limite do plano`)
+    return parts.length > 0 ? parts.join(', ') : 'nada novo'
+  }
+
   async function syncAll() {
     if (syncing || metaInstances.length === 0) return
     setSyncing(true)
-    let totalSynced = 0
+    let totalUpdated = 0
+    let totalImported = 0
+    let totalSkipped = 0
     let anyError = false
     try {
       for (const inst of metaInstances) {
         try {
           const r = await callTemplatesEdge({ action: 'sync', instance_id: inst.id })
-          totalSynced += asNumber(r.synced_count)
+          totalUpdated += asNumber(r.updated_count)
+          totalImported += asNumber(r.imported_count)
+          totalSkipped += asNumber(r.skipped_by_plan)
         } catch (e) {
           anyError = true
           toast.error(`Falha ao sincronizar "${inst.display_name ?? inst.display_phone_number ?? inst.instance_name}": ${e instanceof Error ? e.message : 'erro desconhecido'}`)
         }
       }
-      if (!anyError) toast.success(`Sincronização concluída -- ${totalSynced} template${totalSynced !== 1 ? 's' : ''} atualizado${totalSynced !== 1 ? 's' : ''}`)
+      if (!anyError) toast.success(`Sincronização concluída — ${formatSyncMessage(totalUpdated, totalImported, totalSkipped)}`)
       invalidate()
     } finally {
       setSyncing(false)
@@ -224,7 +255,10 @@ export default function WhatsAppTemplatesPage() {
     setPendingIds(prev => new Set(prev).add(instanceId))
     try {
       const r = await callTemplatesEdge({ action: 'sync', instance_id: instanceId })
-      toast.success(`${asNumber(r.synced_count)} template(s) atualizado(s) a partir da Meta`)
+      const updated = asNumber(r.updated_count)
+      const imported = asNumber(r.imported_count)
+      const skipped = asNumber(r.skipped_by_plan)
+      toast.success(`Sincronização concluída — ${formatSyncMessage(updated, imported, skipped)}`)
       invalidate()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Erro ao sincronizar')
@@ -346,6 +380,17 @@ export default function WhatsAppTemplatesPage() {
             className="w-52"
           />
         )}
+        <CustomSelect
+          value={typeFilter}
+          onValueChange={v => setTypeFilter(v as 'all' | 'standard' | 'carousel')}
+          options={[
+            { value: 'all', label: 'Todos os tipos' },
+            { value: 'standard', label: 'Padrão' },
+            { value: 'carousel', label: 'Carrossel' },
+          ]}
+          size="sm"
+          className="w-36"
+        />
         {isFetching && !isLoading && (
           <CircleNotch size={14} className="animate-spin text-muted-foreground/50 self-center" />
         )}
@@ -356,11 +401,11 @@ export default function WhatsAppTemplatesPage() {
           <div className="py-10 flex justify-center">
             <CircleNotch size={20} className="animate-spin text-muted-foreground/50" />
           </div>
-        ) : templates.length === 0 ? (
+        ) : filteredTemplates.length === 0 ? (
           <div className="py-10 text-center text-sm text-muted-foreground">Nenhum template encontrado</div>
         ) : (
           <div className="divide-y">
-            {templates.map(tpl => {
+            {filteredTemplates.map(tpl => {
               const sc = STATUS_CONFIG[tpl.status]
               const cc = CATEGORY_CONFIG[tpl.category]
               // Dois namespaces de id diferentes no MESMO Set `pendingIds` --
