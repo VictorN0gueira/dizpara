@@ -1134,14 +1134,18 @@ function WhatsAppSection() {
     }
     reconciledRef.current = true
     localStorage.setItem(reconcileKey, String(Date.now()))
-    const candidates = instances.filter(i =>
+    const evolutionCandidates = instances.filter(i =>
       i.provider === 'evolution' &&
       (i.status === 'connected' || i.status === 'qr_pending' || i.status === 'disconnected')
     )
-    if (candidates.length === 0) return
+    // Bloco 5 (Fase 3): paridade com Evolution -- revalida se o número Meta
+    // ainda existe de verdade na Graph API. Só instâncias 'connected' (uma já
+    // 'disconnected' não precisa reconfirmar todo carregamento de página).
+    const metaCandidates = instances.filter(i => i.provider === 'meta_official' && i.status === 'connected')
+    if (evolutionCandidates.length === 0 && metaCandidates.length === 0) return
     ;(async () => {
       let anyChanged = false
-      for (const inst of candidates) {
+      for (const inst of evolutionCandidates) {
         try {
           // force_register=true para instâncias connected: garante que o webhook
           // na Evolution inclui o header de auth (fix para instâncias criadas sem ele)
@@ -1152,6 +1156,14 @@ function WhatsAppSection() {
           if (r?.deleted || (r?.status && r.status !== inst.status)) anyChanged = true
         } catch {
           // Silencioso — não interrompe a UI por erro de reconciliação
+        }
+      }
+      for (const inst of metaCandidates) {
+        try {
+          const r = await callEdge('check-whatsapp-status', { instance_id: inst.id, refresh_waba_health: true })
+          if (r?.status && r.status !== inst.status) anyChanged = true
+        } catch {
+          // Silencioso — mesmo raciocínio do bloco Evolution acima
         }
       }
       if (anyChanged) refetchInstances()
