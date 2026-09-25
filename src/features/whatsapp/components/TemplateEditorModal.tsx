@@ -1,10 +1,12 @@
 // src/features/whatsapp/components/TemplateEditorModal.tsx
 //
-// Editor de template da API oficial do WhatsApp (Bloco F, Task 1). Só cobre
-// o componente BODY (texto) -- header/footer/botões de template ficam fora
-// do escopo desta task (YAGNI: nenhum consumidor pediu ainda, e o CRUD do
-// Bloco C já aceita `components` como array livre, então dá pra estender
-// depois sem quebrar nada aqui).
+// Editor de template da API oficial do WhatsApp. Nome/idioma/categoria/corpo
+// são gerenciados pelos useState originais (Bloco F, Task 1). Header/footer/
+// botões/carrossel (Bloco 4b, "Estúdio de templates ricos") vivem num
+// ParsedTemplate à parte, gerenciado por um reducer puro e testável
+// (templateDraft.ts) e renderizado pelos editores dedicados de
+// ./template-editor/ -- buildComponents() funde os dois mundos na hora de
+// montar o `components` cru que vai pro backend.
 //
 // `components`/`variable_map` seguem o contrato REAL confirmado lendo
 // supabase/functions/manage-whatsapp-templates/index.ts e
@@ -25,7 +27,7 @@
 // sobre a Meta interpretar `{{nome}}` como posicional se `parameter_format`
 // não vier explícito), e reduz a superfície de erro do editor sem tirar
 // nenhuma capacidade que o backend já suporte via NAMED depois.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Plus, Trash, CircleNotch, PaperPlaneTilt, FloppyDisk } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
@@ -42,6 +44,16 @@ import { parseTemplateComponents } from '@/shared/lib/whatsappTemplate/parse'
 import { callTemplatesEdge } from '../lib/templatesEdgeClient'
 import { resolvePrice } from '@/shared/lib/whatsappConversationPrice'
 import { extractTemplateBodyText, extractTemplateExampleValues, resolveTemplatePreviewText } from '@/shared/lib/whatsappTemplatePreview'
+import { emptyDraft, templateDraftReducer, type TemplateDraftState } from '../lib/templateDraft'
+import { buildTemplateComponents } from '@/shared/lib/whatsappTemplate/build'
+import { validateTemplateForSubmit } from '@/shared/lib/whatsappTemplate/validate'
+import { HeaderEditor } from './template-editor/HeaderEditor'
+import { FooterEditor } from './template-editor/FooterEditor'
+import { TemplateButtonsEditor } from './template-editor/TemplateButtonsEditor'
+import { CarouselCardsEditor } from './template-editor/CarouselCardsEditor'
+import { TemplateIssuesSummary } from './template-editor/TemplateIssuesSummary'
+import { TemplateRejectionPanel } from './template-editor/TemplateRejectionPanel'
+import { useOrg } from '@/app/providers/OrgContext'
 import type {
   DbWhatsAppTemplate, DbWhatsAppInstance, DbWhatsAppConversationPrice, WhatsAppTemplateCategory,
 } from '@/shared/types/database'
@@ -108,6 +120,14 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
   const [submitting, setSubmitting] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
+  // Estúdio de templates ricos (Bloco 4b) -- header/footer/botões/carrossel
+  // vivem num ParsedTemplate à parte, gerenciado por reducer puro
+  // (templateDraft.ts), carregado a partir de template.components quando o
+  // modal abre pra edição. Corpo/variáveis continuam nos useState acima
+  // (não mexidos nesta task) -- buildComponents() combina os dois mundos.
+  const [draftState, dispatchDraft] = useReducer(templateDraftReducer, emptyDraft())
+  const { org } = useOrg()
+
   // Rascunho/rejeitado continuam sendo editados localmente (UPDATE direto, sem
   // tocar a Meta -- rascunho nunca foi submetido, rejeitado precisa de um
   // `submit` novo). Aprovado/pausado passam a poder ser editados NA META via a
@@ -150,6 +170,22 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
     // WhatsAppTemplates.tsx) -- incluir esses dois na dep list re-rodaria o
     // reset toda vez que `instances` revalida em background (Realtime/refetch),
     // apagando o que o usuário já tinha digitado no formulário aberto.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, template])
+
+  // Carrega o rascunho rico (header/footer/botões/carrossel) a partir do
+  // `components` real do template quando o modal abre -- mesmo parser do
+  // Bloco 2a usado pra LER hoje, agora também usado pra popular o estado
+  // EDITÁVEL do estúdio.
+  useEffect(() => {
+    if (!open) return
+    if (template) {
+      const parsed = parseTemplateComponents(template.components as unknown[])
+      const assets = (template.media_assets ?? {}) as TemplateDraftState['mediaAssets']
+      dispatchDraft({ type: 'load', state: { draft: parsed, mediaAssets: assets } })
+    } else {
+      dispatchDraft({ type: 'load', state: emptyDraft() })
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, template])
 
@@ -207,15 +243,19 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
     if (exampleValues.some(v => !v.trim())) {
       return 'Preencha um valor de exemplo pra cada variável -- a Meta rejeita template com variável sem exemplo'
     }
+    // Validação completa do estúdio (header/footer/botões/carrossel, Bloco
+    // 4b) -- a validação acima só cobria o corpo, que é gerenciado à parte.
+    if (issues.length > 0) return issues[0].message
     return null
   }
 
   function buildComponents(): Record<string, unknown>[] {
-    const bodyComponent: Record<string, unknown> = { type: 'BODY', text: bodyText.trim() }
-    if (variableMap.length > 0) {
-      bodyComponent.example = { body_text: [exampleValues.map(v => v.trim())] }
+    const bodyComponent = {
+      ...draftState.draft,
+      body: bodyText.trim(),
+      bodyExample: exampleValues.map(v => v.trim()),
     }
-    return [bodyComponent]
+    return buildTemplateComponents(bodyComponent) as Record<string, unknown>[]
   }
 
   // Grava o rascunho (INSERT via ação 'create' do backend, ou UPDATE direto
@@ -226,9 +266,16 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
   // schema real antes de escrever este código.
   async function persist(): Promise<string> {
     const components = buildComponents()
+    // Só os paths no bucket (nunca as signed URLs locais de preview) --
+    // omitido inteiramente quando vazio pra não sobrescrever media_assets
+    // já resolvido no banco com um objeto {} à toa.
+    const mediaAssetsForBackend = {
+      ...(draftState.mediaAssets.header ? { header: draftState.mediaAssets.header } : {}),
+      ...(draftState.mediaAssets.cards ? { cards: draftState.mediaAssets.cards } : {}),
+    }
     if (isEditableInPlace && template) {
       const { error } = await supabase.from('whatsapp_templates').update({
-        name: name.trim(), language, category, components, variable_map: variableMap,
+        name: name.trim(), language, category, components, variable_map: variableMap, media_assets: mediaAssetsForBackend,
       }).eq('id', template.id)
       if (error) throw error
       return template.id
@@ -244,6 +291,7 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
         components,
         variable_map: variableMap,
         category,
+        media_assets: mediaAssetsForBackend,
       })
       return template.id
     }
@@ -256,6 +304,7 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
       parameter_format: 'POSITIONAL',
       components,
       variable_map: variableMap,
+      media_assets: mediaAssetsForBackend,
     })
     // Não confia cegamente no shape da resposta (achado de revisão,
     // typescript-reviewer) -- se o backend um dia mudar o campo de retorno de
@@ -312,12 +361,19 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
 
   const price = resolvePrice(category, prices)
   const previewText = resolveTemplatePreviewText(bodyText, variableMap, exampleValues) || 'Corpo do template aparecerá aqui...'
-  // Preview mostra header/footer/botões/carrossel do template ORIGINAL (se
-  // for edição de um template já rico) -- este editor ainda não tem UI pra
-  // criar/editar essas partes (Bloco 4, "Estúdio"), só sobrepõe o corpo com
-  // o texto sendo editado ao vivo.
-  const parsedTemplate = useMemo(() => parseTemplateComponents((template?.components as unknown[]) ?? []), [template])
-  const previewMessage = useMemo(() => fromTemplate(parsedTemplate, previewText), [parsedTemplate, previewText])
+  // Rascunho completo pra validação/preview: combina o header/footer/
+  // botões/carrossel do reducer (Bloco 4b) com o corpo/exemplos que
+  // continuam nos useState de sempre.
+  const fullDraftForValidation = { ...draftState.draft, body: bodyText.trim(), bodyExample: exampleValues.map(v => v.trim()) }
+  const issues = useMemo(() => validateTemplateForSubmit(fullDraftForValidation, { category }), [fullDraftForValidation, category])
+  // Preview agora reflete o rascunho AO VIVO (header/footer/botões/
+  // carrossel sendo editados no estúdio, não só o template original) --
+  // headerMediaUrlOverride/cardMediaUrlOverrides mostram a mídia recém
+  // enviada mesmo antes do submit resolver o exampleHandle real na Meta.
+  const previewMessage = useMemo(
+    () => fromTemplate(fullDraftForValidation, previewText, draftState.mediaAssets.headerPreviewUrl, draftState.mediaAssets.cardsPreviewUrls),
+    [fullDraftForValidation, previewText, draftState.mediaAssets],
+  )
   const busy = saving || submitting
   const instanceOptions = instances.map(i => ({
     value: i.id,
@@ -423,6 +479,16 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
               </div>
             )}
 
+            <HeaderEditor
+              value={draftState.draft.header}
+              previewUrl={draftState.mediaAssets.headerPreviewUrl}
+              orgId={org?.id ?? ''}
+              disabled={readOnly || busy}
+              onFormatChange={format => dispatchDraft({ type: 'setHeaderFormat', format })}
+              onTextChange={(text, hasVariable) => dispatchDraft({ type: 'setHeaderText', text, hasVariable })}
+              onMediaUploaded={(path, previewUrl) => dispatchDraft({ type: 'setHeaderMedia', path, previewUrl })}
+            />
+
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <label htmlFor="tpl-body" className="text-xs font-semibold">
@@ -502,29 +568,55 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
               </div>
             )}
 
-            {/* Mesmo bloco destacado de WhatsAppTemplates.tsx (Task 6,
-                2026-09-23), versao compacta pro espaco do modal -- a Meta nao
-                expoe endpoint de apelacao, so a UI do WhatsApp Manager
-                (Solicitar revisao -> justificar -> resposta em 24-48h, sem
-                prazo garantido). Condicao e so `status === 'rejected'`, sem
-                exigir rejection_reason, pelo mesmo motivo do bloco da lista. */}
+            <FooterEditor value={draftState.draft.footer} disabled={readOnly || busy} onChange={text => dispatchDraft({ type: 'setFooter', text })} />
+
+            <div className="flex items-center gap-2">
+              <label className="text-xs font-semibold">Tipo</label>
+              <CustomSelect
+                value={draftState.draft.isCarousel ? 'carousel' : 'standard'}
+                onValueChange={v => dispatchDraft({ type: 'setIsCarousel', value: v === 'carousel' })}
+                options={[{ value: 'standard', label: 'Padrão' }, { value: 'carousel', label: 'Carrossel (só Marketing)' }]}
+                disabled={readOnly || busy || category !== 'MARKETING'}
+              />
+            </div>
+
+            {draftState.draft.isCarousel ? (
+              <CarouselCardsEditor
+                cards={draftState.draft.cards}
+                previewUrls={draftState.mediaAssets.cardsPreviewUrls ?? []}
+                orgId={org?.id ?? ''}
+                disabled={readOnly || busy}
+                onAddCard={() => dispatchDraft({ type: 'addCard' })}
+                onRemoveCard={index => dispatchDraft({ type: 'removeCard', index })}
+                onUpdateCard={(index, card) => dispatchDraft({ type: 'updateCard', index, card })}
+                onCardMediaUploaded={(index, path, previewUrl) => dispatchDraft({ type: 'setCardMedia', index, path, previewUrl })}
+              />
+            ) : (
+              <TemplateButtonsEditor
+                buttons={draftState.draft.buttons}
+                disabled={readOnly || busy}
+                onAdd={button => dispatchDraft({ type: 'addButton', button })}
+                onUpdate={(index, button) => dispatchDraft({ type: 'updateButton', index, button })}
+                onRemove={index => dispatchDraft({ type: 'removeButton', index })}
+              />
+            )}
+
+            {!readOnly && <TemplateIssuesSummary issues={issues} />}
+
+            {/* Painel de rejeição real (Bloco 4b) -- traduz rejection_reason
+                via translateRejectionReason (Bloco 2a) e oferece contestação
+                guiada (AppealGuideDialog + request_appeal, Bloco 4a),
+                substituindo o link estático que só apontava pro WhatsApp
+                Manager sem explicar o motivo real nem registrar o pedido. */}
             {template?.status === 'rejected' && (
-              <div className="rounded-lg border border-red-300/70 bg-red-50 dark:bg-red-950/30 dark:border-red-900/50 px-3 py-2 space-y-1">
-                <p className="text-[11px] text-red-700 dark:text-red-400">
-                  <strong>Rejeitado pela Meta{template.rejection_reason ? `: ${template.rejection_reason}` : ''}.</strong>{' '}
-                  Corrija o texto acima e reenvie para nova análise, ou conteste a decisão — a contestação só existe
-                  no WhatsApp Manager da Meta (abra o template lá → "Solicitar revisão" → justifique; resposta em
-                  24-48h, sem prazo garantido).
-                </p>
-                <a
-                  href="https://business.facebook.com/wa/manage/message-templates/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[11px] font-medium text-red-700 dark:text-red-400 underline inline-block"
-                >
-                  Abrir o WhatsApp Manager →
-                </a>
-              </div>
+              <TemplateRejectionPanel
+                templateId={template.id}
+                templateName={template.name}
+                rejectionReason={template.rejection_reason}
+                rejectionRecommendation={template.rejection_recommendation}
+                appealRequestedAt={template.appeal_requested_at}
+                onAppealRequested={onSaved}
+              />
             )}
           </div>
 
