@@ -2,7 +2,7 @@
 
 Registro dos testes contra a Graph API real (v21.0) na WABA de teste da org **DizPara Admin**, feitos antes de escrever código da Fase 3. Plano macro: `~/.claude/plans/eventual-toasting-diffie.md` (seção "Bloco 0"). IDs de WABA/número/negócio da Meta não são segredos; token e app secret nunca saíram do servidor.
 
-Status: **em andamento** (S1, S5, S6 concluídos; S2, S3, S4-envio e formato do clique aguardando cartão na WABA de teste + janela de 24h aberta).
+Status: **CONCLUÍDO** (2026-09-25) — todos os envios reais confirmados (livre + template, header por link e por id, carrossel dos dois tipos). Único item que não fechou: NAMED no envio real (template NAMED da WABA antiga não existe mais; formato documentado, não retestado). Formato do webhook de clique segue pendente (nenhum clique testado ao vivo ainda) — não bloqueia o Bloco 1.
 
 ---
 
@@ -54,10 +54,17 @@ Todos os 7 casos aceitos pela Graph API (200, `wamid` devolvido) pra `+55 81 844
 
 **Pendente**: confirmar entrega/renderização real no aparelho (pedir pro usuário conferir o WhatsApp) e capturar o payload do webhook ao clicar em cada tipo de botão (formato `interactive.button_reply.id` / `list_reply.id` / carrossel — nenhum clique ainda testado ao vivo).
 
-## S1-template / S3 (NAMED) / S4-template / formato do clique em template — aguardando
+## S1-template / S4-template / S6 (teto de payload) — ✅ confirmado (2026-09-25)
 
 **Achado extra (2026-09-24)**: a reconexão via coexistência criou uma **WABA nova** (`28186340344359347`, mesmo negócio "Head 7") — templates não migram entre WABAs mesmo sendo o mesmo negócio/número. Os 2 templates de spike + os 2 antigos (`teste_bloco_c_final`/`teste_validacao_01`) tiveram que ser recriados do zero na WABA nova (confirma a decisão do plano: template pertence à WABA, não ao número/instância).
 
-**Cartão cadastrado e confirmado** (print do usuário: MasterCard ****0376, padrão, moeda "Real brasileiro BRL", negócio "Head 7" correto) — mas `GET /{phone_number_id}?fields=health_status` continua reportando `141006` minutos depois. Deriva pra **atraso de propagação do lado da Meta**, não falha de cadastro — health_status é conhecido por não refletir mudanças de billing instantaneamente. Re-checar mais tarde antes de tentar de novo.
+**Cartão cadastrado e confirmado** (print do usuário: MasterCard ****0376, padrão, moeda "Real brasileiro BRL", negócio "Head 7" correto). `GET /{phone_number_id}?fields=health_status` continuou reportando `141006` por quase 24h — **health_status NÃO é confiável como sinal em tempo real**: um envio de template real funcionou horas antes do GET parar de reportar o erro. `deriveBillingStatus` (Bloco 5) deve tratar isso como um sinal com atraso (cache/preview), nunca bloquear o envio só por causa dele — o gate de "bloqueio suave" deve ser uma confirmação/aviso, nunca um bloqueio duro baseado em `health_status`.
 
-Os 2 templates recriados (`dzp_spike_rico_img`, `dzp_spike_carrossel`) seguem `PENDING` (análise da Meta, tempo variável). Script pronto (`spike_sends.py`, modo `template`) pra rodar assim que os dois destravarem: T1 header por `link` + payload de 200 chars, T2 header por `id`, T3 NAMED (`parameter_name`), T4 carrossel de template.
+**Templates aprovados em ~19h** (submetidos 2026-09-24 01:32, aprovados antes de 2026-09-25). Testes de envio real (`spike_sends.py`, modo `template`), todos contra `dzp_spike_rico_img`/`dzp_spike_carrossel`, `+55 81 8445-1243`:
+- **T1** header por `link` + `body {{1}}` + 2 QUICK_REPLY (payload `dzp1.0.` + 113 chars = 120) + URL dinâmica + COPY_CODE → **aceito** (`message_status: accepted`).
+- **T1 (1ª tentativa, payload de 200 chars)** → rejeitado: `#132005 "Translated text too long"`, `"the quick reply button payload length (200) exceeds limit (128)"`. **Teto real confirmado: 128 chars**, não 256 como o design do payload `dzp1.<idx>.<intent>` já respeitava por precaução (nenhuma mudança de design necessária, só confirma o limite).
+- **T2** header por `id` (`POST /{phone_number_id}/media`) → **aceito**.
+- **T4** carrossel de template (2 cards, header `id`, QUICK_REPLY + URL por card) → **aceito**.
+- **T3** NAMED (`parameter_name`) → falhou só porque `teste_bloco_c_final` (o único template NAMED que existia) pertencia à WABA antiga e não foi recriado — **não é um teste de envio NAMED de verdade, gap aceito** (formato documentado pela Meta, sintaxe usada em `buildTemplateSendComponents` já reflete `parameter_name`; se quiser fechar 100%, recriar um template NAMED na WABA nova antes do Bloco 2).
+
+**Decisão final**: `resolveMedia`/envio de header aceita tanto `link` quanto `id` sem diferença de comportamento — Bloco 2 pode implementar qualquer um (preferir `id` por já ter cache de 30 dias e não depender de URL externa acessível pela Meta). Payload de quick reply em template **hard-limit 128 chars** — adicionar essa constante em `template-send.ts`/validação.
