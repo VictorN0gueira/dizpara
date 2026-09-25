@@ -3457,12 +3457,20 @@ export function CampaignCreateModal({
                       )}
                       {chosenTemplate && (
                         <div className="rounded-xl bg-muted/30 p-3 text-xs space-y-2">
-                          {/* Bloco 6b-2 (Task 5): numeração só faz sentido em modo
-                              'combined' -- nos modos 'template'/'free' puros só 1 das
-                              2 seções aparece, então numerar seria ruído. */}
+                          {/* Bloco 6b-2 (Task 5, revisado): rótulo só aparece em modo
+                              'combined' (nos modos 'template'/'free' puros só 1 das 2
+                              seções existe, rotular seria ruído). Sem numeração "1."/"2." de
+                              propósito -- esta seção fica ANINHADA no mesmo card do seletor
+                              de template (acima), enquanto a seção "Mensagem livre" é
+                              renderizada depois, FORA desse card -- numerar implicaria uma
+                              ordem de leitura de cima pra baixo que o layout real não segue
+                              (reordenar o DOM pra bater com os números exigiria separar o
+                              seletor de template do corpo do card, fora do escopo desta
+                              task). O nome descritivo já deixa claro o papel de cada seção
+                              sem prometer uma ordem visual. */}
                           {metaMessageState.mode === 'combined' && (
                             <p className="text-xs font-semibold text-foreground">
-                              2. Template <span className="font-normal text-muted-foreground">(fora da janela de 24h)</span>
+                              Template <span className="font-normal text-muted-foreground">(usado fora da janela de 24h)</span>
                             </p>
                           )}
                           <p className="font-mono whitespace-pre-wrap">{extractTemplateBodyText(chosenTemplate.components)}</p>
@@ -3487,12 +3495,11 @@ export function CampaignCreateModal({
                     </div>
                   )}
 
-                  {/* Bloco 6b-2 (Task 5): rótulo "1." só em modo 'combined' -- mesmo
-                      raciocínio do "2. Template" acima (só numera quando as 2 seções
-                      coexistem na tela). */}
+                  {/* Bloco 6b-2 (Task 5, revisado): mesmo raciocínio do rótulo "Template"
+                      acima -- sem numeração (ver comentário lá pra detalhe completo). */}
                   {metaMessageState.mode === 'combined' && (
                     <p className="text-xs font-semibold text-foreground pt-2">
-                      1. Mensagem livre <span className="font-normal text-muted-foreground">(dentro da janela de 24h)</span>
+                      Mensagem livre <span className="font-normal text-muted-foreground">(usada dentro da janela de 24h)</span>
                     </p>
                   )}
                   {/* Bloco 6b-1: mídia solta só faz sentido nos modos que mandam texto
