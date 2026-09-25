@@ -82,6 +82,10 @@ export interface CarouselCard {
   footer?: string
   /** Baixada pela própria Evolution — validar com isPublicHttpUrl() antes do envio (SSRF). */
   imageUrl: string
+  /** Fase 3 (Bloco 2b): header de vídeo, só usado hoje pelo canal Meta
+   * (Cloud API aceita header de vídeo em carrossel de template E livre;
+   * Evolution não usa este campo — buildInteractivePayload ignora). */
+  videoUrl?: string
   /** Cards do mesmo carrossel podem misturar tipos de botão (confirmado no probe:
    * um card com 'url', outro com 'reply', no mesmo carrossel). */
   buttons: (UrlButton | CopyButton | ReplyButton)[]

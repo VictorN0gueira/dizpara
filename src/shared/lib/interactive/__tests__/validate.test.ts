@@ -103,6 +103,12 @@ describe('validateInteractive', () => {
     expect(hasErrors(validateInteractive(msg))).toBe(false)
   })
 
+  it('rejeita PIX sem nome do favorecido (paridade com o backend)', () => {
+    const msg: InteractiveMessage = { v: 1, kind: 'pix', buttons: [{ kind: 'pix', label: 'Pagar', currency: 'BRL', merchantName: '', keyType: 'cpf', key: '123' }] }
+    const issues = validateInteractive(msg)
+    expect(issues.some(i => i.path === 'buttons[0].merchantName' && i.message.includes('obrigatório'))).toBe(true)
+  })
+
   it('list com mais de 10 linhas na mesma seção é rejeitada', () => {
     const rows = Array.from({ length: 11 }, (_, i) => ({ title: `Item ${i}`, rowId: `r${i}` }))
     const msg: InteractiveMessage = {

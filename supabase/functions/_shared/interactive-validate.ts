@@ -13,6 +13,7 @@
 // unidades UTF-16; um emoji fora do BMP ocupa 2 unidades e infla a contagem).
 
 import { INTERACTIVE_LIMITS, type InteractiveMessage, type InteractiveButton } from './interactive-types.ts'
+import { validateInteractiveForMeta } from './whatsapp/meta-interactive-validate.ts'
 
 export interface ValidationIssue {
   path: string
@@ -105,7 +106,15 @@ function validateButtonsCommon(
  * Valida o template cru (edição). Retorna a lista de problemas — vazia
  * significa válido. `severity: 'error'` bloqueia salvar; `'warning'` não.
  */
-export function validateInteractive(msg: InteractiveMessage): ValidationIssue[] {
+export function validateInteractive(msg: InteractiveMessage, opts?: { provider?: 'evolution' | 'meta_official' }): ValidationIssue[] {
+  // Fase 3 (Bloco 2b): despacha pro validador da Meta quando o provider é
+  // meta_official -- comportamento por default (sem opts, ou
+  // provider='evolution') é 100% idêntico ao que já existia antes desta
+  // mudança, verificado pela suíte de testes original sem alteração.
+  if (opts?.provider === 'meta_official') {
+    return validateInteractiveForMeta(msg)
+  }
+
   const issues: ValidationIssue[] = []
 
   if (msg.v !== 1) {

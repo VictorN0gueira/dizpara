@@ -10,6 +10,7 @@
 // Contagem de caracteres em CODE POINTS (`[...str].length`), nunca `.length`.
 
 import { INTERACTIVE_LIMITS, type InteractiveMessage, type InteractiveButton } from './types'
+import { validateInteractiveForMeta } from './meta'
 
 export interface ValidationIssue {
   path: string
@@ -100,7 +101,15 @@ function validateButtonsCommon(
  * Valida o template cru (edição). Retorna a lista de problemas — vazia
  * significa válido. `severity: 'error'` bloqueia salvar; `'warning'` não.
  */
-export function validateInteractive(msg: InteractiveMessage): ValidationIssue[] {
+export function validateInteractive(msg: InteractiveMessage, opts?: { provider?: 'evolution' | 'meta_official' }): ValidationIssue[] {
+  // Fase 3 (Bloco 2b): despacha pro validador da Meta quando o provider é
+  // meta_official -- comportamento por default (sem opts, ou
+  // provider='evolution') é 100% idêntico ao que já existia antes desta
+  // mudança, verificado pela suíte de testes original sem alteração.
+  if (opts?.provider === 'meta_official') {
+    return validateInteractiveForMeta(msg)
+  }
+
   const issues: ValidationIssue[] = []
 
   if (msg.v !== 1) {
@@ -139,7 +148,20 @@ export function validateInteractive(msg: InteractiveMessage): ValidationIssue[] 
       }
       validateButtonsCommon(issues, buttons, 'buttons', INTERACTIVE_LIMITS.pix.labelChars)
       buttons.forEach((b, i) => {
-        if (b.kind === 'pix') checkMaxChars(issues, `buttons[${i}].merchantName`, b.merchantName, INTERACTIVE_LIMITS.pix.merchantNameChars, 'Nome do favorecido')
+        if (b.kind === 'pix') {
+          // Fase 3 (Bloco 2b): corrige drift real achado no mapeamento —
+          // este check já existia no backend (interactive-validate.ts)
+          // desde a Fase 29.3, mas nunca tinha sido replicado aqui.
+          // merchantName é o campo 59 do BR Code (nome do favorecido) —
+          // obrigatório no padrão PIX, 1-25 chars. checkMaxChars só valida
+          // o MÁXIMO (com `if (value && ...)`, pula silenciosamente
+          // quando vazio) — sem este check, uma campanha PIX sem nome do
+          // recebedor gera QR/copia-e-cola que o app do banco do lead rejeita.
+          if (!b.merchantName || b.merchantName.trim().length === 0) {
+            pushError(issues, `buttons[${i}].merchantName`, 'Nome do favorecido é obrigatório.')
+          }
+          checkMaxChars(issues, `buttons[${i}].merchantName`, b.merchantName, INTERACTIVE_LIMITS.pix.merchantNameChars, 'Nome do favorecido')
+        }
       })
       break
     }
