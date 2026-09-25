@@ -2210,11 +2210,13 @@ export function CampaignCreateModal({
 
   const { lead: previewLead } = useSampleLead()
 
-  const previewMessage = useMemo(() => {
-    if (isTemplateMode && chosenTemplate) {
-      const parsed = parseTemplateComponents((chosenTemplate.components as unknown[]) ?? [])
-      return fromTemplate(parsed, templatePreviewText)
-    }
+  // Bloco 6b-2 (Task 5): previewMessage virou 2 mensagens memoizadas
+  // separadas -- freePreviewMessage (texto/mídia/interativa livre) e
+  // templatePreviewMessage (o template escolhido, se houver) -- pra
+  // viabilizar as abas do preview em modo 'combined' (Passo 2). Nos modos
+  // 'template'/'free' puros, `previewMessage` abaixo mantém o comportamento
+  // de sempre (1 preview só, sem abas).
+  const freePreviewMessage = useMemo(() => {
     const resolvedBody = interpolateVars(activeBody, previewLead, false, new Date())
     // Achado real do mapeamento (Bloco 3): antes desta mudança, uma
     // interativa configurada (interactiveMsg) NUNCA aparecia no preview do
@@ -2223,7 +2225,22 @@ export function CampaignCreateModal({
       return fromInteractive(interactiveMsg, resolvedBody)
     }
     return fromPlainText(resolvedBody, mediaPreviewUrl && mediaType ? { url: mediaPreviewUrl, type: mediaType as 'image' | 'video' | 'document' | 'audio' } : undefined)
-  }, [isTemplateMode, chosenTemplate, templatePreviewText, interactiveAllowedForCampaignType, interactiveMsg, activeBody, previewLead, mediaPreviewUrl, mediaType])
+  }, [interactiveAllowedForCampaignType, interactiveMsg, activeBody, previewLead, mediaPreviewUrl, mediaType])
+
+  const templatePreviewMessage = useMemo(() => {
+    if (!chosenTemplate) return null
+    const parsed = parseTemplateComponents((chosenTemplate.components as unknown[]) ?? [])
+    return fromTemplate(parsed, templatePreviewText)
+  }, [chosenTemplate, templatePreviewText])
+
+  // Preview único (comportamento pré-existente, preservado 1:1) -- com
+  // template escolhido, mostra só o template, em qualquer modo.
+  const previewMessage = isTemplateMode && templatePreviewMessage ? templatePreviewMessage : freePreviewMessage
+
+  // Bloco 6b-2 (Task 5): aba ativa do preview em modo 'combined' -- só é lida
+  // quando `metaMessageState.mode === 'combined'` (ver painel de preview mais
+  // abaixo), mas o hook precisa ficar incondicional no topo do componente.
+  const [combinedPreviewTab, setCombinedPreviewTab] = useState<'free' | 'template'>('free')
 
   const channelColor = channel === 'email' ? 'text-brand-blue' : 'text-green-500'
   const StepIcon = STEPS[step].icon
@@ -3440,6 +3457,14 @@ export function CampaignCreateModal({
                       )}
                       {chosenTemplate && (
                         <div className="rounded-xl bg-muted/30 p-3 text-xs space-y-2">
+                          {/* Bloco 6b-2 (Task 5): numeração só faz sentido em modo
+                              'combined' -- nos modos 'template'/'free' puros só 1 das
+                              2 seções aparece, então numerar seria ruído. */}
+                          {metaMessageState.mode === 'combined' && (
+                            <p className="text-xs font-semibold text-foreground">
+                              2. Template <span className="font-normal text-muted-foreground">(fora da janela de 24h)</span>
+                            </p>
+                          )}
                           <p className="font-mono whitespace-pre-wrap">{extractTemplateBodyText(chosenTemplate.components)}</p>
                           {/* Bloco 6b-1 (Fase 3): a legenda somente-leitura (que só listava
                               "{{1}} = nome") virou um formulário real -- cada slot dinâmico do
@@ -3462,6 +3487,14 @@ export function CampaignCreateModal({
                     </div>
                   )}
 
+                  {/* Bloco 6b-2 (Task 5): rótulo "1." só em modo 'combined' -- mesmo
+                      raciocínio do "2. Template" acima (só numera quando as 2 seções
+                      coexistem na tela). */}
+                  {metaMessageState.mode === 'combined' && (
+                    <p className="text-xs font-semibold text-foreground pt-2">
+                      1. Mensagem livre <span className="font-normal text-muted-foreground">(dentro da janela de 24h)</span>
+                    </p>
+                  )}
                   {/* Bloco 6b-1: mídia solta só faz sentido nos modos que mandam texto
                       livre -- no modo 'template' puro a mídia vem do próprio template,
                       resolvida no backend (template-send-media.ts, Bloco 6a). Pra canal
@@ -4912,8 +4945,45 @@ export function CampaignCreateModal({
             {/* ── Phone preview panel (step 1 + whatsapp only) — hidden on mobile, shown md+ ── */}
             {showPhonePreview && (
               <div className="hidden md:flex w-72 flex-shrink-0 border-l overflow-y-auto flex-col" style={{ background: 'rgba(0,0,0,0.02)' }}>
+                {/* Bloco 6b-2 (Task 5): abas só em modo 'combined' -- nos modos
+                    'template'/'free' puros só existe 1 mensagem possível, então
+                    um seletor de aba seria enfeite sem função. */}
+                {metaMessageState.mode === 'combined' && (
+                  <div className="flex gap-1 p-2 border-b">
+                    <button
+                      type="button"
+                      onClick={() => setCombinedPreviewTab('free')}
+                      className={[
+                        'flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all',
+                        combinedPreviewTab === 'free'
+                          ? 'bg-card shadow-sm text-foreground'
+                          : 'text-muted-foreground hover:text-foreground',
+                      ].join(' ')}
+                    >
+                      Mensagem livre
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCombinedPreviewTab('template')}
+                      className={[
+                        'flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all',
+                        combinedPreviewTab === 'template'
+                          ? 'bg-card shadow-sm text-foreground'
+                          : 'text-muted-foreground hover:text-foreground',
+                      ].join(' ')}
+                    >
+                      Template
+                    </button>
+                  </div>
+                )}
                 <PhoneFrame>
-                  <MessagePreview message={previewMessage} />
+                  <MessagePreview
+                    message={
+                      metaMessageState.mode === 'combined'
+                        ? (combinedPreviewTab === 'template' ? (templatePreviewMessage ?? freePreviewMessage) : freePreviewMessage)
+                        : previewMessage
+                    }
+                  />
                 </PhoneFrame>
               </div>
             )}
