@@ -271,14 +271,14 @@ async function handleSubmit(supabase: any, orgId: string, body: RequestBody): Pr
 // mudar num template ja submetido -- por isso nao entram no payload.
 // deno-lint-ignore no-explicit-any
 async function handleEdit(supabase: any, orgId: string, body: RequestBody): Promise<Response> {
-  const { template_id, components, variable_map, category } = body
+  const { template_id, components, variable_map, category, media_assets } = body
   if (!template_id) return jsonResponse({ error: 'template_id é obrigatório' }, 400)
   if (!Array.isArray(components) || components.length === 0) {
     return jsonResponse({ error: 'components é obrigatório' }, 400)
   }
 
   const { data: tpl } = await supabase.from('whatsapp_templates')
-    .select('id, instance_id, meta_template_id, status, category')
+    .select('id, instance_id, meta_template_id, status, category, media_assets')
     .eq('id', template_id).eq('org_id', orgId).maybeSingle()
   if (!tpl) return jsonResponse({ error: 'Template não encontrado' }, 404)
   if (!tpl.meta_template_id) {
@@ -302,7 +302,32 @@ async function handleEdit(supabase: any, orgId: string, body: RequestBody): Prom
     return jsonResponse({ error: `Categoria inválida -- use uma de: ${VALID_CATEGORIES.join(', ')}` }, 400)
   }
 
-  const editBody: Record<string, unknown> = { components }
+  // Bug real confirmado (mapeamento pré-plano): nada travava categoria em
+  // template já aprovado -- deixava trocar livremente. A Meta não permite
+  // reclassificar um template aprovado por edição.
+  if (category && category !== tpl.category) {
+    const lockIssues = validateCategoryLockedOnApproved(tpl.category, category, tpl.status)
+    if (lockIssues.length > 0) {
+      return jsonResponse({ error: 'Categoria não pode ser alterada em um template aprovado', issues: lockIssues }, 409)
+    }
+  }
+
+  // Fase 3 (Bloco 4a): mesma revalidação + resolução de mídia do handleSubmit
+  // (Task 3) -- fecha o gap de `components` ser tratado como blob opaco
+  // também na edição.
+  let parsed = parseTemplateComponents(components as unknown[])
+  try {
+    parsed = await resolveTemplateMedia(supabase, parsed, (media_assets ?? tpl.media_assets ?? {}) as TemplateMediaAssets, accessToken as string, META_APP_ID)
+  } catch (err) {
+    return jsonResponse({ error: 'Falha ao processar mídia do template', detail: err instanceof Error ? err.message : String(err) }, 502)
+  }
+  const issues = validateTemplateForSubmit(parsed, { category: category ?? tpl.category })
+  if (issues.length > 0) {
+    return jsonResponse({ error: 'Template inválido para edição', issues }, 400)
+  }
+  const resolvedComponents = buildTemplateComponents(parsed)
+
+  const editBody: Record<string, unknown> = { components: resolvedComponents }
   if (category && category !== tpl.category) editBody.category = category
 
   const result = await metaGraphPost(`/${encodeURIComponent(tpl.meta_template_id)}`, accessToken as string, editBody)
@@ -320,7 +345,8 @@ async function handleEdit(supabase: any, orgId: string, body: RequestBody): Prom
   // deixaria o banco mentindo ate o proximo sync/webhook. `category` fica de
   // fora do UPDATE aqui -- o sync/webhook e que estabelece o valor real.
   const updatePayload: Record<string, unknown> = {
-    status: 'pending', components, synced_at: new Date().toISOString(), rejection_reason: null,
+    status: 'pending', components: resolvedComponents, synced_at: new Date().toISOString(), rejection_reason: null,
+    last_edited_at: new Date().toISOString(),
   }
   if (Array.isArray(variable_map)) updatePayload.variable_map = variable_map
 
