@@ -20,6 +20,12 @@ import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { hasPermission } from '../_shared/permissions.ts'
 import { logError } from '../_shared/log-error.ts'
 import { metaGraphPost, metaGraphGet, metaGraphDelete } from '../_shared/whatsapp/meta.ts'
+import { parseTemplateComponents } from '../_shared/whatsapp/template-parse.ts'
+import { buildTemplateComponents } from '../_shared/whatsapp/template-build.ts'
+import { validateTemplateForSubmit, validateCategoryLockedOnApproved } from '../_shared/whatsapp/template-validate.ts'
+import { resolveTemplateMedia, type TemplateMediaAssets } from '../_shared/whatsapp/template-media-resolve.ts'
+
+const META_APP_ID = Deno.env.get('META_APP_ID') ?? ''
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -30,7 +36,7 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!
 
-type Action = 'create' | 'submit' | 'sync' | 'delete' | 'edit'
+type Action = 'create' | 'submit' | 'sync' | 'delete' | 'edit' | 'request_appeal'
 type TemplateCategory = 'MARKETING' | 'UTILITY' | 'AUTHENTICATION'
 type ParameterFormat = 'POSITIONAL' | 'NAMED'
 
@@ -44,6 +50,7 @@ interface RequestBody {
   parameter_format?: ParameterFormat
   components?: unknown[]
   variable_map?: string[]
+  media_assets?: TemplateMediaAssets // Fase 3 (Bloco 4a): paths no bucket whatsapp-template-media
 }
 
 // Meta exige nome em minúsculo, sem espaço, só letras/números/underscore.
@@ -97,6 +104,8 @@ Deno.serve(async (req) => {
         return await handleDelete(supabase, profile.org_id, body)
       case 'edit':
         return await handleEdit(supabase, profile.org_id, body)
+      case 'request_appeal':
+        return await handleRequestAppeal(supabase, profile.org_id, body)
       default:
         return jsonResponse({ error: '"action" inválida' }, 400)
     }
@@ -142,9 +151,12 @@ async function checkTemplateActionRateLimit(supabase: any, instanceId: string): 
 
 // deno-lint-ignore no-explicit-any
 async function handleCreate(supabase: any, orgId: string, body: RequestBody): Promise<Response> {
-  const { instance_id, name, language, category, parameter_format, components, variable_map } = body
+  const { instance_id, name, language, category, parameter_format, components, variable_map, media_assets } = body
   if (!instance_id || !name || !language || !category || !components || !variable_map) {
     return jsonResponse({ error: 'Campos obrigatórios: instance_id, name, language, category, components, variable_map' }, 400)
+  }
+  if (!Array.isArray(components)) {
+    return jsonResponse({ error: '"components" precisa ser um array' }, 400)
   }
   if (!TEMPLATE_NAME_PATTERN.test(name)) {
     return jsonResponse({ error: 'Nome do template deve ser minúsculo, começar com letra, e só ter letras/números/underscore' }, 400)
@@ -162,6 +174,7 @@ async function handleCreate(supabase: any, orgId: string, body: RequestBody): Pr
     org_id: orgId, instance_id, name, language, category,
     parameter_format: parameter_format ?? 'POSITIONAL',
     components, variable_map, status: 'draft',
+    media_assets: media_assets ?? {},
   }).select('id').single()
 
   if (error) {
