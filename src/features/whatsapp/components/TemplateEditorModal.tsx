@@ -25,7 +25,7 @@
 // sobre a Meta interpretar `{{nome}}` como posicional se `parameter_format`
 // não vier explícito), e reduz a superfície de erro do editor sem tirar
 // nenhuma capacidade que o backend já suporte via NAMED depois.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Plus, Trash, CircleNotch, PaperPlaneTilt, FloppyDisk } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
@@ -35,7 +35,10 @@ import { Input } from '@/shared/ui/input'
 import { CustomSelect } from '@/shared/ui/custom-select'
 import { cn } from '@/shared/lib/utils'
 import { CAMPAIGN_BODY_VARIABLES } from '@/shared/lib/messageVariables'
-import { WhatsAppPhonePreview } from '@/features/campaigns/components/preview/WhatsAppPhonePreview'
+import { PhoneFrame } from '@/features/campaigns/components/preview/PhoneFrame'
+import { MessagePreview } from '@/features/campaigns/components/preview/MessagePreview'
+import { fromTemplate } from '@/features/campaigns/components/preview/previewAdapters'
+import { parseTemplateComponents } from '@/shared/lib/whatsappTemplate/parse'
 import { callTemplatesEdge } from '../lib/templatesEdgeClient'
 import { resolvePrice } from '@/shared/lib/whatsappConversationPrice'
 import { extractTemplateBodyText, extractTemplateExampleValues, resolveTemplatePreviewText } from '@/shared/lib/whatsappTemplatePreview'
@@ -309,6 +312,12 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
 
   const price = resolvePrice(category, prices)
   const previewText = resolveTemplatePreviewText(bodyText, variableMap, exampleValues) || 'Corpo do template aparecerá aqui...'
+  // Preview mostra header/footer/botões/carrossel do template ORIGINAL (se
+  // for edição de um template já rico) -- este editor ainda não tem UI pra
+  // criar/editar essas partes (Bloco 4, "Estúdio"), só sobrepõe o corpo com
+  // o texto sendo editado ao vivo.
+  const parsedTemplate = useMemo(() => parseTemplateComponents((template?.components as unknown[]) ?? []), [template])
+  const previewMessage = useMemo(() => fromTemplate(parsedTemplate, previewText), [parsedTemplate, previewText])
   const busy = saving || submitting
   const instanceOptions = instances.map(i => ({
     value: i.id,
@@ -520,7 +529,9 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
           </div>
 
           <div className={cn('flex-shrink-0', readOnly && 'md:col-span-1')}>
-            <WhatsAppPhonePreview body={previewText} mediaPreviewUrl={null} mediaType={null} />
+            <PhoneFrame>
+              <MessagePreview message={previewMessage} />
+            </PhoneFrame>
           </div>
         </div>
 

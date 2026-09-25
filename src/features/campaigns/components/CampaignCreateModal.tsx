@@ -66,7 +66,12 @@ import { LeadQualitySignals } from '@/features/leads/components/LeadQualitySigna
 import type { DbEmailConfig, DbWhatsAppInstance, DbLead, DbWhatsappGroup, CampaignChannel, SendSpeed, CampaignType, StepDelayCondition, InstanceLimitAction, SmartListDefinition, DbWhatsAppConversationPrice, DbWhatsAppTemplate } from '@/shared/types/database'
 import { InstanceSplitConfig, type InstanceSplitEntry } from './InstanceSplitConfig'
 import { useAutoEnrichLeadData } from '@/shared/hooks/useAutoEnrichLeadData'
-import { WhatsAppPhonePreview } from '@/features/campaigns/components/preview/WhatsAppPhonePreview'
+import { PhoneFrame } from '@/features/campaigns/components/preview/PhoneFrame'
+import { MessagePreview } from '@/features/campaigns/components/preview/MessagePreview'
+import { fromPlainText, fromTemplate, fromInteractive } from '@/features/campaigns/components/preview/previewAdapters'
+import { useSampleLead } from '@/features/campaigns/components/preview/useSampleLead'
+import { parseTemplateComponents } from '@/shared/lib/whatsappTemplate/parse'
+import { interpolateVars } from '@/shared/lib/messageVars'
 import { MediaUploadSection } from '@/features/campaigns/components/MediaUploadSection'
 import { SectorTemplatesModal } from '@/features/campaigns/components/SectorTemplatesModal'
 import { InteractiveKindPicker } from '@/features/campaigns/components/InteractiveKindPicker'
@@ -2131,6 +2136,23 @@ export function CampaignCreateModal({
       )
     : ''
 
+  const { lead: previewLead } = useSampleLead()
+
+  const previewMessage = useMemo(() => {
+    if (isTemplateMode && chosenTemplate) {
+      const parsed = parseTemplateComponents((chosenTemplate.components as unknown[]) ?? [])
+      return fromTemplate(parsed, templatePreviewText)
+    }
+    const resolvedBody = interpolateVars(activeBody, previewLead, false, new Date())
+    // Achado real do mapeamento (Bloco 3): antes desta mudança, uma
+    // interativa configurada (interactiveMsg) NUNCA aparecia no preview do
+    // canal único -- só o texto de fallback. Religado aqui.
+    if (interactiveAllowedForCampaignType && interactiveMsg) {
+      return fromInteractive(interactiveMsg, resolvedBody)
+    }
+    return fromPlainText(resolvedBody, mediaPreviewUrl && mediaType ? { url: mediaPreviewUrl, type: mediaType as 'image' | 'video' | 'document' | 'audio' } : undefined)
+  }, [isTemplateMode, chosenTemplate, templatePreviewText, interactiveAllowedForCampaignType, interactiveMsg, activeBody, previewLead, mediaPreviewUrl, mediaType])
+
   const channelColor = channel === 'email' ? 'text-brand-blue' : 'text-green-500'
   const StepIcon = STEPS[step].icon
 
@@ -3400,7 +3422,8 @@ export function CampaignCreateModal({
                               chosenTemplate.variable_map (ordem dos placeholders) + o
                               vocabulário de CAMPAIGN_BODY_VARIABLES -- mesma fonte que
                               resolveTemplatePreviewText usa pra montar o preview com valores
-                              de exemplo logo abaixo (WhatsAppPhonePreview). */}
+                              de exemplo logo abaixo (PhoneFrame/MessagePreview -- Bloco 3,
+                              substituiu WhatsAppPhonePreview). */}
                           {(chosenTemplate.variable_map ?? []).length > 0 && (
                             <p className="text-[10px] text-muted-foreground pt-1 border-t">
                               {(chosenTemplate.variable_map ?? []).map((varName, i) => {
@@ -4857,8 +4880,9 @@ export function CampaignCreateModal({
                       mudança estrutural maior, mais arriscada), simplesmente não mostra este
                       aviso em modo template. Não há perda real: a Meta só aceita variáveis
                       do template já validadas na aprovação, e o preview do celular
-                      (WhatsAppPhonePreview, via templatePreviewText) já usa os valores de
-                      exemplo aprovados, nunca dado de lead faltando. */}
+                      (PhoneFrame/MessagePreview, via templatePreviewText -- Bloco 3, substituiu
+                      WhatsAppPhonePreview) já usa os valores de exemplo aprovados, nunca dado de
+                      lead faltando. */}
                   {!isTemplateMode && !isEditing && missingVarCounts && Object.entries(missingVarCounts).some(([, n]) => n > 0) && (
                     <div className="mt-2 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
                       <div className="flex items-start gap-2.5">
@@ -4896,11 +4920,9 @@ export function CampaignCreateModal({
             {/* ── Phone preview panel (step 1 + whatsapp only) — hidden on mobile, shown md+ ── */}
             {showPhonePreview && (
               <div className="hidden md:flex w-72 flex-shrink-0 border-l overflow-y-auto flex-col" style={{ background: 'rgba(0,0,0,0.02)' }}>
-                <WhatsAppPhonePreview
-                  body={isTemplateMode ? templatePreviewText : activeBody}
-                  mediaPreviewUrl={mediaPreviewUrl}
-                  mediaType={mediaType}
-                />
+                <PhoneFrame>
+                  <MessagePreview message={previewMessage} />
+                </PhoneFrame>
               </div>
             )}
           </div>
