@@ -46,6 +46,7 @@
 // template-status-update.test.ts cobre esse caminho especificamente (o
 // teste falhava com a versão antiga, prova de que o bug era real).
 import { logError } from '../_shared/log-error.ts'
+import { translateRejectionReason } from '../_shared/whatsapp/template-rejection.ts'
 
 // deno-lint-ignore no-explicit-any
 export async function handleTemplateStatusUpdate(supabase: any, value: Record<string, unknown>): Promise<void> {
@@ -94,8 +95,22 @@ export async function handleTemplateStatusUpdate(supabase: any, value: Record<st
     }
   }
 
+  // Fase 3 (Bloco 4a): traduz o motivo de rejeição pra pt-BR com dica de
+  // correção (translateRejectionReason, Bloco 2a) e limpa appeal_requested_at
+  // sempre que o status muda PRA FORA de 'rejected' (reaprovado, voltou a
+  // pending etc.) -- passar `undefined` aqui faz o supabase-js OMITIR o
+  // campo do payload JSON quando o status continua 'rejected' (nunca mexe no
+  // valor existente); só quando muda pra outra coisa é que o campo entra
+  // como `null` de verdade. "Contestação em andamento" só faz sentido
+  // enquanto o template continua rejeitado.
+  const rejectionInfo = status === 'rejected' && v.reason ? translateRejectionReason(v.reason) : null
   const { error } = await supabase.from('whatsapp_templates')
-    .update({ status, rejection_reason: v.reason ?? null })
+    .update({
+      status,
+      rejection_reason: v.reason ?? null,
+      rejection_recommendation: rejectionInfo?.hint ?? null,
+      appeal_requested_at: status === 'rejected' ? undefined : null,
+    })
     .eq('meta_template_id', String(v.message_template_id))
   if (error) {
     console.error('[meta-whatsapp-webhook] falha ao gravar message_template_status_update:', error.message)

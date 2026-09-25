@@ -222,3 +222,49 @@ Deno.test('handleTemplateStatusUpdate - sem instancia resolvivel nao chama rate 
   assertEquals(state.rateLimitCalls.length, 0)
   assertEquals(state.updatedPatches.length, 1)
 })
+
+// Fase 3 (Bloco 4a): os 3 testes abaixo cobrem rejection_recommendation
+// (traduzida via translateRejectionReason, Bloco 2a) e a limpeza de
+// appeal_requested_at.
+Deno.test('handleTemplateStatusUpdate - status rejected grava rejection_recommendation traduzida', async () => {
+  const state = makeFakeState()
+  state.templates = [{ id: 'tpl-1', meta_template_id: String(META_TEMPLATE_ID), instance_id: INSTANCE_ID }]
+  const supabase = makeFakeSupabase(state)
+
+  await handleTemplateStatusUpdate(supabase, { message_template_id: META_TEMPLATE_ID, event: 'REJECTED', reason: 'SCAM' })
+
+  assertEquals(state.updatedPatches.length, 1)
+  assertEquals(state.updatedPatches[0].status, 'rejected')
+  assertEquals(state.updatedPatches[0].rejection_reason, 'SCAM')
+  assertEquals(state.updatedPatches[0].rejection_recommendation, 'Evite linguagem que pareça phishing/golpe (urgência excessiva, pedido de dados sensíveis, links suspeitos).')
+})
+
+Deno.test('handleTemplateStatusUpdate - status muda de rejected pra approved zera appeal_requested_at', async () => {
+  const state = makeFakeState()
+  state.templates = [{ id: 'tpl-1', meta_template_id: String(META_TEMPLATE_ID), instance_id: INSTANCE_ID }]
+  const supabase = makeFakeSupabase(state)
+
+  await handleTemplateStatusUpdate(supabase, { message_template_id: META_TEMPLATE_ID, event: 'APPROVED' })
+
+  assertEquals(state.updatedPatches.length, 1)
+  assertEquals(state.updatedPatches[0].status, 'approved')
+  assertEquals(state.updatedPatches[0].appeal_requested_at, null)
+  assertEquals(state.updatedPatches[0].rejection_recommendation, null)
+})
+
+Deno.test('handleTemplateStatusUpdate - status continua rejected nao mexe em appeal_requested_at', async () => {
+  const state = makeFakeState()
+  state.templates = [{ id: 'tpl-1', meta_template_id: String(META_TEMPLATE_ID), instance_id: INSTANCE_ID }]
+  const supabase = makeFakeSupabase(state)
+
+  await handleTemplateStatusUpdate(supabase, { message_template_id: META_TEMPLATE_ID, event: 'REJECTED', reason: 'NONE' })
+
+  assertEquals(state.updatedPatches.length, 1)
+  // `undefined` -- supabase-js OMITE esse campo do JSON enviado de verdade
+  // (JSON.stringify descarta chaves com valor undefined na serialização real
+  // do postgrest-js), nunca sobrescrevendo um appeal_requested_at já setado
+  // por uma contestação em andamento. Neste fake (que captura o objeto JS
+  // cru, sem passar por JSON.stringify) a chave ainda existe no objeto --
+  // o que importa é o VALOR ser `undefined`, não a ausência da chave.
+  assertEquals(state.updatedPatches[0].appeal_requested_at, undefined)
+})
