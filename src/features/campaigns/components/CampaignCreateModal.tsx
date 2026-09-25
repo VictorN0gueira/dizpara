@@ -1716,7 +1716,13 @@ export function CampaignCreateModal({
             // depois como se fosse o texto enviado de fato (mesmo ajuste nos
             // outros 2 pontos de INSERT/UPDATE de campanha abaixo, e no gate de
             // CampaignDetail.tsx).
-            body_text: (isSequence || isTemplateMode) ? null : variantBodies[0],
+            // Bug real achado ao vivo (Bloco 6b-2, 2026-09-25): usar
+            // isTemplateMode aqui zerava body_text também em modo 'combined'
+            // (isTemplateMode só significa "tem template escolhido", não
+            // "modo é exclusivamente template") -- só o modo 'template' puro
+            // deve descartar o texto livre, já que em 'combined' ele é
+            // realmente enviado pra leads dentro da janela de 24h.
+            body_text: (isSequence || metaMessageState.mode === 'template') ? null : variantBodies[0],
             body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
             // Também nunca persiste interativa em canal Meta oficial -- a Cloud API não
             // tem esse tipo de mensagem e send-whatsapp/index.ts já ignora isso na prática,
@@ -1785,7 +1791,10 @@ export function CampaignCreateModal({
           subject: data.subject || null,
           // body_text obsoleto em modo template -- ver comentário no INSERT de
           // campaign_schedules acima (achado HIGH, revisão do commit 1a9c9d5).
-          body_text: (isSequence || isTemplateMode) ? null : variantBodies[0],
+          // Bug real achado ao vivo (Bloco 6b-2, 2026-09-25): mesmo fix dos
+          // outros 2 pontos -- isTemplateMode zerava o texto livre também em
+          // modo 'combined', onde ele é realmente enviado.
+          body_text: (isSequence || metaMessageState.mode === 'template') ? null : variantBodies[0],
           body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
           // Também nunca persiste interativa em canal Meta oficial -- a Cloud API não
           // tem esse tipo de mensagem e send-whatsapp/index.ts já ignora isso na prática,
@@ -1962,7 +1971,13 @@ export function CampaignCreateModal({
             subject: isSequence ? null : (data.subject || null),
             // body_text obsoleto em modo template -- ver comentário no INSERT de
             // campaign_schedules acima (achado HIGH, revisão do commit 1a9c9d5).
-            body_text: (isSequence || isTemplateMode) ? null : variantBodies[0],
+            // Bug real achado ao vivo (Bloco 6b-2, 2026-09-25): usar
+            // isTemplateMode aqui zerava body_text também em modo 'combined'
+            // (isTemplateMode só significa "tem template escolhido", não
+            // "modo é exclusivamente template") -- só o modo 'template' puro
+            // deve descartar o texto livre, já que em 'combined' ele é
+            // realmente enviado pra leads dentro da janela de 24h.
+            body_text: (isSequence || metaMessageState.mode === 'template') ? null : variantBodies[0],
             body_variants: (!isSequence && variantBodies.length > 1) ? variantBodies.map(body => ({ body })) : null,
             // Também nunca persiste interativa em canal Meta oficial -- a Cloud API não
             // tem esse tipo de mensagem e send-whatsapp/index.ts já ignora isso na prática,
@@ -3200,11 +3215,19 @@ export function CampaignCreateModal({
                   {/* Fase pos-Bloco 8 (2026-09-23): todo o editor de texto livre
                       (variantes, variáveis, textarea, aviso anti-ban) some em
                       modo template -- ver isTemplateMode acima. Texto livre e
-                      template são EXCLUDENTES no backend (send-whatsapp/index.ts:
-                      `text: metaTemplateParamMulti ? undefined : body`); manter
-                      os dois visíveis prometia uma personalização que nunca era
-                      enviada de verdade. */}
-                  {!isTemplateMode && (
+                      template eram EXCLUDENTES no backend antigo
+                      (`text: metaTemplateParamMulti ? undefined : body`).
+                      Bug real achado ao vivo (Bloco 6b-2, verificação visual
+                      pós-merge, 2026-09-25): `isTemplateMode` (`!!chosenTemplate`)
+                      continua `true` em modo 'combined', então esta condição
+                      escondia a textarea mesmo quando o modo COMBINADO precisa
+                      dela pro lado "mensagem livre" (dispatchMetaMessage,
+                      Bloco 6a, manda o texto livre de verdade quando o lead
+                      está dentro da janela de 24h). Corrigido pra usar o modo
+                      de verdade -- só esconde a textarea quando o modo é
+                      EXCLUSIVAMENTE 'template' (mesma condição já usada pro
+                      gate de MediaUploadSection, Bloco 6b-1). */}
+                  {metaMessageState.mode !== 'template' && (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <Label htmlFor="body_text">Mensagem *</Label>
