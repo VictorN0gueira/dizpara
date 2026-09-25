@@ -54,6 +54,7 @@ import type { DbEmailConfig, DbWhatsAppInstance } from '@/shared/types/database'
 import { formatMessagingLimitTier } from '@/shared/lib/messagingLimitTier'
 import { InstanceHealthBadge } from '@/features/whatsapp/components/InstanceHealthBadge'
 import { CoexistenceSyncStatus } from '@/features/whatsapp/components/CoexistenceSyncStatus'
+import { MetaActivationChecklist } from '@/features/whatsapp/components/MetaActivationChecklist'
 
 // ─── WhatsApp Oficial (Meta) — badges de qualidade/limite (Bloco F, Task 2) ────
 
@@ -2225,6 +2226,10 @@ function WhatsAppSection() {
                   )}
 
                   {showCoexistenceStatus && <CoexistenceSyncStatus instanceId={inst.id} />}
+
+                  {isMetaOfficial && inst.status === 'connected' && (
+                    <MetaActivationChecklist instance={inst} />
+                  )}
 
                   {/* Custo estimado do ciclo + atalho pro estúdio de
                       templates (Bloco F, Tasks 1 e 2). */}
