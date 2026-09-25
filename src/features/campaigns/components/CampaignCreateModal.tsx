@@ -74,6 +74,7 @@ import { parseTemplateComponents } from '@/shared/lib/whatsappTemplate/parse'
 import { deriveBindingSlots } from '@/shared/lib/whatsappTemplate/bindings'
 import { useMetaMessageState } from '@/features/campaigns/lib/useMetaMessageState'
 import { TemplateBindingsForm } from '@/features/campaigns/components/wizard/meta/TemplateBindingsForm'
+import { MetaModeSelector } from '@/features/campaigns/components/wizard/meta/MetaModeSelector'
 import { interpolateVars } from '@/shared/lib/messageVars'
 import { MediaUploadSection } from '@/features/campaigns/components/MediaUploadSection'
 import { SectorTemplatesModal } from '@/features/campaigns/components/SectorTemplatesModal'
@@ -3463,6 +3464,12 @@ export function CampaignCreateModal({
                           })),
                         ]}
                       />
+                      {/* Bloco 6b-1: modo de envio (template/livre/combinado) -- só faz
+                          sentido escolher DEPOIS de já ter um template, sem template só
+                          existe o modo 'free' implícito (nada pra selecionar). */}
+                      {chosenTemplate && (
+                        <MetaModeSelector mode={metaMessageState.mode} onChange={metaMessageState.setMode} />
+                      )}
                       {chosenTemplate && (
                         <div className="rounded-xl bg-muted/30 p-3 text-xs space-y-2">
                           <p className="font-mono whitespace-pre-wrap">{extractTemplateBodyText(chosenTemplate.components)}</p>
@@ -3487,14 +3494,22 @@ export function CampaignCreateModal({
                     </div>
                   )}
 
-                  <MediaUploadSection
-                    mediaFile={mediaFile}
-                    mediaPreviewUrl={mediaPreviewUrl}
-                    mediaType={mediaType}
-                    onSelect={handleFileSelect}
-                    onRemove={handleRemoveMedia}
-                    fileInputRef={fileInputRef as React.RefObject<HTMLInputElement>}
-                  />
+                  {/* Bloco 6b-1: mídia solta só faz sentido nos modos que mandam texto
+                      livre -- no modo 'template' puro a mídia vem do próprio template,
+                      resolvida no backend (template-send-media.ts, Bloco 6a). Pra canal
+                      Evolution ou Meta sem template escolhido, metaMessageState.mode
+                      sempre resolve pra 'free' (nunca 'template'), então esta gate não
+                      muda nada do comportamento existente fora do fluxo Meta+template. */}
+                  {metaMessageState.mode !== 'template' && (
+                    <MediaUploadSection
+                      mediaFile={mediaFile}
+                      mediaPreviewUrl={mediaPreviewUrl}
+                      mediaType={mediaType}
+                      onSelect={handleFileSelect}
+                      onRemove={handleRemoveMedia}
+                      fileInputRef={fileInputRef as React.RefObject<HTMLInputElement>}
+                    />
+                  )}
 
                   {/* ── Mensagem interativa (Fase 10) — só marketing/sequence, nunca prospecting ──
                       Também nunca em grupos de WhatsApp: confirmado em teste real de produção
