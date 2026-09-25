@@ -2111,6 +2111,26 @@ function WhatsAppSection() {
                   </Button>
                 )}
 
+                {/* Reconectar — Meta, quando a instância foi marcada
+                    desconectada (número apagado/desvinculado no WhatsApp
+                    Manager, Bloco 5). Reusa connectMetaOfficial (mesma
+                    função do botão genérico "Conectar API oficial" do topo
+                    da página) -- o backend casa por phone_number_id
+                    (meta-embedded-signup-callback/index.ts:295-298) e
+                    atualiza a linha existente em vez de duplicar. */}
+                {isMetaOfficial && inst.status === 'disconnected' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs gap-1"
+                    onClick={connectMetaOfficial}
+                    disabled={metaConnecting}
+                  >
+                    {metaConnecting ? <CircleNotch size={12} className="animate-spin" /> : <QrCode size={12} />}
+                    Reconectar
+                  </Button>
+                )}
+
                 {/* Reiniciar — apenas Evolution (chama /instance/restart, não existe pra Meta) */}
                 {inst.provider === 'evolution' && inst.status !== 'qr_pending' && (
                   <Button
