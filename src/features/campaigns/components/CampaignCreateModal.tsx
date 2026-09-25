@@ -38,12 +38,10 @@ import {
   ChatsCircle,
   At,
   Repeat,
-  CurrencyCircleDollar,
   QrCode,
   SealCheck,
 } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
-import { USD_TO_BRL, formatBRL } from '@/shared/lib/currency'
 import { MessageTemplatesModal } from './MessageTemplates'
 import { InstanceHealthBadge } from '@/features/whatsapp/components/InstanceHealthBadge'
 import { AiMessageGenerator } from './AiMessageGenerator'
@@ -76,6 +74,7 @@ import { useMetaMessageState } from '@/features/campaigns/lib/useMetaMessageStat
 import { buildMetaMessagePayload } from '@/features/campaigns/lib/buildMetaMessagePayload'
 import { TemplateBindingsForm } from '@/features/campaigns/components/wizard/meta/TemplateBindingsForm'
 import { MetaModeSelector } from '@/features/campaigns/components/wizard/meta/MetaModeSelector'
+import { MetaCostEstimate } from '@/features/campaigns/components/wizard/meta/MetaCostEstimate'
 import { interpolateVars } from '@/shared/lib/messageVars'
 import { MediaUploadSection } from '@/features/campaigns/components/MediaUploadSection'
 import { SectorTemplatesModal } from '@/features/campaigns/components/SectorTemplatesModal'
@@ -4229,58 +4228,24 @@ export function CampaignCreateModal({
                     </div>
                   )}
 
-                  {/* Aviso de custo estimado — API oficial da Meta (Fase 2,
-                      Bloco 4, Task 5). Substitui a estimativa antiga que
-                      assumia MARKETING sempre: agora usa a categoria REAL do
-                      template escolhido no seletor da Task 4
-                      (whatsapp_template_id), já que o vínculo campanha↔
-                      template existe de verdade desde o Bloco 2. Sem template
-                      escolhido, explica a regra de janela de 24h (texto livre,
-                      categoria SERVICE, grátis) em vez de superestimar. */}
-                  {usesMetaOfficialInstance && selectedLeads.size > 0 && (() => {
-                    const chosenTemplate = selectableTemplates?.find(t => t.id === watch('whatsapp_template_id'))
-                    const recipientCount = selectedLeads.size
-
-                    if (!chosenTemplate) {
-                      return (
-                        <div className="rounded-xl border border-blue-500/30 bg-blue-500/5 px-3.5 py-2.5 mt-2 flex items-start gap-2">
-                          <CurrencyCircleDollar size={16} className="text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-                          <p className="text-xs text-muted-foreground leading-snug">
-                            Sem template selecionado: a mensagem só é entregue a leads que responderam nas últimas 24h (sem custo). Fora dessa janela, o envio falha e não é cobrado.
-                          </p>
-                        </div>
-                      )
-                    }
-
-                    const priceUsd = resolvePrice(chosenTemplate.category, conversationPrices ?? [])
-                    if (priceUsd === null) {
-                      return (
-                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 mt-2 flex items-start gap-2">
-                          <CurrencyCircleDollar size={16} className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
-                          <p className="text-xs text-muted-foreground leading-snug">
-                            Preço não cadastrado para a categoria {chosenTemplate.category} — custo não pode ser estimado.
-                          </p>
-                        </div>
-                      )
-                    }
-
-                    const costUsd = recipientCount * priceUsd
-                    const priceLabel = priceUsd.toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })
-                    const fxLabel = USD_TO_BRL.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-                    return (
-                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 mt-2 flex items-start gap-2">
-                        <CurrencyCircleDollar size={16} className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
-                        <div className="text-xs text-muted-foreground leading-snug">
-                          <p className="text-foreground font-semibold">
-                            Custo estimado (template {chosenTemplate.category}): {recipientCount} destinatários × US$ {priceLabel} × R$ {fxLabel} = {formatBRL(costUsd)}
-                          </p>
-                          <p className="mt-1 opacity-80">
-                            Entregue a qualquer hora, dentro ou fora da janela de 24h — cobrado pela Meta por mensagem enviada com sucesso.
-                          </p>
-                        </div>
-                      </div>
-                    )
-                  })()}
+                  {/* Aviso de custo estimado — API oficial da Meta. Extraído
+                      pro componente MetaCostEstimate (Bloco 6b-3, Task 2):
+                      agora considera message_mode (metaMessageState.mode) e
+                      janela de 24h (within24hSetWizard) via
+                      computeMetaCostEstimate, em vez de cobrar por TODOS os
+                      destinatários sempre que há template vinculado -- modo
+                      'combined' só cobra quem fica FORA da janela, modo
+                      'free' nunca cobra, e categorias UTILITY/AUTHENTICATION
+                      só cobram fora da janela mesmo em modo 'template'. */}
+                  {usesMetaOfficialInstance && selectedLeads.size > 0 && (
+                    <MetaCostEstimate
+                      mode={metaMessageState.mode}
+                      template={chosenTemplate ?? null}
+                      recipientCount={selectedLeads.size}
+                      outsideWindowCount={selectedLeads.size - [...selectedLeads].filter(id => within24hSetWizard.has(id)).length}
+                      priceUsd={chosenTemplate ? resolvePrice(chosenTemplate.category, conversationPrices ?? []) : null}
+                    />
+                  )}
                 </>
               )}
 
