@@ -828,7 +828,7 @@ export default function CampaignDetailPage() {
 
   const failedRecipients = recipients?.filter(r => r.status === 'falhou') ?? []
   const failedCount = failedRecipients.length
-  const retryableFailedCount = failedRecipients.filter(r => !NOT_SAFE_FOR_BULK_RETRY_KINDS.has(r.error_kind ?? '')).length
+  const retryableFailedCount = failedRecipients.filter(r => r.error_kind == null || !NOT_SAFE_FOR_BULK_RETRY_KINDS.has(r.error_kind)).length
   const permanentFailedCount = failedCount - retryableFailedCount
   // Fase 26.8: acima de 3000 destinatários, failedRecipients vem do array
   // capado (allRecipientsLoaded=false) e pode não conter todas as falhas
@@ -2375,7 +2375,7 @@ export default function CampaignDetailPage() {
                       <p className="text-xs text-muted-foreground mt-0.5">{meta.actionHint}</p>
                     )}
                   </div>
-                  {PERMANENT_ERROR_KINDS.has(kind) && leadIds.length > 0 && (
+                  {PERMANENT_ERROR_KINDS.has(kind as RecipientErrorKind) && leadIds.length > 0 && (
                     <button
                       type="button"
                       onClick={() => tagForReviewMutation.mutate(leadIds)}

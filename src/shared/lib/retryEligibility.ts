@@ -9,7 +9,15 @@
 // lead_deleted, lead_discarded e invalid_phone como "retentáveis", reenviando
 // pro botão "Reenviar falhas" contatos que na verdade nunca deveriam ser
 // retentados (lead apagado/descartado, instância banida, telefone inválido).
-export const PERMANENT_ERROR_KINDS = new Set([
+
+import type { RecipientErrorKind } from '@/shared/types/database'
+
+// Fase 3 (Bloco 1): tipado como Set<RecipientErrorKind> (antes Set<string>
+// inferido) -- o compilador agora acusa qualquer valor fora do union em
+// tempo de build, pegando drift automaticamente em vez de depender de
+// alguém lembrar de conferir (mesma classe de bug já documentada 2x nesta
+// família de espelhos, ver CLAUDE.md).
+export const PERMANENT_ERROR_KINDS: Set<RecipientErrorKind> = new Set([
   'invalid_number',
   'invalid_format',
   'missing_phone',
@@ -37,6 +45,14 @@ export const PERMANENT_ERROR_KINDS = new Set([
   'meta_quality_red',
   'meta_org_blocked',
   'meta_plan_ineligible',
+  // Fase 3 (Bloco 1): 'billing_not_configured' já existia no union desde o
+  // Bloco F mas nunca tinha sido incluído aqui -- gap real confirmado (o
+  // bulk-retry reintentava destinatários bloqueados por falta de pagamento
+  // na WABA à toa, mesmo sabendo que vão falhar de novo pelo mesmo motivo).
+  'billing_not_configured',
+  'media_unavailable',
+  'meta_marketing_limited',
+  'marketing_opted_out',
 ])
 
 // 'send_timeout' não é permanente (pode ter sido entregue) nem seguro pra
@@ -45,4 +61,4 @@ export const PERMANENT_ERROR_KINDS = new Set([
 // (ação em lote) usa este set mais amplo pra não arriscar duplicar envios;
 // PERMANENT_ERROR_KINDS sozinho segue usado onde a semântica é
 // "contato inválido" (ex.: marcar lead pra revisão).
-export const NOT_SAFE_FOR_BULK_RETRY_KINDS = new Set([...PERMANENT_ERROR_KINDS, 'send_timeout'])
+export const NOT_SAFE_FOR_BULK_RETRY_KINDS: Set<RecipientErrorKind> = new Set([...PERMANENT_ERROR_KINDS, 'send_timeout'])

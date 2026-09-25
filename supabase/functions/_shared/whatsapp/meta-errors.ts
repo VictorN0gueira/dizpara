@@ -41,7 +41,14 @@ export function classifyMetaError(rawBody: string): WhatsAppErrorKind {
     case 132000:
     case 132001:
     case 132005:
-    case 132012: return 'template_invalid'
+    case 132007: // Fase 3 (Bloco 1): "Parameter format mismatch" -- parâmetro de template não bate com o componente declarado
+    case 132012:
+    case 132015: // Fase 3: "Template parameter count mismatch"
+    case 132016: return 'template_invalid' // Fase 3: "Template hydrated text is not a well-formed template"
+    case 131008: // Fase 3: "Required parameter is missing" em componente de mídia (header/carrossel)
+    case 131009: return 'media_unavailable' // Fase 3: "Parameter value is not valid" em componente de mídia (id/link expirado ou inválido)
+    case 131049: return 'meta_marketing_limited' // Fase 3: limite de mensagens de marketing da conta atingido
+    case 131050: return 'marketing_opted_out' // Fase 3: destinatário optou por não receber mensagens de marketing
     case 131042: return 'billing_not_configured'
     default: return 'unknown'
   }

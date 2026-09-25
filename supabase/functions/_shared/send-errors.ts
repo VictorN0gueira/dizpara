@@ -23,6 +23,9 @@ export type WhatsAppErrorKind =
   | 'meta_quality_red'        // Bloco E: instância com quality_rating=RED na Meta — bloqueado preventivamente, não é falha de envio real
   | 'meta_org_blocked'        // Bloco E: kill-switch administrativo (organizations.official_whatsapp_blocked) ativo
   | 'meta_plan_ineligible'    // Bloco E: plano da org não inclui o canal oficial (ver ELIGIBLE_PLANS em _shared/plan-features.ts)
+  | 'media_unavailable'       // Fase 3: mídia de header/carrossel inválida ou expirada na Meta (132007/131008/131009)
+  | 'meta_marketing_limited'  // Fase 3: limite de mensagens de marketing da conta atingido (131049)
+  | 'marketing_opted_out'     // Fase 3: destinatário optou por não receber mensagens de marketing (131050)
   | 'unknown'
 
 export type EmailErrorKind =

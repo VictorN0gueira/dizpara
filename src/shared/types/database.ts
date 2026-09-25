@@ -232,6 +232,13 @@ export interface DbWhatsAppInstance {
   // não determinado. platform_type espelha o campo homônimo da Graph API.
   is_on_biz_app: boolean | null
   platform_type: string | null
+  // Fase 3 (Bloco 1, migration 532) -- saúde/pagamento derivados de
+  // health_status da Graph API. billing_status NÃO é tempo real (pode ficar
+  // horas desatualizado, achado ao vivo 2026-09-24/25) -- tratar como aviso.
+  billing_status: 'unknown' | 'ok' | 'missing' | 'limited' | 'blocked'
+  billing_checked_at: string | null
+  waba_currency: string | null
+  waba_health: Record<string, unknown> | null
 }
 
 export type LeadEmailSource = 'google_maps' | 'manual' | 'csv' | 'rdap' | null
@@ -363,7 +370,7 @@ export interface DbCampaign {
   send_optout_footer: boolean
   sent_today: number
   sent_today_date: string | null
-  pause_reason: 'user' | 'daily_limit' | 'rate_limit' | 'error' | 'no_engagement' | 'org_suspended' | 'wa_disconnected' | 'quality_degraded' | null
+  pause_reason: 'user' | 'daily_limit' | 'rate_limit' | 'error' | 'no_engagement' | 'org_suspended' | 'wa_disconnected' | 'quality_degraded' | 'template_pending' | 'template_unavailable' | 'meta_billing' | null
   body_variants: { body: string; interactive?: InteractiveMessage | null }[] | null
   ab_winner_variant: number | null
   ab_test_sample_pct: number
@@ -386,6 +393,11 @@ export interface DbCampaign {
   schedule_id: string | null
   occurrence_number: number | null
   audience_snapshot: Record<string, unknown> | null
+  // Fase 3 (Bloco 1, migration 531) -- null = legado (inferido: tem
+  // whatsapp_template_id -> 'template', senão 'free'). Ver
+  // _shared/whatsapp/template-bindings.ts (Bloco 2) pro shape de v1.
+  message_mode: 'template' | 'free' | 'combined' | null
+  template_bindings: Record<string, unknown> | null
 }
 
 export type CampaignScheduleFreq = 'daily' | 'weekly' | 'monthly'
@@ -466,6 +478,15 @@ export type RecipientErrorKind =
   | 'interactive_degraded'
   | 'missing_phone'
   | 'unsupported_by_provider'
+  // Achado ao vivo na Fase 3 (Bloco 1, 2026-09-25): send-whatsapp/index.ts e
+  // send-email/index.ts gravam esses 3 valores em error_kind de verdade
+  // (confirmado via grep), mas eles nunca tinham entrado neste union --
+  // só apareceram porque PERMANENT_ERROR_KINDS virou Set<RecipientErrorKind>
+  // e o compilador acusou o drift (mesma classe de bug já documentada no
+  // CLAUDE.md, agora pega automaticamente em vez de precisar de auditoria).
+  | 'lead_deleted'
+  | 'lead_discarded'
+  | 'invalid_phone'
   // Email
   | 'recipient_invalid'
   | 'recipient_inexistent'
@@ -495,6 +516,11 @@ export type RecipientErrorKind =
   | 'meta_quality_red'
   | 'meta_org_blocked'
   | 'meta_plan_ineligible'
+  // Fase 3 (Bloco 1): mesma reconciliação de sempre -- ver
+  // supabase/functions/_shared/send-errors.ts pro kind completo.
+  | 'media_unavailable'
+  | 'meta_marketing_limited'
+  | 'marketing_opted_out'
 
 export interface DbCampaignRecipient {
   id: string
@@ -521,6 +547,9 @@ export interface DbCampaignRecipient {
   interactive_kind: string | null
   interactive_degraded: boolean
   interactive_degraded_reason: string | null
+  // Fase 3 (Bloco 1, migration 531) -- qual variante foi de fato usada no
+  // envio deste destinatário (combined pode variar por lead).
+  message_variant: 'template' | 'free' | null
 }
 
 export type InstanceLimitAction = 'wait' | 'redistribute'
@@ -574,6 +603,10 @@ export interface DbCampaignStep {
   updated_at: string
   // Mensagens interativas (migration 307)
   interactive: InteractiveMessage | null
+  // Fase 3 (Bloco 1, migration 531) -- mesma semântica de DbCampaign, por
+  // passo de sequência.
+  message_mode: 'template' | 'free' | 'combined' | null
+  template_bindings: Record<string, unknown> | null
 }
 
 export interface DbLeadGroup {
@@ -726,6 +759,13 @@ export interface DbWhatsAppTemplate {
   parameter_format: WhatsAppTemplateParameterFormat
   created_at: string
   synced_at: string | null
+  // Fase 3 (Bloco 1, migration 530) -- templates ricos: mídia por
+  // componente, contestação e edição.
+  media_assets: Record<string, unknown>
+  rejection_recommendation: string | null
+  appeal_requested_at: string | null
+  last_edited_at: string | null
+  source: 'dizpara' | 'imported'
 }
 
 // Preço de referência por país/categoria de conversa (migration 516) --

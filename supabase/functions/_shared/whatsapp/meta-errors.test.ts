@@ -15,6 +15,14 @@ Deno.test('classifyMetaError - mapeia cada código de erro real da Meta pro kind
   assertEquals(classifyMetaError(errorJson(132005)), 'template_invalid')
   assertEquals(classifyMetaError(errorJson(132012)), 'template_invalid')
   assertEquals(classifyMetaError(errorJson(131042)), 'billing_not_configured')
+  // Fase 3 (Bloco 1): códigos novos de templates ricos/mídia/marketing.
+  assertEquals(classifyMetaError(errorJson(132007)), 'template_invalid')
+  assertEquals(classifyMetaError(errorJson(132015)), 'template_invalid')
+  assertEquals(classifyMetaError(errorJson(132016)), 'template_invalid')
+  assertEquals(classifyMetaError(errorJson(131008)), 'media_unavailable')
+  assertEquals(classifyMetaError(errorJson(131009)), 'media_unavailable')
+  assertEquals(classifyMetaError(errorJson(131049)), 'meta_marketing_limited')
+  assertEquals(classifyMetaError(errorJson(131050)), 'marketing_opted_out')
 })
 
 Deno.test('classifyMetaError - código desconhecido cai em unknown', () => {

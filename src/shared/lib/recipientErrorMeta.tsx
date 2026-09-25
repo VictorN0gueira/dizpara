@@ -82,6 +82,31 @@ const META: Record<RecipientErrorKind, ErrorMeta> = {
     tone: ZINC,
     actionHint: 'Não é uma falha de entrega — o lead recebeu o conteúdo em formato de texto.',
   },
+  // Achado ao vivo na Fase 3 (Bloco 1, 2026-09-25): mesmo gap de sempre --
+  // send-whatsapp/send-email já gravavam esses 3 kinds, mas sem entrada
+  // aqui caíam no fallback "Erro desconhecido" (getErrorMeta). Só apareceram
+  // porque META virou Record<RecipientErrorKind, ErrorMeta> exaustivo.
+  lead_deleted: {
+    label: 'Lead excluído',
+    fullLabel: 'Lead foi excluído antes do envio',
+    Icon: UserMinus,
+    tone: ZINC,
+    actionHint: 'Permanente — o lead não existe mais no sistema. Não adianta reenviar.',
+  },
+  lead_discarded: {
+    label: 'Lead descartado',
+    fullLabel: 'Lead foi descartado (Pipeline) antes do envio',
+    Icon: UserMinus,
+    tone: ZINC,
+    actionHint: 'Permanente — o lead foi marcado como descartado. Reative-o no Pipeline se quiser retomar o contato.',
+  },
+  invalid_phone: {
+    label: 'Telefone inválido',
+    fullLabel: 'Telefone do lead em formato inválido',
+    Icon: Warning,
+    tone: ORANGE,
+    actionHint: 'Corrija o telefone no cadastro do lead — o formato atual não pôde ser processado.',
+  },
   // API oficial da Meta (Bloco F, Task 2) -- cliente não configurou método
   // de pagamento na própria WABA. Bloqueia TODO envio faturável até resolver
   // (não é falha pontual de um destinatário só).
@@ -138,6 +163,30 @@ const META: Record<RecipientErrorKind, ErrorMeta> = {
     Icon: Lock,
     tone: AMBER,
     actionHint: 'O canal oficial da Meta é exclusivo dos planos Pro e Business. Faça upgrade para continuar enviando por este número.',
+  },
+  // Fase 3 (Bloco 1): reconciliação de error_kind da Meta com templates ricos
+  // -- mesma classe de gap já documentada (backend grava, frontend precisa
+  // do espelho ou cai no fallback genérico "Erro desconhecido").
+  media_unavailable: {
+    label: 'Mídia indisponível',
+    fullLabel: 'Mídia do cabeçalho ou carrossel inválida ou expirada na Meta',
+    Icon: FileX,
+    tone: ORANGE,
+    actionHint: 'Reenvie a mídia no Estúdio de Templates — o arquivo pode ter expirado ou não corresponder ao formato do componente.',
+  },
+  meta_marketing_limited: {
+    label: 'Limite de marketing atingido',
+    fullLabel: 'Limite de mensagens de marketing da conta atingido na Meta',
+    Icon: Clock,
+    tone: AMBER,
+    actionHint: 'A Meta limita quantas mensagens de marketing sua conta pode enviar por período. Aguarde a renovação do limite ou reduza o volume de disparo.',
+  },
+  marketing_opted_out: {
+    label: 'Optou por não receber',
+    fullLabel: 'Destinatário optou por não receber mensagens de marketing',
+    Icon: UserMinus,
+    tone: ZINC,
+    actionHint: 'Permanente — o destinatário pediu pra não receber mensagens de marketing na Meta. Não adianta reenviar.',
   },
 
   // ─ Email ───────────────────────────────────────────────────────────────
