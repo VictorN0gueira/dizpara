@@ -1686,6 +1686,21 @@ export function CampaignCreateModal({
             interactive: (isSequence || channel !== 'whatsapp' || waProvider === 'meta_official') ? null : normalizeForPersist(interactiveMsg),
             media_url: isSequence ? null : (uploadedMediaUrl ?? null),
             media_type: isSequence ? null : (uploadedMediaType ?? null),
+            // Bloco 6a (Fase 3): faltava aqui -- só os pontos de UPDATE/INSERT
+            // de campanha avulsa (mais abaixo neste arquivo) gravavam
+            // whatsapp_template_id; a recorrência (campaign_schedules) nunca
+            // gravava (bug real, campanha recorrente perdia o vínculo de
+            // template a cada ocorrência materializada). message_mode/
+            // template_bindings idem -- primeira vez que qualquer um dos 3
+            // pontos os grava. `messageMode`/`templateBindings` ainda não
+            // existem como estado do wizard (Bloco 6b cria isso) -- fixos em
+            // `null` por ora, o que resolveMessageMode() (backend) já trata
+            // como "legado, infere pelo whatsapp_template_id".
+            // TODO Bloco 6b: gravar message_mode/template_bindings reais
+            // quando o estado existir no wizard.
+            whatsapp_template_id: (!isSequence && waProvider === 'meta_official') ? (data.whatsapp_template_id || null) : null,
+            message_mode: null,
+            template_bindings: null,
             send_speed: sendSpeed,
             daily_limit: dailyLimitEnabled ? dailyLimit : null,
             random_interval: randomInterval,
