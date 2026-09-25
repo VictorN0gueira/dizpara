@@ -503,6 +503,35 @@ async function handleDelete(supabase: any, orgId: string, body: RequestBody): Pr
     .select('id, instance_id, name, meta_template_id').eq('id', template_id).eq('org_id', orgId).maybeSingle()
   if (!tpl) return jsonResponse({ error: 'Template não encontrado' }, 404)
 
+  // Fase 3 (Bloco 4a): checagem real de referência ANTES de excluir.
+  // Divergência confirmada por leitura do schema real (Task 6, Passo 2):
+  // `triggers` e `flow_automations` NÃO têm nenhuma coluna de FK pra
+  // whatsapp_templates -- grep em supabase/migrations por "template_id"/
+  // "whatsapp_template" nas migrations 012_triggers.sql/217_flow_automations.sql
+  // não achou nada, e trigger-processor/flow-processor não têm nenhum action
+  // type que envie um template oficial. As ÚNICAS FKs reais pra
+  // whatsapp_templates.id são `campaigns.whatsapp_template_id` e
+  // `campaign_steps.whatsapp_template_id` (migration 525_campaign_template_
+  // link.sql), e as duas já são ON DELETE SET NULL por design ("apagar um
+  // template não deveria travar nem apagar em cascata uma campanha que já
+  // foi enviada usando ele -- só desvincula o histórico"). Por isso o bloqueio
+  // aqui é escopado só a uso ATIVO (campanha agendada/enviando, passo de
+  // sequência pending/running) -- exclusão de um template referenciado só
+  // por campanhas já concluídas/com erro continua permitida, igual ao aviso
+  // cosmético que a UI já mostra (WhatsAppTemplates.tsx: sempre deixa
+  // excluir, só avisa quantas campanhas usam).
+  const { data: activeCampaignRefs } = await supabase.from('campaigns')
+    .select('id, name').eq('org_id', orgId).eq('whatsapp_template_id', tpl.id).in('status', ['agendada', 'enviando'])
+  const { data: activeStepRefs } = await supabase.from('campaign_steps')
+    .select('id, campaign_id').eq('org_id', orgId).eq('whatsapp_template_id', tpl.id).in('status', ['pending', 'running'])
+  const refs = [
+    ...(activeCampaignRefs ?? []).map((c: { name: string }) => ({ type: 'campaign', name: c.name })),
+    ...(activeStepRefs ?? []).map((s: { campaign_id: string }) => ({ type: 'campaign_step', name: s.campaign_id })),
+  ]
+  if (refs.length > 0) {
+    return jsonResponse({ error: 'Template em uso ativo por campanha agendada/em andamento, não pode ser excluído', references: refs }, 409)
+  }
+
   // Nunca submetido à Meta (draft puro) -- só apaga local, sem chamada de rede.
   if (!tpl.meta_template_id) {
     const { error: delErr } = await supabase.from('whatsapp_templates').delete().eq('id', template_id)
@@ -535,4 +564,26 @@ async function handleDelete(supabase: any, orgId: string, body: RequestBody): Pr
     return jsonResponse({ error: 'Excluído na Meta, mas falhou ao remover localmente -- rode "sync" pra corrigir' }, 500)
   }
   return jsonResponse({ deleted: true })
+}
+
+// Fase 3 (Bloco 4a): ação nova -- registra que a org pediu contestação
+// (appeal) de um template rejeitado direto no WhatsApp Manager da Meta. A
+// Graph API não tem endpoint de appeal automatizável (confirmado no
+// mapeamento pré-plano) -- isto só marca `appeal_requested_at` pra UI
+// (Bloco 4b) mostrar "contestação em andamento" e não deixar o usuário
+// achar que pediu duas vezes sem saber.
+// deno-lint-ignore no-explicit-any
+async function handleRequestAppeal(supabase: any, orgId: string, body: RequestBody): Promise<Response> {
+  const { template_id } = body
+  if (!template_id) return jsonResponse({ error: 'template_id é obrigatório' }, 400)
+  const { data: tpl, error: fetchErr } = await supabase.from('whatsapp_templates')
+    .select('id, status').eq('org_id', orgId).eq('id', template_id).single()
+  if (fetchErr || !tpl) return jsonResponse({ error: 'Template não encontrado' }, 404)
+  if (tpl.status !== 'rejected') {
+    return jsonResponse({ error: 'Só é possível registrar contestação de um template rejeitado' }, 409)
+  }
+  const { error: updateErr } = await supabase.from('whatsapp_templates')
+    .update({ appeal_requested_at: new Date().toISOString() }).eq('id', template_id)
+  if (updateErr) return jsonResponse({ error: 'Falha ao registrar contestação', detail: updateErr.message }, 500)
+  return jsonResponse({ ok: true })
 }
