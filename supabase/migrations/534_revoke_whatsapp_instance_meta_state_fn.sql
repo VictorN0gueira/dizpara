@@ -1,0 +1,15 @@
+-- Migration 534 — fecha um EXECUTE aberto achado ao vivo depois de aplicar
+-- a 532: prevent_whatsapp_instance_meta_state_update() é função NOVA, então
+-- pegou o privilégio padrão do schema (ALTER DEFAULT PRIVILEGES concede
+-- EXECUTE direto pra anon/authenticated neste projeto -- CLAUDE.md). A
+-- função irmã prevent_whatsapp_template_sensitive_update() não tinha esse
+-- problema porque é um CREATE OR REPLACE de uma função já existente
+-- (migration 528), que preserva o REVOKE que aquela migration já tinha
+-- feito -- CREATE OR REPLACE não reseta privilégios de uma função existente.
+--
+-- Não é explorável via PostgREST (funções de trigger nunca são expostas,
+-- mesmo com GRANT aberto -- confirmado neste projeto), mas quebra o padrão
+-- de "toda SECURITY DEFINER nova revoga as 3 roles" que o projeto segue.
+-- Nomeando as três (PUBLIC, anon, authenticated) juntas -- REVOKE de uma
+-- role sozinha pode ser no-op se o grant vier do PUBLIC (CLAUDE.md).
+REVOKE ALL ON FUNCTION public.prevent_whatsapp_instance_meta_state_update() FROM PUBLIC, anon, authenticated;
