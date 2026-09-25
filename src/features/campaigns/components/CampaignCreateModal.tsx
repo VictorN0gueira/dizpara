@@ -71,6 +71,9 @@ import { MessagePreview } from '@/features/campaigns/components/preview/MessageP
 import { fromPlainText, fromTemplate, fromInteractive } from '@/features/campaigns/components/preview/previewAdapters'
 import { useSampleLead } from '@/features/campaigns/components/preview/useSampleLead'
 import { parseTemplateComponents } from '@/shared/lib/whatsappTemplate/parse'
+import { deriveBindingSlots } from '@/shared/lib/whatsappTemplate/bindings'
+import { useMetaMessageState } from '@/features/campaigns/lib/useMetaMessageState'
+import { TemplateBindingsForm } from '@/features/campaigns/components/wizard/meta/TemplateBindingsForm'
 import { interpolateVars } from '@/shared/lib/messageVars'
 import { MediaUploadSection } from '@/features/campaigns/components/MediaUploadSection'
 import { SectorTemplatesModal } from '@/features/campaigns/components/SectorTemplatesModal'
@@ -296,6 +299,14 @@ export function CampaignCreateModal({
   // dedicado logo abaixo, perto da declaração de providerInstances) --
   // resolver aqui no useState inicial não é possível.
   const [waProvider, setWaProvider] = useState<'evolution' | 'meta_official' | null>(null)
+  // Bloco 6b-1 (Fase 3): estado unificado de modo/template/bindings da
+  // mensagem Meta -- sincronizado com `chosenTemplate` (derivado de
+  // react-hook-form, ver efeito logo após a declaração de `chosenTemplate`
+  // mais abaixo) em vez de duplicar o controle de qual template está
+  // selecionado. `data.whatsapp_template_id` do submit deixa de ser lido
+  // pelos 3 pontos de gravação a partir da Task 7 -- `buildMetaMessagePayload`
+  // usa `metaMessageState.template` diretamente.
+  const metaMessageState = useMetaMessageState()
   const [isSequence, setIsSequence] = useState(prefill?.campaign_type === 'sequence')
   const [sequenceSteps, setSequenceSteps] = useState<SequenceStep[]>(
     prefill?.existingSteps && prefill.existingSteps.length > 0
@@ -2148,6 +2159,22 @@ export function CampaignCreateModal({
   // pelo mesmo motivo que a query de templates acima já usa.
   const chosenTemplate = selectableTemplates?.find(t => t.id === watch('whatsapp_template_id'))
   const isTemplateMode = !!selectedMetaInstanceId && !!chosenTemplate
+  // Bloco 6b-1: sincroniza o hook de modo/bindings com `chosenTemplate`
+  // (fonte de verdade continua sendo react-hook-form, igual a todo o resto
+  // do arquivo -- ver comentário na declaração de `metaMessageState` acima).
+  // Guard por id evita rodar defaultBindings() de novo (e apagar edições de
+  // binding que o usuário já fez) em re-renders onde `chosenTemplate` é o
+  // mesmo objeto, só a referência de `selectableTemplates` mudou (refetch).
+  useEffect(() => {
+    if ((chosenTemplate?.id ?? null) !== (metaMessageState.template?.id ?? null)) {
+      metaMessageState.selectTemplate(chosenTemplate ?? null)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosenTemplate?.id])
+  const templateBindingSlots = useMemo(
+    () => (chosenTemplate ? deriveBindingSlots(parseTemplateComponents(chosenTemplate.components as unknown[])) : []),
+    [chosenTemplate],
+  )
   const templatePreviewText = chosenTemplate
     ? resolveTemplatePreviewText(
         extractTemplateBodyText(chosenTemplate.components),
@@ -3437,24 +3464,23 @@ export function CampaignCreateModal({
                         ]}
                       />
                       {chosenTemplate && (
-                        <div className="rounded-xl bg-muted/30 p-3 text-xs space-y-1">
+                        <div className="rounded-xl bg-muted/30 p-3 text-xs space-y-2">
                           <p className="font-mono whitespace-pre-wrap">{extractTemplateBodyText(chosenTemplate.components)}</p>
-                          {/* Pedido da usuária (mesma revisão do commit 1a9c9d5): o preview
-                              acima mostra só o texto cru com {{1}}, {{2}}... sem deixar
-                              explícito qual variável REAL (nome/empresa/etc.) cai em cada
-                              posição. Legenda determinística a partir de
-                              chosenTemplate.variable_map (ordem dos placeholders) + o
-                              vocabulário de CAMPAIGN_BODY_VARIABLES -- mesma fonte que
-                              resolveTemplatePreviewText usa pra montar o preview com valores
-                              de exemplo logo abaixo (PhoneFrame/MessagePreview -- Bloco 3,
-                              substituiu WhatsAppPhonePreview). */}
-                          {(chosenTemplate.variable_map ?? []).length > 0 && (
-                            <p className="text-[10px] text-muted-foreground pt-1 border-t">
-                              {(chosenTemplate.variable_map ?? []).map((varName, i) => {
-                                const label = CAMPAIGN_BODY_VARIABLES.find(v => v.tag === `{${varName}}`)?.label ?? varName
-                                return `{{${i + 1}}} = ${label}`
-                              }).join(' · ')}
-                            </p>
+                          {/* Bloco 6b-1 (Fase 3): a legenda somente-leitura (que só listava
+                              "{{1}} = nome") virou um formulário real -- cada slot dinâmico do
+                              template (variável de corpo, mídia de header, sufixo de botão,
+                              cupom) agora tem "campo do lead" ou "valor fixo" escolhível, em
+                              vez de um vocabulário fixo implícito. Gerado a partir de
+                              deriveBindingSlots (bindings.ts, Bloco 2a) -- nunca hardcoda quais
+                              slots existem. Só renderiza quando `bindings` já sincronizou (ver
+                              efeito acima da declaração de `templateBindingSlots`) pra nunca
+                              passar `undefined` pro formulário. */}
+                          {metaMessageState.bindings && (
+                            <TemplateBindingsForm
+                              slots={templateBindingSlots}
+                              bindings={metaMessageState.bindings}
+                              onUpdate={metaMessageState.updateBindings}
+                            />
                           )}
                         </div>
                       )}
