@@ -93,6 +93,32 @@ function suggestDuplicateName(original: string): string {
   return sanitizeName(`${original}_copia`).slice(0, 512) || 'template_copia'
 }
 
+// templateDraftReducer zera `exampleHandle` de propósito ao subir mídia
+// (setHeaderMedia/setCardMedia) -- o handle real da Meta só é gerado pelo
+// BACKEND no submit/edit (resolveTemplateMedia, Bloco 4a), nunca no
+// cliente. Sem isso, validateTemplateForSubmit (mesmo módulo puro que o
+// backend usa pra validar o components FINAL, pós-resolução) reprova um
+// rascunho que já tem uma imagem/vídeo real enviada só porque o handle
+// ainda não existe -- bug confirmado ao vivo: upload funcionava mas
+// "Salvar rascunho"/"Enviar" ficavam bloqueados pra sempre. Aqui simulamos
+// -- só pra decidir se o rascunho ESTARIA completo -- um handle qualquer
+// quando media_assets já tem o path do upload; nunca é enviado ao backend
+// (buildComponents() lê draftState.draft direto, não este resultado).
+function withPendingMediaHandles(
+  draft: TemplateDraftState['draft'],
+  mediaAssets: TemplateDraftState['mediaAssets'],
+): TemplateDraftState['draft'] {
+  let header = draft.header
+  if (header && header.format !== 'TEXT' && !header.exampleHandle && mediaAssets.header) {
+    header = { ...header, exampleHandle: 'pending-upload' }
+  }
+  const cards = draft.cards.map((card, i) => {
+    if (!card.header || card.header.exampleHandle || !mediaAssets.cards?.[i]) return card
+    return { ...card, header: { ...card.header, exampleHandle: 'pending-upload' } }
+  })
+  return { ...draft, header, cards }
+}
+
 interface TemplateEditorModalProps {
   open: boolean
   onClose: () => void
@@ -365,7 +391,15 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
   // botões/carrossel do reducer (Bloco 4b) com o corpo/exemplos que
   // continuam nos useState de sempre.
   const fullDraftForValidation = { ...draftState.draft, body: bodyText.trim(), bodyExample: exampleValues.map(v => v.trim()) }
-  const issues = useMemo(() => validateTemplateForSubmit(fullDraftForValidation, { category }), [fullDraftForValidation, category])
+  // issues usa uma cópia com handle "pendente" simulado (ver
+  // withPendingMediaHandles) -- só pra saber se o rascunho ESTARIA
+  // completo; buildComponents()/persist() continuam usando draftState.draft
+  // sem essa simulação, então nunca mandam um handle falso pro backend.
+  const draftForIssuesCheck = useMemo(
+    () => withPendingMediaHandles(fullDraftForValidation, draftState.mediaAssets),
+    [fullDraftForValidation, draftState.mediaAssets],
+  )
+  const issues = useMemo(() => validateTemplateForSubmit(draftForIssuesCheck, { category }), [draftForIssuesCheck, category])
   // Preview agora reflete o rascunho AO VIVO (header/footer/botões/
   // carrossel sendo editados no estúdio, não só o template original) --
   // headerMediaUrlOverride/cardMediaUrlOverrides mostram a mídia recém
