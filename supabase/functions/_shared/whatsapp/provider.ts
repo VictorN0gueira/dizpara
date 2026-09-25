@@ -11,16 +11,18 @@
 // docs/superpowers/specs/2026-09-18-whatsapp-api-oficial-fase2-provider-envio-design.md.
 
 import { metaGraphPost } from './meta.ts'
-import { validateTemplateParameters, type MetaTemplateTextParameter } from './template-params.ts'
+import { validateTemplateParameters, type MetaTemplateAnyParameter } from './template-params.ts'
 
 // components[].parameters vem pronto (já mapeado por buildNamedParameters/
-// buildPositionalParameters em template-params.ts) -- sendViaMetaOfficial só
-// valida e encaminha, não faz mapeamento de variável nenhum.
+// buildPositionalParameters em template-params.ts, ou por
+// buildTemplateSendComponents em template-send.ts pro caminho de template
+// rico) -- sendViaMetaOfficial só valida e encaminha, não faz mapeamento de
+// variável nenhum.
 export interface MetaTemplateComponent {
   type: 'body' | 'header' | 'button'
-  sub_type?: string
+  sub_type?: 'url' | 'quick_reply' | 'copy_code'
   index?: string
-  parameters?: MetaTemplateTextParameter[]
+  parameters?: MetaTemplateAnyParameter[]
 }
 
 export interface MetaTemplateParams {

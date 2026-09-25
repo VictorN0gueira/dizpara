@@ -93,3 +93,32 @@ Deno.test('validateTemplateParameters - acumula todos os erros de varios paramet
   assertEquals(result.valid, false)
   assertEquals(result.errors.length, 2)
 })
+
+// Fase 3 (Bloco 2a): parâmetro de mídia/payload/cupom não tem `.text` --
+// validateTemplateParameters não pode mais assumir que todo elemento é
+// {type:'text'} (ver template-send.ts, que gera esses 3 tipos pra botões
+// dinâmicos e header de mídia).
+Deno.test('validateTemplateParameters - parametro de midia (sem .text) nao lanca e e ignorado pela validacao de texto', () => {
+  const result = validateTemplateParameters([{ type: 'image', image: { id: 'media123' } }])
+  assertEquals(result.valid, true)
+})
+
+Deno.test('validateTemplateParameters - parametro de payload (sem .text) nao lanca', () => {
+  const result = validateTemplateParameters([{ type: 'payload', payload: 'dzp1.0.interessado' }])
+  assertEquals(result.valid, true)
+})
+
+Deno.test('validateTemplateParameters - parametro de cupom (coupon_code, sem .text) nao lanca', () => {
+  const result = validateTemplateParameters([{ type: 'coupon_code', coupon_code: 'BLACK20' }])
+  assertEquals(result.valid, true)
+})
+
+Deno.test('validateTemplateParameters - mistura de texto valido + midia: so o de texto e validado', () => {
+  const result = validateTemplateParameters([{ type: 'text', text: 'Maria' }, { type: 'image', image: { id: 'x' } }])
+  assertEquals(result.valid, true)
+})
+
+Deno.test('validateTemplateParameters - texto vazio em meio a parametros de midia ainda e pego', () => {
+  const result = validateTemplateParameters([{ type: 'image', image: { id: 'x' } }, { type: 'text', text: '' }])
+  assertEquals(result.valid, false)
+})

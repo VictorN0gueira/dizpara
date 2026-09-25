@@ -19,6 +19,16 @@ export interface MetaTemplateTextParameter {
   type: 'text'
   parameter_name?: string
   text: string
+  // Fase 3 (Bloco 2a): índice de assinatura adicionado pra manter
+  // MetaTemplateTextParameter estruturalmente atribuível a
+  // MetaTemplateAnyParameter (abaixo) sem cast em nenhum call site
+  // existente -- sem isso, o TypeScript exige o índice de assinatura
+  // explícito em QUALQUER tipo nomeado (não-literal) atribuído a um tipo
+  // com índice de assinatura, mesmo quando todas as propriedades batem
+  // estruturalmente (achado ao vivo checando provider.test.ts, que já
+  // passava um MetaTemplateTextParameter[] pronto pra
+  // MetaTemplateComponent.parameters).
+  [key: string]: unknown
 }
 
 /** Resolve o valor de uma variável nomeada (vocabulário de message-vars.ts) contra um lead. */
@@ -72,6 +82,12 @@ export interface TemplateValidationResult {
   errors: string[]
 }
 
+export interface MetaTemplateAnyParameter {
+  type: string
+  text?: string
+  [key: string]: unknown
+}
+
 /**
  * Valida os parâmetros de um componente de template ANTES de submeter pra
  * Meta -- ela rejeita parâmetro vazio, com newline/tab, ou 4+ espaços
@@ -80,19 +96,29 @@ export interface TemplateValidationResult {
  * interpolado, como defesa em profundidade além do fallback de espaço em
  * buildNamedParameters/buildPositionalParameters.
  */
-export function validateTemplateParameters(parameters: MetaTemplateTextParameter[]): TemplateValidationResult {
+export function validateTemplateParameters(parameters: MetaTemplateAnyParameter[]): TemplateValidationResult {
   const errors: string[] = []
   parameters.forEach((p, i) => {
-    const label = p.parameter_name ?? `#${i + 1}`
-    if (p.text.trim().length === 0) {
+    // Fase 3 (Bloco 2a): só parâmetros de TEXTO passam pelas 3 regras
+    // abaixo (vazio/newline-tab/4+ espaços) -- um parâmetro de mídia
+    // ({type:'image'|'video'|'document'}), payload de botão
+    // ({type:'payload'}) ou cupom ({type:'coupon_code'}) não tem `.text`
+    // e sempre passava por aqui achando que era string vazia, ou pior,
+    // lançava TypeError se `p.text` fosse `undefined` -- achado ao vivo
+    // na exploração do Bloco 2a (2026-09-25): nenhum teste existente
+    // cobria um MetaTemplateComponent com parâmetro não-texto.
+    if (p.type !== 'text') return
+    const text = p.text ?? ''
+    const label = (p as { parameter_name?: string }).parameter_name ?? `#${i + 1}`
+    if (text.trim().length === 0) {
       errors.push(`Parâmetro "${label}" está vazio`)
       return
     }
-    if (HAS_NEWLINE_OR_TAB.test(p.text)) {
+    if (HAS_NEWLINE_OR_TAB.test(text)) {
       errors.push(`Parâmetro "${label}" contém newline ou tab, não permitido pela Meta`)
       return
     }
-    if (HAS_4_PLUS_SPACES.test(p.text)) {
+    if (HAS_4_PLUS_SPACES.test(text)) {
       errors.push(`Parâmetro "${label}" contém 4 ou mais espaços seguidos, não permitido pela Meta`)
     }
   })
