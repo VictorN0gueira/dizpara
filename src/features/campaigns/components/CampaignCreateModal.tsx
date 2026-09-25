@@ -71,7 +71,7 @@ import { MessagePreview } from '@/features/campaigns/components/preview/MessageP
 import { fromPlainText, fromTemplate, fromInteractive } from '@/features/campaigns/components/preview/previewAdapters'
 import { useSampleLead } from '@/features/campaigns/components/preview/useSampleLead'
 import { parseTemplateComponents } from '@/shared/lib/whatsappTemplate/parse'
-import { deriveBindingSlots } from '@/shared/lib/whatsappTemplate/bindings'
+import { deriveBindingSlots, validateBindings } from '@/shared/lib/whatsappTemplate/bindings'
 import { useMetaMessageState } from '@/features/campaigns/lib/useMetaMessageState'
 import { buildMetaMessagePayload } from '@/features/campaigns/lib/buildMetaMessagePayload'
 import { TemplateBindingsForm } from '@/features/campaigns/components/wizard/meta/TemplateBindingsForm'
@@ -1448,6 +1448,15 @@ export function CampaignCreateModal({
             return
           }
         }
+        // Bloco 6b-2 (Task 3): SEM validação de bindings aqui de propósito --
+        // `metaMessageState`/`useMetaMessageState()` existe só UMA vez, em nível
+        // de campanha (confirmado lendo a declaração acima: 1 única chamada do
+        // hook no componente inteiro). `SequenceStep` só reserva
+        // `whatsapp_template_id?: string` (ver interface acima), sem bindings
+        // nem modo próprios por passo -- o Bloco 6b-1 não estendeu o hook pra
+        // sequência. Replicar a validação aqui hoje seria ler um estado que não
+        // existe por passo; a integração completa de template em sequência
+        // (hook por step + bindings por step) é escopo do Bloco 8.
         setStep(isEditing ? 3 : 2)
       } else {
         const fields: (keyof FormData)[] = ['name', 'body_text']
@@ -1504,6 +1513,20 @@ export function CampaignCreateModal({
           const total = instanceSplitEntries.reduce((a, e) => a + e.split_pct, 0)
           if (total !== 100) {
             setError(`A soma dos percentuais deve ser 100%. Atual: ${total}%`)
+            return
+          }
+        }
+        // Bloco 6b-2 (Task 3): até aqui, bindings de template incompletos (ex.:
+        // variável de corpo sem nenhum binding definido) só eram descobertos no
+        // BACKEND (Bloco 6a, error_kind='template_invalid'), por destinatário,
+        // com a campanha já criada. Valida aqui pra bloquear o avanço de etapa
+        // antes disso -- só relevante quando HÁ template escolhido (sem
+        // template não há bindings pra validar).
+        if (waProvider === 'meta_official' && metaMessageState.template && metaMessageState.bindings) {
+          const parsedForValidation = parseTemplateComponents((metaMessageState.template.components as unknown[]) ?? [])
+          const issues = validateBindings(parsedForValidation, metaMessageState.bindings, org!.id)
+          if (issues.length > 0) {
+            setError(`Configuração do template incompleta: ${issues[0].message}`)
             return
           }
         }
