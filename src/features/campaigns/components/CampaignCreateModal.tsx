@@ -54,7 +54,7 @@ import { canUseOfficialWhatsApp } from '@/shared/lib/planFeatures'
 import { resolvePrice } from '@/shared/lib/whatsappConversationPrice'
 import { extractTemplateBodyText, extractTemplateExampleValues, resolveTemplatePreviewText } from '@/shared/lib/whatsappTemplatePreview'
 import { formatMessagingLimitTier } from '@/shared/lib/messagingLimitTier'
-import { CAMPAIGN_BODY_VARIABLES } from '@/shared/lib/messageVariables'
+import { CAMPAIGN_BODY_VARIABLES, VAR_TO_COLUMN } from '@/shared/lib/messageVariables'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
@@ -1183,13 +1183,8 @@ export function CampaignCreateModal({
   // quantos destinatários selecionados estão sem o dado preenchido — leads manuais
   // ou do Google Maps que vieram incompletos deixariam a variável vazia na mensagem.
   // Mapeia a variável → coluna do banco + rótulo amigável.
-  const VAR_TO_COLUMN: Record<string, { col: 'name' | 'email' | 'phone' | 'city' | 'category'; label: string }> = {
-    nome:     { col: 'name',     label: 'nome' },
-    empresa:  { col: 'category', label: 'empresa' },
-    cidade:   { col: 'city',     label: 'cidade' },
-    email:    { col: 'email',    label: 'e-mail' },
-    telefone: { col: 'phone',    label: 'telefone' },
-  }
+  // Fase 3 (Bloco 2a): VAR_TO_COLUMN foi extraído pra src/shared/lib/messageVariables.ts
+  // (agora importado acima) pra ser reusado por template-bindings.ts.
 
   const subjectValue = watch('subject') ?? ''
   const usedTemplateVars = useMemo(() => {

@@ -46,3 +46,15 @@ export const CAMPAIGN_BODY_VARIABLES: CampaignBodyVariable[] = [
 export const AUTOMATION_WHATSAPP_VARIABLES: string[] = ['{nome}', '{email}', '{telefone}', '{status}', '{score}', '{tags}']
 export const AUTOMATION_EMAIL_VARIABLES: string[] = ['{nome}', '{email}', '{status}', '{score}']
 export const AUTOMATION_NOTE_VARIABLES: string[] = ['{nome}', '{email}', '{status}', '{score}', '{tags}']
+
+// Fase 3 (Bloco 2a): extraído de CampaignCreateModal.tsx:1186-1192 pra ser
+// reusado por template-bindings.ts (defaultBindings precisa do mesmo
+// vocabulário variável->campo do lead). Mesmo mapa, agora com um único
+// dono -- CampaignCreateModal.tsx passa a importar em vez de redeclarar.
+export const VAR_TO_COLUMN: Record<string, { col: 'name' | 'email' | 'phone' | 'city' | 'category'; label: string }> = {
+  nome:     { col: 'name',     label: 'nome' },
+  empresa:  { col: 'category', label: 'empresa' },
+  cidade:   { col: 'city',     label: 'cidade' },
+  email:    { col: 'email',    label: 'e-mail' },
+  telefone: { col: 'phone',    label: 'telefone' },
+}
