@@ -9,13 +9,18 @@ export interface InstanceSplitEntry {
   split_pct: number
 }
 
-interface WhatsAppInstance {
+export interface WhatsAppInstance {
   id: string
   instance_name: string
   phone_number: string | null
   display_name?: string | null
   provider?: 'evolution' | 'meta_official'
   display_phone_number?: string | null
+  // Bloco 6b-2 (Task 4): os objetos reais (DbWhatsAppInstance, database.ts)
+  // já trazem esse campo em runtime -- só a interface local reduzida deste
+  // componente não declarava. Necessário pra impedir split misturando WABAs
+  // diferentes quando o modo exige template (ver requireSameWaba abaixo).
+  waba_id?: string | null
 }
 
 interface InstanceSplitConfigProps {
@@ -30,6 +35,36 @@ interface InstanceSplitConfigProps {
   // importa useOrg direto), então recebe já resolvido via prop, igual ao
   // padrão dos outros campos de estado deste componente.
   officialWhatsAppBlocked?: boolean
+  // Bloco 6b-2 (Task 4): true quando a campanha está em modo 'template' ou
+  // 'combined' (Meta) -- um envio de template só pode ir por instâncias da
+  // MESMA WABA (Meta rejeita/gera inconsistência de template aprovado entre
+  // WABAs diferentes). Evolution nunca tem esse requisito (nunca passa true).
+  requireSameWaba?: boolean
+}
+
+// Bloco 6b-2 (Task 4): WABA de referência do split -- olha pra QUALQUER outra
+// entrada (não só a primeira) que já tenha uma instância escolhida, seguindo
+// o mesmo padrão de availableInstances (exclui currentIdx). Uma referência
+// fixa na entrada 0 (como o plano original sugeria) travaria a PRÓPRIA
+// entrada 0 contra si mesma assim que ela escolhesse algo -- ela nunca mais
+// conseguiria trocar de WABA sozinha, mesmo sendo a única entrada
+// preenchida. Usando "qualquer outra entrada" em vez de "a primeira", a
+// entrada 0 só fica travada quando outra entrada JÁ depende dela (mesmo
+// raciocínio de "primeira escolha trava o resto", sem o autotravamento).
+// Função pura e exportada de propósito -- testável direto, sem precisar
+// montar o Radix Select (@radix-ui/react-select) num Portal em jsdom, o que
+// exigiria polyfills que este projeto não tem hoje (nenhum precedente de
+// teste de componente que renderize CustomSelect).
+export function referenceWabaId(
+  instances: WhatsAppInstance[],
+  entries: InstanceSplitEntry[],
+  currentIdx: number,
+  requireSameWaba: boolean,
+): string | null | undefined {
+  if (!requireSameWaba) return undefined
+  const other = entries.find((e, i) => i !== currentIdx && e.instance_id)
+  if (!other) return undefined
+  return instances.find(i => i.id === other.instance_id)?.waba_id
 }
 
 export function InstanceSplitConfig({
@@ -40,6 +75,7 @@ export function InstanceSplitConfig({
   onLimitActionChange,
   disabled = false,
   officialWhatsAppBlocked = false,
+  requireSameWaba = false,
 }: InstanceSplitConfigProps) {
   const totalPct = value.reduce((acc, e) => acc + e.split_pct, 0)
   const isValid = totalPct === 100
@@ -87,7 +123,9 @@ export function InstanceSplitConfig({
 
   return (
     <div className="space-y-3">
-      {value.map((entry, idx) => (
+      {value.map((entry, idx) => {
+        const refWaba = referenceWabaId(instances, value, idx, requireSameWaba)
+        return (
         <div key={entry.id} className="flex items-center gap-2">
           <div className="flex-1">
             <CustomSelect
@@ -99,7 +137,9 @@ export function InstanceSplitConfig({
                 value: inst.id,
                 label: getWaInstanceDisplayName(inst),
                 sublabel: (inst.provider === 'meta_official' ? inst.display_phone_number : inst.phone_number) ?? undefined,
-                disabled: inst.provider === 'meta_official' && officialWhatsAppBlocked,
+                disabled:
+                  (inst.provider === 'meta_official' && officialWhatsAppBlocked) ||
+                  (refWaba !== undefined && inst.waba_id !== refWaba),
               }))}
             />
           </div>
@@ -128,7 +168,8 @@ export function InstanceSplitConfig({
             </button>
           )}
         </div>
-      ))}
+        )
+      })}
 
       {value.length < instances.length && instances.length > 1 && (
         <button

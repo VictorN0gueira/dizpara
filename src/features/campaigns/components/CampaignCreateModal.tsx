@@ -3169,6 +3169,10 @@ export function CampaignCreateModal({
                           onLimitActionChange={setInstanceLimitAction}
                           disabled={loading}
                           officialWhatsAppBlocked={!!org?.official_whatsapp_blocked}
+                          // Bloco 6b-2 (Task 4): só campanha simples (waProvider só existe
+                          // aqui, sequência sempre null) -- em modo 'free' a Evolution/Meta
+                          // sem template não tem restrição de WABA, então não precisa travar.
+                          requireSameWaba={waProvider === 'meta_official' && metaMessageState.mode !== 'free'}
                         />
                       )}
                     </div>
