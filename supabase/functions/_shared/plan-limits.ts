@@ -55,6 +55,25 @@ export const OFFICIAL_INSTANCE_LIMITS: Record<string, number> = {
   business: 3,
 }
 
+// Templates aprovados/importados do canal oficial (whatsapp_templates),
+// contados por ORG (não por conta Meta) -- decisão do plano macro da Fase 3.
+// IMPORTANTE: manter em sync com:
+//   - src/app/providers/OrgContext.tsx TEMPLATE_LIMITS
+// Achado real (Bloco 4a, 2026-09-25): ao contrário dos limites acima, este
+// NÃO tem nenhum trigger de banco (`enforce_..._limit`) fazendo cumprir --
+// hoje só existe o botão "+ Novo template" desabilitado no frontend
+// (WhatsAppTemplates.tsx, cosmético) e, a partir deste bloco, a checagem em
+// handleSync (manage-whatsapp-templates/index.ts) antes de importar
+// templates novos da Meta. `handleCreate`/`handleSubmit` continuam sem
+// checagem própria de limite -- fora do escopo deste bloco (backend do
+// estúdio); considerar fechar esse gap num bloco de hardening futuro.
+export const TEMPLATE_LIMITS: Record<string, number> = {
+  basico: 0,
+  inicial: 10,
+  pro: 30,
+  business: 100,
+}
+
 // Automações (triggers clássicos + Fluxos PLUS) que usam uma conexão
 // oficial — cada motor conta SEPARADAMENTE contra este mesmo teto (nunca
 // somado). IMPORTANTE: manter em sync com:

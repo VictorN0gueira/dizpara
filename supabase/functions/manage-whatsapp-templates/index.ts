@@ -24,6 +24,7 @@ import { parseTemplateComponents } from '../_shared/whatsapp/template-parse.ts'
 import { buildTemplateComponents } from '../_shared/whatsapp/template-build.ts'
 import { validateTemplateForSubmit, validateCategoryLockedOnApproved } from '../_shared/whatsapp/template-validate.ts'
 import { resolveTemplateMedia, type TemplateMediaAssets } from '../_shared/whatsapp/template-media-resolve.ts'
+import { TEMPLATE_LIMITS } from '../_shared/plan-limits.ts'
 
 const META_APP_ID = Deno.env.get('META_APP_ID') ?? ''
 
@@ -368,6 +369,33 @@ const META_STATUS_MAP: Record<string, string> = {
   APPROVED: 'approved', REJECTED: 'rejected', PENDING: 'pending', PAUSED: 'paused', DISABLED: 'disabled',
 }
 
+interface RemoteTemplate {
+  id: string
+  name: string
+  language: string
+  status: string
+  category: string
+  rejected_reason?: string
+  components?: unknown[]
+  parameter_format?: string
+}
+
+// Fase 3 (Bloco 4a): fonte real do limite de templates por plano --
+// investigação confirmou que NÃO existe coluna/RPC de banco pra isso (ao
+// contrário de leads/flows/campanhas oficiais, que têm trigger de
+// enforcement em migration própria). O único lugar onde o limite hoje é
+// aplicado é o frontend (WhatsAppTemplates.tsx, via useOrg().templateLimit),
+// que lê a constante TEMPLATE_LIMITS de src/app/providers/OrgContext.tsx --
+// puramente cosmético (desabilita o botão "+ Novo template", não impede
+// nada no backend). Mesmo padrão já usado pra PLAN_LIMITS/FLOW_AUTOMATIONS_
+// LIMITS/etc. em _shared/plan-limits.ts: mirror manual da constante do
+// frontend, mantido em sync à mão (ver comentário lá).
+// deno-lint-ignore no-explicit-any
+async function getOrgTemplateLimit(supabase: any, orgId: string): Promise<number> {
+  const { data: org } = await supabase.from('organizations').select('plan').eq('id', orgId).maybeSingle()
+  return TEMPLATE_LIMITS[org?.plan ?? ''] ?? 0
+}
+
 // deno-lint-ignore no-explicit-any
 async function handleSync(supabase: any, orgId: string, body: RequestBody): Promise<Response> {
   const { instance_id } = body
@@ -382,7 +410,17 @@ async function handleSync(supabase: any, orgId: string, body: RequestBody): Prom
   const { data: accessToken, error: tokenErr } = await supabase.rpc('get_meta_token', { p_instance_id: instance.id })
   if (tokenErr || !accessToken) return jsonResponse({ error: 'Token da Meta indisponível para essa instância' }, 502)
 
-  let syncedCount = 0
+  // Fase 3 (Bloco 4a): limite do PLANO -- templates importados contam
+  // junto com os criados no DizPara (decisão do plano macro, confirmada
+  // com o usuário: "por plano, não por conta"). Busca a contagem e o
+  // limite uma vez, decrementa em memória a cada import bem-sucedido.
+  const templateLimit = await getOrgTemplateLimit(supabase, orgId)
+  const { count: currentCount } = await supabase.from('whatsapp_templates').select('id', { count: 'exact', head: true }).eq('org_id', orgId)
+  let remainingSlots = Math.max(0, templateLimit - (currentCount ?? 0))
+
+  let updatedCount = 0
+  let importedCount = 0
+  let skippedByPlan = 0
   let after: string | null = null
   // Teto de páginas -- defesa contra loop infinito se a Graph API devolver
   // um cursor `after` que nunca termina (não deveria acontecer, mas nunca
@@ -391,42 +429,69 @@ async function handleSync(supabase: any, orgId: string, body: RequestBody): Prom
   // Graph API devolve um conjunto default que NÃO inclui `rejected_reason`
   // -- um template rejeitado sincronizava com status='rejected' mas
   // rejection_reason sempre nulo, escondendo o motivo real da rejeição.
-  const FIELDS = 'id,name,language,status,category,rejected_reason'
+  const FIELDS = 'id,name,language,status,category,rejected_reason,components,parameter_format'
   for (let page = 0; page < 20; page++) {
     const query = after ? `?fields=${FIELDS}&limit=100&after=${encodeURIComponent(after)}` : `?fields=${FIELDS}&limit=100`
     const result = await metaGraphGet(`/${encodeURIComponent(instance.waba_id)}/message_templates${query}`, accessToken as string)
     if (!result.ok) {
       console.error('[manage-whatsapp-templates] falha ao sincronizar (Meta):', result.status, result.rawBody)
-      return jsonResponse({ error: 'Falha ao sincronizar com a Meta', detail: result.rawBody, synced_count: syncedCount }, 502)
+      return jsonResponse({ error: 'Falha ao sincronizar com a Meta', detail: result.rawBody, updated_count: updatedCount, imported_count: importedCount }, 502)
     }
 
-    let parsed: { data?: Array<{ id: string; name: string; language: string; status: string; rejected_reason?: string }>; paging?: { cursors?: { after?: string } } }
+    let parsedPage: { data?: RemoteTemplate[]; paging?: { cursors?: { after?: string } } }
     try {
-      parsed = JSON.parse(result.rawBody)
+      parsedPage = JSON.parse(result.rawBody)
     } catch {
-      return jsonResponse({ error: 'Resposta inesperada da Meta (JSON inválido)', synced_count: syncedCount }, 502)
+      return jsonResponse({ error: 'Resposta inesperada da Meta (JSON inválido)', updated_count: updatedCount, imported_count: importedCount }, 502)
     }
 
-    for (const remote of parsed.data ?? []) {
+    for (const remote of parsedPage.data ?? []) {
       const mappedStatus = META_STATUS_MAP[remote.status] ?? null
       if (!mappedStatus) continue
-      // .eq('org_id', orgId) redundante por defesa em profundidade: o client
-      // aqui é service_role (bypassa RLS), então a policy de banco que
-      // amarra instance_id<->org_id não protege esta escrita -- nunca
-      // confiar só na consistência lógica de que instance_id já implica
-      // a org certa.
-      const { error: upsertErr } = await supabase.from('whatsapp_templates')
-        .update({ status: mappedStatus, rejection_reason: remote.rejected_reason ?? null, meta_template_id: remote.id, synced_at: new Date().toISOString() })
-        .eq('org_id', orgId).eq('instance_id', instance_id).eq('name', remote.name).eq('language', remote.language)
-      if (upsertErr) console.error(`[manage-whatsapp-templates] falha ao atualizar template ${remote.name}/${remote.language}:`, upsertErr.message)
-      else syncedCount++
+
+      // .eq('org_id', orgId) redundante por defesa em profundidade (mesma
+      // nota já documentada na versão anterior desta função): client é
+      // service_role, bypassa RLS.
+      const { data: existing } = await supabase.from('whatsapp_templates')
+        .select('id, status')
+        .eq('org_id', orgId).eq('instance_id', instance_id)
+        .or(`meta_template_id.eq.${remote.id},and(name.eq.${remote.name},language.eq.${remote.language})`)
+        .maybeSingle()
+
+      if (existing) {
+        // Nunca sobrescreve um draft local com o que veio da Meta -- só
+        // templates que já foram submetidos (têm contraparte remota real
+        // por nome+idioma, mesmo que ainda não tenham meta_template_id
+        // salvo localmente) são atualizados.
+        if (existing.status === 'draft') continue
+        const { error: upsertErr } = await supabase.from('whatsapp_templates')
+          .update({
+            status: mappedStatus, category: remote.category, rejection_reason: remote.rejected_reason ?? null,
+            meta_template_id: remote.id, synced_at: new Date().toISOString(),
+          })
+          .eq('id', existing.id)
+        if (upsertErr) console.error(`[manage-whatsapp-templates] falha ao atualizar template ${remote.name}/${remote.language}:`, upsertErr.message)
+        else updatedCount++
+        continue
+      }
+
+      if (remainingSlots <= 0) { skippedByPlan++; continue }
+
+      const { error: insertErr } = await supabase.from('whatsapp_templates').insert({
+        org_id: orgId, instance_id, meta_template_id: remote.id, name: remote.name, language: remote.language,
+        category: remote.category, status: mappedStatus, rejection_reason: remote.rejected_reason ?? null,
+        components: remote.components ?? [], variable_map: [],
+        parameter_format: remote.parameter_format ?? 'POSITIONAL', source: 'imported', synced_at: new Date().toISOString(),
+      })
+      if (insertErr) console.error(`[manage-whatsapp-templates] falha ao importar template ${remote.name}/${remote.language}:`, insertErr.message)
+      else { importedCount++; remainingSlots-- }
     }
 
-    after = parsed.paging?.cursors?.after ?? null
+    after = parsedPage.paging?.cursors?.after ?? null
     if (!after) break
   }
 
-  return jsonResponse({ synced_count: syncedCount })
+  return jsonResponse({ updated_count: updatedCount, imported_count: importedCount, skipped_by_plan: skippedByPlan })
 }
 
 // deno-lint-ignore no-explicit-any
