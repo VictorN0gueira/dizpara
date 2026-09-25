@@ -64,6 +64,13 @@ Deno.test('buildTemplateComponents - unknownComponents são reanexados intactos 
     { type: 'BODY', text: 'corpo' },
     { type: 'LIMITED_TIME_OFFER', limited_time_offer: { text: 'Oferta!' } },
   ])
-  const rebuilt = buildTemplateComponents(parsed) as { type: string }[]
+  // Divergência do plano (achado ao vivo rodando `deno check` sobre o
+  // diretório inteiro, não só arquivo a arquivo): o cast `as { type:
+  // string }[]` aqui era desnecessário (esta asserção só faz index access,
+  // que já funciona sobre unknown[]) e fazia o TypeScript inferir o
+  // genérico de assertEquals como `{ type: string }`, disparando excess
+  // property check contra o literal esperado (que tem `limited_time_offer`
+  // a mais) -- sem o cast, T infere como `unknown` e a checagem passa.
+  const rebuilt = buildTemplateComponents(parsed)
   assertEquals(rebuilt[rebuilt.length - 1], { type: 'LIMITED_TIME_OFFER', limited_time_offer: { text: 'Oferta!' } })
 })
