@@ -289,12 +289,12 @@ git commit -m "feat(whatsapp-oficial): breakdown via-template vs via-livre em Ca
 
 ### Task 5: verificação final
 
-- [ ] **Passo 1: suíte completa do backend** (`deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions`) — nenhuma falha nova além da pré-existente conhecida (`PRICE_TO_PLAN`, precisa de `--allow-read`, sem relação com este bloco).
+- [x] **Passo 1: suíte completa do backend** (`deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions`) — nenhuma falha nova além da pré-existente conhecida (`PRICE_TO_PLAN`, precisa de `--allow-read`, sem relação com este bloco).
 
-- [ ] **Passo 2: `pnpm build` + `pnpm vitest run`** — nenhuma falha nova.
+- [x] **Passo 2: `pnpm build` + `pnpm vitest run`** — nenhuma falha nova.
 
-- [ ] **Passo 3: confirmar que nenhuma migration SQL nova foi criada** (`git diff --name-status <commit-antes>..HEAD -- supabase/migrations/` deve vir vazio).
+- [x] **Passo 3: confirmar que nenhuma migration SQL nova foi criada** (`git diff --name-status <commit-antes>..HEAD -- supabase/migrations/` deve vir vazio).
 
-- [ ] **Passo 4: registrar no relatório final os 3 gaps de escopo já listados no cabeçalho do plano** (KPI de clique %, badge de `Campaigns.tsx`, preview completo por passo) como pendências conhecidas, não corrigidas aqui.
+- [x] **Passo 4: registrar no relatório final os 3 gaps de escopo já listados no cabeçalho do plano** (KPI de clique %, badge de `Campaigns.tsx`, preview completo por passo) como pendências conhecidas, não corrigidas aqui.
 
-- [ ] **Passo 5: teste manual/Playwright NÃO é esperado nesta task** (mesma limitação já aceita nos Blocos 8a/8b/8c — worktree isolada sem `.env`/credenciais reais). Cobertura fica em build limpo + testes automatizados.
+- [x] **Passo 5: teste manual/Playwright NÃO é esperado nesta task** (mesma limitação já aceita nos Blocos 8a/8b/8c — worktree isolada sem `.env`/credenciais reais). Cobertura fica em build limpo + testes automatizados.
