@@ -1890,7 +1890,13 @@ Deno.serve(async (req) => {
                 supabase, orgId: campaign.org_id, instanceId: config.instance_id,
                 leadId: recipient.lead_id as string, phone,
                 renderedText: dispatchResultMulti.renderedText, waMessageId: waMessageIdMulti,
-                variant: dispatchResultMulti.variant, hasInteractive: false,
+                // Bloco 7 (Fase 3): recordOutbound passou a exigir o objeto
+                // real (`interactive`), não mais um booleano -- este call
+                // site ainda não monta uma InteractiveMessage pro envio Meta
+                // (dispatchMetaMessage não recebe `interactive` aqui, fora do
+                // escopo deste bloco), então `null` preserva o comportamento
+                // de sempre (interactive_sent nunca gravado por este caminho).
+                variant: dispatchResultMulti.variant, interactive: null,
               })
             }
           } else if (mediaUrl && mediaType) {
@@ -2876,7 +2882,9 @@ Deno.serve(async (req) => {
             supabase, orgId: campaign.org_id, instanceId: instance!.id,
             leadId: recipient.lead_id as string, phone,
             renderedText: dispatchResultLegacy.renderedText, waMessageId: waMessageIdLegacy,
-            variant: dispatchResultLegacy.variant, hasInteractive: false,
+            // Bloco 7 (Fase 3): ver comentário equivalente no modo
+            // multi-instância acima -- mesmo `null`, mesma razão.
+            variant: dispatchResultLegacy.variant, interactive: null,
           })
         }
       } else if (mediaUrl && mediaType) {

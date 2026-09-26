@@ -15,6 +15,22 @@
 // Nunca lança -- mesmo padrão de tolerância a falha de log já usado no
 // INSERT original (erro só é logado via console.error, o envio em si já
 // aconteceu e não deve ser desfeito por uma falha de gravação de histórico).
+//
+// Bloco 7 (Fase 3): `interactive` grava o payload REAL da interativa enviada
+// (objeto InteractiveMessage), não um booleano -- a estratégia de resolução
+// de origem do webhook (Bloco 7, meta-whatsapp-webhook, Nível 2 da cascata)
+// depende de reconstruir a estrutura interactiveJson a partir daqui pra
+// automações/fluxos (que não passam por campaign_recipients, só por
+// whatsapp_messages.interactive_sent). Bug real corrigido aqui: até esta
+// task o campo se chamava `hasInteractive: boolean` e gravava o literal
+// `true` -- nem batia com o tipo declarado em database.ts
+// (InteractiveMessage | null), e não dava pra reconstruir nada a partir de
+// um booleano. Os 2 call sites reais (send-whatsapp/index.ts) ainda não
+// montam uma InteractiveMessage de verdade pro envio Meta (dispatchMetaMessage
+// não recebe `interactive` nesses pontos -- fora do escopo deste bloco, que
+// é só o lado do webhook), então na prática continuam passando `null` --
+// mas a função já fica correta pra quando esse envio existir.
+import type { InteractiveMessage } from '../interactive-types.ts'
 
 export interface RecordOutboundParams {
   // deno-lint-ignore no-explicit-any
@@ -26,7 +42,10 @@ export interface RecordOutboundParams {
   renderedText: string
   waMessageId: string | null
   variant: 'template' | 'free'
-  hasInteractive: boolean // true quando a chamada livre carregava uma InteractiveMessage de fato enviada
+  /** Objeto real da interativa enviada nesta chamada (null quando não houve
+   * interativa, ou quando variant==='template' -- template nunca suporta
+   * interativa). */
+  interactive: InteractiveMessage | null
 }
 
 export async function recordOutbound(params: RecordOutboundParams): Promise<void> {
@@ -41,11 +60,11 @@ export async function recordOutbound(params: RecordOutboundParams): Promise<void
     status: 'delivered',
     sent_at: new Date().toISOString(),
   }
-  // interactive_sent só é preenchido no caso real (free + interativa) --
-  // omitir a chave nos demais casos preserva o comportamento de sempre
-  // (coluna fica NULL, nunca grava `false` explícito por engano).
-  if (params.variant === 'free' && params.hasInteractive) {
-    payload.interactive_sent = true
+  // interactive_sent só é preenchido no caso real (free + interativa de fato
+  // enviada) -- omitir a chave nos demais casos preserva o comportamento de
+  // sempre (coluna fica NULL, nunca grava um valor explícito por engano).
+  if (params.variant === 'free' && params.interactive) {
+    payload.interactive_sent = params.interactive
   }
   const { error } = await params.supabase.from('whatsapp_messages').insert(payload)
   if (error) console.error('[record-outbound] falha ao gravar outbound em whatsapp_messages:', error)
