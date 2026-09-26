@@ -1058,6 +1058,13 @@ export default function CampaignDetailPage() {
     )
   }, [campaign?.body_text, campaign?.media_url, campaign?.media_type, previewLead])
 
+  // Bloco 9 (Fase 3, Task 4): breakdown "via template (pago) x via livre
+  // (grátis)" -- message_variant já vem no select `*` de campaign_recipients
+  // (Bloco 6a), nenhuma query nova necessária.
+  const templateVariantCount = (recipients ?? []).filter(r => r.message_variant === 'template').length
+  const freeVariantCount = (recipients ?? []).filter(r => r.message_variant === 'free').length
+  const hasVariantData = templateVariantCount + freeVariantCount > 0
+
   // Custo por destinatário/resposta -- só faz sentido junto do custo real
   // (metaOfficialCost), exato ou aproximado. costPerRecipient usa
   // campaign.total_recipients (contagem real do banco, não afetada pelo
@@ -1721,6 +1728,27 @@ export default function CampaignDetailPage() {
               )}
             </>
           )}
+        </div>
+      )}
+
+      {/* Bloco 9 (Fase 3, Task 4): breakdown "via template (pago) x via
+          livre (grátis)" -- message_variant já vem no select `*` de
+          campaign_recipients (Bloco 6a), nenhuma query nova necessária.
+          Mesma vizinhança lógica do card de custo Meta acima (os dois
+          falam de custo/canal). */}
+      {hasVariantData && (
+        <div className="bg-card border rounded-xl p-4">
+          <p className="text-sm font-semibold mb-3">Canal usado por destinatário</p>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <p className="text-2xl font-bold">{templateVariantCount}</p>
+              <p className="text-xs text-muted-foreground">Via template (pago)</p>
+            </div>
+            <div>
+              <p className="text-2xl font-bold">{freeVariantCount}</p>
+              <p className="text-xs text-muted-foreground">Via mensagem livre (grátis)</p>
+            </div>
+          </div>
         </div>
       )}
 
