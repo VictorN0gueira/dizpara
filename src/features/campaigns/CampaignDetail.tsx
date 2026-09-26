@@ -38,6 +38,7 @@ import {
   CalendarX,
   CurrencyCircleDollar,
   ShieldWarning,
+  CreditCard,
 } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { invalidateCampaigns } from '@/shared/lib/invalidate'
@@ -1447,6 +1448,76 @@ export default function CampaignDetailPage() {
             <p className="text-xs text-red-700/80 dark:text-red-400/80 mt-1 leading-relaxed">
               A organização foi suspensa administrativamente. Entre em contato com o suporte para mais informações.
             </p>
+          </div>
+        </div>
+      )}
+
+      {/* Bloco 9 (Fase 3): 3 pause_reason novos da Fase 3 -- template_pending
+          (aprovação da Meta em andamento, retoma sozinha), template_unavailable
+          (rejeitado/pausado/desativado, precisa de ação humana) e meta_billing
+          (Task 1 deste bloco, WABA sem cartão configurado). Mesmo padrão
+          visual dos banners acima (rounded-xl + ícone Phosphor weight="fill"). */}
+      {campaign.status === 'pausada' && campaign.pause_reason === 'template_pending' && (
+        <div className="rounded-xl border border-blue-200 dark:border-blue-800/50 bg-blue-50 dark:bg-blue-950/30 p-4 flex items-start gap-3">
+          <Hourglass size={20} className="text-blue-500 dark:text-blue-400 flex-shrink-0 mt-0.5" weight="fill" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-blue-800 dark:text-blue-300">
+              Aguardando aprovação do template pela Meta
+            </p>
+            <p className="text-xs text-blue-700/80 dark:text-blue-400/80 mt-1 leading-relaxed">
+              {linkedTemplate && (
+                <>O template <strong>{linkedTemplate.name}</strong> está{' '}
+                <span className={TEMPLATE_STATUS_COLOR[linkedTemplate.status]?.text ?? ''}>
+                  {TEMPLATE_STATUS_LABEL[linkedTemplate.status] ?? linkedTemplate.status}
+                </span>. </>
+              )}
+              A campanha retoma sozinha assim que a Meta aprovar (pode levar de minutos a 24h) — nenhuma ação necessária.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {campaign.status === 'pausada' && campaign.pause_reason === 'template_unavailable' && (
+        <div className="rounded-xl border border-red-200 dark:border-red-800/50 bg-red-50 dark:bg-red-950/30 p-4 flex items-start gap-3">
+          <XCircle size={20} className="text-red-500 dark:text-red-400 flex-shrink-0 mt-0.5" weight="fill" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-red-800 dark:text-red-300">
+              Template indisponível
+            </p>
+            <p className="text-xs text-red-700/80 dark:text-red-400/80 mt-1 leading-relaxed">
+              {linkedTemplate && (
+                <>O template <strong>{linkedTemplate.name}</strong> está{' '}
+                <span className={TEMPLATE_STATUS_COLOR[linkedTemplate.status]?.text ?? ''}>
+                  {TEMPLATE_STATUS_LABEL[linkedTemplate.status] ?? linkedTemplate.status}
+                </span> pela Meta{linkedTemplate.rejection_reason ? ` (motivo: ${linkedTemplate.rejection_reason})` : ''}. </>
+              )}
+              Corrija ou conteste o template em "Templates do WhatsApp" e depois retome a campanha manualmente.
+            </p>
+            <Link to="/connections/templates" className="text-xs font-semibold text-red-800 dark:text-red-300 underline mt-2 inline-block">
+              Ir para Templates do WhatsApp
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {campaign.status === 'pausada' && campaign.pause_reason === 'meta_billing' && (
+        <div className="rounded-xl border border-red-200 dark:border-red-800/50 bg-red-50 dark:bg-red-950/30 p-4 flex items-start gap-3">
+          <CreditCard size={20} className="text-red-500 dark:text-red-400 flex-shrink-0 mt-0.5" weight="fill" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-red-800 dark:text-red-300">
+              Pagamento pendente na Meta
+            </p>
+            <p className="text-xs text-red-700/80 dark:text-red-400/80 mt-1 leading-relaxed">
+              A WABA desta conexão não tem forma de pagamento configurada no WhatsApp Manager da Meta — os envios de template pago não funcionam até isso ser resolvido.
+            </p>
+            <a
+              href="https://business.facebook.com/wa/manage/home/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-semibold text-red-800 dark:text-red-300 underline mt-2 inline-block"
+            >
+              Configurar pagamento no WhatsApp Manager
+            </a>
           </div>
         </div>
       )}
