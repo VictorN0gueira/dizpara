@@ -1413,7 +1413,13 @@ export function CampaignCreateModal({
           // Mesma regra do topo do formulário: mensagem interativa usa o
           // texto como legenda do card, não como mensagem principal — só
           // bloqueia por falta de texto quando o passo NÃO tem interativa.
-          if (!(s.channel === 'whatsapp' && s.interactive) && !s.body_text.trim()) {
+          // Bloco 8a (Fase 3): mesmo raciocínio de `isTemplateMode` no ramo
+          // não-sequência (goNext, mais abaixo) -- em modo 'template' puro o
+          // body_text nunca é enviado (nem lido pelo backend), então exigir
+          // texto aqui bloquearia o avanço à toa pra todo step Meta em modo
+          // template. Sem essa exceção, a UI da Task 3 ficaria inutilizável
+          // no caso mais comum (template puro, sem texto livre nenhum).
+          if (!(s.channel === 'whatsapp' && (s.interactive || s.message_mode === 'template')) && !s.body_text.trim()) {
             setError(`Passo ${i + 1} está sem mensagem.`)
             return
           }
@@ -1447,6 +1453,22 @@ export function CampaignCreateModal({
               return
             }
           }
+          // Bloco 8a (Fase 3): valida bindings de template por PASSO -- mesma
+          // ideia da validação de campanha simples (Bloco 6b-2, mais abaixo),
+          // agora que cada step tem seu próprio message_mode/template_bindings
+          // (Task 1/2/3). Só relevante quando há template escolhido em modo
+          // não-'free' (sem template não há bindings pra validar).
+          if (s.whatsapp_template_id && s.message_mode && s.message_mode !== 'free' && s.template_bindings) {
+            const stepTemplate = selectableTemplates?.find(t => t.id === s.whatsapp_template_id)
+            if (stepTemplate) {
+              const parsed = parseTemplateComponents(stepTemplate.components as unknown[])
+              const issues = validateBindings(parsed, s.template_bindings, org!.id)
+              if (issues.length > 0) {
+                setError(`Passo ${i + 1}: configuração do template incompleta — ${issues[0].message}`)
+                return
+              }
+            }
+          }
         }
         // Grupo de WhatsApp só pertence a UMA instância específica (a que é
         // membro dele na Evolution) — todo passo de WhatsApp da sequência
@@ -1476,15 +1498,10 @@ export function CampaignCreateModal({
             return
           }
         }
-        // Bloco 6b-2 (Task 3): SEM validação de bindings aqui de propósito --
-        // `metaMessageState`/`useMetaMessageState()` existe só UMA vez, em nível
-        // de campanha (confirmado lendo a declaração acima: 1 única chamada do
-        // hook no componente inteiro). `SequenceStep` só reserva
-        // `whatsapp_template_id?: string` (ver interface acima), sem bindings
-        // nem modo próprios por passo -- o Bloco 6b-1 não estendeu o hook pra
-        // sequência. Replicar a validação aqui hoje seria ler um estado que não
-        // existe por passo; a integração completa de template em sequência
-        // (hook por step + bindings por step) é escopo do Bloco 8.
+        // Bloco 8a (Fase 3): validação de bindings de template por passo já
+        // acontece dentro do loop "Validate each step" acima -- fecha o
+        // follow-up que o Bloco 6b-2 tinha deixado explícito aqui (na época,
+        // SequenceStep não tinha message_mode/template_bindings próprios).
         setStep(isEditing ? 3 : 2)
       } else {
         const fields: (keyof FormData)[] = ['name', 'body_text']
