@@ -35,7 +35,7 @@ O frontend (`dizpara-front`, tipo `app` no Easypanel) puxa direto do GitHub (bra
    ```
    O build típico leva de 1 a 5 minutos. Se depois de ~8 minutos o container ainda for o mesmo, o build falhou — ver "Diagnosticar build falhado" abaixo.
 
-5. **Smoke test real**: abrir o site (`https://app.dizpara.com` ou `https://dizpara.com`) e confirmar que carrega, sem depender só do container estar "Up".
+5. **Smoke test real**: abrir o site (`https://dizpara.com` — `app.dizpara.com` não existe/não resolve por DNS, achado ao vivo no deploy do Bloco 10 da Fase 3, 2026-09-26) e confirmar que carrega, sem depender só do container estar "Up".
 
 ## Diagnosticar um build falhado
 
