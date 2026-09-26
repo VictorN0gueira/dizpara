@@ -246,7 +246,7 @@ git commit -m "feat(whatsapp-oficial): preview real (Bloco 3) no lugar do texto 
 **Arquivos:**
 - Modificar: `src/features/campaigns/CampaignDetail.tsx`
 
-- [ ] **Passo 1: derivar as contagens do array `recipients` já carregado** (sem query nova — `message_variant` já vem no select `*`):
+- [x] **Passo 1: derivar as contagens do array `recipients` já carregado** (sem query nova — `message_variant` já vem no select `*`):
 
 ```tsx
   const templateVariantCount = recipients.filter(r => r.message_variant === 'template').length
@@ -254,7 +254,7 @@ git commit -m "feat(whatsapp-oficial): preview real (Bloco 3) no lugar do texto 
   const hasVariantData = templateVariantCount + freeVariantCount > 0
 ```
 
-- [ ] **Passo 2: renderizar um card no mesmo formato do "Custo do canal oficial da Meta"** (linhas ~1525-1606, `grid grid-cols-2` de 2 métricas lado a lado), só quando `hasVariantData`:
+- [x] **Passo 2: renderizar um card no mesmo formato do "Custo do canal oficial da Meta"** (linhas ~1525-1606, `grid grid-cols-2` de 2 métricas lado a lado), só quando `hasVariantData`:
 
 ```tsx
 {hasVariantData && (
@@ -276,9 +276,9 @@ git commit -m "feat(whatsapp-oficial): preview real (Bloco 3) no lugar do texto 
 
 Posicionar perto do card de custo Meta já existente (mesma vizinhança lógica — os dois falam de custo/canal).
 
-- [ ] **Passo 3: `pnpm build`**
+- [x] **Passo 3: `pnpm build`**
 
-- [ ] **Passo 4: commit**
+- [x] **Passo 4: commit**
 
 ```bash
 git add src/features/campaigns/CampaignDetail.tsx
