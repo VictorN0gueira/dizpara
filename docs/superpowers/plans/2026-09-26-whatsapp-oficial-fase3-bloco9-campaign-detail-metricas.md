@@ -194,9 +194,9 @@ git commit -m "feat(whatsapp-oficial): banners de template_pending/template_unav
 **Arquivos:**
 - Modificar: `src/features/campaigns/CampaignDetail.tsx`
 
-- [ ] **Passo 1: ler `CampaignCreateModal.tsx:2331-2356` e `:5114-5154`** pra confirmar o padrão exato de montagem de `freePreviewMessage`/`templatePreviewMessage` e das abas do modo combinado antes de replicar (pode ter mudado desde a pesquisa desta sessão).
+- [x] **Passo 1: ler `CampaignCreateModal.tsx:2331-2356` e `:5114-5154`** pra confirmar o padrão exato de montagem de `freePreviewMessage`/`templatePreviewMessage` e das abas do modo combinado antes de replicar (pode ter mudado desde a pesquisa desta sessão).
 
-- [ ] **Passo 2: montar o preview memoizado**, logo acima do `return` do componente (ou próximo de onde `linkedTemplate` já está disponível):
+- [x] **Passo 2: montar o preview memoizado**, logo acima do `return` do componente (ou próximo de onde `linkedTemplate` já está disponível):
 
 ```tsx
   const previewLead = recipients[0]?.leads ?? null
@@ -214,7 +214,7 @@ git commit -m "feat(whatsapp-oficial): banners de template_pending/template_unav
 
 (Confirmar a assinatura real de `fromTemplate`/`fromPlainText` em `src/features/campaigns/components/preview/previewAdapters.ts` antes de escrever esta chamada — a pesquisa desta sessão já confirmou que ambas são funções puras, mas os nomes exatos de parâmetro podem diferir levemente do que está acima; ajustar pra bater com a assinatura real, não inventar uma nova.)
 
-- [ ] **Passo 3: substituir a seção "Template vinculado" (linhas ~1608-1640, hoje `extractTemplateBodyText` em `<pre>`)** por:
+- [x] **Passo 3: substituir a seção "Template vinculado" (linhas ~1608-1640, hoje `extractTemplateBodyText` em `<pre>`)** por:
 
 ```tsx
 {templatePreviewMessage && (
@@ -226,13 +226,13 @@ git commit -m "feat(whatsapp-oficial): banners de template_pending/template_unav
 
 Manter ao redor dela qualquer badge/selo de status/categoria do template que já existia (não remover informação, só o `<pre>` de texto cru vira o preview).
 
-- [ ] **Passo 4: substituir a seção "Mensagem enviada" (linhas ~2640-2747)** — quando `campaign.message_mode === 'combined'`, mostrar abas "Mensagem livre" / "Template" (mesmo padrão de `CampaignCreateModal.tsx:5114-5154`, estado local `useState<'free'|'template'>('free')`) alternando entre `freePreviewMessage`/`templatePreviewMessage` dentro do mesmo `PhoneFrame`; quando `message_mode==='template'`, só `templatePreviewMessage`; quando `'free'` ou legado sem template, só `freePreviewMessage`.
+- [x] **Passo 4: substituir a seção "Mensagem enviada" (linhas ~2640-2747)** — quando `campaign.message_mode === 'combined'`, mostrar abas "Mensagem livre" / "Template" (mesmo padrão de `CampaignCreateModal.tsx:5114-5154`, estado local `useState<'free'|'template'>('free')`) alternando entre `freePreviewMessage`/`templatePreviewMessage` dentro do mesmo `PhoneFrame`; quando `message_mode==='template'`, só `templatePreviewMessage`; quando `'free'` ou legado sem template, só `freePreviewMessage`.
 
-- [ ] **Passo 5: passo de sequência — etiqueta de modo na timeline existente** (linhas ~2022-2200+, dentro do `.map` que já itera `sequenceSteps`): adicionar um pill pequeno (mesmo estilo visual dos badges de status de step já existentes no arquivo) mostrando "Template" / "Livre" / "Combinado" com base em `step.message_mode ?? (step.whatsapp_template_id ? 'template' : 'free')` — sem preview completo por passo (fora de escopo, ver cabeçalho do plano).
+- [x] **Passo 5: passo de sequência — etiqueta de modo na timeline existente** (linhas ~2022-2200+, dentro do `.map` que já itera `sequenceSteps`): adicionar um pill pequeno (mesmo estilo visual dos badges de status de step já existentes no arquivo) mostrando "Template" / "Livre" / "Combinado" com base em `step.message_mode ?? (step.whatsapp_template_id ? 'template' : 'free')` — sem preview completo por passo (fora de escopo, ver cabeçalho do plano).
 
-- [ ] **Passo 6: `pnpm build`**
+- [x] **Passo 6: `pnpm build`**
 
-- [ ] **Passo 7: commit**
+- [x] **Passo 7: commit**
 
 ```bash
 git add src/features/campaigns/CampaignDetail.tsx
