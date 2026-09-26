@@ -76,6 +76,7 @@ import { TemplateBindingsForm } from '@/features/campaigns/components/wizard/met
 import { MetaModeSelector } from '@/features/campaigns/components/wizard/meta/MetaModeSelector'
 import { MetaCostEstimate } from '@/features/campaigns/components/wizard/meta/MetaCostEstimate'
 import { WindowSplitSummary } from '@/features/campaigns/components/wizard/meta/WindowSplitSummary'
+import { computeMetaCostEstimate } from '@/features/campaigns/lib/computeMetaCostEstimate'
 import { interpolateVars } from '@/shared/lib/messageVars'
 import { MediaUploadSection } from '@/features/campaigns/components/MediaUploadSection'
 import { SectorTemplatesModal } from '@/features/campaigns/components/SectorTemplatesModal'
@@ -1545,6 +1546,35 @@ export function CampaignCreateModal({
       }
       setStep(3)
     } else {
+      // Bloco 6b-3 (Task 4): avisa ANTES de criar/agendar quando a campanha
+      // teria custo real (payableCount > 0) e a WABA não tem pagamento
+      // confirmado -- sem isso, a campanha só descobriria o problema depois,
+      // no envio de verdade (Bloco 6a, pausa automática 'meta_billing').
+      // Só se aplica quando há template no NÍVEL DA CAMPANHA
+      // (metaMessageState.template) -- sequência usa template por PASSO
+      // (sequenceSteps[i].whatsapp_template_id), fora do escopo deste bloco
+      // (ver comentário na validação de bindings acima, linha ~1519), então
+      // esta checagem naturalmente não dispara para isSequence===true.
+      if (waProvider === 'meta_official' && selectedInstance && metaMessageState.template) {
+        const category = metaMessageState.template.category
+        const outsideCount = selectedLeads.size - [...selectedLeads].filter(id => within24hSetWizard.has(id)).length
+        const { payableCount } = computeMetaCostEstimate({
+          mode: metaMessageState.mode, category, recipientCount: selectedLeads.size, outsideWindowCount: outsideCount, priceUsd: 0,
+        })
+        if (payableCount > 0 && selectedInstance.billing_status !== 'ok') {
+          confirm({
+            title: 'Pagamento pode não estar configurado na Meta',
+            description: `Esta campanha enviaria pelo menos ${payableCount} mensagem(ns) paga(s), mas não conseguimos confirmar que o pagamento está configurado no WhatsApp Manager da Meta para esta conexão. Se não estiver, os envios pagos falham (a campanha pausa automaticamente até você configurar). Deseja continuar mesmo assim?`,
+            confirmLabel: 'Continuar mesmo assim',
+            variant: 'default',
+            onConfirm: () => {
+              if (isSequence) setValue('body_text', '_')
+              handleSubmit(onSubmit)()
+            },
+          })
+          return
+        }
+      }
       // Sequences don't use the form's body_text — set a placeholder to pass Zod min(1)
       if (isSequence) setValue('body_text', '_')
       handleSubmit(onSubmit)()
