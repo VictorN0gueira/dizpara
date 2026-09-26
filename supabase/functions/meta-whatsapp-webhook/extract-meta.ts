@@ -19,6 +19,14 @@ export interface MetaInteractive {
 }
 export interface MetaTemplateButtonClick { text?: string; payload?: string }
 
+// Bloco 7 (Fase 3): `context.id` é o wamid da mensagem ORIGINAL que o lead
+// respondeu (reply/quote) -- confirmado na documentação estável da Meta
+// Cloud API (campo presente em toda mensagem que é resposta a outra). Não
+// existia neste tipo até esta task -- nenhum consumidor lia esse campo
+// ainda (Nível 1 da cascata de resolução de origem, meta-whatsapp-webhook/
+// index.ts, é o primeiro).
+export interface MetaMessageContext { id: string }
+
 export type MetaMessageType =
   | 'text' | 'image' | 'video' | 'audio' | 'document' | 'sticker'
   | 'location' | 'contacts' | 'button' | 'interactive' | 'system' | 'unsupported'
@@ -38,6 +46,7 @@ export interface MetaMessage {
   contacts?: MetaContactMessage[]
   button?: MetaTemplateButtonClick
   interactive?: MetaInteractive
+  context?: MetaMessageContext
 }
 
 // `pricing` só vem preenchido em status de mensagem que a Meta considera

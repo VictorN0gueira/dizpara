@@ -15,7 +15,15 @@ import { markMetaMessageAsRead } from '../_shared/whatsapp/provider.ts'
 import { detectOptOutSignal } from '../_shared/optOutDetection.ts'
 import { logError } from '../_shared/log-error.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
-import { extractMessageBody, extractMediaInfo, isStructuredReply, type MetaMessage, type MetaStatus } from './extract-meta.ts'
+import {
+  extractMessageBody, extractMediaInfo, isStructuredReply,
+  extractInteractiveReply, parseDizparaPayload,
+  type MetaMessage, type MetaStatus,
+} from './extract-meta.ts'
+import {
+  getInteractiveOptionLabels, applyDeclaredIntentUpdate,
+} from '../_shared/interactive-intent.ts'
+import { resolveClickDeclaredIntent } from './resolve-click-intent.ts'
 import { handleAccountUpdate } from './account-update.ts'
 import { handleTemplateStatusUpdate } from './template-status-update.ts'
 import { capItemsPerChange, MAX_ITEMS_PER_CHANGE } from './cap-items-per-change.ts'
@@ -328,6 +336,14 @@ async function handleStatuses(supabase: any, statuses: MetaStatus[], orgId: stri
   }
 }
 
+// asDeclaredIntent/resolveClickDeclaredIntent (Camada 5) moraram aqui e
+// foram extraídos pra ./resolve-click-intent.ts (Bloco 7, Fase 3,
+// Sub-tarefa 5.7) -- mesmo motivo de account-update.ts/
+// template-status-update.ts/handle-echo.ts/etc.: index.ts chama
+// Deno.serve(...) no escopo do módulo, então importar index.ts direto num
+// teste exigiria --allow-net. Extrair essa lógica pura permite testá-la por
+// import direto, sem essa permissão.
+
 // Trata mensagens de texto/mídia/clique recebidas -- as 3 camadas de opt-out
 // abaixo espelham whatsapp-webhook/index.ts linha por linha (ver comentário
 // de cada camada). Áudio é transcrito via transcribeMetaAudio logo antes do
@@ -352,6 +368,15 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
     const isStructured = isStructuredReply(msg)
     const body = extractMessageBody(msg)
     const mediaInfo = extractMediaInfo(msg)
+    // Bloco 7 (Fase 3): clique estruturado (botão de template ou interativa
+    // livre) extraído cedo -- usado mais abaixo pela cascata de resolução de
+    // origem, pela intenção declarada (Camada 5) e pelo payload real mandado
+    // ao trigger-processor. `dizparaPayload` só é não-null quando o clique
+    // veio de um botão de TEMPLATE gerado pelo DizPara (payload
+    // `dzp1.<indice>.<intent|->` -- ver _shared/whatsapp/template-send.ts);
+    // clique em interativa livre nunca tem esse formato de id.
+    const interactiveReply = extractInteractiveReply(msg)
+    const dizparaPayload = interactiveReply ? parseDizparaPayload(interactiveReply.id) : null
     // Corpo "simples" -- usado nos early-continues abaixo (guard LGPD,
     // Camada 2, campanha marketing), que só gravam a mensagem para
     // auditoria/histórico e NUNCA disparam automação. Nunca transcreve
@@ -468,22 +493,141 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
       }
     }
 
-    // ─── Correlação com campanha (whatsapp-webhook/index.ts:491-523) --
-    // só a variante "simples" (sem campaign_steps): sequência/interativa via
-    // Meta ainda não existe (Bloco B deixou isso fora de escopo), então só a
-    // tabela de recipient direto é relevante aqui.
+    // ─── Correlação com campanha -- cascata de resolução de origem em 3
+    // níveis (Bloco 7, Fase 3), na ordem, parando no primeiro que resolver:
+    //
+    // Nível 1 -- rápido, via `context.id` (wamid da mensagem ORIGINAL que o
+    // lead respondeu). Cobre tanto campanha simples quanto sequência (step),
+    // porque `wa_message_id` é gravado no recipient em ambos os casos.
+    //
+    // Nível 2 -- automações/fluxos, via `whatsapp_messages.external_id` +
+    // `interactive_sent` (trigger-processor/flow-processor mandando
+    // interativa direto, fora de campaign_recipients). Só alimenta
+    // declaredIntent/interactive_options -- nunca grava campaign_button_events
+    // (que exige campaign_id NOT NULL, migration 307).
+    //
+    // Nível 3 -- heurística existente (fallback): mesmo padrão de 2 queries
+    // (recipient direto + sequência via step) + "mais recente por sent_at"
+    // que o Evolution já usa (whatsapp-webhook/index.ts:510-542) -- antes
+    // desta task só a variante "simples" existia aqui (comentário antigo:
+    // "sequência/interativa via Meta ainda não existe"). Esta query SEMPRE
+    // roda, mesmo quando o Nível 1/2 já resolveu, porque `lastRecipient`
+    // também alimenta a sentinela de engajamento e o gate de campanha
+    // 'marketing' logo abaixo -- não é só fallback de origem.
+    let originCampaignId: string | null = null
+    let originRecipientId: string | null = null
+    let originInteractiveJson: unknown = null
+
+    const contextId = msg.context?.id ?? null
+    if (contextId) {
+      const { data: recipientByWaId } = await supabase
+        .from('campaign_recipients')
+        .select('id, campaign_id, campaigns(interactive), campaign_steps(interactive)')
+        .eq('wa_message_id', contextId)
+        .eq('org_id', orgId)
+        .maybeSingle()
+      if (recipientByWaId) {
+        originCampaignId = recipientByWaId.campaign_id
+        originRecipientId = recipientByWaId.id
+        originInteractiveJson = recipientByWaId.campaign_steps?.interactive ?? recipientByWaId.campaigns?.interactive ?? null
+      }
+    }
+
+    if (!originCampaignId && contextId) {
+      const { data: msgByExternalId } = await supabase
+        .from('whatsapp_messages')
+        .select('interactive_sent')
+        .eq('external_id', contextId)
+        .eq('org_id', orgId)
+        .maybeSingle()
+      if (msgByExternalId?.interactive_sent) {
+        originInteractiveJson = msgByExternalId.interactive_sent
+      }
+    }
+
     const { data: recentRecipientsSimple } = await supabase
       .from('campaign_recipients')
-      .select('id, sent_at, campaign_id, whatsapp_instance_id, campaigns!inner(id, campaign_type, whatsapp_instance_id)')
+      .select('id, sent_at, campaign_id, whatsapp_instance_id, campaigns!inner(id, campaign_type, whatsapp_instance_id, interactive)')
       .eq('lead_id', lead.id)
       .is('step_id', null)
       .in('status', ['enviado', 'abriu', 'clicou'])
       .order('sent_at', { ascending: false })
       .limit(5)
-    type RecipientSimple = { id?: string; sent_at?: string; campaign_id?: string; whatsapp_instance_id?: string | null; campaigns?: { id?: string; campaign_type?: string; whatsapp_instance_id?: string | null } } | null
-    const lastRecipient = ((recentRecipientsSimple ?? []) as RecipientSimple[]).find(r =>
+    const { data: lastRecipientStepRaw } = await supabase
+      .from('campaign_recipients')
+      .select('id, sent_at, campaign_id, campaigns!inner(id, campaign_type), campaign_steps!inner(whatsapp_instance_id, interactive)')
+      .eq('lead_id', lead.id)
+      .eq('campaign_steps.whatsapp_instance_id', instanceId)
+      .not('step_id', 'is', null)
+      .in('status', ['enviado', 'abriu', 'clicou'])
+      .order('sent_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+
+    type RecipientSimple = { id?: string; sent_at?: string; campaign_id?: string; whatsapp_instance_id?: string | null; campaigns?: { id?: string; campaign_type?: string; whatsapp_instance_id?: string | null; interactive?: unknown } } | null
+    type RecipientStep = { id?: string; sent_at?: string; campaign_id?: string; campaigns?: { id?: string; campaign_type?: string }; campaign_steps?: { whatsapp_instance_id?: string | null; interactive?: unknown } } | null
+
+    // Resolve em JS: usa o chip do recipient quando setado (multi-instância),
+    // cai pro da campanha quando não (legado). Mesmo padrão de
+    // whatsapp-webhook/index.ts:534-542.
+    const lastRecipientSimple = ((recentRecipientsSimple ?? []) as RecipientSimple[]).find(r =>
       (r?.whatsapp_instance_id ?? r?.campaigns?.whatsapp_instance_id) === instanceId
     ) ?? null
+    const lastRecipientStep = (lastRecipientStepRaw as RecipientStep) ?? null
+    const sentAtSimple = lastRecipientSimple?.sent_at ?? ''
+    const sentAtStep = lastRecipientStep?.sent_at ?? ''
+    const lastRecipient = sentAtSimple >= sentAtStep ? lastRecipientSimple : lastRecipientStep
+
+    const heuristicInteractiveJson = lastRecipient === lastRecipientStep
+      ? (lastRecipientStep as RecipientStep)?.campaign_steps?.interactive
+      : (lastRecipientSimple as RecipientSimple)?.campaigns?.interactive
+
+    if (!originCampaignId && !originInteractiveJson && lastRecipient) {
+      originCampaignId = (lastRecipient as { campaign_id?: string })?.campaign_id ?? null
+      originRecipientId = (lastRecipient as { id?: string })?.id ?? null
+      originInteractiveJson = heuristicInteractiveJson ?? null
+    }
+
+    // ─── Camada 5 -- intenção declarada no clique. Lógica pura extraída pra
+    // ./resolve-click-intent.ts (testável sem --allow-net, ver comentário lá).
+    const declaredIntent = resolveClickDeclaredIntent(interactiveReply, dizparaPayload, originInteractiveJson)
+
+    // Populado sempre que há clique com origem de CAMPANHA conhecida (nível
+    // 1 ou 3 -- nunca nível 2, que é automação/fluxo sem campaign_id).
+    // Inclusive quando a intenção é 'parar' (métrica de clique nunca deve
+    // escamotear o próprio opt-out).
+    if (interactiveReply && originCampaignId) {
+      const { error: btnEventErr } = await supabase.from('campaign_button_events').insert({
+        org_id: orgId, campaign_id: originCampaignId, recipient_id: originRecipientId,
+        button_id: interactiveReply.id, button_label: interactiveReply.label,
+        declared_intent: declaredIntent,
+      })
+      if (btnEventErr) console.error('[meta-whatsapp-webhook] falha ao gravar campaign_button_events:', btnEventErr.message)
+    }
+
+    // intent:'parar' declarado explicitamente no botão -- único caminho de
+    // opt-out por clique (Camada 6). Mesma escrita da Camada 1 (opt-out por
+    // texto) acima.
+    if (declaredIntent === 'parar') {
+      await supabase.from('leads').update({
+        unsubscribed_whatsapp: true,
+        unsubscribed_at: new Date().toISOString(),
+        unsubscribed_reason: 'opt_out',
+      }).eq('id', lead.id)
+      const { error: optOutBtnErr } = await supabase.from('whatsapp_messages').insert({
+        org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
+        direction: 'inbound', body: simpleBody || interactiveReply?.label || '[mídia]', external_id: msg.id,
+        status: 'delivered', sent_at: sentAtIso,
+      })
+      if (optOutBtnErr) console.error('[meta-whatsapp-webhook][opt-out] falha ao salvar mensagem de opt-out por botão:', optOutBtnErr.message)
+      continue
+    }
+
+    // Intenções mapeadas que não são 'parar' qualificam direto -- grátis,
+    // instantâneo, sem cota de IA (Camada 5). 'talvez' só sinaliza.
+    if (declaredIntent) {
+      await applyDeclaredIntentUpdate(supabase, lead.id, orgId, declaredIntent)
+    }
 
     // ─── Sentinela de engajamento (A5): replied_at ANTES do early-continue
     // de campanhas 'marketing' abaixo -- é exatamente essas campanhas de
@@ -575,7 +719,12 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
     // reconhece esse nome de campo; qualquer outro é descartado em silêncio
     // no destructuring. `instance_id` isola o histórico por conexão (comentário
     // de trigger-processor/index.ts:138) e evita cross-contaminação entre
-    // canais do mesmo lead.
+    // canais do mesmo lead. Bloco 7 (Fase 3): interactive_reply/
+    // interactive_options/declared_intent passam a mandar os valores REAIS
+    // resolvidos pela cascata acima -- antes eram sempre null/[]/null
+    // hardcoded, então a IA nunca via o clique nem a intenção já resolvida
+    // (trigger-processor já sabia usar os 3 campos desde o lado Evolution,
+    // só faltava o lado Meta mandar de verdade -- ver actionAiQualifyLead).
     const internalToken = Deno.env.get('INTERNAL_FUNCTION_TOKEN')
     if (internalToken) {
       try {
@@ -585,7 +734,9 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
           body: JSON.stringify({
             event: 'message_received', lead_id: lead.id, org_id: orgId, instance_id: instanceId,
             message_body: finalBody, message_history: recentMsgs ?? [],
-            interactive_reply: null, interactive_options: [], declared_intent: null,
+            interactive_reply: interactiveReply,
+            interactive_options: getInteractiveOptionLabels(originInteractiveJson),
+            declared_intent: declaredIntent,
           }),
           signal: AbortSignal.timeout(20_000),
         })
