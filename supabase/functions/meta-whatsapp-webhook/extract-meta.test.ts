@@ -1,5 +1,5 @@
 import { assertEquals } from 'https://deno.land/std@0.208.0/testing/asserts.ts'
-import { extractMessageBody, extractMediaInfo, isStructuredReply, type MetaMessage } from './extract-meta.ts'
+import { extractMessageBody, extractMediaInfo, isStructuredReply, extractInteractiveReply, parseDizparaPayload, type MetaMessage } from './extract-meta.ts'
 
 Deno.test('extractMessageBody - texto simples', () => {
   const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'text', text: { body: 'Olá' } }
@@ -114,4 +114,57 @@ Deno.test('isStructuredReply - false pra texto livre', () => {
 Deno.test('isStructuredReply - false pra mídia', () => {
   const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'image', image: { id: 'm1', mime_type: 'image/jpeg' } }
   assertEquals(isStructuredReply(msg), false)
+})
+
+// ─── extractInteractiveReply (Bloco 7, Fase 3) ──────────────────────────────
+// Extração do clique estruturado do lado Meta -- paralelo a
+// whatsapp-webhook/extract.ts:extractInteractiveReply (Evolution), mas sobre
+// o shape da Cloud API (bem mais simples: discriminado por `type`).
+
+Deno.test('extractInteractiveReply - clique de botão de TEMPLATE (type=button) retorna {kind:reply, id=payload cru, label=text}', () => {
+  const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'button', button: { text: 'Tenho interesse', payload: 'dzp1.0.interessado' } }
+  assertEquals(extractInteractiveReply(msg), { kind: 'reply', id: 'dzp1.0.interessado', label: 'Tenho interesse' })
+})
+
+Deno.test('extractInteractiveReply - clique em interativa livre, botão (interactive.button_reply)', () => {
+  const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'btn1', title: 'Sim' } } }
+  assertEquals(extractInteractiveReply(msg), { kind: 'reply', id: 'btn1', label: 'Sim' })
+})
+
+Deno.test('extractInteractiveReply - clique em interativa livre, lista (interactive.list_reply)', () => {
+  const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'interactive', interactive: { type: 'list_reply', list_reply: { id: 'row1', title: 'Opção A', description: 'desc' } } }
+  assertEquals(extractInteractiveReply(msg), { kind: 'list', id: 'row1', label: 'Opção A' })
+})
+
+Deno.test('extractInteractiveReply - mensagem de texto comum (sem clique) retorna null', () => {
+  const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'text', text: { body: 'oi' } }
+  assertEquals(extractInteractiveReply(msg), null)
+})
+
+Deno.test('extractInteractiveReply - botão de template sem payload usa o texto como id (fallback gracioso)', () => {
+  const msg: MetaMessage = { from: '5581999999999', id: 'wamid.1', timestamp: '1', type: 'button', button: { text: 'Sim, quero' } }
+  assertEquals(extractInteractiveReply(msg), { kind: 'reply', id: 'Sim, quero', label: 'Sim, quero' })
+})
+
+// ─── parseDizparaPayload ─────────────────────────────────────────────────────
+// Decodifica o payload sintético `dzp1.<indice>.<intent|->` gerado por
+// paramFromButton (_shared/whatsapp/template-send.ts:43) -- confirmado no
+// código real, não suposição.
+
+Deno.test('parseDizparaPayload - payload valido com intent mapeado', () => {
+  assertEquals(parseDizparaPayload('dzp1.0.interessado'), { index: 0, intent: 'interessado' })
+})
+
+Deno.test('parseDizparaPayload - sentinela "-" vira intent null (nenhum intent vinculado ao botão)', () => {
+  assertEquals(parseDizparaPayload('dzp1.3.-'), { index: 3, intent: null })
+})
+
+Deno.test('parseDizparaPayload - payload que nao segue o formato DizPara retorna null', () => {
+  assertEquals(parseDizparaPayload('algo que não é do DizPara'), null)
+  assertEquals(parseDizparaPayload(''), null)
+})
+
+Deno.test('parseDizparaPayload - undefined/null retornam null sem lançar', () => {
+  assertEquals(parseDizparaPayload(undefined), null)
+  assertEquals(parseDizparaPayload(null), null)
 })

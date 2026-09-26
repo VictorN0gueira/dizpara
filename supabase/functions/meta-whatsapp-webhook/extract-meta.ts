@@ -136,3 +136,60 @@ export function extractMediaInfo(msg: MetaMessage): MetaMediaInfo | null {
 export function isStructuredReply(msg: MetaMessage): boolean {
   return msg.type === 'button' || msg.type === 'interactive'
 }
+
+// ─── Clique estruturado (Bloco 7, Fase 3) -- paralelo a
+// whatsapp-webhook/extract.ts:extractInteractiveReply (Evolution), mas sobre
+// o shape bem mais simples da Cloud API: discriminado por `type`, sem
+// precisar checar qual campo opcional existe.
+
+export interface MetaInteractiveReply {
+  kind: 'reply' | 'list'
+  id: string
+  label: string
+}
+
+// Clique em botão de TEMPLATE (type:'button') ou em mensagem interativa
+// livre (type:'interactive') -- os únicos 2 tipos de mensagem da Meta que
+// representam uma resposta a um botão/lista. `id` de um clique de template
+// é o PAYLOAD cru (dzp1.<indice>.<intent>) -- parseDizparaPayload decodifica
+// depois, separado, porque nem todo `id` segue esse formato (interativa
+// livre usa o id que o PRÓPRIO editor do wizard definiu, nunca dzp1.).
+export function extractInteractiveReply(msg: MetaMessage): MetaInteractiveReply | null {
+  if (msg.type === 'button' && msg.button) {
+    const payload = msg.button.payload
+    const text = msg.button.text ?? ''
+    return { kind: 'reply', id: payload || text, label: text || payload || '' }
+  }
+  if (msg.type === 'interactive' && msg.interactive) {
+    if (msg.interactive.type === 'button_reply' && msg.interactive.button_reply) {
+      const { id, title } = msg.interactive.button_reply
+      return { kind: 'reply', id, label: title || id }
+    }
+    if (msg.interactive.type === 'list_reply' && msg.interactive.list_reply) {
+      const { id, title } = msg.interactive.list_reply
+      return { kind: 'list', id, label: title || id }
+    }
+  }
+  return null
+}
+
+// Decodifica o payload sintético dos botões QUICK_REPLY de TEMPLATE
+// (formato `dzp1.<indice>.<intent|->`, gerado em
+// _shared/whatsapp/template-send.ts:paramFromButton, Bloco 6a) -- nunca
+// lança pra payload de formato diferente (pode ser um botão criado direto
+// no WhatsApp Manager, fora do DizPara, ou um id de interativa livre que
+// não segue esse formato).
+export interface DizparaPayload {
+  index: number
+  intent: string | null
+}
+
+export function parseDizparaPayload(payload: string | null | undefined): DizparaPayload | null {
+  if (!payload) return null
+  const match = /^dzp1\.(\d+)\.(.+)$/.exec(payload)
+  if (!match) return null
+  const index = Number(match[1])
+  if (!Number.isFinite(index)) return null
+  const intentRaw = match[2]
+  return { index, intent: intentRaw === '-' ? null : intentRaw }
+}
