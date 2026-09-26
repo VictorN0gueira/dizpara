@@ -12,9 +12,16 @@ import { logError } from '../_shared/log-error.ts'
 import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
 import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
-import { sendViaMetaOfficial } from '../_shared/whatsapp/provider.ts'
 import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
 import { sendEvolutionWithDigitFallback } from '../_shared/whatsapp/evolution-send-with-fallback.ts'
+// Bloco 8c (Fase 3): mesmo pipeline rico que trigger-processor (Bloco 8b) e
+// campanhas/sequência já usam -- import de sendViaMetaOfficial removido,
+// não sobrou nenhum outro uso dele neste arquivo (confirmado com grep antes
+// de tirar; dispatchMetaMessage chama sendViaMetaOfficial internamente).
+import { dispatchMetaMessage } from '../_shared/whatsapp/meta-dispatch.ts'
+import { recordOutbound } from '../_shared/whatsapp/record-outbound.ts'
+import { resolveMessageMode, type MessageMode } from '../_shared/whatsapp/message-mode.ts'
+import type { TemplateBindings } from '../_shared/whatsapp/template-bindings.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -1014,36 +1021,78 @@ async function executeActionNode(
           }
           if (!shouldSkipRealEffect('whatsapp', !dryRun)) {
             try {
-              const result = await sendViaMetaOfficial(supabase, {
+              // Bloco 8c (Fase 3): resolve o template vinculado (se houver) --
+              // mesmo padrão de trigger-processor/index.ts (Bloco 8b) e
+              // send-whatsapp/index.ts (Bloco 6a), SEM join de
+              // whatsapp_instances(waba_id) -- Fluxos PLUS usa 1 única
+              // instância fixa por nó, não existe "template de outra WABA"
+              // possível de checar aqui.
+              interface OfficialTemplateRowLocal {
+                name: string
+                language: string
+                parameter_format: 'NAMED' | 'POSITIONAL'
+                components: unknown[]
+                media_assets: { header?: string } | null
+              }
+              let officialTemplate: OfficialTemplateRowLocal | null = null
+              const templateId = String(payload.whatsapp_template_id ?? '').trim()
+              if (templateId) {
+                const { data: templateRow } = await supabase
+                  .from('whatsapp_templates')
+                  .select('name, language, parameter_format, components, media_assets')
+                  .eq('id', templateId)
+                  .eq('org_id', orgId)
+                  .eq('status', 'approved')
+                  .maybeSingle()
+                officialTemplate = (templateRow as unknown as OfficialTemplateRowLocal) ?? null
+              }
+              const mode = resolveMessageMode((payload.message_mode as MessageMode | null) ?? null, !!officialTemplate)
+              const { data: accessTokenForMedia } = await supabase.rpc('get_meta_token', { p_instance_id: instanceId })
+
+              const dispatchResult = await dispatchMetaMessage({
+                supabase,
+                mode,
                 instanceId,
                 phoneNumberId: instance.phone_number_id ?? '',
                 to: number,
-                text: message,
-                mediaUrl: mediaUrl || undefined,
-                mediaType: (mediaType || undefined) as 'image' | 'video' | 'document' | 'audio' | undefined,
-              })
-              if (!result.ok) {
-                const kind = classifyMetaError(result.rawError ?? '')
-                throw new Error(`Meta API error: ${result.status} (${kind})`)
+                lead,
+                leadId: lead.id,
+                officialTemplate: officialTemplate ?? undefined,
+                templateBindings: payload.template_bindings as TemplateBindings | undefined,
+                freeText: message,
+                freeMediaUrl: mediaUrl || undefined,
+                freeMediaType: (mediaType || undefined) as 'image' | 'video' | 'document' | 'audio' | undefined,
+              }, (accessTokenForMedia as string | null) ?? '')
+
+              if (!dispatchResult.result.ok) {
+                const kind = classifyMetaError(dispatchResult.result.rawError ?? '')
+                throw new Error(`Meta API error: ${dispatchResult.result.status} (${kind})`)
               }
               // WhatsApp API Oficial (Bloco A): ver comentário equivalente em
               // trigger-processor/index.ts -- mesma correção, mesmo motivo
               // (paridade do histórico de conversa pro agente de IA).
               //
-              // Achado 4 (auditoria de robustez, 2026-09-23): mesmo fallback
-              // de trigger-processor/index.ts -- `message` fica '' num envio
-              // só de mídia sem legenda; sem o placeholder a linha ficava
-              // com body='' sem indicar que mídia foi enviada.
-              await supabase.from('whatsapp_messages').insert({
-                org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone: number,
-                direction: 'outbound', body: message || '[mídia]', external_id: result.waMessageId ?? null,
-                status: 'delivered', sent_at: new Date().toISOString(),
-              }).then(({ error }: { error: unknown }) => {
-                if (error) console.error('[flow-processor] falha ao gravar outbound em whatsapp_messages:', error)
+              // Bloco 8c (Fase 3): recordOutbound substitui o INSERT manual
+              // que existia aqui -- grava o texto REAL enviado (renderedText,
+              // resolvido dentro de dispatchMetaMessage a partir do
+              // template+bindings quando o modo é 'template', ou do texto
+              // livre interpolado quando é 'free'/'combined') em vez do
+              // `message` cru, e nunca fica com body='' pra envio só-mídia
+              // (mesmo fallback '[mídia]' que o INSERT manual anterior já
+              // garantia, preservado dentro de record-outbound.ts).
+              await recordOutbound({
+                supabase, orgId, instanceId, leadId: lead.id, phone: number,
+                renderedText: dispatchResult.renderedText, waMessageId: dispatchResult.result.waMessageId ?? null,
+                variant: dispatchResult.variant,
+                // Fluxos PLUS não monta nenhuma InteractiveMessage pro envio
+                // Meta (fora de escopo deste bloco -- dispatchMetaMessage não
+                // recebe `interactive` aqui) -- mesmo `null` que
+                // trigger-processor/index.ts (Bloco 8b) já passa.
+                interactive: null,
               })
               await logTransactionalSend(supabase, {
                 channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: number, status: 'sent',
-                metadata: { flow_id: flowId, node_id: node.id, wa_message_id: result.waMessageId },
+                metadata: { flow_id: flowId, node_id: node.id, wa_message_id: dispatchResult.result.waMessageId },
               })
             } catch (sendErr) {
               await logTransactionalSend(supabase, {
