@@ -2101,6 +2101,33 @@ Deno.serve(async (req) => {
               .eq('id', config.id)
             break
           }
+          if (classified.kind === 'billing_not_configured') {
+            // Bloco 9 (Fase 3): 131042 da Meta = WABA sem cartão configurado no
+            // WhatsApp Manager -- não é culpa do destinatário, então o recipient
+            // volta pra pendente (não falhou) e a campanha inteira pausa, porque
+            // TODO próximo envio dessa instância vai falhar do mesmo jeito.
+            // Não marca campaign_instance_configs como paused_error de propósito:
+            // isso deixaria o config "active" e evitaria que a lógica agregada
+            // de fim de lote (linhas ~2178-2241) sobrescreva pause_reason
+            // pra 'error'/'daily_limit' quando checar activeConfigCount.
+            await supabase.from('campaign_recipients').update({
+              status: 'pendente', claimed_at: null, error_msg: null, error_kind: null,
+            }).eq('id', recipient.id)
+            await supabase.from('campaigns')
+              .update({ status: 'pausada', pause_reason: 'meta_billing', next_batch_step_id: step_id ?? null })
+              .eq('id', campaign_id)
+            await logCampaignEvent(supabase, {
+              campaignId: campaign_id, orgId: campaign.org_id, eventType: 'paused_meta_billing', severity: 'error',
+            })
+            await supabase.from('notifications').insert({
+              org_id: campaign.org_id,
+              title: `Pagamento pendente na Meta — campanha "${campaign.name}" pausada`,
+              body: `A WABA da instância "${instName}" não tem forma de pagamento configurada. Configure em business.facebook.com/wa/manage/home/ e retome a campanha.`,
+              type: 'error',
+              link: `/campaigns/${campaign_id}`,
+            })
+            break
+          }
           instConsecFailures++
           // Fase 1.1: persiste pra sobreviver à próxima invocação (batchSize=1
           // faz cada mensagem rodar numa invocação nova) — sem isso o
@@ -3110,6 +3137,34 @@ Deno.serve(async (req) => {
         })
         return new Response(JSON.stringify({
           sent, failed, deduped: totalDedupedLegacy, aborted: true, reason: 'rate_limited', auto_resume_at: autoResumeAt,
+        }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+      }
+
+      // ── Pagamento pendente na Meta também aborta o batch (mesma classe de
+      // erro do modo multi-instância acima) ────────────────────────────────
+      if (classified.kind === 'billing_not_configured') {
+        await supabase.from('campaign_recipients').update({
+          status: 'pendente', claimed_at: null, error_msg: null, error_kind: null,
+        }).eq('id', recipient.id)
+        await supabase.from('campaigns')
+          .update({ status: 'pausada', pause_reason: 'meta_billing', next_batch_step_id: step_id ?? null })
+          .eq('id', campaign_id)
+        await logCampaignEvent(supabase, {
+          campaignId: campaign_id, orgId: campaign.org_id, eventType: 'paused_meta_billing', severity: 'error',
+        })
+        await supabase.from('notifications').insert({
+          org_id: campaign.org_id,
+          title: `Pagamento pendente na Meta — campanha "${campaign.name}" pausada`,
+          body: `A WABA da instância "${instance?.instance_name}" não tem forma de pagamento configurada. Configure em business.facebook.com/wa/manage/home/ e retome a campanha.`,
+          type: 'error',
+          link: `/campaigns/${campaign_id}`,
+        })
+        return new Response(JSON.stringify({
+          sent, failed,
+          deduped: totalDedupedLegacy,
+          aborted: true,
+          reason: classified.kind,
+          message: classified.message,
         }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
       }
 
