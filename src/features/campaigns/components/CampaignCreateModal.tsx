@@ -69,7 +69,8 @@ import { MessagePreview } from '@/features/campaigns/components/preview/MessageP
 import { fromPlainText, fromTemplate, fromInteractive } from '@/features/campaigns/components/preview/previewAdapters'
 import { useSampleLead } from '@/features/campaigns/components/preview/useSampleLead'
 import { parseTemplateComponents } from '@/shared/lib/whatsappTemplate/parse'
-import { deriveBindingSlots, validateBindings, type TemplateBindings } from '@/shared/lib/whatsappTemplate/bindings'
+import { deriveBindingSlots, validateBindings, defaultBindings, type TemplateBindings } from '@/shared/lib/whatsappTemplate/bindings'
+import type { MessageMode } from '@/shared/lib/whatsappTemplate/messageMode'
 import { useMetaMessageState } from '@/features/campaigns/lib/useMetaMessageState'
 import { buildMetaMessagePayload } from '@/features/campaigns/lib/buildMetaMessagePayload'
 import { TemplateBindingsForm } from '@/features/campaigns/components/wizard/meta/TemplateBindingsForm'
@@ -537,6 +538,28 @@ export function CampaignCreateModal({
       delete next[stepIdx]
       return next
     })
+  }
+
+  // Bloco 8a (Fase 3): equivalente por-passo de useMetaMessageState
+  // (Bloco 6b-1) -- sem hook, porque não dá pra chamar hook dentro de um
+  // .map() por step (violaria as regras de hooks do React). selectStepTemplate
+  // zera/inicializa message_mode e bindings ao trocar de template, mesmo
+  // raciocínio de useMetaMessageState.selectTemplate.
+  function selectStepTemplate(idx: number, tpl: DbWhatsAppTemplate | null) {
+    setSequenceSteps(prev => prev.map((s, i) => {
+      if (i !== idx) return s
+      if (!tpl) return { ...s, whatsapp_template_id: undefined, message_mode: null, template_bindings: null }
+      const parsed = parseTemplateComponents(tpl.components as unknown[])
+      return { ...s, whatsapp_template_id: tpl.id, message_mode: 'template', template_bindings: defaultBindings(parsed) }
+    }))
+  }
+
+  function setStepMode(idx: number, mode: MessageMode) {
+    setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, message_mode: mode } : s))
+  }
+
+  function updateStepBindings(idx: number, partial: Partial<TemplateBindings>) {
+    setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, template_bindings: s.template_bindings ? { ...s.template_bindings, ...partial } : (partial as TemplateBindings) } : s))
   }
 
   // Achado 16.3: com deps `[]`, essa closure de cleanup capturava
@@ -3086,6 +3109,59 @@ export function CampaignCreateModal({
                               )}
                             </div>
                           )}
+
+                          {/* Bloco 8a (Fase 3): template Meta por passo -- picker + modo +
+                              bindings. Divergência deliberada do plano original: o plano
+                              sugeria inserir este bloco DENTRO do IIFE da mensagem interativa
+                              abaixo (que só renderiza quando
+                              `org?.interactive_messages_enabled === true`), mas essa flag é
+                              do rollout de mensagens interativas -- não tem nada a ver com
+                              configurar um template Meta. Aninhar ali esconderia o seletor de
+                              template inteiro pra qualquer org sem essa flag ligada (inclusive
+                              orgs que só usam template, nunca interativa). Por isso este é um
+                              bloco IRMÃO, independente, mesmo padrão do nível-campanha (ver
+                              `waProvider === 'meta_official' && selectedMetaInstanceId` mais
+                              acima nesse mesmo arquivo). */}
+                          {seqStep.channel === 'whatsapp' && (() => {
+                            const stepInstance = whatsappInstances?.find(i => i.id === seqStep.whatsapp_instance_id) ?? null
+                            if (stepInstance?.provider !== 'meta_official') return null
+                            const stepMode = seqStep.message_mode ?? 'template'
+                            const stepChosenTemplate = selectableTemplates?.find(t => t.id === seqStep.whatsapp_template_id) ?? null
+                            return (
+                              <div className="space-y-2 pt-2 border-t">
+                                <Label className="text-xs">Template aprovado da Meta</Label>
+                                <CustomSelect
+                                  value={seqStep.whatsapp_template_id || '__none__'}
+                                  onValueChange={v => selectStepTemplate(idx, v === '__none__' ? null : (selectableTemplates?.find(t => t.id === v) ?? null))}
+                                  placeholder="Sem template (texto livre)"
+                                  options={[
+                                    { value: '__none__', label: 'Sem template (texto livre)' },
+                                    ...(selectableTemplates ?? []).map(t => ({
+                                      value: t.id,
+                                      label: t.name,
+                                      sublabel: t.status === 'pending' ? 'Aguardando aprovação da Meta' : `${t.category} · ${t.language}`,
+                                    })),
+                                  ]}
+                                />
+                                {stepChosenTemplate && (() => {
+                                  const parsed = parseTemplateComponents(stepChosenTemplate.components as unknown[])
+                                  const slots = deriveBindingSlots(parsed)
+                                  return (
+                                    <>
+                                      <MetaModeSelector mode={stepMode} onChange={m => setStepMode(idx, m)} />
+                                      {seqStep.template_bindings && (
+                                        <TemplateBindingsForm
+                                          slots={slots}
+                                          bindings={seqStep.template_bindings}
+                                          onUpdate={partial => updateStepBindings(idx, partial)}
+                                        />
+                                      )}
+                                    </>
+                                  )
+                                })()}
+                              </div>
+                            )
+                          })()}
 
                           {/* ── Mensagem interativa por step (Fase 12) — reusa send-whatsapp já
                                wireado na Fase 7 (sequenceStep.interactive). Igual à campanha
