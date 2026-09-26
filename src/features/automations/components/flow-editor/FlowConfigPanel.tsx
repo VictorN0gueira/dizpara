@@ -4,10 +4,18 @@ import { useOrg } from '@/app/providers/OrgContext'
 import { supabase } from '@/shared/lib/supabase'
 import { CustomSelect } from '@/shared/ui/custom-select'
 import { CustomCalendar } from '@/shared/ui/custom-calendar'
-import type { DbWhatsappGroup } from '@/shared/types/database'
+import type { DbWhatsappGroup, DbWhatsAppTemplate } from '@/shared/types/database'
 import {
   User, Tag, UsersThree, MegaphoneSimple, WhatsappLogo, Envelope, Globe, Robot,
 } from '@phosphor-icons/react'
+// Bloco 8c (Fase 3): reusa o mesmo pipeline de template Meta que
+// campanhas/sequência/automações (Blocos 6b-1/8a/8b) já usam -- nunca
+// duplicar a lógica de parse/bindings/modo aqui.
+import { parseTemplateComponents } from '@/shared/lib/whatsappTemplate/parse'
+import { deriveBindingSlots, defaultBindings, type TemplateBindings } from '@/shared/lib/whatsappTemplate/bindings'
+import type { MessageMode } from '@/shared/lib/whatsappTemplate/messageMode'
+import { MetaModeSelector } from '@/features/campaigns/components/wizard/meta/MetaModeSelector'
+import { TemplateBindingsForm } from '@/features/campaigns/components/wizard/meta/TemplateBindingsForm'
 import { AiAgentConfigPanel } from './AiAgentConfigPanel'
 import { HttpAuthCredentialField } from './HttpAuthCredentialField'
 import { LlmModelConfigPanel } from './LlmModelConfigPanel'
@@ -322,9 +330,14 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
   const { data: waInstances = [] } = useQuery({
     queryKey: ['flow-wa-instances', orgId],
     queryFn: async () => {
+      // Bloco 8c (Fase 3): provider/waba_id/phone_number_id -- precisos pra
+      // saber se a instância escolhida é Meta (gate de template/grupo) e pra
+      // montar o phoneNumberId que o backend precisa no envio (já resolvido
+      // do lado do flow-processor, mas o dado também precisa existir aqui
+      // pra decidir o que a UI mostra).
       const { data, error } = await supabase
         .from('whatsapp_instances')
-        .select('id, instance_name, status')
+        .select('id, instance_name, status, provider, waba_id, phone_number_id')
         .eq('org_id', orgId!)
         .order('instance_name')
       if (error) throw error
@@ -338,6 +351,32 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
   const selectedInstanceId = String(
     ((selectedNode?.data as Record<string, unknown> | undefined)?.payload as Record<string, unknown> | undefined)?.instance_id ?? ''
   )
+
+  // Bloco 8c (Fase 3): mesmo padrão de selectedMetaInstanceId já usado em
+  // CampaignCreateModal.tsx/Automations.tsx (Bloco 8b) -- dita se a query de
+  // templates roda e se o seletor de template aparece no node de WhatsApp.
+  const selectedWaInstance = waInstances.find(w => w.id === selectedInstanceId) ?? null
+  const selectedMetaInstanceId = selectedWaInstance?.provider === 'meta_official' ? selectedWaInstance.id : undefined
+
+  // Bloco 6b-1 (Fase 3): também traz templates 'pending' (não só 'approved')
+  // -- mesmo raciocínio de CampaignCreateModal.tsx/Automations.tsx (usuário
+  // pode vincular um template ainda em análise; o backend trata isso
+  // pausando o envio até aprovar).
+  const { data: selectableTemplates = [] } = useQuery<DbWhatsAppTemplate[]>({
+    queryKey: ['flow-whatsapp-templates-selectable', selectedMetaInstanceId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('whatsapp_templates')
+        .select('*')
+        .eq('org_id', orgId!)
+        .eq('instance_id', selectedMetaInstanceId!)
+        .in('status', ['approved', 'pending'])
+        .order('name')
+      if (error) throw error
+      return (data ?? []) as DbWhatsAppTemplate[]
+    },
+    enabled: !!orgId && !!selectedMetaInstanceId,
+  })
 
   const { data: whatsappGroups = [] } = useQuery<DbWhatsappGroup[]>({
     queryKey: ['flow-wa-groups', orgId, selectedInstanceId],
@@ -557,10 +596,11 @@ export function FlowConfigPanel({ selectedNode, onChangeData, nodes = [], edges 
             data={data as unknown as import('./types').ActionNodeData}
             groups={groups as { id: string; name: string }[]}
             campaigns={campaigns as { id: string; name: string }[]}
-            waInstances={waInstances as { id: string; instance_name: string; status: string }[]}
+            waInstances={waInstances as WaInstanceOption[]}
             whatsappGroups={whatsappGroups}
             canUseWhatsApp={canUseWhatsApp}
             emailConfigs={emailConfigs as { id: string; name: string }[]}
+            selectableTemplates={selectableTemplates}
             patch={patch}
             onChangeData={onChangeData}
             contextVars={contextVars}
@@ -840,15 +880,29 @@ function TriggerPanel({ type, data, groups, campaigns, captureForms, patch }: Tr
 // ActionPanel
 // ============================================================
 
+// Bloco 8c (Fase 3): extraído pra tipo nomeado -- passa a ser usado em 3
+// lugares (cast na chamada de ActionPanel + os 2 tipos de prop abaixo), e
+// agora carrega provider/waba_id/phone_number_id pra decidir se a instância
+// selecionada é Meta (gate de template/grupo no node de WhatsApp).
+type WaInstanceOption = {
+  id: string
+  instance_name: string
+  status: string
+  provider: 'evolution' | 'meta_official'
+  waba_id: string | null
+  phone_number_id: string | null
+}
+
 type ActionPanelProps = {
   nodeId: string
   data: import('./types').ActionNodeData
   groups: { id: string; name: string }[]
   campaigns: { id: string; name: string }[]
-  waInstances: { id: string; instance_name: string; status: string }[]
+  waInstances: WaInstanceOption[]
   whatsappGroups: DbWhatsappGroup[]
   canUseWhatsApp: boolean
   emailConfigs: { id: string; name: string }[]
+  selectableTemplates: DbWhatsAppTemplate[]
   patch: (partial: Partial<FlowNode['data']>) => void
   onChangeData: (nodeId: string, newData: Partial<FlowNode['data']>) => void
   contextVars?: FlowVar[]
@@ -928,7 +982,7 @@ function KVEditor({
 
 // ============================================================
 
-function ActionPanel({ nodeId, data, groups, campaigns, waInstances, whatsappGroups, canUseWhatsApp, emailConfigs, patch, onChangeData, contextVars = LEAD_VARS, flowId }: ActionPanelProps) {
+function ActionPanel({ nodeId, data, groups, campaigns, waInstances, whatsappGroups, canUseWhatsApp, emailConfigs, selectableTemplates, patch, onChangeData, contextVars = LEAD_VARS, flowId }: ActionPanelProps) {
   const resource = data.resource
   const operation = data.operation
   const payload = data.payload ?? {}
@@ -1008,6 +1062,7 @@ function ActionPanel({ nodeId, data, groups, campaigns, waInstances, whatsappGro
           whatsappGroups={whatsappGroups}
           canUseWhatsApp={canUseWhatsApp}
           emailConfigs={emailConfigs}
+          selectableTemplates={selectableTemplates}
           patchPayload={patchPayload}
           onChangeData={onChangeData}
           contextVars={contextVars}
@@ -1045,10 +1100,11 @@ type PayloadFieldsProps = {
   payload: Record<string, unknown>
   groups: { id: string; name: string }[]
   campaigns: { id: string; name: string }[]
-  waInstances: { id: string; instance_name: string; status: string }[]
+  waInstances: WaInstanceOption[]
   whatsappGroups: DbWhatsappGroup[]
   canUseWhatsApp: boolean
   emailConfigs: { id: string; name: string }[]
+  selectableTemplates: DbWhatsAppTemplate[]
   patchPayload: (p: Record<string, unknown>) => void
   onChangeData: (nodeId: string, newData: Partial<FlowNode['data']>) => void
   contextVars?: FlowVar[]
@@ -1066,6 +1122,7 @@ function ActionPayloadFields({
   whatsappGroups,
   canUseWhatsApp,
   emailConfigs,
+  selectableTemplates,
   patchPayload,
   onChangeData,
   contextVars = LEAD_VARS,
@@ -1320,6 +1377,18 @@ function ActionPayloadFields({
   if (resource === 'whatsapp' && operation === 'send_message') {
     const target = (payload.target as string) === 'group' ? 'group' : 'lead'
     const mediaType = (payload.media_type as string) || 'none'
+    // Bloco 8c (Fase 3): mesmo padrão de template Meta já usado em
+    // campanhas/sequência/automações (Blocos 6b-1/8a/8b) -- só aparece
+    // quando a instância selecionada no payload é meta_official.
+    const selectedInstance = waInstances.find(w => w.id === payload.instance_id) ?? null
+    const isMetaInstance = selectedInstance?.provider === 'meta_official'
+    const chosenTemplate = isMetaInstance
+      ? (selectableTemplates.find(t => t.id === payload.whatsapp_template_id) ?? null)
+      : null
+    const chosenTemplateSlots = chosenTemplate
+      ? deriveBindingSlots(parseTemplateComponents(chosenTemplate.components as unknown[]))
+      : []
+    const messageMode = payload.message_mode as MessageMode | null | undefined
     return (
       <>
         <div className={fieldCls}>
@@ -1336,6 +1405,52 @@ function ActionPayloadFields({
           />
         </div>
 
+        {isMetaInstance && (
+          <div className={fieldCls}>
+            <label className={labelCls}>Template aprovado da Meta</label>
+            <CustomSelect
+              value={(payload.whatsapp_template_id as string) || '__none__'}
+              onValueChange={(v) => {
+                if (v === '__none__') {
+                  patchPayload({ whatsapp_template_id: undefined, message_mode: null, template_bindings: null })
+                  return
+                }
+                const tpl = selectableTemplates.find(t => t.id === v)
+                if (!tpl) return
+                const parsed = parseTemplateComponents(tpl.components as unknown[])
+                patchPayload({ whatsapp_template_id: tpl.id, message_mode: 'template', template_bindings: defaultBindings(parsed) })
+              }}
+              options={[
+                { value: '__none__', label: 'Sem template (texto livre)' },
+                ...selectableTemplates.map(t => ({
+                  value: t.id,
+                  label: t.name,
+                  sublabel: t.status === 'pending' ? 'Aguardando aprovação da Meta' : `${t.category} · ${t.language}`,
+                })),
+              ]}
+              placeholder="Selecione…"
+              size="sm"
+            />
+            {chosenTemplate && (
+              <>
+                <MetaModeSelector
+                  mode={messageMode ?? 'template'}
+                  onChange={(m) => patchPayload({ message_mode: m })}
+                />
+                {payload.template_bindings != null && (
+                  <TemplateBindingsForm
+                    slots={chosenTemplateSlots}
+                    bindings={payload.template_bindings as TemplateBindings}
+                    onUpdate={(partial) => patchPayload({
+                      template_bindings: { ...(payload.template_bindings as TemplateBindings ?? {}), ...partial },
+                    })}
+                  />
+                )}
+              </>
+            )}
+          </div>
+        )}
+
         {canUseWhatsApp && (
           <div className={fieldCls}>
             <label className={labelCls}>Destino</label>
@@ -1349,15 +1464,22 @@ function ActionPayloadFields({
               >
                 Lead (telefone)
               </button>
-              <button
-                type="button"
-                onClick={() => patchPayload({ target: 'group' })}
-                className={`flex-1 text-xs font-medium rounded-lg px-3 py-2 border transition-colors ${
-                  target === 'group' ? 'border-slate-900 dark:border-slate-100 bg-slate-100 dark:bg-slate-700' : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                Grupo de WhatsApp
-              </button>
+              {/* Bloco 8c (Fase 3): grupos nunca existiram na API oficial da
+                  Meta (já bloqueado no backend, flow-processor:
+                  executeActionNode) -- esconder aqui evita configurar uma
+                  combinação que só falharia silenciosamente no disparo.
+                  Mesmo padrão já introduzido em Automations.tsx (Bloco 8b). */}
+              {!isMetaInstance && (
+                <button
+                  type="button"
+                  onClick={() => patchPayload({ target: 'group' })}
+                  className={`flex-1 text-xs font-medium rounded-lg px-3 py-2 border transition-colors ${
+                    target === 'group' ? 'border-slate-900 dark:border-slate-100 bg-slate-100 dark:bg-slate-700' : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  Grupo de WhatsApp
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1384,46 +1506,59 @@ function ActionPayloadFields({
           </div>
         )}
 
-        <div className={fieldCls}>
-          <label className={labelCls}>Mensagem</label>
-          <textarea
-            ref={waRef}
-            className={textareaCls}
-            rows={4}
-            placeholder="Olá, {nome}! Como posso ajudar?"
-            value={(payload.message as string) ?? ''}
-            onChange={(e) => patchPayload({ message: e.target.value })}
-          />
-          <VarChips
-            fieldRef={waRef}
-            onInsert={(val) => patchPayload({ message: val })}
-            vars={contextVars}
-          />
-        </div>
-
-        <div className={fieldCls}>
-          <label className={labelCls}>Mídia (opcional)</label>
-          <CustomSelect
-            value={mediaType}
-            onValueChange={(val) => patchPayload({ media_type: val === 'none' ? '' : val })}
-            options={[
-              { value: 'none', label: 'Nenhuma' },
-              { value: 'image', label: 'Imagem' },
-              { value: 'video', label: 'Vídeo' },
-              { value: 'document', label: 'Documento' },
-            ]}
-            size="sm"
-          />
-          {mediaType !== 'none' && (
-            <input
-              className={inputCls}
-              type="url"
-              placeholder="https://.../arquivo.jpg"
-              value={(payload.media_url as string) ?? ''}
-              onChange={(e) => patchPayload({ media_url: e.target.value })}
+        {/* Bloco 8c (Fase 3): mensagem livre e mídia só fazem sentido fora
+            do modo 'template' puro -- no modo 'template' o corpo vem inteiro
+            do template aprovado (dispatchMetaMessage não lê freeText/
+            freeMediaUrl nesse modo), então mostrar os 2 campos seria UI morta
+            (mesma lição do bug isTemplateMode-vs-enum do Bloco 6b-2/8a:
+            esconder é mais seguro que só tornar opcional). messageMode fica
+            undefined pra instância Evolution/sem template escolhido, e
+            undefined !== 'template', então os 2 campos continuam aparecendo
+            normalmente nesses casos. */}
+        {messageMode !== 'template' && (
+          <div className={fieldCls}>
+            <label className={labelCls}>Mensagem</label>
+            <textarea
+              ref={waRef}
+              className={textareaCls}
+              rows={4}
+              placeholder="Olá, {nome}! Como posso ajudar?"
+              value={(payload.message as string) ?? ''}
+              onChange={(e) => patchPayload({ message: e.target.value })}
             />
-          )}
-        </div>
+            <VarChips
+              fieldRef={waRef}
+              onInsert={(val) => patchPayload({ message: val })}
+              vars={contextVars}
+            />
+          </div>
+        )}
+
+        {messageMode !== 'template' && (
+          <div className={fieldCls}>
+            <label className={labelCls}>Mídia (opcional)</label>
+            <CustomSelect
+              value={mediaType}
+              onValueChange={(val) => patchPayload({ media_type: val === 'none' ? '' : val })}
+              options={[
+                { value: 'none', label: 'Nenhuma' },
+                { value: 'image', label: 'Imagem' },
+                { value: 'video', label: 'Vídeo' },
+                { value: 'document', label: 'Documento' },
+              ]}
+              size="sm"
+            />
+            {mediaType !== 'none' && (
+              <input
+                className={inputCls}
+                type="url"
+                placeholder="https://.../arquivo.jpg"
+                value={(payload.media_url as string) ?? ''}
+                onChange={(e) => patchPayload({ media_url: e.target.value })}
+              />
+            )}
+          </div>
+        )}
 
         {target === 'group' && canUseWhatsApp && (
           <label className="flex items-center gap-2 text-xs cursor-pointer">

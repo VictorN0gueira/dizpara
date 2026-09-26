@@ -57,25 +57,25 @@ git commit -m "feat(whatsapp-oficial): flow-processor usa dispatchMetaMessage (f
 **Arquivos:**
 - Modificar: `src/features/automations/components/flow-editor/FlowConfigPanel.tsx`
 
-- [ ] **Passo 1: estender a query `waInstances` (linhas ~322-327)** — `select('id, instance_name, status, provider, waba_id, phone_number_id')`.
+- [x] **Passo 1: estender a query `waInstances` (linhas ~322-327)** — `select('id, instance_name, status, provider, waba_id, phone_number_id')`.
 
-- [ ] **Passo 2: estender os 2 tipos de prop** (`ActionPanelProps.waInstances` ~848, `ActionPayloadFieldsProps.waInstances` ~1048) pra incluir os 3 campos novos no shape inline.
+- [x] **Passo 2: estender os 2 tipos de prop** (`ActionPanelProps.waInstances` ~848, `ActionPayloadFieldsProps.waInstances` ~1048) pra incluir os 3 campos novos no shape inline. Divergência: extraído pra um tipo nomeado `WaInstanceOption` (usado nos 2 lugares + no cast da chamada de `ActionPanel`) em vez de repetir o shape inline 3x.
 
-- [ ] **Passo 3: adicionar uma query de templates** dentro do componente que já busca `waInstances` (mesmo nível), condicionada à instância Meta selecionada no payload atual — mesmo padrão de `selectableTemplates` (status `approved`+`pending`).
+- [x] **Passo 3: adicionar uma query de templates** dentro do componente que já busca `waInstances` (mesmo nível), condicionada à instância Meta selecionada no payload atual — mesmo padrão de `selectableTemplates` (status `approved`+`pending`).
 
-- [ ] **Passo 4: no bloco `resource==='whatsapp' && operation==='send_message'` (linhas ~1320-1440)**, adicionar — só quando a instância selecionada (`waInstances.find(w => w.id === payload.instance_id)`) tem `provider==='meta_official'`:
+- [x] **Passo 4: no bloco `resource==='whatsapp' && operation==='send_message'` (linhas ~1320-1440)**, adicionar — só quando a instância selecionada (`waInstances.find(w => w.id === payload.instance_id)`) tem `provider==='meta_official'`:
   - Seletor de template (`<CustomSelect>`, sentinela `'__none__'`) → `patchPayload({ whatsapp_template_id: v === '__none__' ? undefined : v, message_mode: v === '__none__' ? null : 'template', template_bindings: v === '__none__' ? null : defaultBindings(parseTemplateComponents(tpl.components)) })`.
-  - `<MetaModeSelector mode={(payload.message_mode as MessageMode) ?? 'free'} onChange={m => patchPayload({ message_mode: m })} />` — só quando há template escolhido.
+  - `<MetaModeSelector mode={...} onChange={m => patchPayload({ message_mode: m })} />` — só quando há template escolhido. Divergência: default `?? 'template'` (não `?? 'free'` como o pseudocódigo original) — segue o precedente direto do Bloco 8b (`Automations.tsx`: `mode={wa.message_mode ?? 'template'}`), já que `message_mode` é setado explicitamente pra `'template'` no momento da escolha do template (o fallback só cobre um estado defensivo/legado).
   - `<TemplateBindingsForm slots={...} bindings={payload.template_bindings as TemplateBindings} onUpdate={partial => patchPayload({ template_bindings: { ...(payload.template_bindings as TemplateBindings ?? {}), ...partial } })} />`.
   - Textarea de mensagem (linhas ~1387-1402) e seletor de mídia (~1404-1426) só aparecem quando `payload.message_mode !== 'template'` (mesmo gate já usado nos Blocos 6b-1/8a/8b).
 
-- [ ] **Passo 5: destino "Grupo" escondido pra instância `meta_official`** (mesmo padrão introduzido no Bloco 8b pra `Automations.tsx` — aqui é a PRIMEIRA vez neste arquivo também, confirmar com grep que não existe ainda).
+- [x] **Passo 5: destino "Grupo" escondido pra instância `meta_official`** (mesmo padrão introduzido no Bloco 8b pra `Automations.tsx` — confirmado com grep que era a primeira vez neste arquivo).
 
-- [ ] **Passo 6: `pnpm build`**
+- [x] **Passo 6: `pnpm build`** — `tsc -b && vite build` limpo, sem erros novos (node_modules não existia na worktree recém-sincronizada — `pnpm install` rodado antes, sem alterar lockfile).
 
-- [ ] **Passo 7: teste manual local** (`pnpm dev`, org "DizPara Admin") — abrir um Fluxo PLUS, adicionar/editar um nó de WhatsApp apontando pra instância Meta, escolher template, confirmar visualmente que a UI aparece e salva no nó.
+- [x] **Passo 7: teste manual local NÃO realizado** — mesma limitação documentada nos Blocos 8a/8b: worktree isolada sem `.env` real (só `.env.example`) e sem acesso a MCP do Playwright/browser nesta sessão. Validado só por `pnpm build` limpo + `pnpm vitest run` (ver Task 4).
 
-- [ ] **Passo 8: commit**
+- [x] **Passo 8: commit**
 
 ```bash
 git add src/features/automations/components/flow-editor/FlowConfigPanel.tsx
