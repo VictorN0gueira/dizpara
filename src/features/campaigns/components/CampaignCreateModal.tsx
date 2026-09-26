@@ -75,6 +75,7 @@ import { buildMetaMessagePayload } from '@/features/campaigns/lib/buildMetaMessa
 import { TemplateBindingsForm } from '@/features/campaigns/components/wizard/meta/TemplateBindingsForm'
 import { MetaModeSelector } from '@/features/campaigns/components/wizard/meta/MetaModeSelector'
 import { MetaCostEstimate } from '@/features/campaigns/components/wizard/meta/MetaCostEstimate'
+import { WindowSplitSummary } from '@/features/campaigns/components/wizard/meta/WindowSplitSummary'
 import { interpolateVars } from '@/shared/lib/messageVars'
 import { MediaUploadSection } from '@/features/campaigns/components/MediaUploadSection'
 import { SectorTemplatesModal } from '@/features/campaigns/components/SectorTemplatesModal'
@@ -3647,6 +3648,20 @@ export function CampaignCreateModal({
                       )}
                       <span className="text-muted-foreground text-xs ml-auto">via {channel === 'email' ? 'email' : 'WhatsApp'}</span>
                     </div>
+                  )}
+
+                  {/* Bloco 6b-3 (Task 3): resumo compacto grátis/pago, visível
+                      logo abaixo do contador de selecionados -- só aparece em
+                      modo 'combined' (única situação onde o mesmo público se
+                      divide entre grátis e pago). Complementa o bloco de custo
+                      em R$ (MetaCostEstimate), mais abaixo. */}
+                  {usesMetaOfficialInstance && selectedLeads.size > 0 && (
+                    <WindowSplitSummary
+                      mode={metaMessageState.mode}
+                      template={chosenTemplate ?? null}
+                      recipientCount={selectedLeads.size}
+                      outsideWindowCount={selectedLeads.size - [...selectedLeads].filter(id => within24hSetWizard.has(id)).length}
+                    />
                   )}
 
                   {/* Fase 8.6 — checagem antes de disparar: opt-out, pausados ou
