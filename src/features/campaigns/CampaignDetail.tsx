@@ -65,7 +65,12 @@ const ReplyCurveChart = lazy(() => import('@/shared/components/charts/LazyCampai
 
 import { PERMANENT_ERROR_KINDS, NOT_SAFE_FOR_BULK_RETRY_KINDS } from '@/shared/lib/retryEligibility'
 import { resolvePrice } from '@/shared/lib/whatsappConversationPrice'
-import { extractTemplateBodyText } from '@/shared/lib/whatsappTemplatePreview'
+import { extractTemplateBodyText, extractTemplateExampleValues, resolveTemplatePreviewText } from '@/shared/lib/whatsappTemplatePreview'
+import { parseTemplateComponents } from '@/shared/lib/whatsappTemplate/parse'
+import { interpolateVars } from '@/shared/lib/messageVars'
+import { PhoneFrame } from '@/features/campaigns/components/preview/PhoneFrame'
+import { MessagePreview } from '@/features/campaigns/components/preview/MessagePreview'
+import { fromPlainText, fromTemplate } from '@/features/campaigns/components/preview/previewAdapters'
 import type { DbCampaign, DbCampaignRecipient, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent, DbWhatsappGroup, DbWhatsAppTemplate, DbWhatsAppConversationPrice } from '@/shared/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
@@ -263,6 +268,10 @@ export default function CampaignDetailPage() {
   // descartado da campanha. error_kind continua marcando o motivo.
   const puladosPorCooldown = (recipients ?? []).filter(r => r.status === 'pendente' && r.error_kind === 'deduped_today')
   const [showPuladosDetail, setShowPuladosDetail] = useState(false)
+  // Bloco 9 (Fase 3, Task 3): aba ativa do preview em modo 'combined' na
+  // seção "Mensagem enviada" -- mesmo padrão de combinedPreviewTab em
+  // CampaignCreateModal.tsx (Bloco 6b-2, Task 5).
+  const [sentMessageTab, setSentMessageTab] = useState<'free' | 'template'>('free')
   const { data: campaignWaGroups } = useQuery<DbWhatsappGroup[]>({
     queryKey: ['campaign-recipients-wa-groups', campaign?.whatsapp_instance_id],
     queryFn: async () => {
@@ -1010,6 +1019,45 @@ export default function CampaignDetailPage() {
     return (campaign?.total_recipients ?? 0) * priceUsd
   }, [linkedTemplate, conversationPrices, campaign?.total_recipients])
 
+  // Bloco 9 (Fase 3, Task 3): preview real (módulo do Bloco 3, mesmo padrão
+  // de CampaignCreateModal.tsx:2321-2352) no lugar do texto cru anterior.
+  // previewLead usa o primeiro destinatário REAL já carregado (não um lead
+  // de exemplo fixo como o wizard usa) -- mostra o que efetivamente foi
+  // enviado a alguém de verdade nesta campanha específica; cai pra `null`
+  // se ainda não há nenhum destinatário carregado (variáveis ficam literais
+  // no texto, mesmo fallback que interpolateVars já usa pra grupo).
+  const previewLead = recipients?.[0]?.leads ?? null
+
+  const templatePreviewMessage = useMemo(() => {
+    if (!linkedTemplate) return null
+    const parsed = parseTemplateComponents(linkedTemplate.components as unknown[])
+    // Divergência do plano: fromTemplate() recebe um bodyOverride (string) já
+    // resolvido, não bindings+lead crus -- resolveTemplatePreviewText() é o
+    // mesmo utilitário que o wizard usa pro preview do próprio template
+    // (valores de EXEMPLO aprovados pela Meta, não os bindings reais salvos
+    // em campaign.template_bindings). Resolver os bindings reais por-lead
+    // exigiria reimplementar a substituição de {{n}} aqui; usar o mesmo
+    // caminho já testado do wizard é a opção de menor risco pra uma tela
+    // de leitura.
+    const bodyText = resolveTemplatePreviewText(
+      extractTemplateBodyText(linkedTemplate.components),
+      linkedTemplate.variable_map ?? [],
+      extractTemplateExampleValues(linkedTemplate.components),
+    )
+    return fromTemplate(parsed, bodyText)
+  }, [linkedTemplate])
+
+  const freePreviewMessage = useMemo(() => {
+    if (!campaign?.body_text && !campaign?.media_url) return null
+    const resolvedBody = campaign?.body_text ? interpolateVars(campaign.body_text, previewLead, false, new Date()) : ''
+    return fromPlainText(
+      resolvedBody,
+      campaign?.media_url && campaign?.media_type
+        ? { url: campaign.media_url, type: campaign.media_type as 'image' | 'video' | 'document' | 'audio' }
+        : undefined,
+    )
+  }, [campaign?.body_text, campaign?.media_url, campaign?.media_type, previewLead])
+
   // Custo por destinatário/resposta -- só faz sentido junto do custo real
   // (metaOfficialCost), exato ou aproximado. costPerRecipient usa
   // campaign.total_recipients (contagem real do banco, não afetada pelo
@@ -1699,9 +1747,14 @@ export default function CampaignDetailPage() {
               {TEMPLATE_STATUS_LABEL[linkedTemplate.status] ?? linkedTemplate.status}
             </span>
           </div>
-          <p className="text-xs font-mono whitespace-pre-wrap text-muted-foreground">
-            {extractTemplateBodyText(linkedTemplate.components)}
-          </p>
+          {/* Bloco 9 (Fase 3, Task 3): preview real (PhoneFrame/MessagePreview,
+              módulo do Bloco 3) no lugar do corpo cru com {{1}}/{{nome}} à
+              mostra que existia aqui antes. */}
+          {templatePreviewMessage && (
+            <PhoneFrame>
+              <MessagePreview message={templatePreviewMessage} />
+            </PhoneFrame>
+          )}
           {linkedTemplate.status === 'rejected' && linkedTemplate.rejection_reason && (
             <p className="text-xs text-red-600 dark:text-red-400">
               Motivo da rejeição: {linkedTemplate.rejection_reason}
@@ -2131,6 +2184,12 @@ export default function CampaignDetailPage() {
                   if_not_clicked: 'Se não clicou',
                   if_not_replied: 'Se não respondeu',
                 }
+                // Bloco 9 (Fase 3, Task 3, Passo 5): etiqueta de modo por
+                // passo -- sem preview completo (fora de escopo, ver
+                // cabeçalho do plano), só o rótulo. null herdado = legado
+                // (mesma inferência de DbCampaign.message_mode).
+                const stepMode = seqStep.message_mode ?? (seqStep.whatsapp_template_id ? 'template' : 'free')
+                const stepModeLabel = stepMode === 'template' ? 'Template' : stepMode === 'combined' ? 'Combinado' : 'Livre'
 
                 return (
                   <div key={seqStep.id} className="flex items-start gap-3 pl-0">
@@ -2175,6 +2234,11 @@ export default function CampaignDetailPage() {
                         </div>
 
                         <div className="flex items-center gap-2 flex-wrap">
+                          {!isEmail && (
+                            <span className="text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.5 rounded-md">
+                              {stepModeLabel}
+                            </span>
+                          )}
                           {idx > 0 && (
                             <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded-md">
                               {conditionLabels[seqStep.delay_condition] ?? seqStep.delay_condition}
@@ -2720,7 +2784,7 @@ export default function CampaignDetailPage() {
           mostrar body_text aqui também exibiria um segundo texto, diferente,
           como se ambos tivessem sido enviados. Mídia não é afetada pelo bug
           (pode coexistir com um template) e continua exibida normalmente. */}
-      {((campaign.body_text && !campaign.whatsapp_template_id) || campaign.media_url) && (
+      {(Boolean(campaign.media_url) || (freePreviewMessage && !campaign.whatsapp_template_id) || (campaign.message_mode === 'combined' && templatePreviewMessage)) && (
         <div className="bg-card border rounded-2xl overflow-hidden">
           <div className="px-5 py-4 border-b">
             <h3 className="text-base font-semibold">Mensagem enviada</h3>
@@ -2806,12 +2870,51 @@ export default function CampaignDetailPage() {
               )
             })()}
 
-            {/* Text body -- gate de whatsapp_template_id explicado no comentário
-                acima (achado HIGH, revisão do commit 1a9c9d5). */}
-            {campaign.body_text && !campaign.whatsapp_template_id && (
-              <pre className="text-sm text-muted-foreground whitespace-pre-wrap font-sans leading-relaxed bg-muted/30 rounded-lg p-4">
-                {campaign.body_text}
-              </pre>
+            {/* Bloco 9 (Fase 3, Task 3): preview real no lugar do <pre> cru.
+                Em modo 'combined' mostra abas Livre/Template (mesmo padrão de
+                CampaignCreateModal.tsx:5114-5154, abas + PhoneFrame único
+                alternando a mensagem exibida). Fora do modo combinado, o
+                gate `!campaign.whatsapp_template_id` é o mesmo já usado antes
+                deste bloco (achado HIGH, revisão do commit 1a9c9d5) --
+                divergência do plano: não repete templatePreviewMessage aqui
+                em modo 'template' puro, porque a seção "Template vinculado"
+                logo acima (Task 3, Passo 3) já mostra esse mesmo preview;
+                mostrar de novo aqui seria duplicar a mesma bolha na mesma
+                página. */}
+            {campaign.message_mode === 'combined' && templatePreviewMessage ? (
+              <div>
+                <div className="flex gap-1 p-1 bg-muted/30 rounded-lg w-fit mb-3">
+                  <button
+                    type="button"
+                    onClick={() => setSentMessageTab('free')}
+                    className={[
+                      'py-1.5 px-3 rounded-md text-xs font-semibold transition-all',
+                      sentMessageTab === 'free' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground',
+                    ].join(' ')}
+                  >
+                    Mensagem livre
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSentMessageTab('template')}
+                    className={[
+                      'py-1.5 px-3 rounded-md text-xs font-semibold transition-all',
+                      sentMessageTab === 'template' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground',
+                    ].join(' ')}
+                  >
+                    Template
+                  </button>
+                </div>
+                <PhoneFrame>
+                  <MessagePreview message={sentMessageTab === 'template' ? templatePreviewMessage : (freePreviewMessage ?? templatePreviewMessage)} />
+                </PhoneFrame>
+              </div>
+            ) : (
+              freePreviewMessage && !campaign.whatsapp_template_id && (
+                <PhoneFrame>
+                  <MessagePreview message={freePreviewMessage} />
+                </PhoneFrame>
+              )
             )}
           </div>
         </div>
