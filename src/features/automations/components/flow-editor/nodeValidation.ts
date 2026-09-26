@@ -16,8 +16,16 @@ export function getNodeFieldIssues(node: FlowNode): string[] {
     const operation = String(data?.operation ?? '')
 
     if (resource === 'whatsapp' && operation === 'send_message') {
-      if (!String(payload.message ?? '').trim()) issues.push('Mensagem não configurada')
+      const mode = payload.message_mode as string | undefined
       if (!String(payload.instance_id ?? '').trim()) issues.push('Instância do WhatsApp não selecionada')
+      if (mode === 'template') {
+        if (!String(payload.whatsapp_template_id ?? '').trim()) issues.push('Template não selecionado')
+      } else if (!String(payload.message ?? '').trim()) {
+        // texto só é obrigatório em modo free/combined/legado (sem
+        // message_mode definido) -- em modo 'template' puro a mensagem vem
+        // do template, o campo de texto livre nem aparece na UI (Task 2).
+        issues.push('Mensagem não configurada')
+      }
     }
 
     if (resource === 'email' && operation === 'send_email') {

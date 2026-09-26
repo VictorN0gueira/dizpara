@@ -89,9 +89,9 @@ git commit -m "feat(whatsapp-oficial): UI de template Meta no no de WhatsApp dos
 **Arquivos:**
 - Modificar: `src/features/automations/components/flow-editor/nodeValidation.ts`
 
-- [ ] **Passo 1: ler o bloco atual (linhas 18-21) e o padrão geral do arquivo (já lido por completo nesta sessão) antes de editar.**
+- [x] **Passo 1: ler o bloco atual (linhas 18-21) e o padrão geral do arquivo (já lido por completo nesta sessão) antes de editar.**
 
-- [ ] **Passo 2: estender a validação**
+- [x] **Passo 2: estender a validação**
 
 ```ts
     if (resource === 'whatsapp' && operation === 'send_message') {
@@ -108,9 +108,9 @@ git commit -m "feat(whatsapp-oficial): UI de template Meta no no de WhatsApp dos
     }
 ```
 
-- [ ] **Passo 3: `pnpm build`**
+- [x] **Passo 3: `pnpm build`** — validado pelo mesmo `pnpm build` limpo da Task 2 (a edição deste arquivo já estava em disco quando o build rodou).
 
-- [ ] **Passo 4: commit**
+- [x] **Passo 4: commit**
 
 ```bash
 git add src/features/automations/components/flow-editor/nodeValidation.ts
