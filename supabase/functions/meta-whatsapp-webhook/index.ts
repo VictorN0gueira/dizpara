@@ -699,59 +699,12 @@ async function findLead(
   return { id: data.id, unsubscribed_whatsapp: data.unsubscribed_whatsapp ?? false }
 }
 
-// Copiado de whatsapp-webhook/index.ts:888-924 -- não exportado de lá, e é
-// regra de negócio de irreversibilidade de status ("vendido"/"descartado"
-// nunca voltam sozinhos), não puro texto -- por isso a Task 7 (Step 2) exige
-// verificar linha a linha contra o arquivo real antes de confiar nesta
-// cópia. DIVERGÊNCIAS achadas e corrigidas em relação ao texto original do
-// plano (que tinha 3 erros nesta função em relação ao arquivo real):
-//   1. Faltava `.neq('status', 'descartado')` no ramo 'interessado' -- a
-//      mesma guarda que o ramo 'sem_interesse' já tem (Fase 8.7 do Ultimate
-//      Code Review, achado ALTO: sem ela, "interessado" reabriria um lead
-//      já descartado).
-//   2. O ramo 'falar_humano' tinha lógica INVENTADA (mudava status pra
-//      'em_contato' se status='novo') -- o original NUNCA muda status nesse
-//      ramo, só notifica a org que o lead clicou em "falar com atendente".
-//   3. Faltava o try/catch com logError que envolve a função inteira no
-//      original.
-// Corrigido pra bater EXATAMENTE com whatsapp-webhook/index.ts:888-924.
-// Não é exercitada de verdade nesta versão do Bloco A (nenhuma
-// campanha/automação Meta envia botão ainda), mas mantida pronta pra quando
-// envio de interativa via Meta existir.
-// deno-lint-ignore no-explicit-any
-async function applyDeclaredIntentUpdate(
-  supabase: any,
-  leadId: string,
-  orgId: string,
-  intent: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano',
-): Promise<void> {
-  try {
-    if (intent === 'interessado') {
-      await supabase.from('leads').update({ status: 'qualificado' })
-        .eq('id', leadId).neq('status', 'descartado').neq('status', 'vendido')
-      await supabase.rpc('increment_lead_score', { p_lead_id: leadId, p_delta: 30, p_factor: 'botao_interessado' })
-        .then(() => {}, (e: unknown) => console.error('[declared-intent] increment_lead_score falhou:', e))
-    } else if (intent === 'sem_interesse') {
-      await supabase.from('leads').update({ status: 'descartado' })
-        .eq('id', leadId).neq('status', 'vendido')
-    } else if (intent === 'falar_humano') {
-      const { data: leadRow } = await supabase.from('leads').select('name').eq('id', leadId).maybeSingle()
-      const { error: notifErr } = await supabase.from('notifications').insert({
-        org_id: orgId,
-        title: `💬 ${leadRow?.name ?? 'Lead'} quer falar com um humano`,
-        body: 'Clicou em um botão de "falar com atendente" numa campanha de WhatsApp.',
-        type: 'info',
-        link: `/leads?id=${leadId}`,
-        category: 'leads',
-      })
-      if (notifErr) console.error('[declared-intent] falha ao notificar falar_humano:', notifErr.message)
-    }
-    // 'talvez': sem escrita -- clique já registrado em campaign_button_events.
-  } catch (e) {
-    await logError(supabase, { functionName: 'meta-whatsapp-webhook', error: e, orgId })
-    console.error(`[declared-intent] falha ao aplicar intent=${intent} lead=${leadId}:`, e)
-  }
-}
+// applyDeclaredIntentUpdate morava aqui como CÓPIA MORTA (sem nenhum call
+// site -- confirmado por grep antes desta remoção). Bloco 7 (Fase 3):
+// eliminada, substituída pelo import compartilhado de
+// ../_shared/interactive-intent.ts (mesmo módulo que whatsapp-webhook/index.ts
+// já usa) -- usado de verdade a partir da Task 5 deste bloco, que religa a
+// cascata de resolução de origem de clique.
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {

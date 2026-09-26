@@ -222,73 +222,7 @@ export function extractInteractiveReply(msg: EvoMessage): InteractiveReply | nul
   return null
 }
 
-// ── Helpers de negócio sobre o jsonb `interactive` salvo em campanhas/steps ──
-// (Camadas 3/5/7 do contexto de IA — Fases 6/7 da feature de interativas.)
-// Lidos intencionalmente sem tipar contra InteractiveMessage inteiro — o shape
-// que interessa é só "tem buttons/list? cada botão tem id/intent/label?", e
-// ficar solto evita acoplar este arquivo à forma completa de todos os 8 kinds.
-
-/** Só reply tem `intent` (ver src/shared/lib/interactive/types.ts ReplyButton.intent) — list rows não têm. */
-export function resolveButtonIntent(
-  interactiveJson: unknown,
-  buttonId: string,
-): 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano' | 'parar' | null {
-  if (!interactiveJson || typeof interactiveJson !== 'object') return null
-  const obj = interactiveJson as { kind?: string; buttons?: { kind?: string; id?: string; intent?: string }[] }
-  if (obj.kind !== 'reply' || !Array.isArray(obj.buttons)) return null
-  const btn = obj.buttons.find(b => b.kind === 'reply' && b.id === buttonId)
-  const intent = btn?.intent
-  if (intent === 'interessado' || intent === 'sem_interesse' || intent === 'talvez' || intent === 'falar_humano' || intent === 'parar') {
-    return intent
-  }
-  return null
-}
-
-/**
- * Camada 3 do contexto de IA: linha compacta com os rótulos oferecidos, nunca
- * o menu numerado inteiro (estouraria os 400 chars de sanitizeMsg em
- * trigger-processor e — mais importante — o prompt lista "menu numerado com
- * opções digitáveis" como sinal de bot). MESMA ordem que
- * _shared/interactive-fallback.ts (buildFallbackText) usa pra numerar o texto
- * de degradação — resolveDegradedNumericReply depende dessa equivalência.
- */
-export function getInteractiveOptionLabels(interactiveJson: unknown): string[] {
-  if (!interactiveJson || typeof interactiveJson !== 'object') return []
-  const obj = interactiveJson as {
-    kind?: string
-    buttons?: { label?: string }[]
-    list?: { sections?: { rows?: { title?: string }[] }[] }
-    poll?: { options?: { text?: string }[] }
-    carousel?: { cards?: { body?: string }[] }
-  }
-  if (obj.kind === 'list') {
-    return (obj.list?.sections ?? []).flatMap(s => s.rows ?? []).map(r => r.title ?? '').filter(Boolean)
-  }
-  // Fase 24.4 (ALTO): a lista abaixo tinha que casar EXATAMENTE com o que
-  // buildFallbackText (interactive-fallback.ts) numera no texto degradado —
-  // divergia em 4 dos 8 kinds:
-  //   - cta/pix: o fallback NÃO numera (lista os botões com ícone 🔗/📋, ou
-  //     mostra a chave PIX em prosa) — antes, o branch default abaixo
-  //     retornava obj.buttons.map(label) mesmo assim, e resolveDegradedNumericReply
-  //     mapeava "1" pro primeiro botão como se fosse uma escolha numerada
-  //     real, sobrescrevendo rawBody com um clique que nunca existiu.
-  //   - poll/carousel: o fallback NUMERA (poll.options, carousel.cards), mas
-  //     nenhum dos dois tem `buttons` na raiz — o branch default retornava
-  //     [] pra ambos, então uma resposta numérica legítima nunca resolvia.
-  if (obj.kind === 'cta' || obj.kind === 'pix') return []
-  if (obj.kind === 'poll') return (obj.poll?.options ?? []).map(o => o.text ?? '').filter(Boolean)
-  if (obj.kind === 'carousel') return (obj.carousel?.cards ?? []).map(c => c.body ?? '').filter(Boolean)
-  return (obj.buttons ?? []).map(b => b.label ?? '').filter(Boolean)
-}
-
-/**
- * Camada 7 do contexto de IA: resolve "3" contra a MESMA ordem de opções que
- * buildFallbackText usou pra numerar o texto de degradação. `n` já vem como
- * string só de dígitos (validado pelo chamador antes de chegar aqui).
- */
-export function resolveDegradedNumericReply(interactiveJson: unknown, n: string): string | null {
-  const labels = getInteractiveOptionLabels(interactiveJson)
-  const idx = parseInt(n, 10) - 1
-  if (idx < 0 || idx >= labels.length) return null
-  return labels[idx] || null
-}
+// resolveButtonIntent / getInteractiveOptionLabels / resolveDegradedNumericReply
+// movidos pra ../_shared/interactive-intent.ts (Bloco 7, Fase 3) -- são
+// PROVIDER-AGNÓSTICAS (operam só sobre o jsonb `interactive`, nunca sobre o
+// formato cru Baileys), agora compartilhadas com o webhook Meta.

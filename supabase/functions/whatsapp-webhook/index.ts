@@ -10,13 +10,16 @@ import {
   isAudioMessage,
   extractBody,
   extractInteractiveReply,
-  resolveButtonIntent,
-  getInteractiveOptionLabels,
-  resolveDegradedNumericReply,
   type EvoMessage,
   type EvoMessageUpdate,
   type InteractiveReply,
 } from './extract.ts'
+import {
+  resolveButtonIntent,
+  getInteractiveOptionLabels,
+  resolveDegradedNumericReply,
+  applyDeclaredIntentUpdate,
+} from '../_shared/interactive-intent.ts'
 import { MAX_BODY_BYTES, readBodyLimited } from './body-limit.ts'
 
 const CORS = {
@@ -896,51 +899,10 @@ async function handleConnectionUpdate(
 // normalizePhone / isAudioMessage / extractBody / extractInteractiveReply
 // movidos pra ./extract.ts (Fase 6 da feature de interativas).
 
-// resolveButtonIntent / getInteractiveOptionLabels / resolveDegradedNumericReply
-// movidos pra ./extract.ts (são puros — sem Deno.serve, testáveis por import direto).
-
-// Qualificação determinística por clique (Camada 5) — sem chamar a IA, sem
-// gastar cota. Mesma regra de irreversibilidade do actionAiQualifyLead em
-// trigger-processor: 'descartado'/'vendido' só mudam por ação humana.
-// 'talvez' deliberadamente não muda status — é hesitação, não sinal forte o
-// bastante pra qualificar ou descartar automaticamente (ver Camada 4).
-async function applyDeclaredIntentUpdate(
-  supabase: ReturnType<typeof createClient>,
-  leadId: string,
-  orgId: string,
-  intent: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano',
-) {
-  try {
-    if (intent === 'interessado') {
-      await supabase.from('leads').update({ status: 'qualificado' })
-        .eq('id', leadId).neq('status', 'descartado').neq('status', 'vendido')
-      await supabase.rpc('increment_lead_score', { p_lead_id: leadId, p_delta: 30, p_factor: 'botao_interessado' })
-        .then(() => {}, (e: unknown) => console.error('[declared-intent] increment_lead_score falhou:', e))
-    } else if (intent === 'sem_interesse') {
-      // Fase 8.7 (Ultimate Code Review, ALTO): faltava a mesma guarda que o
-      // ramo 'interessado' já tem — sem ela, um clique em "sem interesse"
-      // sobrescrevia um lead já marcado 'vendido', contrariando a regra de
-      // irreversibilidade documentada acima da função.
-      await supabase.from('leads').update({ status: 'descartado' })
-        .eq('id', leadId).neq('status', 'vendido')
-    } else if (intent === 'falar_humano') {
-      const { data: leadRow } = await supabase.from('leads').select('name').eq('id', leadId).maybeSingle()
-      const { error: notifErr } = await supabase.from('notifications').insert({
-        org_id: orgId,
-        title: `💬 ${leadRow?.name ?? 'Lead'} quer falar com um humano`,
-        body: 'Clicou em um botão de "falar com atendente" numa campanha de WhatsApp.',
-        type: 'info',
-        link: `/leads?id=${leadId}`,
-        category: 'leads',
-      })
-      if (notifErr) console.error('[declared-intent] falha ao notificar falar_humano:', notifErr.message)
-    }
-    // 'talvez': sem escrita — clique já registrado em campaign_button_events.
-  } catch (e) {
-    await logError(supabase, { functionName: 'whatsapp-webhook', error: e, orgId: orgId })
-    console.error(`[declared-intent] falha ao aplicar intent=${intent} lead=${leadId}:`, e)
-  }
-}
+// resolveButtonIntent / getInteractiveOptionLabels / resolveDegradedNumericReply /
+// applyDeclaredIntentUpdate movidos pra ../_shared/interactive-intent.ts
+// (Bloco 7, Fase 3) — são puros/provider-agnósticos, agora compartilhados
+// com o webhook Meta (testáveis por import direto, sem Deno.serve).
 
 // Transcreve áudio de uma mensagem WhatsApp usando OpenAI Whisper.
 // Tenta usar o base64 inline do payload (se webhookBase64=true na instância),
