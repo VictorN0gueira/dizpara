@@ -121,10 +121,10 @@ git commit -m "feat(whatsapp-oficial): nodeValidation exige template ou mensagem
 
 ### Task 4: verificação final
 
-- [ ] **Passo 1: suíte completa do backend** (`deno test --config deno.json --no-check --allow-env --permit-no-files .` a partir de `supabase/functions`) — nenhuma falha nova.
+- [x] **Passo 1: suíte completa do backend** (`deno test --config deno.json --no-check --allow-env --permit-no-files .` a partir de `supabase/functions`) — nenhuma falha nova. Resultado: 824 passed / 1 failed (mesma falha pré-existente conhecida, `stripe-prices.test.ts` sem `--allow-read`, não relacionada a este bloco).
 
-- [ ] **Passo 2: `pnpm build` + `pnpm vitest run`** — nenhuma falha nova.
+- [x] **Passo 2: `pnpm build` + `pnpm vitest run`** — nenhuma falha nova. `pnpm build` (`tsc -b && vite build`) limpo; `pnpm vitest run` 470 passed / 470 (45 arquivos). `node_modules` precisou de `pnpm install` (worktree tinha sido sincronizada só via `git merge main --ff-only`, sem dependências instaladas).
 
-- [ ] **Passo 3: confirmar que nenhuma migration SQL nova foi criada.**
+- [x] **Passo 3: confirmar que nenhuma migration SQL nova foi criada.** Confirmado via `git diff --name-status a5aded6..HEAD`: só 3 arquivos de código (`flow-processor/index.ts`, `FlowConfigPanel.tsx`, `nodeValidation.ts`) + este arquivo de plano. Nenhum arquivo em `supabase/migrations/`.
 
-- [ ] **Passo 4: registrar limitações conhecidas e marcar o Bloco 8 INTEIRO como concluído** (8a+8b+8c) — atualizar `~/.claude/plans/eventual-toasting-diffie.md` e a memória do projeto. Mesma limitação de bindings (`{status}`/`{score}`/`{tags}` não cobertos) do Bloco 8b se aplica aqui, já que `TemplateBindingsForm` continua o mesmo componente. **NÃO fazer deploy em produção nesta task.**
+- [x] **Passo 4: registrar limitações conhecidas e marcar o Bloco 8 INTEIRO como concluído** (8a+8b+8c) — `~/.claude/plans/eventual-toasting-diffie.md` e a memória do projeto (`project_whatsapp_fase3_status_2026_09_25.md` + `MEMORY.md`) atualizados. Mesma limitação de bindings (`{status}`/`{score}`/`{tags}` não cobertos) do Bloco 8b se aplica aqui, já que `TemplateBindingsForm` continua o mesmo componente. Nova inconsistência registrada (não corrigida, fora de escopo): 8c esconde o seletor de mídia em modo `'template'`, 8b não — ver detalhe no commit da Task 2 e na memória do projeto. **Nenhum deploy em produção feito nesta task**, conforme instruído.
