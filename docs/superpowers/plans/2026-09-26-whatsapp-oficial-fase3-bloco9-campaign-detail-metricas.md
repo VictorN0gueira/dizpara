@@ -117,9 +117,9 @@ git commit -m "fix(whatsapp-oficial): billing_not_configured pausa campanha com 
 **Arquivos:**
 - Modificar: `src/features/campaigns/CampaignDetail.tsx`
 
-- [ ] **Passo 1: ler as linhas ~1340-1480 do arquivo** (os 7 banners existentes + o banner de `isWaitingForWorkHours`) pra confirmar o formato exato antes de replicar — ele pode ter mudado desde a pesquisa desta sessão.
+- [x] **Passo 1: ler as linhas ~1340-1480 do arquivo** (os 7 banners existentes + o banner de `isWaitingForWorkHours`) pra confirmar o formato exato antes de replicar — ele pode ter mudado desde a pesquisa desta sessão.
 
-- [ ] **Passo 2: inserir os 3 banners novos** logo antes do banner de `isWaitingForWorkHours` (mesma ordem lógica dos existentes — motivos de pausa primeiro, aviso de horário comercial por último):
+- [x] **Passo 2: inserir os 3 banners novos** logo antes do banner de `isWaitingForWorkHours` (mesma ordem lógica dos existentes — motivos de pausa primeiro, aviso de horário comercial por último):
 
 ```tsx
       {campaign.status === 'pausada' && campaign.pause_reason === 'template_pending' && (
@@ -178,9 +178,9 @@ git commit -m "fix(whatsapp-oficial): billing_not_configured pausa campanha com 
 
 Ajustar imports de ícone (`Hourglass`, `XCircle`, `CreditCard` — confirmar quais já estão importados do `@phosphor-icons/react` no topo do arquivo antes de adicionar; `Hourglass`/`XCircle` já devem existir, dado que já são usados noutros banners). Confirmar se `Link` do react-router já está importado no arquivo (é uma página de rota, deve estar) — se a rota real de templates não for `/whatsapp/templates`, ajustar pro path real (`grep -n "path=\"/whatsapp" src/app` ou onde as rotas estiverem declaradas).
 
-- [ ] **Passo 3: `pnpm build`**
+- [x] **Passo 3: `pnpm build`**
 
-- [ ] **Passo 4: commit**
+- [x] **Passo 4: commit**
 
 ```bash
 git add src/features/campaigns/CampaignDetail.tsx
