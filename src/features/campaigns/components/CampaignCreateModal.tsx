@@ -1853,7 +1853,11 @@ export function CampaignCreateModal({
                 // backend (fora do escopo "frontend puro" deste bloco).
                 whatsapp_template_id: s.whatsapp_template_id || null,
                 message_mode: s.message_mode ?? null,
-                template_bindings: s.template_bindings ?? null,
+                // Cast: DbCampaignStep.template_bindings é `Record<string,
+                // unknown> | null` (coluna jsonb genérica), TemplateBindings
+                // é uma interface concreta sem index signature -- mesmo
+                // padrão de cast já usado em buildMetaMessagePayload.ts.
+                template_bindings: (s.template_bindings as unknown as Record<string, unknown>) ?? null,
               }))
             : [],
           instance_configs_template: (!isSequence && instanceSplitEntries.length >= 2)
@@ -2001,7 +2005,11 @@ export function CampaignCreateModal({
             interactive: (s.channel === 'whatsapp' && recipientMode !== 'whatsapp_groups') ? normalizeForPersist(s.interactive ?? null) : null,
             whatsapp_template_id: s.whatsapp_template_id || null,
             message_mode: s.message_mode ?? null,
-            template_bindings: s.template_bindings ?? null,
+            // Cast: DbCampaignStep.template_bindings é `Record<string,
+            // unknown> | null` (coluna jsonb genérica), TemplateBindings é
+            // uma interface concreta sem index signature -- mesmo padrão de
+            // cast já usado em buildMetaMessagePayload.ts.
+            template_bindings: (s.template_bindings as unknown as Record<string, unknown>) ?? null,
           }))
 
           // Delete steps antigos e re-insere — limpo e simples para rascunho/pausada.
@@ -2162,7 +2170,11 @@ export function CampaignCreateModal({
             interactive: (s.channel === 'whatsapp' && recipientMode !== 'whatsapp_groups') ? normalizeForPersist(s.interactive ?? null) : null,
             whatsapp_template_id: s.whatsapp_template_id || null,
             message_mode: s.message_mode ?? null,
-            template_bindings: s.template_bindings ?? null,
+            // Cast: DbCampaignStep.template_bindings é `Record<string,
+            // unknown> | null` (coluna jsonb genérica), TemplateBindings é
+            // uma interface concreta sem index signature -- mesmo padrão de
+            // cast já usado em buildMetaMessagePayload.ts.
+            template_bindings: (s.template_bindings as unknown as Record<string, unknown>) ?? null,
           }))
 
           const { data: insertedSteps, error: stepsErr } = await supabase
