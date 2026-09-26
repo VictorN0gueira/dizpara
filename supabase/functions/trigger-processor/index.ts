@@ -12,9 +12,16 @@ import { buildAiNoteEntry } from '../_shared/ai-notes.ts'
 import { buildBusinessContext } from '../_shared/business-context.ts'
 import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
-import { sendViaMetaOfficial } from '../_shared/whatsapp/provider.ts'
 import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
 import { sendEvolutionWithDigitFallback } from '../_shared/whatsapp/evolution-send-with-fallback.ts'
+// Bloco 8b (Fase 3): actionSendWhatsApp passa a usar o mesmo pipeline rico
+// que campanhas/sequência já usam (dispatchMetaMessage/recordOutbound) em
+// vez de chamar sendViaMetaOfficial direto -- import removido, não sobrou
+// nenhum outro uso dele neste arquivo (confirmado com grep antes de tirar).
+import { dispatchMetaMessage } from '../_shared/whatsapp/meta-dispatch.ts'
+import { recordOutbound } from '../_shared/whatsapp/record-outbound.ts'
+import { resolveMessageMode } from '../_shared/whatsapp/message-mode.ts'
+import type { TemplateBindings } from '../_shared/whatsapp/template-bindings.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -752,6 +759,14 @@ async function actionSendWhatsApp(
     media_url?: string
     media_type?: 'image' | 'video' | 'document' | ''
     mention_all?: string // 'true' | 'false' — payload de Automações simples é sempre string
+    // Bloco 8b (Fase 3): só fazem sentido pro ramo provider==='meta_official'
+    // abaixo -- grupos/Evolution nunca usam template. `template_bindings` já
+    // entra tipado como TemplateBindings (não Record<string,unknown>) porque
+    // o import do tipo já é necessário de qualquer forma pra passar pro
+    // dispatchMetaMessage abaixo sem um segundo cast no call site.
+    whatsapp_template_id?: string
+    message_mode?: 'template' | 'free' | 'combined' | null
+    template_bindings?: TemplateBindings | null
   }
 
   const target = payload.target === 'group' ? 'group' : 'lead'
@@ -832,23 +847,56 @@ async function actionSendWhatsApp(
       })
       return
     }
-    const result = await sendViaMetaOfficial(supabase, {
+    // Bloco 8b (Fase 3): resolve o template vinculado (se houver) -- mesmo
+    // padrão de resolução usado em send-whatsapp/index.ts (Bloco 6a), mas
+    // SEM o join de whatsapp_instances(waba_id): automação clássica usa 1
+    // única instância fixa por gatilho (nunca split multi-instância), então
+    // não existe "template de outra WABA" possível de checar aqui.
+    interface OfficialTemplateRowLocal {
+      name: string
+      language: string
+      parameter_format: 'NAMED' | 'POSITIONAL'
+      components: unknown[]
+      media_assets: { header?: string } | null
+    }
+    let officialTemplate: OfficialTemplateRowLocal | null = null
+    if (payload.whatsapp_template_id) {
+      const { data: templateRow } = await supabase
+        .from('whatsapp_templates')
+        .select('name, language, parameter_format, components, media_assets')
+        .eq('id', payload.whatsapp_template_id)
+        .eq('org_id', trigger.org_id)
+        .eq('status', 'approved')
+        .maybeSingle()
+      officialTemplate = (templateRow as unknown as OfficialTemplateRowLocal) ?? null
+    }
+    const mode = resolveMessageMode(payload.message_mode ?? null, !!officialTemplate)
+    const { data: accessTokenForMedia } = await supabase.rpc('get_meta_token', { p_instance_id: inst.id })
+
+    const dispatchResult = await dispatchMetaMessage({
+      supabase,
+      mode,
       instanceId: inst.id,
       phoneNumberId: inst.phone_number_id ?? '',
       to: number,
-      text: message,
-      mediaUrl: payload.media_url,
-      mediaType: payload.media_type || undefined,
-    })
-    if (!result.ok) {
-      const kind = classifyMetaError(result.rawError ?? '')
-      console.error(`[actionSendWhatsApp] Meta API retornou ${result.status} (kind=${kind}):`, result.rawError)
+      lead,
+      leadId: lead.id,
+      officialTemplate: officialTemplate ?? undefined,
+      templateBindings: payload.template_bindings,
+      freeText: message,
+      freeMediaUrl: payload.media_url,
+      freeMediaType: payload.media_type || undefined,
+    }, (accessTokenForMedia as string | null) ?? '')
+
+    if (!dispatchResult.result.ok) {
+      const kind = classifyMetaError(dispatchResult.result.rawError ?? '')
+      console.error(`[actionSendWhatsApp] Meta API retornou ${dispatchResult.result.status} (kind=${kind}):`, dispatchResult.result.rawError)
       await logTransactionalSend(supabase, {
         channel: 'whatsapp', sendType: 'trigger_action', orgId: trigger.org_id, recipient: number,
-        status: 'failed', errorMessage: `Meta API error: ${result.status}`,
+        status: 'failed', errorMessage: `Meta API error: ${dispatchResult.result.status}`,
         metadata: { trigger_id: trigger.id, trigger_name: trigger.name, error_kind: kind },
       })
-      throw new Error(`Meta API error: ${result.status}`)
+      throw new Error(`Meta API error: ${dispatchResult.result.status}`)
     }
     // WhatsApp API Oficial (Bloco A): a Meta nunca ecoa de volta a mensagem
     // que a própria empresa mandou (diferente da Evolution, que ecoa
@@ -857,23 +905,26 @@ async function actionSendWhatsApp(
     // qualificador usa (trigger-processor:actionAiQualifyLead) fica cego
     // pro lado "empresa" no canal Meta.
     //
-    // Achado 4 (auditoria de robustez, 2026-09-23): `message` fica '' quando
-    // o envio é só mídia (payload.media_url) sem legenda -- sem o fallback,
-    // a linha ficava com body='', sem NENHUMA indicação de que mídia foi
-    // enviada. Mesmo placeholder já usado pelo canal Evolution pro caso
-    // equivalente (whatsapp-webhook/index.ts). Não resolve o gap de
-    // media_url/media_type não ficarem gravados na própria linha (problema
-    // mais amplo, compartilhado com o lado Evolution, fora de escopo aqui).
-    await supabase.from('whatsapp_messages').insert({
-      org_id: trigger.org_id, instance_id: inst.id, lead_id: lead.id, phone: number,
-      direction: 'outbound', body: message || '[mídia]', external_id: result.waMessageId ?? null,
-      status: 'delivered', sent_at: new Date().toISOString(),
-    }).then(({ error }: { error: unknown }) => {
-      if (error) console.error('[actionSendWhatsApp] falha ao gravar outbound em whatsapp_messages:', error)
+    // Bloco 8b (Fase 3): recordOutbound substitui o INSERT manual que
+    // existia aqui -- grava o texto REAL enviado (renderedText, resolvido
+    // dentro de dispatchMetaMessage a partir do template+bindings quando o
+    // modo é 'template', ou do texto livre interpolado quando é 'free') em
+    // vez do `message` cru, e nunca fica com body='' pra envio só-mídia
+    // (mesmo fallback '[mídia]' que o INSERT manual anterior já garantia,
+    // preservado dentro de record-outbound.ts).
+    await recordOutbound({
+      supabase, orgId: trigger.org_id, instanceId: inst.id, leadId: lead.id, phone: number,
+      renderedText: dispatchResult.renderedText, waMessageId: dispatchResult.result.waMessageId ?? null,
+      variant: dispatchResult.variant,
+      // Automação clássica não monta nenhuma InteractiveMessage pro envio
+      // Meta (fora de escopo deste bloco -- dispatchMetaMessage não recebe
+      // `interactive` aqui) -- mesmo `null` que send-whatsapp/index.ts já
+      // passa nos 2 call sites equivalentes (multi-instância e legado).
+      interactive: null,
     })
     await logTransactionalSend(supabase, {
       channel: 'whatsapp', sendType: 'trigger_action', orgId: trigger.org_id, recipient: number,
-      status: 'sent', metadata: { trigger_id: trigger.id, trigger_name: trigger.name, wa_message_id: result.waMessageId },
+      status: 'sent', metadata: { trigger_id: trigger.id, trigger_name: trigger.name, wa_message_id: dispatchResult.result.waMessageId },
     })
     return
   }
