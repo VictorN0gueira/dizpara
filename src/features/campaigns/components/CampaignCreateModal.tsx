@@ -69,7 +69,7 @@ import { MessagePreview } from '@/features/campaigns/components/preview/MessageP
 import { fromPlainText, fromTemplate, fromInteractive } from '@/features/campaigns/components/preview/previewAdapters'
 import { useSampleLead } from '@/features/campaigns/components/preview/useSampleLead'
 import { parseTemplateComponents } from '@/shared/lib/whatsappTemplate/parse'
-import { deriveBindingSlots, validateBindings } from '@/shared/lib/whatsappTemplate/bindings'
+import { deriveBindingSlots, validateBindings, type TemplateBindings } from '@/shared/lib/whatsappTemplate/bindings'
 import { useMetaMessageState } from '@/features/campaigns/lib/useMetaMessageState'
 import { buildMetaMessagePayload } from '@/features/campaigns/lib/buildMetaMessagePayload'
 import { TemplateBindingsForm } from '@/features/campaigns/components/wizard/meta/TemplateBindingsForm'
@@ -109,9 +109,13 @@ export interface SequenceStep {
   whatsapp_instance_id: string
   // Fase 2, Bloco 4: vinculo passo->template aprovado da Meta (espelha
   // DbCampaignStep.whatsapp_template_id) -- opcional pq só se aplica quando
-  // o passo usa uma instância provider='meta_official'; o seletor de UI
-  // por-step ainda não existe (ver Task 4 do plano), campo só reservado.
+  // o passo usa uma instância provider='meta_official'.
   whatsapp_template_id?: string
+  // Bloco 8a (Fase 3): modo de envio e bindings do template, por PASSO --
+  // espelha DbCampaignStep.message_mode/template_bindings (migration 531).
+  // Só se aplica quando o passo usa uma instância provider='meta_official'.
+  message_mode?: 'template' | 'free' | 'combined' | null
+  template_bindings?: TemplateBindings | null
   delay_hours: number
   delay_condition: StepDelayCondition
   media_url?: string
