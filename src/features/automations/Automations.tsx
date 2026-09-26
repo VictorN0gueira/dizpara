@@ -44,8 +44,16 @@ import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
 import { CustomSelect } from '@/shared/ui/custom-select'
 import { CustomCalendar } from '@/shared/ui/custom-calendar'
-import type { DbTrigger, TriggerAction, TriggerEventType, TriggerActionType, DbWhatsAppInstance, DbEmailConfig, DbWhatsappGroup } from '@/shared/types/database'
+import type { DbTrigger, TriggerAction, TriggerEventType, TriggerActionType, DbWhatsAppInstance, DbEmailConfig, DbWhatsappGroup, DbWhatsAppTemplate } from '@/shared/types/database'
 import { AUTOMATION_TEMPLATES, type AutomationTemplate } from '@/shared/data/automationTemplates'
+import { asWhatsAppActionPayload, type WhatsAppActionPayload } from '@/features/automations/lib/whatsappActionPayload'
+// Bloco 8b (Fase 3): reusa o mesmo pipeline de template Meta que campanhas
+// (Bloco 6b-1) e sequência (Bloco 8a) já usam -- nunca duplicar a lógica de
+// parse/bindings/modo aqui.
+import { parseTemplateComponents } from '@/shared/lib/whatsappTemplate/parse'
+import { deriveBindingSlots, defaultBindings, type TemplateBindings } from '@/shared/lib/whatsappTemplate/bindings'
+import { MetaModeSelector } from '@/features/campaigns/components/wizard/meta/MetaModeSelector'
+import { TemplateBindingsForm } from '@/features/campaigns/components/wizard/meta/TemplateBindingsForm'
 import FlowAutomationsList from '@/features/automations/components/flow-editor/FlowAutomationsList'
 import { TestTriggerModal } from '@/features/automations/components/TestTriggerModal'
 import { FlowEditor } from '@/features/automations/components/flow-editor/FlowEditor'
@@ -214,10 +222,48 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
     setActionPayloads(prev => ({ ...prev, [at]: updater(prev[at] ?? {}) }))
   }
 
+  // Bloco 8b (Fase 3): adaptador tipado só pro slot 'send_whatsapp' do mapa
+  // compartilhado acima -- ver comentário em lib/whatsappActionPayload.ts
+  // sobre por que o mapa inteiro não pôde virar WhatsAppActionPayload (os
+  // outros 7 tipos de ação usam Record<string,string> de verdade, fora de
+  // escopo deste bloco). message_mode/template_bindings nunca foram string,
+  // então precisam desse cast pra serem lidos/escritos com o tipo real.
+  function setWaPayload(at: TriggerActionType, updater: (prev: WhatsAppActionPayload) => WhatsAppActionPayload) {
+    setPayload(at, prev => updater(asWhatsAppActionPayload(prev)) as unknown as Record<string, string>)
+  }
+
   const { data: allOrgTags = [] } = useQuery<string[]>({
     queryKey: ['leads-tags', org?.id],
     queryFn: fetchAllOrgTags,
     enabled: !!org?.id,
+  })
+
+  // Bloco 8b (Fase 3): instância Meta escolhida na ação "Enviar WhatsApp" --
+  // dita se o seletor de template aparece e se "Grupo" some do destino
+  // (Cloud API não suporta grupos, já bloqueado no backend). Mesmo padrão de
+  // selectedMetaInstanceId já usado em CampaignCreateModal.tsx.
+  const waActionPayload = asWhatsAppActionPayload(actionPayloads.send_whatsapp)
+  const selectedWaInstance = waInstances.find(i => i.id === waActionPayload.instance_id) ?? null
+  const selectedMetaInstanceId = selectedWaInstance?.provider === 'meta_official' ? selectedWaInstance.id : undefined
+
+  // Bloco 6b-1 (Fase 3): também traz templates 'pending' (não só 'approved')
+  // -- mesmo raciocínio de CampaignCreateModal.tsx (usuário pode vincular um
+  // template ainda em análise; o backend trata isso pausando o envio até
+  // aprovar).
+  const { data: selectableTemplates } = useQuery<DbWhatsAppTemplate[]>({
+    queryKey: ['whatsapp-templates-selectable-automation', selectedMetaInstanceId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('whatsapp_templates')
+        .select('*')
+        .eq('org_id', org!.id)
+        .eq('instance_id', selectedMetaInstanceId!)
+        .in('status', ['approved', 'pending'])
+        .order('name')
+      if (error) throw error
+      return (data ?? []) as DbWhatsAppTemplate[]
+    },
+    enabled: !!org?.id && !!selectedMetaInstanceId,
   })
 
   const waMessageRef = useRef<HTMLTextAreaElement>(null)
@@ -243,7 +289,10 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
       // (abaixo) segue sendo a fonte pra validação e pra oferecer NOVAS
       // escolhas.
       const [wa, emails, groups_, forms_] = await Promise.allSettled([
-        supabase.from('whatsapp_instances').select('id,instance_name,phone_number,status'),
+        // Bloco 8b (Fase 3): provider/waba_id/phone_number_id -- precisos pra
+        // saber se a instância escolhida é Meta (gate de template/grupo) e
+        // pra montar o phoneNumberId que o backend precisa no envio.
+        supabase.from('whatsapp_instances').select('id,instance_name,phone_number,status,provider,waba_id,phone_number_id'),
         supabase.from('email_configs').select('id,name,from_email'),
         supabase.from('lead_groups').select('id,name,color').order('name'),
         supabase.from('capture_forms').select('id,title').eq('active', true).order('title'),
@@ -687,6 +736,18 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
                 const Icon = cfg.icon
                 const isExpanded = expandedAction === at
                 const p = getPayload(at)
+                // Bloco 8b (Fase 3): leitura tipada do slot 'send_whatsapp' --
+                // ver setWaPayload/asWhatsAppActionPayload acima. Computado
+                // pra qualquer tipo de ação (é só um cast barato), então
+                // fica fora do `if` pra não precisar de mais uma variável
+                // condicional dentro deste .map().
+                const wa = asWhatsAppActionPayload(p)
+                const waInstanceForAction = waInstances.find(i => i.id === wa.instance_id) ?? null
+                const isMetaWaInstance = waInstanceForAction?.provider === 'meta_official'
+                const chosenWaTemplate = selectableTemplates?.find(t => t.id === wa.whatsapp_template_id) ?? null
+                const chosenWaTemplateSlots = chosenWaTemplate
+                  ? deriveBindingSlots(parseTemplateComponents(chosenWaTemplate.components as unknown[]))
+                  : []
                 return (
                   <div key={at} className="border rounded-2xl overflow-hidden">
                     {/* Header do accordion */}
@@ -745,6 +806,58 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
                               )}
                             </div>
 
+                            {/* Bloco 8b (Fase 3): template Meta -- só quando a
+                                instância escolhida é meta_official. Mesmo
+                                padrão visual/estrutural do Bloco 8a (passo de
+                                sequência) e 6b-1 (campanha simples): seletor
+                                com sentinela '__none__', MetaModeSelector só
+                                depois de um template escolhido, bindings só
+                                depois de a seleção zerar os defaults. */}
+                            {isMetaWaInstance && (
+                              <div className="space-y-2 pt-2 border-t">
+                                <Label className="text-xs">Template aprovado da Meta</Label>
+                                <CustomSelect
+                                  value={wa.whatsapp_template_id || '__none__'}
+                                  onValueChange={v => {
+                                    const tpl = v === '__none__' ? null : (selectableTemplates?.find(t => t.id === v) ?? null)
+                                    if (!tpl) {
+                                      setWaPayload(at, prev => ({ ...prev, whatsapp_template_id: undefined, message_mode: null, template_bindings: null }))
+                                      return
+                                    }
+                                    const parsed = parseTemplateComponents(tpl.components as unknown[])
+                                    setWaPayload(at, prev => ({ ...prev, whatsapp_template_id: tpl.id, message_mode: 'template', template_bindings: defaultBindings(parsed) }))
+                                  }}
+                                  placeholder="Sem template (texto livre)"
+                                  options={[
+                                    { value: '__none__', label: 'Sem template (texto livre)' },
+                                    ...(selectableTemplates ?? []).map(t => ({
+                                      value: t.id,
+                                      label: t.name,
+                                      sublabel: t.status === 'pending' ? 'Aguardando aprovação da Meta' : `${t.category} · ${t.language}`,
+                                    })),
+                                  ]}
+                                />
+                                {chosenWaTemplate && (
+                                  <>
+                                    <MetaModeSelector
+                                      mode={wa.message_mode ?? 'template'}
+                                      onChange={m => setWaPayload(at, prev => ({ ...prev, message_mode: m }))}
+                                    />
+                                    {wa.template_bindings && (
+                                      <TemplateBindingsForm
+                                        slots={chosenWaTemplateSlots}
+                                        bindings={wa.template_bindings}
+                                        onUpdate={partial => setWaPayload(at, prev => ({
+                                          ...prev,
+                                          template_bindings: prev.template_bindings ? { ...prev.template_bindings, ...partial } : (partial as TemplateBindings),
+                                        }))}
+                                      />
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            )}
+
                             {canUseWhatsApp && (
                               <div className="space-y-1.5">
                                 <Label className="text-xs">Destino</Label>
@@ -758,15 +871,23 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
                                   >
                                     Lead (telefone)
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPayload(at, prev => ({ ...prev, target: 'group' }))}
-                                    className={`flex-1 text-xs font-medium rounded-xl px-3 py-2 border transition-colors ${
-                                      p.target === 'group' ? 'border-brand-blue bg-brand-blue/10 text-brand-blue' : 'border-input text-muted-foreground'
-                                    }`}
-                                  >
-                                    Grupo de WhatsApp
-                                  </button>
+                                  {/* Bloco 8b (Fase 3): grupos nunca existiram
+                                      na API oficial da Meta (já bloqueado no
+                                      backend, trigger-processor:
+                                      actionSendWhatsApp) -- esconder aqui
+                                      evita configurar uma combinação que só
+                                      falharia silenciosamente no disparo. */}
+                                  {!isMetaWaInstance && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setPayload(at, prev => ({ ...prev, target: 'group' }))}
+                                      className={`flex-1 text-xs font-medium rounded-xl px-3 py-2 border transition-colors ${
+                                        p.target === 'group' ? 'border-brand-blue bg-brand-blue/10 text-brand-blue' : 'border-input text-muted-foreground'
+                                      }`}
+                                    >
+                                      Grupo de WhatsApp
+                                    </button>
+                                  )}
                                 </div>
                                 {p.target === 'group' && (
                                   <p className="text-[10px] text-muted-foreground">
@@ -799,18 +920,28 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
                               </div>
                             )}
 
-                            <div className="space-y-1.5">
-                              <Label className="text-xs">Mensagem</Label>
-                              <textarea
-                                ref={waMessageRef}
-                                rows={4}
-                                value={p.message ?? ''}
-                                onChange={e => setPayload(at, prev => ({ ...prev, message: e.target.value }))}
-                                placeholder="Olá {nome}, tudo bem?"
-                                className="w-full border border-input rounded-xl px-4 py-3 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 resize-none"
-                              />
-                              <VarChips vars={waVars} onInsert={v => setPayload(at, prev => ({ ...prev, message: (prev.message ?? '') + v }))} />
-                            </div>
+                            {/* Bloco 8b (Fase 3): oculta a mensagem livre no
+                                modo 'template' -- mesma lição do bug
+                                isTemplateMode-vs-enum já corrigido no Bloco
+                                6b-2/8a (esconder é mais seguro que só tornar
+                                opcional). wa.message_mode fica undefined pra
+                                instância Evolution/sem template escolhido, e
+                                undefined !== 'template', então o textarea
+                                continua aparecendo normalmente nesses casos. */}
+                            {wa.message_mode !== 'template' && (
+                              <div className="space-y-1.5">
+                                <Label className="text-xs">Mensagem</Label>
+                                <textarea
+                                  ref={waMessageRef}
+                                  rows={4}
+                                  value={p.message ?? ''}
+                                  onChange={e => setPayload(at, prev => ({ ...prev, message: e.target.value }))}
+                                  placeholder="Olá {nome}, tudo bem?"
+                                  className="w-full border border-input rounded-xl px-4 py-3 text-sm bg-background focus:outline-none focus:ring-2 focus:ring-brand-blue/30 resize-none"
+                                />
+                                <VarChips vars={waVars} onInsert={v => setPayload(at, prev => ({ ...prev, message: (prev.message ?? '') + v }))} />
+                              </div>
+                            )}
 
                             <div className="space-y-1.5">
                               <Label className="text-xs">Mídia (opcional)</Label>
