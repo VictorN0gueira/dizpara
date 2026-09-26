@@ -550,6 +550,25 @@ export interface DbCampaignRecipient {
   // Fase 3 (Bloco 1, migration 531) -- qual variante foi de fato usada no
   // envio deste destinatário (combined pode variar por lead).
   message_variant: 'template' | 'free' | null
+  // migration 347 -- id da mensagem (wamid/keyId) devolvido pelo provider no
+  // envio; usado pra correlacionar recibo de entrega/leitura e, a partir do
+  // Bloco 7 da Fase 3, pra resolver a origem de um clique via `context.id`
+  // do payload da Meta (Nível 1 da cascata em meta-whatsapp-webhook).
+  wa_message_id: string | null
+}
+
+// migration 307 -- métrica de clique em botão/lista de uma interativa
+// (Bloco 4 da migration, Fase 8 da feature original). Só INSERT via
+// service_role (webhooks) -- RLS só permite SELECT pra authenticated.
+export interface DbCampaignButtonEvent {
+  id: string
+  org_id: string
+  campaign_id: string
+  recipient_id: string | null
+  button_id: string
+  button_label: string
+  declared_intent: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano' | 'parar' | null
+  clicked_at: string
 }
 
 export type InstanceLimitAction = 'wait' | 'redistribute'
@@ -1241,6 +1260,11 @@ export interface Database {
         DbCampaignRecipient,
         Partial<Omit<DbCampaignRecipient, 'id' | 'created_at'>>,
         Partial<Omit<DbCampaignRecipient, 'id' | 'created_at'>>
+      >
+      campaign_button_events: TableDef<
+        DbCampaignButtonEvent,
+        Partial<Omit<DbCampaignButtonEvent, 'id' | 'clicked_at'>>,
+        Partial<Omit<DbCampaignButtonEvent, 'id' | 'clicked_at'>>
       >
       campaign_steps: TableDef<
         DbCampaignStep,
