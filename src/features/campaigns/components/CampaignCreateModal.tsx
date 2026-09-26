@@ -1822,6 +1822,21 @@ export function CampaignCreateModal({
                 media_url: stepMediaUrls[idx]?.url ?? s.media_url ?? null,
                 media_type: stepMediaUrls[idx]?.type ?? s.media_type ?? null,
                 interactive: (s.channel === 'whatsapp' && recipientMode !== 'whatsapp_groups') ? normalizeForPersist(s.interactive ?? null) : null,
+                // Bloco 8a (Fase 3): grava no JSON do schedule -- GAP CONHECIDO
+                // (fora de escopo deste bloco, frontend-only): a RPC
+                // create_campaign_schedule_occurrence (migration 451) que lê
+                // este steps_template e materializa campaign_steps a cada
+                // ocorrência NÃO seleciona whatsapp_template_id/message_mode/
+                // template_bindings no INSERT (confirmado lendo o SQL vivo da
+                // migration -- nenhuma migration posterior recriou a função).
+                // Ou seja: uma sequência RECORRENTE com passo Meta+template
+                // grava esses 3 campos aqui corretamente, mas cada ocorrência
+                // materializada perde essa config silenciosamente até uma
+                // migration futura atualizar a função. Requer follow-up de
+                // backend (fora do escopo "frontend puro" deste bloco).
+                whatsapp_template_id: s.whatsapp_template_id || null,
+                message_mode: s.message_mode ?? null,
+                template_bindings: s.template_bindings ?? null,
               }))
             : [],
           instance_configs_template: (!isSequence && instanceSplitEntries.length >= 2)
@@ -1944,14 +1959,10 @@ export function CampaignCreateModal({
 
           // Monta o novo conjunto de steps — preserva media_url existente se não houver novo upload
           //
-          // Fase 2, Bloco 4 (Task 4): whatsapp_template_id NÃO é persistido
-          // por step aqui -- decisão de escopo desta task foi entregar o
-          // seletor de template só pra campanha SIMPLES (waProvider só existe
-          // nesse contexto). SequenceStep.whatsapp_template_id já existe no
-          // tipo (Task 1) e a coluna já existe em campaign_steps (migration
-          // 525), mas não há UI que o preencha ainda -- fica como follow-up
-          // explícito: um seletor por-step análogo ao de campanha simples,
-          // condicionado a `stepInstance?.provider === 'meta_official'`.
+          // Bloco 8a (Fase 3): whatsapp_template_id/message_mode/
+          // template_bindings agora são persistidos por passo aqui -- fecha o
+          // follow-up que a Fase 2/Bloco 4 tinha deixado explícito (seletor de
+          // template só existia pra campanha simples até este bloco).
           const stepsToUpsert = sequenceSteps.map((s, idx) => ({
             campaign_id: prefill.id!,
             org_id: org!.id,
@@ -1971,6 +1982,9 @@ export function CampaignCreateModal({
             // ligar "Disparar para grupos" persistia esses dados mesmo com a
             // UI escondida — mensagem interativa nunca renderiza em grupo.
             interactive: (s.channel === 'whatsapp' && recipientMode !== 'whatsapp_groups') ? normalizeForPersist(s.interactive ?? null) : null,
+            whatsapp_template_id: s.whatsapp_template_id || null,
+            message_mode: s.message_mode ?? null,
+            template_bindings: s.template_bindings ?? null,
           }))
 
           // Delete steps antigos e re-insere — limpo e simples para rascunho/pausada.
@@ -2107,9 +2121,9 @@ export function CampaignCreateModal({
 
           // Bulk insert all steps atomically
           //
-          // Fase 2, Bloco 4 (Task 4): mesma nota do path de UPDATE acima --
-          // whatsapp_template_id por-step não é persistido nesta task
-          // (decisão de escopo: seletor de template só pra campanha simples).
+          // Bloco 8a (Fase 3): mesma nota do path de UPDATE acima --
+          // whatsapp_template_id/message_mode/template_bindings agora são
+          // persistidos por passo aqui também.
           const stepPayloads = sequenceSteps.map((s, stepIdx) => ({
             campaign_id: campaignId,
             org_id: org!.id,
@@ -2129,6 +2143,9 @@ export function CampaignCreateModal({
             // ligar "Disparar para grupos" persistia esses dados mesmo com a
             // UI escondida — mensagem interativa nunca renderiza em grupo.
             interactive: (s.channel === 'whatsapp' && recipientMode !== 'whatsapp_groups') ? normalizeForPersist(s.interactive ?? null) : null,
+            whatsapp_template_id: s.whatsapp_template_id || null,
+            message_mode: s.message_mode ?? null,
+            template_bindings: s.template_bindings ?? null,
           }))
 
           const { data: insertedSteps, error: stepsErr } = await supabase
