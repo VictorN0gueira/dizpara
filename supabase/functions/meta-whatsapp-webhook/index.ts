@@ -30,11 +30,10 @@ import { capItemsPerChange, MAX_ITEMS_PER_CHANGE } from './cap-items-per-change.
 import { handleMessageEcho } from './handle-echo.ts'
 import { handleContactSync } from './handle-contact-sync.ts'
 import { handleHistorySync } from './handle-history-sync.ts'
-import { logOfficialWhatsAppUsage } from '../_shared/whatsapp/usage-log.ts'
+import { handleStatuses } from './handle-statuses.ts'
 import { metaGraphGet, fetchBinaryWithBearer } from '../_shared/whatsapp/meta.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
-import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -256,85 +255,12 @@ async function transcribeMetaAudio(supabase: any, orgId: string, instanceId: str
 // completo no topo de template-status-update.ts, incluindo o bug real de
 // resolução de org_id que motivou a extração.
 
-// Correlaciona recibos de entrega com campaign_recipients via wa_message_id
-// -- mesmo padrão de whatsapp-webhook/index.ts:196-235 (handleMessagesUpdate),
-// incluindo a transição forward-only via .is(campo, null) no UPDATE (nunca
-// sobrescreve um ack já registrado) e o escopo obrigatório por org_id
-// (Fase 8.9 do projeto: wa_message_id/keyId pode colidir entre orgs
-// diferentes). O tratamento de 'failed' é NOVO em relação ao Evolution
-// (handleMessagesUpdate não trata falha alguma -- a Meta reporta falha
-// assíncrona de um jeito que a Evolution não tem equivalente direto).
-// deno-lint-ignore no-explicit-any
-async function handleStatuses(supabase: any, statuses: MetaStatus[], orgId: string, instanceId: string): Promise<void> {
-  for (const st of statuses) {
-    if (!st.id || !st.status) continue
-
-    // ─── Metering de custo (Bloco E, Task 3) -- fire-and-forget: nunca
-    // deve atrasar/bloquear o resto do processamento do batch de statuses[]
-    // (a inserção em whatsapp_official_usage_log é auxiliar, não crítica
-    // pro fluxo de delivered_at/read_at/failed abaixo). st.pricing só vem
-    // preenchido em status faturável -- logOfficialWhatsAppUsage já trata a
-    // ausência como "não cobrar" (ver _shared/whatsapp/usage-log.ts). ───
-    if (st.pricing) {
-      // Resolve campaign_id (Fase 2, Bloco 2) -- mesma correlação por
-      // wa_message_id que já é feita logo abaixo pros campos delivered_at/
-      // read_at/failed, só que precisa vir ANTES pra poder passar adiante
-      // pro metering de custo. maybeSingle() porque nem todo envio Meta vem
-      // de campanha (automação avulsa não tem campaign_recipients).
-      const { data: usageRecipient } = await supabase
-        .from('campaign_recipients')
-        .select('campaign_id')
-        .eq('wa_message_id', st.id)
-        .eq('org_id', orgId)
-        .maybeSingle()
-
-      logOfficialWhatsAppUsage({
-        supabase,
-        orgId,
-        instanceId,
-        wamid: st.id,
-        pricing: st.pricing,
-        campaignId: usageRecipient?.campaign_id ?? null,
-      }).catch((e: unknown) => console.error('[meta-whatsapp-webhook] logOfficialWhatsAppUsage falhou:', e))
-    }
-
-    // Envolvido em try/catch por item, mesmo padrão de
-    // whatsapp-webhook/index.ts:216-234 (handleMessagesUpdate) -- uma
-    // exceção num status (ex.: falha de rede pontual) nunca deve abortar o
-    // processamento do resto de statuses[]/changes[]/entries[] da mesma
-    // entrega HTTP. As operações já são idempotentes via .is(campo, null) /
-    // .eq('status', 'enviado'), então um retry da Meta reprocessa sem
-    // duplicar efeito -- mas isolar por item evita que UM erro transitório
-    // derrube 500 pro payload inteiro.
-    try {
-      if (st.status === 'delivered' || st.status === 'read') {
-        await supabase.from('campaign_recipients')
-          .update({ delivered_at: new Date().toISOString() })
-          .eq('wa_message_id', st.id).eq('org_id', orgId).is('delivered_at', null)
-      }
-      if (st.status === 'read') {
-        await supabase.from('campaign_recipients')
-          .update({ read_at: new Date().toISOString() })
-          .eq('wa_message_id', st.id).eq('org_id', orgId).is('read_at', null)
-      }
-      if (st.status === 'failed') {
-        const rawError = JSON.stringify({ error: st.errors?.[0] ?? {} })
-        const kind = classifyMetaError(rawError)
-        await supabase.from('campaign_recipients')
-          .update({ status: 'falhou', error_kind: kind, error_msg: st.errors?.[0]?.message ?? 'Falha reportada pela Meta' })
-          .eq('wa_message_id', st.id).eq('org_id', orgId).eq('status', 'enviado')
-        // .eq('status', 'enviado'): só transiciona recipients que ainda
-        // estavam no estado "enviado, aguardando confirmação" -- nunca
-        // reverte um recipient que já avançou pra 'abriu'/'clicou'
-        // (engajamento real e observado não pode ser desfeito por um
-        // 'failed' assíncrono/fora de ordem chegando depois).
-      }
-    } catch (e) {
-      await logError(supabase, { functionName: 'meta-whatsapp-webhook', error: e, orgId })
-      console.error('[meta-whatsapp-webhook] falha ao processar status (ignorado):', e)
-    }
-  }
-}
+// handleStatuses mora em handle-statuses.ts (achado real 2026-09-28: o
+// branch 'failed' precisou de tratamento especial pra billing_not_configured
+// assíncrono -- ver _shared/whatsapp/campaign-billing-pause.ts) -- extraído
+// pelo mesmo motivo de account-update.ts/template-status-update.ts/etc.
+// (Deno.serve no escopo do módulo exige --allow-net num teste que importe
+// index.ts direto). Ver comentário completo no topo de handle-statuses.ts.
 
 // asDeclaredIntent/resolveClickDeclaredIntent (Camada 5) moraram aqui e
 // foram extraídos pra ./resolve-click-intent.ts (Bloco 7, Fase 3,
