@@ -56,3 +56,64 @@ Deno.test('buildTemplateSendComponents - template so-texto (sem header/botao) ge
   assertEquals(result.components.length, 1)
   assertEquals(result.components[0].type, 'body')
 })
+
+const CARROSSEL = parseTemplateComponents([
+  { type: 'BODY', text: 'Confira as ofertas da semana, {{1}}!' },
+  {
+    type: 'CAROUSEL',
+    cards: [
+      {
+        components: [
+          { type: 'HEADER', format: 'IMAGE' },
+          { type: 'BODY', text: 'Oferta 1 pra {{1}}.' },
+          { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Quero esta' }, { type: 'URL', text: 'Ver', url: 'https://dizpara.com/{{1}}' }] },
+        ],
+      },
+      {
+        components: [
+          { type: 'HEADER', format: 'IMAGE' },
+          { type: 'BODY', text: 'Oferta 2 sem variavel.' },
+          { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Quero esta' }] },
+        ],
+      },
+    ],
+  },
+])
+
+Deno.test('buildTemplateSendComponents - carrossel monta componente carousel com 2 cards, cada um com header/body/botoes resolvidos', () => {
+  const bindings: TemplateBindings = {
+    v: 1,
+    body: { '1': { src: 'lead', field: 'nome' } },
+    cards: [
+      { body: { '1': { src: 'fixed', value: 'Maria' } }, buttons: { '0': { type: 'QUICK_REPLY', intent: 'oferta1' }, '1': { type: 'URL', suffix: { src: 'fixed', value: 'card1' } } } },
+      { buttons: { '0': { type: 'QUICK_REPLY', intent: 'oferta2' } } },
+    ],
+  }
+  const media = { cards: [{ id: 'media-card-1' }, { id: 'media-card-2' }] }
+  const result = buildTemplateSendComponents(CARROSSEL, bindings, { name: 'Maria' }, media)
+
+  assertEquals(result.components[0].type, 'body') // body de nivel superior do carrossel
+  assertEquals(result.renderedText, 'Confira as ofertas da semana, Maria!')
+
+  const carousel = result.components.find(c => c.type === 'carousel')!
+  assertEquals(carousel.cards?.length, 2)
+
+  const card0 = carousel.cards![0]
+  assertEquals(card0.card_index, 0)
+  assertEquals(card0.components[0], { type: 'header', parameters: [{ type: 'image', image: { id: 'media-card-1' } }] })
+  assertEquals(card0.components[1].type, 'body')
+  assertEquals(card0.components[2], { type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: 'dzp1.0.oferta1' }] })
+  assertEquals(card0.components[3], { type: 'button', sub_type: 'url', index: '1', parameters: [{ type: 'text', text: 'card1' }] })
+
+  const card1 = carousel.cards![1]
+  assertEquals(card1.card_index, 1)
+  assertEquals(card1.components.some(c => c.type === 'body'), false) // sem variavel no corpo, sem componente body
+  assertEquals(card1.components[1], { type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: 'dzp1.0.oferta2' }] })
+})
+
+Deno.test('buildTemplateSendComponents - carrossel sem bindings de card usa fallback vazio, nunca lanca', () => {
+  const result = buildTemplateSendComponents(CARROSSEL, { v: 1 }, { name: 'x' }, {})
+  const carousel = result.components.find(c => c.type === 'carousel')!
+  assertEquals(carousel.cards?.length, 2)
+  assertEquals(carousel.cards![0].components[0], { type: 'header', parameters: [{ type: 'image', image: { link: undefined } }] })
+})

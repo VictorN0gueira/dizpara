@@ -100,11 +100,39 @@ export function buildTemplateSendComponents(
     })
   }
 
-  // CAROUSEL (Bloco 2b/6 completam o envio de card-by-card -- aqui só a
-  // estrutura do componente CAROUSEL de nível superior, sem cards
-  // resolvidos, já que buildTemplateSendComponents desta task cobre o
-  // caminho não-carrossel por completo; carrossel ganha builder dedicado
-  // quando o Bloco 6 conectar o wizard de carrossel).
+  // CAROUSEL — cada card resolve seu próprio header/body/botões, na mesma
+  // ordem em que foram criados (a Graph API exige card_index por card, na
+  // contagem exata do template aprovado). Variáveis de card são sempre
+  // POSITIONAL (a Meta não aceita NAMED dentro de cards).
+  if (tpl.isCarousel) {
+    const cardComponents = tpl.cards.map((card, cardIndex) => {
+      const cardParams: MetaTemplateComponent[] = []
+      const cardBindings = bindings.cards?.[cardIndex]
+
+      if (card.header) {
+        const m = media.cards?.[cardIndex] ?? {}
+        const mediaType = card.header.format.toLowerCase() as 'image' | 'video'
+        cardParams.push({ type: 'header', parameters: [{ type: mediaType, [mediaType]: m.id ? { id: m.id } : { link: m.link } } as unknown as MetaTemplateAnyParameter] })
+      }
+
+      const cardVariableMap = (card.body.match(/\{\{(\d+)\}\}/g) ?? []).map(m => m.replace(/\D/g, ''))
+      if (cardVariableMap.length > 0) {
+        const cardBodyParams = cardVariableMap.map(varName => resolveBodyBinding(cardBindings?.body?.[varName], lead, now))
+        cardParams.push({
+          type: 'body',
+          parameters: buildPositionalParameters(cardVariableMap, lead).map((p, i) => ({ ...p, text: cardBodyParams[i] || ' ' })),
+        })
+      }
+
+      card.buttons.forEach((b, i) => {
+        const comp = paramFromButton(b, cardBindings?.buttons?.[String(i)], i)
+        if (comp) cardParams.push(comp)
+      })
+
+      return { card_index: cardIndex, components: cardParams }
+    })
+    components.push({ type: 'carousel', cards: cardComponents })
+  }
 
   return { components, renderedText }
 }
