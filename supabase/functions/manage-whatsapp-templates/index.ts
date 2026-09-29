@@ -350,6 +350,13 @@ async function handleEdit(supabase: any, orgId: string, body: RequestBody): Prom
     last_edited_at: new Date().toISOString(),
   }
   if (Array.isArray(variable_map)) updatePayload.variable_map = variable_map
+  // Achado real (2026-09-29): media_assets era usado só pra resolver o
+  // header_handle da submissão à Meta (linha ~321) mas nunca era persistido
+  // aqui -- toda edição de template aprovado com upload de mídia nova
+  // deixava media_assets desatualizado no banco pra sempre, quebrando
+  // resolveSendTimeMedia (template-send-media.ts) no próximo envio real,
+  // mesmo com o template aprovado e a Meta já tendo aceitado a mídia.
+  if (media_assets && typeof media_assets === 'object') updatePayload.media_assets = media_assets
 
   const { error: updateErr } = await supabase.from('whatsapp_templates')
     .update(updatePayload).eq('id', template_id).eq('org_id', orgId)
