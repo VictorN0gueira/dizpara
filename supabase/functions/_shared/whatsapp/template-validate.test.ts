@@ -78,6 +78,76 @@ Deno.test('validateTemplateForSubmit - card de carrossel sem header é rejeitado
   assertEquals(validateTemplateForSubmit(tpl, { category: 'MARKETING' }).some(i => i.path === 'carousel.cards[0].header'), true)
 })
 
+Deno.test('validateTemplateForSubmit - carrossel com tipos de botao diferentes entre cards e rejeitado', () => {
+  const tpl = parseTemplateComponents([
+    { type: 'BODY', text: 'corpo valido aqui' },
+    { type: 'CAROUSEL', cards: [
+      { components: [
+        { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['x'] } }, { type: 'BODY', text: 'a' },
+        { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Quero' }] },
+      ] },
+      { components: [
+        { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['y'] } }, { type: 'BODY', text: 'b' },
+        { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'Ver', url: 'https://x.com' }] },
+      ] },
+    ] },
+  ])
+  const issues = validateTemplateForSubmit(tpl, { category: 'MARKETING' })
+  assertEquals(issues.some(i => i.path === 'carousel.cards' && i.message.includes('mesmos tipos de botão')), true)
+})
+
+Deno.test('validateTemplateForSubmit - carrossel com mesmos tipos de botao em todos os cards nao gera issue de consistencia', () => {
+  const tpl = parseTemplateComponents([
+    { type: 'BODY', text: 'corpo valido aqui' },
+    { type: 'CAROUSEL', cards: [
+      { components: [
+        { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['x'] } }, { type: 'BODY', text: 'a' },
+        { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Quero 1' }, { type: 'URL', text: 'Ver', url: 'https://a.com' }] },
+      ] },
+      { components: [
+        { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['y'] } }, { type: 'BODY', text: 'b' },
+        { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Quero 2' }, { type: 'URL', text: 'Ver', url: 'https://b.com' }] },
+      ] },
+    ] },
+  ])
+  assertEquals(validateTemplateForSubmit(tpl, { category: 'MARKETING' }), [])
+})
+
+Deno.test('validateTemplateForSubmit - carrossel com PHONE_NUMBER em card e permitido pela Meta', () => {
+  const tpl = parseTemplateComponents([
+    { type: 'BODY', text: 'corpo valido aqui' },
+    { type: 'CAROUSEL', cards: [
+      { components: [
+        { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['x'] } }, { type: 'BODY', text: 'a' },
+        { type: 'BUTTONS', buttons: [{ type: 'PHONE_NUMBER', text: 'Ligar', phoneNumber: '+5581999999999' }] },
+      ] },
+      { components: [
+        { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['y'] } }, { type: 'BODY', text: 'b' },
+        { type: 'BUTTONS', buttons: [{ type: 'PHONE_NUMBER', text: 'Ligar', phoneNumber: '+5581999999999' }] },
+      ] },
+    ] },
+  ])
+  assertEquals(validateTemplateForSubmit(tpl, { category: 'MARKETING' }), [])
+})
+
+Deno.test('validateTemplateForSubmit - carrossel com COPY_CODE em card e rejeitado (tipo nao suportado pela Meta em cards)', () => {
+  const tpl = parseTemplateComponents([
+    { type: 'BODY', text: 'corpo valido aqui' },
+    { type: 'CAROUSEL', cards: [
+      { components: [
+        { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['x'] } }, { type: 'BODY', text: 'a' },
+        { type: 'BUTTONS', buttons: [{ type: 'COPY_CODE', text: 'Copiar', example: ['X'] }] },
+      ] },
+      { components: [
+        { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['y'] } }, { type: 'BODY', text: 'b' },
+        { type: 'BUTTONS', buttons: [{ type: 'COPY_CODE', text: 'Copiar', example: ['Y'] }] },
+      ] },
+    ] },
+  ])
+  const issues = validateTemplateForSubmit(tpl, { category: 'MARKETING' })
+  assertEquals(issues.some(i => i.message.includes('Copiar código') || i.message.includes('COPY_CODE')), true)
+})
+
 Deno.test('validateCategoryLockedOnApproved - bloqueia mudança de categoria em template aprovado', () => {
   assertEquals(validateCategoryLockedOnApproved('MARKETING', 'UTILITY', 'approved').length, 1)
 })

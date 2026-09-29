@@ -71,7 +71,25 @@ export function validateTemplateForSubmit(
       if (!card.header) push(`carousel.cards[${i}].header`, `Card ${i + 1}: header de imagem/vídeo é obrigatório`)
       if (card.body.length > TEMPLATE_LIMITS.carousel.cardBodyChars) push(`carousel.cards[${i}].body`, `Card ${i + 1}: corpo excede ${TEMPLATE_LIMITS.carousel.cardBodyChars} caracteres`)
       if (card.buttons.length > TEMPLATE_LIMITS.carousel.maxButtonsPerCard) push(`carousel.cards[${i}].buttons`, `Card ${i + 1}: máximo de ${TEMPLATE_LIMITS.carousel.maxButtonsPerCard} botões`)
+      // A Meta só aceita QUICK_REPLY, URL e PHONE_NUMBER dentro de card de
+      // carrossel -- COPY_CODE não é suportado nesse contexto (confirmado
+      // via documentação oficial, 2026-09-29).
+      card.buttons.forEach((b, bi) => {
+        if (b.kind === 'COPY_CODE') push(`carousel.cards[${i}].buttons[${bi}]`, `Card ${i + 1}: botão "Copiar código" não é permitido em card de carrossel`)
+      })
     })
+    // Consistência entre cards: a Meta exige que TODOS os cards tenham
+    // exatamente os mesmos tipos de botão, na mesma ordem -- confirmado via
+    // documentação oficial (2026-09-29). Compara a sequência de `kind` do
+    // primeiro card com a de cada card seguinte.
+    if (tpl.cards.length > 1) {
+      const firstKinds = tpl.cards[0].buttons.map(b => b.kind)
+      const inconsistent = tpl.cards.some(card => {
+        const kinds = card.buttons.map(b => b.kind)
+        return kinds.length !== firstKinds.length || kinds.some((k, i) => k !== firstKinds[i])
+      })
+      if (inconsistent) push('carousel.cards', 'Todos os cards precisam ter os mesmos tipos de botão, na mesma ordem (exigência da Meta)')
+    }
   } else {
     validateButtons(tpl.buttons, issues, 'buttons')
   }
