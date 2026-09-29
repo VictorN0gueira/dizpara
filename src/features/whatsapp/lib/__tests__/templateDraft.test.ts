@@ -73,4 +73,36 @@ describe('templateDraftReducer', () => {
     const s = templateDraftReducer(emptyDraft(), { type: 'load', state: loaded })
     expect(s).toEqual(loaded)
   })
+
+  it('addCarouselButton adiciona o mesmo tipo de botao em TODOS os cards', () => {
+    let s = templateDraftReducer(emptyDraft(), { type: 'setIsCarousel', value: true })
+    s = templateDraftReducer(s, { type: 'addCarouselButton', button: { kind: 'QUICK_REPLY', text: 'Quero esta' } })
+    expect(s.draft.cards[0].buttons).toEqual([{ kind: 'QUICK_REPLY', text: 'Quero esta' }])
+    expect(s.draft.cards[1].buttons).toEqual([{ kind: 'QUICK_REPLY', text: 'Quero esta' }])
+  })
+
+  it('removeCarouselButton remove o slot de TODOS os cards', () => {
+    let s = templateDraftReducer(emptyDraft(), { type: 'setIsCarousel', value: true })
+    s = templateDraftReducer(s, { type: 'addCarouselButton', button: { kind: 'QUICK_REPLY', text: 'A' } })
+    s = templateDraftReducer(s, { type: 'addCarouselButton', button: { kind: 'URL', text: 'B', url: 'https://', hasVariable: false } })
+    s = templateDraftReducer(s, { type: 'removeCarouselButton', index: 0 })
+    expect(s.draft.cards[0].buttons).toEqual([{ kind: 'URL', text: 'B', url: 'https://', hasVariable: false }])
+    expect(s.draft.cards[1].buttons).toEqual([{ kind: 'URL', text: 'B', url: 'https://', hasVariable: false }])
+  })
+
+  it('addCarouselButton respeita o teto de 2 botoes por card (limite da Meta)', () => {
+    let s = templateDraftReducer(emptyDraft(), { type: 'setIsCarousel', value: true })
+    s = templateDraftReducer(s, { type: 'addCarouselButton', button: { kind: 'QUICK_REPLY', text: 'A' } })
+    s = templateDraftReducer(s, { type: 'addCarouselButton', button: { kind: 'URL', text: 'B', url: 'https://', hasVariable: false } })
+    const beyond = templateDraftReducer(s, { type: 'addCarouselButton', button: { kind: 'PHONE_NUMBER', text: 'C', phoneNumber: '' } })
+    expect(beyond.draft.cards[0].buttons).toHaveLength(2)
+  })
+
+  it('updateCard continua editando texto/url individual de um card sem afetar os outros', () => {
+    let s = templateDraftReducer(emptyDraft(), { type: 'setIsCarousel', value: true })
+    s = templateDraftReducer(s, { type: 'addCarouselButton', button: { kind: 'URL', text: 'Ver', url: 'https://', hasVariable: false } })
+    s = templateDraftReducer(s, { type: 'updateCard', index: 0, card: { ...s.draft.cards[0], buttons: [{ kind: 'URL', text: 'Ver', url: 'https://produto1.com', hasVariable: false }] } })
+    expect(s.draft.cards[0].buttons[0]).toEqual({ kind: 'URL', text: 'Ver', url: 'https://produto1.com', hasVariable: false })
+    expect(s.draft.cards[1].buttons[0]).toEqual({ kind: 'URL', text: 'Ver', url: 'https://', hasVariable: false })
+  })
 })

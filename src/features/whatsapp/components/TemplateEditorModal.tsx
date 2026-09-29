@@ -637,6 +637,8 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
                 onRemoveCard={index => dispatchDraft({ type: 'removeCard', index })}
                 onUpdateCard={(index, card) => dispatchDraft({ type: 'updateCard', index, card })}
                 onCardMediaUploaded={(index, path, previewUrl) => dispatchDraft({ type: 'setCardMedia', index, path, previewUrl })}
+                onAddCarouselButton={button => dispatchDraft({ type: 'addCarouselButton', button })}
+                onRemoveCarouselButton={index => dispatchDraft({ type: 'removeCarouselButton', index })}
               />
             ) : (
               <TemplateButtonsEditor

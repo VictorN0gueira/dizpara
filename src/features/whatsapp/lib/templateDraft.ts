@@ -43,6 +43,8 @@ export type TemplateDraftAction =
   | { type: 'removeCard'; index: number }
   | { type: 'updateCard'; index: number; card: ParsedCard }
   | { type: 'setCardMedia'; index: number; path: string; previewUrl: string }
+  | { type: 'addCarouselButton'; button: ParsedButton }
+  | { type: 'removeCarouselButton'; index: number }
 
 const EMPTY_CARD: ParsedCard = { header: null, body: '', buttons: [] }
 
@@ -129,6 +131,14 @@ export function templateDraftReducer(state: TemplateDraftState, action: Template
       const draftCards = state.draft.cards.map((c, i) => i === action.index && c.header ? { ...c, header: { ...c.header, exampleHandle: undefined } } : c)
       return { draft: { ...state.draft, cards: draftCards }, mediaAssets: { ...state.mediaAssets, cards, cardsPreviewUrls: previewUrls } }
     }
+
+    case 'addCarouselButton': {
+      if (state.draft.cards.some(c => c.buttons.length >= 2)) return state
+      return { ...state, draft: { ...state.draft, cards: state.draft.cards.map(c => ({ ...c, buttons: [...c.buttons, action.button] })) } }
+    }
+
+    case 'removeCarouselButton':
+      return { ...state, draft: { ...state.draft, cards: state.draft.cards.map(c => ({ ...c, buttons: c.buttons.filter((_, i) => i !== action.index) })) } }
 
     default:
       return state
