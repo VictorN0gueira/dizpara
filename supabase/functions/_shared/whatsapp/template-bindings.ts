@@ -76,8 +76,16 @@ export function deriveBindingSlots(tpl: ParsedTemplate): BindingSlot[] {
 
   tpl.cards.forEach((card, ci) => {
     if (card.header) slots.push({ path: `cards.${ci}.header`, label: `Mídia do card ${ci + 1}`, kind: 'header_media' })
+
+    const cardBodyVarNames = (card.body.match(/\{\{(\d+)\}\}/g) ?? []).map(m => m.replace(/\D/g, ''))
+    for (const name of cardBodyVarNames) {
+      slots.push({ path: `cards.${ci}.body.${name}`, label: `Variável {{${name}}} do card ${ci + 1}`, kind: 'body_text' })
+    }
+
     card.buttons.forEach((b, bi) => {
       if (b.kind === 'URL' && b.hasVariable) slots.push({ path: `cards.${ci}.buttons.${bi}.suffix`, label: `Link dinâmico do card ${ci + 1}`, kind: 'button_url_suffix' })
+      if (b.kind === 'COPY_CODE') slots.push({ path: `cards.${ci}.buttons.${bi}.coupon`, label: `Código do card ${ci + 1}`, kind: 'button_coupon' })
+      if (b.kind === 'QUICK_REPLY') slots.push({ path: `cards.${ci}.buttons.${bi}.intent`, label: `Intenção do botão do card ${ci + 1}`, kind: 'button_intent' })
     })
   })
 
@@ -100,7 +108,7 @@ export function defaultBindings(tpl: ParsedTemplate): TemplateBindings {
   const slots = deriveBindingSlots(tpl)
 
   for (const slot of slots) {
-    if (slot.kind === 'body_text') {
+    if (slot.kind === 'body_text' && slot.path.startsWith('body.')) {
       const varName = slot.path.split('.')[1]
       const guessed = NAME_TO_LEAD_FIELD[varName]
       bindings.body ??= {}
@@ -122,7 +130,20 @@ export function defaultBindings(tpl: ParsedTemplate): TemplateBindings {
       const ci = Number(slot.path.split('.')[1])
       bindings.cards ??= []
       while (bindings.cards.length <= ci) bindings.cards.push({})
-      if (slot.kind === 'header_media') bindings.cards[ci].header = { src: 'template_default' }
+      const key = slot.path.split('.')[3]
+      if (slot.kind === 'header_media') {
+        bindings.cards[ci].header = { src: 'template_default' }
+      } else if (slot.kind === 'body_text') {
+        const guessed = NAME_TO_LEAD_FIELD[key]
+        bindings.cards[ci].body ??= {}
+        bindings.cards[ci].body![key] = guessed ? { src: 'lead', field: guessed } : { src: 'fixed', value: '' }
+      } else if (slot.kind === 'button_url_suffix' || slot.kind === 'button_coupon' || slot.kind === 'button_intent') {
+        bindings.cards[ci].buttons ??= {}
+        const current = bindings.cards[ci].buttons![key] ?? { type: 'QUICK_REPLY' as const }
+        if (slot.kind === 'button_url_suffix') bindings.cards[ci].buttons![key] = { ...current, type: 'URL', suffix: { src: 'fixed', value: '' } }
+        if (slot.kind === 'button_coupon') bindings.cards[ci].buttons![key] = { ...current, type: 'COPY_CODE', coupon: { src: 'fixed', value: '' } }
+        if (slot.kind === 'button_intent') bindings.cards[ci].buttons![key] = { ...current, type: 'QUICK_REPLY', intent: undefined }
+      }
     }
   }
   return bindings
@@ -145,7 +166,7 @@ export function validateBindings(tpl: ParsedTemplate, bindings: TemplateBindings
   const slots = deriveBindingSlots(tpl)
 
   for (const slot of slots) {
-    if (slot.kind === 'body_text') {
+    if (slot.kind === 'body_text' && slot.path.startsWith('body.')) {
       const varName = slot.path.split('.')[1]
       if (!isBodyBindingFilled(bindings.body?.[varName])) issues.push({ path: slot.path, message: `Preencha ${slot.label}` })
     } else if (slot.path === 'header.media') {
@@ -160,16 +181,24 @@ export function validateBindings(tpl: ParsedTemplate, bindings: TemplateBindings
       }
     } else if (slot.path === 'header.text') {
       if (!isBodyBindingFilled(bindings.header?.text)) issues.push({ path: slot.path, message: 'Preencha a variável do cabeçalho' })
-    } else if (slot.kind === 'button_url_suffix') {
+    } else if (slot.kind === 'button_url_suffix' && slot.path.startsWith('buttons.')) {
       const [, idx] = slot.path.split('.')
       if (!isBodyBindingFilled(bindings.buttons?.[idx]?.suffix)) issues.push({ path: slot.path, message: `Preencha ${slot.label}` })
-    } else if (slot.kind === 'button_coupon') {
+    } else if (slot.kind === 'button_coupon' && slot.path.startsWith('buttons.')) {
       const [, idx] = slot.path.split('.')
       if (!isBodyBindingFilled(bindings.buttons?.[idx]?.coupon)) issues.push({ path: slot.path, message: `Preencha ${slot.label}` })
-    } else if (slot.path.startsWith('cards.') && slot.kind === 'header_media') {
+    } else if (slot.path.startsWith('cards.')) {
       const ci = Number(slot.path.split('.')[1])
-      const m = bindings.cards?.[ci]?.header
-      if (!m) issues.push({ path: slot.path, message: `Selecione a mídia do card ${ci + 1}` })
+      const key = slot.path.split('.')[3]
+      if (slot.kind === 'header_media') {
+        if (!bindings.cards?.[ci]?.header) issues.push({ path: slot.path, message: `Selecione a mídia do card ${ci + 1}` })
+      } else if (slot.kind === 'body_text') {
+        if (!isBodyBindingFilled(bindings.cards?.[ci]?.body?.[key])) issues.push({ path: slot.path, message: `Preencha ${slot.label}` })
+      } else if (slot.kind === 'button_url_suffix') {
+        if (!isBodyBindingFilled(bindings.cards?.[ci]?.buttons?.[key]?.suffix)) issues.push({ path: slot.path, message: `Preencha ${slot.label}` })
+      } else if (slot.kind === 'button_coupon') {
+        if (!isBodyBindingFilled(bindings.cards?.[ci]?.buttons?.[key]?.coupon)) issues.push({ path: slot.path, message: `Preencha ${slot.label}` })
+      }
     }
   }
   return issues

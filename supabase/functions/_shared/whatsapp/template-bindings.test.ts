@@ -90,3 +90,60 @@ Deno.test('resolveBodyBinding - src lead sem valor usa fallback', () => {
 Deno.test('resolveBodyBinding - binding undefined devolve string vazia, nunca lanca', () => {
   assertEquals(resolveBodyBinding(undefined, { name: 'Maria' }, new Date()), '')
 })
+
+const CARROSSEL = parseTemplateComponents([
+  { type: 'BODY', text: 'Confira as ofertas, {{1}}!' },
+  {
+    type: 'CAROUSEL',
+    cards: [
+      {
+        components: [
+          { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['x'] } },
+          { type: 'BODY', text: 'Oferta 1 pra {{1}}, código {{2}}.' },
+          { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Quero' }, { type: 'COPY_CODE', text: 'Copiar', example: ['X'] }] },
+        ],
+      },
+      {
+        components: [
+          { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['y'] } },
+          { type: 'BODY', text: 'Oferta 2 sem variavel.' },
+          { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'Ver', url: 'https://dizpara.com/{{1}}' }] },
+        ],
+      },
+    ],
+  },
+])
+
+Deno.test('deriveBindingSlots - carrossel gera slots de variavel de corpo e cupom por card, alem de midia e sufixo ja existentes', () => {
+  const slots = deriveBindingSlots(CARROSSEL)
+  const paths = slots.map(s => s.path)
+  assertEquals(paths.includes('cards.0.header'), true)
+  assertEquals(paths.includes('cards.0.body.1'), true)
+  assertEquals(paths.includes('cards.0.body.2'), true)
+  assertEquals(paths.includes('cards.0.buttons.0.intent'), true)
+  assertEquals(paths.includes('cards.0.buttons.1.coupon'), true)
+  assertEquals(paths.includes('cards.1.buttons.0.suffix'), true)
+})
+
+Deno.test('defaultBindings - carrossel preenche corpo/cupom/intencao por card com fallback fixed vazio', () => {
+  const b = defaultBindings(CARROSSEL)
+  assertEquals(b.cards?.[0]?.body?.['1'], { src: 'fixed', value: '' })
+  assertEquals(b.cards?.[0]?.buttons?.['1'], { type: 'COPY_CODE', coupon: { src: 'fixed', value: '' } })
+  assertEquals(b.cards?.[0]?.header, { src: 'template_default' })
+})
+
+Deno.test('validateBindings - carrossel sem variavel de corpo/cupom preenchidos gera issue por card', () => {
+  const issues = validateBindings(CARROSSEL, defaultBindings(CARROSSEL), 'org-1')
+  assertEquals(issues.some(i => i.path === 'cards.0.body.1'), true)
+  assertEquals(issues.some(i => i.path === 'cards.0.buttons.1.coupon'), true)
+})
+
+Deno.test('validateBindings - carrossel com todos os campos preenchidos nao gera issue', () => {
+  const b = defaultBindings(CARROSSEL)
+  b.body!['1'] = { src: 'fixed', value: 'Maria' }
+  b.cards![0].body!['1'] = { src: 'fixed', value: 'Maria' }
+  b.cards![0].body!['2'] = { src: 'fixed', value: 'BLACK20' }
+  b.cards![0].buttons!['1'].coupon = { src: 'fixed', value: 'BLACK20' }
+  b.cards![1].buttons!['0'].suffix = { src: 'fixed', value: 'oferta2' }
+  assertEquals(validateBindings(CARROSSEL, b, 'org-1'), [])
+})
