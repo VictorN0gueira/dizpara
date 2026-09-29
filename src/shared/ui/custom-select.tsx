@@ -42,7 +42,13 @@ export function CustomSelect({
           className,
         )}
       >
-        <SelectPrimitive.Value placeholder={placeholder} />
+        {/* Select.Value do Radix descarta className/style silenciosamente
+            (desestruturados pra fora de valueProps no código-fonte) -- o
+            truncamento precisa ser aplicado num span PRÓPRIO por fora dele,
+            nunca passado como prop direto no componente. */}
+        <span className="truncate min-w-0 flex-1 text-left">
+          <SelectPrimitive.Value placeholder={placeholder} />
+        </span>
         <SelectPrimitive.Icon asChild>
           <CaretDown
             size={isSm ? 10 : 13}
