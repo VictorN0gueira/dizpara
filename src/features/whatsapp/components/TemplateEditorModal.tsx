@@ -215,6 +215,19 @@ export function TemplateEditorModal({ open, onClose, onSaved, instances, prices,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, template])
 
+  // Sincroniza o estado "isCarousel" com a categoria -- o select de Tipo já
+  // fica desabilitado quando category !== MARKETING (abaixo), mas sem isso
+  // o VALOR interno permanece 'carousel' se o usuário montou um carrossel e
+  // DEPOIS trocou a categoria, gerando um estado inconsistente (Categoria:
+  // Utilidade + Tipo: Carrossel simultâneos) só detectado pela lista de
+  // pendências no envio, nunca corrigido de verdade.
+  useEffect(() => {
+    if (category !== 'MARKETING' && draftState.draft.isCarousel) {
+      dispatchDraft({ type: 'setIsCarousel', value: false })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [category])
+
   function insertVariable(tag: string) {
     if (readOnly) return
     const varName = tag.replace(/[{}]/g, '')
