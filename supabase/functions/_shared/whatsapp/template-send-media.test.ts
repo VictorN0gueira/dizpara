@@ -71,3 +71,55 @@ Deno.test('resolveSendTimeMedia - falha no upload lanca erro com a mensagem da M
   }
   assertEquals(threw, true)
 })
+
+function fakeSupabaseMultiFile(filesByPath: Record<string, Uint8Array>) {
+  return {
+    storage: {
+      from: () => ({
+        download: async (path: string) => {
+          const bytes = filesByPath[path]
+          return bytes ? { data: { arrayBuffer: async () => bytes.buffer }, error: null } : { data: null, error: { message: 'not found' } }
+        },
+      }),
+    },
+  }
+}
+
+const CARROSSEL = parseTemplateComponents([
+  { type: 'BODY', text: 'Ofertas!' },
+  {
+    type: 'CAROUSEL',
+    cards: [
+      { components: [{ type: 'HEADER', format: 'IMAGE' }, { type: 'BODY', text: 'Card 1' }] },
+      { components: [{ type: 'HEADER', format: 'IMAGE' }, { type: 'BODY', text: 'Card 2' }] },
+    ],
+  },
+])
+
+Deno.test('resolveSendTimeMedia - carrossel com media_assets.cards preenchido resolve cada card na ordem', async () => {
+  const supabase = fakeSupabaseMultiFile({ 'org1/card1.jpg': new Uint8Array([1]), 'org1/card2.jpg': new Uint8Array([2]) })
+  const fetchImpl = fakeFetch([{ ok: true, body: { id: 'media-card-1' } }, { ok: true, body: { id: 'media-card-2' } }])
+  const result = await resolveSendTimeMedia(supabase, CARROSSEL, { cards: ['org1/card1.jpg', 'org1/card2.jpg'] }, 'phone1', 'token', fetchImpl)
+  assertEquals(result.cards, [{ id: 'media-card-1' }, { id: 'media-card-2' }])
+})
+
+Deno.test('resolveSendTimeMedia - carrossel com media_assets.cards faltando um card lanca erro claro identificando o card', async () => {
+  const supabase = fakeSupabaseMultiFile({ 'org1/card1.jpg': new Uint8Array([1]) })
+  const fetchImpl = fakeFetch([{ ok: true, body: { id: 'media-card-1' } }])
+  let threw = false
+  try {
+    await resolveSendTimeMedia(supabase, CARROSSEL, { cards: ['org1/card1.jpg'] }, 'phone1', 'token', fetchImpl)
+  } catch (e) {
+    threw = true
+    assertEquals((e as Error).message.includes('Card 2'), true)
+    assertEquals((e as Error).message.includes('media_assets.cards'), true)
+  }
+  assertEquals(threw, true)
+})
+
+Deno.test('resolveSendTimeMedia - template nao-carrossel nunca tenta resolver cards mesmo se mediaAssets.cards vier preenchido por engano', async () => {
+  const tpl = parseTemplateComponents([{ type: 'BODY', text: 'sem header' }])
+  const supabase = fakeSupabaseMultiFile({})
+  const result = await resolveSendTimeMedia(supabase, tpl, { cards: ['org1/x.jpg'] }, 'phone1', 'token')
+  assertEquals(result, {})
+})
