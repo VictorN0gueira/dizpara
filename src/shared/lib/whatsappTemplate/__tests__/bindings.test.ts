@@ -102,3 +102,64 @@ describe('resolveBodyBinding', () => {
     expect(resolveBodyBinding(undefined, { name: 'Maria' }, new Date())).toBe('')
   })
 })
+
+const CARROSSEL = parseTemplateComponents([
+  { type: 'BODY', text: 'Confira as ofertas, {{1}}!' },
+  {
+    type: 'CAROUSEL',
+    cards: [
+      {
+        components: [
+          { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['x'] } },
+          { type: 'BODY', text: 'Oferta 1 pra {{1}}, codigo {{2}}.' },
+          { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Quero' }, { type: 'COPY_CODE', text: 'Copiar', example: ['X'] }] },
+        ],
+      },
+      {
+        components: [
+          { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['y'] } },
+          { type: 'BODY', text: 'Oferta 2 sem variavel.' },
+          { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'Ver', url: 'https://dizpara.com/{{1}}' }] },
+        ],
+      },
+    ],
+  },
+])
+
+describe('deriveBindingSlots - carrossel', () => {
+  it('gera slots de variavel de corpo e cupom por card, alem de midia e sufixo ja existentes', () => {
+    const paths = deriveBindingSlots(CARROSSEL).map(s => s.path)
+    expect(paths).toContain('cards.0.header')
+    expect(paths).toContain('cards.0.body.1')
+    expect(paths).toContain('cards.0.body.2')
+    expect(paths).toContain('cards.0.buttons.0.intent')
+    expect(paths).toContain('cards.0.buttons.1.coupon')
+    expect(paths).toContain('cards.1.buttons.0.suffix')
+  })
+})
+
+describe('defaultBindings - carrossel', () => {
+  it('preenche corpo/cupom/intencao por card com fallback fixed vazio', () => {
+    const b = defaultBindings(CARROSSEL)
+    expect(b.cards?.[0]?.body?.['1']).toEqual({ src: 'fixed', value: '' })
+    expect(b.cards?.[0]?.buttons?.['1']).toEqual({ type: 'COPY_CODE', coupon: { src: 'fixed', value: '' } })
+  })
+})
+
+describe('validateBindings - carrossel', () => {
+  it('sem variavel de corpo/cupom preenchidos gera issue por card', () => {
+    const issues = validateBindings(CARROSSEL, defaultBindings(CARROSSEL), 'org-1')
+    expect(issues.some(i => i.path === 'cards.0.body.1')).toBe(true)
+    expect(issues.some(i => i.path === 'cards.0.buttons.1.coupon')).toBe(true)
+  })
+
+  it('com todos os campos preenchidos nao gera issue', () => {
+    const b = defaultBindings(CARROSSEL)
+    b.body!['1'] = { src: 'fixed', value: 'Maria' }
+    b.cards![0].body!['1'] = { src: 'fixed', value: 'Maria' }
+    b.cards![0].body!['2'] = { src: 'fixed', value: 'BLACK20' }
+    b.cards![0].buttons!['1'].coupon = { src: 'fixed', value: 'BLACK20' }
+    b.cards![1].buttons!['0'].suffix = { src: 'fixed', value: 'oferta2' }
+    expect(validateBindings(CARROSSEL, b, 'org-1')).toEqual([])
+  })
+})
