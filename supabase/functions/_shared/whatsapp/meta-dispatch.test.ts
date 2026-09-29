@@ -29,6 +29,7 @@ interface FetchStubOptions {
   // Decide a resposta pra cada chamada consecutiva ao endpoint /messages
   // (na ordem em que ocorrem) -- usado pro caso 7 (corrida: 1a falha 131047, 2a sucesso).
   messagesResponses?: Array<{ ok: boolean; status?: number; body: unknown }>
+  mediaBytes?: Uint8Array
 }
 
 interface FetchStubHandle {
@@ -61,7 +62,9 @@ function fakeSupabase(opts: FetchStubOptions): any {
     },
     storage: {
       from: () => ({
-        download: () => Promise.reject(new Error('fakeSupabase: download de mídia não esperado neste teste')),
+        download: () => opts.mediaBytes
+          ? Promise.resolve({ data: { arrayBuffer: () => Promise.resolve(opts.mediaBytes!.buffer) }, error: null })
+          : Promise.reject(new Error('fakeSupabase: download de mídia não esperado neste teste')),
       }),
     },
   }
@@ -85,14 +88,17 @@ function stubFetch(opts: FetchStubOptions): FetchStubHandle {
   globalThis.fetch = (async (url: any, init?: RequestInit) => {
     const urlStr = String(url)
     calls.push(urlStr)
-    if (init?.body) capturedBodies.push(JSON.parse(init.body as string))
+    // Upload de mídia (POST /media) manda FormData, não JSON -- só faz
+    // sentido capturar/parsear o body pra chamadas de /messages (é o que os
+    // testes de asserção de payload de fato inspecionam).
+    if (init?.body && typeof init.body === 'string') capturedBodies.push(JSON.parse(init.body))
     let r: { ok: boolean; status?: number; body: unknown }
     if (urlStr.includes('/messages')) {
       const responses = opts.messagesResponses ?? [{ ok: true, body: { messages: [{ id: 'wamid.1' }] } }]
       r = responses[messagesCallCount] ?? responses[responses.length - 1]
       messagesCallCount++
     } else {
-      r = { ok: true, body: { id: 'media-x' } } // upload de mídia (não exercitado nestes 9 casos -- todos os templates usados são sem header de mídia)
+      r = { ok: true, body: { id: 'media-x' } } // upload de mídia
     }
     return {
       ok: r.ok,
@@ -126,16 +132,21 @@ Deno.test('dispatchMetaMessage - 1) template simples (sem carrossel, sem header 
   }
 })
 
-Deno.test('dispatchMetaMessage - 2) template carrossel retorna erro claro sem tentar enviar', async () => {
+Deno.test('dispatchMetaMessage - 2) template carrossel sem media_assets.cards lanca erro claro (nao deveria acontecer pra template aprovado)', async () => {
   const supabase = throwingSupabase()
   const fetchStub = stubFetch({})
   try {
-    const result = await dispatchMetaMessage({
-      supabase, mode: 'template', instanceId: 'inst-1', phoneNumberId: '123', to: '5581999999999',
-      lead: LEAD, officialTemplate: officialTemplate(CAROUSEL_TEMPLATE_COMPONENTS),
-    }, 'token-media')
-    assertEquals(result.result.ok, false)
-    assertEquals(result.result.rawError?.toLowerCase().includes('carrossel'), true)
+    let threw = false
+    try {
+      await dispatchMetaMessage({
+        supabase, mode: 'template', instanceId: 'inst-1', phoneNumberId: '123', to: '5581999999999',
+        lead: LEAD, officialTemplate: officialTemplate(CAROUSEL_TEMPLATE_COMPONENTS),
+      }, 'token-media')
+    } catch (e) {
+      threw = true
+      assertEquals((e as Error).message.includes('media_assets.cards'), true)
+    }
+    assertEquals(threw, true)
     assertEquals(fetchStub.calls.length, 0)
   } finally {
     fetchStub.restore()
@@ -261,6 +272,26 @@ Deno.test('dispatchMetaMessage - 9) template sem officialTemplate resolvido devo
     assertEquals(result.result.ok, false)
     assertEquals(typeof result.result.rawError, 'string')
     assertEquals(fetchStub.calls.length, 0)
+  } finally {
+    fetchStub.restore()
+  }
+})
+
+Deno.test('dispatchMetaMessage - 10) template carrossel com media_assets.cards preenchido envia com sucesso, monta componente carousel', async () => {
+  const tpl = officialTemplate(CAROUSEL_TEMPLATE_COMPONENTS)
+  tpl.media_assets = { cards: ['org1/card1.jpg'] }
+  const supabase = fakeSupabase({ mediaBytes: new Uint8Array([1, 2, 3]) })
+  const fetchStub = stubFetch({})
+  try {
+    const result = await dispatchMetaMessage({
+      supabase, mode: 'template', instanceId: 'inst-1', phoneNumberId: '123', to: '5581999999999',
+      lead: LEAD, officialTemplate: tpl,
+    }, 'token-media')
+    assertEquals(result.result.ok, true)
+    assertEquals(result.variant, 'template')
+    const sentBody = fetchStub.capturedBodies[fetchStub.capturedBodies.length - 1] as { template?: { components?: Array<{ type?: string; cards?: Array<{ card_index: number }> }> } }
+    const carouselComponent = sentBody.template?.components?.find(c => c.type === 'carousel')
+    assertEquals(carouselComponent?.cards?.[0]?.card_index, 0)
   } finally {
     fetchStub.restore()
   }

@@ -12,7 +12,7 @@
 // 'template' NA MESMA chamada -- evita que o lead fique sem receber nada só
 // por um instante de corrida.
 import { parseTemplateComponents } from './template-parse.ts'
-import { buildTemplateSendComponents, type ResolvedMedia } from './template-send.ts'
+import { buildTemplateSendComponents } from './template-send.ts'
 import { defaultBindings, type TemplateBindings } from './template-bindings.ts'
 import { buildMetaInteractiveMessage } from './meta-interactive-build.ts'
 import { classifyMetaError } from './meta-errors.ts'
@@ -28,7 +28,7 @@ export interface OfficialTemplateRow {
   language: string
   parameter_format: 'NAMED' | 'POSITIONAL'
   components: unknown[]
-  media_assets: { header?: string } | null
+  media_assets: { header?: string; cards?: string[] } | null
 }
 
 export interface DispatchMetaMessageParams {
@@ -65,12 +65,9 @@ async function sendTemplate(p: DispatchMetaMessageParams, accessTokenForMedia: s
     return { result: { ok: false, status: 0, rawError: 'Template não resolvido -- não deveria acontecer, o gate em send-whatsapp já deveria ter barrado antes' }, variant: 'template', renderedText: '' }
   }
   const tpl = parseTemplateComponents(p.officialTemplate.components)
-  if (tpl.isCarousel) {
-    return { result: { ok: false, status: 0, rawError: 'Carrossel ainda não suportado no envio de campanha (Bloco 6a) -- só a criação existe hoje' }, variant: 'template', renderedText: '' }
-  }
   const bindings = p.templateBindings ?? defaultBindings(tpl)
   const media = await resolveSendTimeMedia(p.supabase, tpl, p.officialTemplate.media_assets ?? {}, p.phoneNumberId, accessTokenForMedia)
-  const { components, renderedText } = buildTemplateSendComponents(tpl, bindings, p.lead, media as { header?: ResolvedMedia })
+  const { components, renderedText } = buildTemplateSendComponents(tpl, bindings, p.lead, media)
   const templateParams: MetaTemplateParams = { name: p.officialTemplate.name, language: p.officialTemplate.language, components }
   const result = await sendViaMetaOfficial(p.supabase, { instanceId: p.instanceId, phoneNumberId: p.phoneNumberId, to: p.to, template: templateParams })
   return { result, variant: 'template', renderedText }
