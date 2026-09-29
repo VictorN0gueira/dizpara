@@ -82,3 +82,55 @@ describe('TemplateBindingsForm', () => {
     expect(onUpdate).toHaveBeenCalledWith({ body: { ...bindings.body, nome: { src: 'fixed', value: '' } } })
   })
 })
+
+const CARROSSEL = parseTemplateComponents([
+  { type: 'BODY', text: 'Ofertas da semana!' },
+  {
+    type: 'CAROUSEL',
+    cards: [
+      { components: [{ type: 'HEADER', format: 'IMAGE' }, { type: 'BODY', text: 'Oferta 1 pra {{1}}.' }, { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Quero' }] }] },
+      { components: [{ type: 'HEADER', format: 'IMAGE' }, { type: 'BODY', text: 'Oferta 2 sem variavel.' }] },
+    ],
+  },
+])
+
+describe('TemplateBindingsForm - carrossel', () => {
+  it('agrupa slots de card num acordeao, um item por card, e renderiza os slots do primeiro card aberto por padrao', () => {
+    const slots = deriveBindingSlots(CARROSSEL)
+    const bindings = defaultBindings(CARROSSEL)
+    const container = renderIntoDom(
+      React.createElement(TemplateBindingsForm, { slots, bindings, onUpdate: () => {} }),
+    )
+    expect(container.querySelectorAll('[data-card-index]').length).toBe(2)
+    expect(container.querySelector('[data-slot-path="cards.0.body.1"]')).not.toBeNull()
+  })
+
+  it('clicar no cabecalho do card 2 abre seus slots e fecha o card 1', () => {
+    const slots = deriveBindingSlots(CARROSSEL)
+    const bindings = defaultBindings(CARROSSEL)
+    const container = renderIntoDom(
+      React.createElement(TemplateBindingsForm, { slots, bindings, onUpdate: () => {} }),
+    )
+    const card1Header = container.querySelectorAll('[data-card-index]')[1].querySelector('button')!
+    click(card1Header)
+    expect(container.querySelector('[data-slot-path="cards.0.body.1"]')).toBeNull()
+    expect(container.querySelector('[data-slot-path="cards.1.header"]')).not.toBeNull()
+  })
+
+  it('muda a variavel de corpo do card 1 pra "valor fixo" e chama onUpdate com o array cards imutavel', () => {
+    const slots = deriveBindingSlots(CARROSSEL)
+    const bindings = defaultBindings(CARROSSEL)
+    const onUpdate = vi.fn()
+    const container = renderIntoDom(
+      React.createElement(TemplateBindingsForm, { slots, bindings, onUpdate }),
+    )
+    const slotEl = container.querySelector('[data-slot-path="cards.0.body.1"]')!
+    const leadButton = Array.from(slotEl.querySelectorAll('button')).find(b => b.textContent === 'Campo do lead')!
+    click(leadButton)
+
+    expect(onUpdate).toHaveBeenCalledTimes(1)
+    const call = onUpdate.mock.calls[0][0]
+    expect(call.cards[0].body['1']).toEqual({ src: 'lead', field: 'nome' })
+    expect(call.cards[1]).toEqual(bindings.cards![1])
+  })
+})

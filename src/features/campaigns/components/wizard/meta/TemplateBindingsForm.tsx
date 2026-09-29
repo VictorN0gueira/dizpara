@@ -17,13 +17,14 @@
 // campo do lead usa CustomSelect. onUpdate sempre recebe o objeto aninhado
 // completo (body/header/buttons), porque updateBindings (useMetaMessageState)
 // faz merge raso só no nível raiz de TemplateBindings.
+import { useState } from 'react'
 import { CAMPAIGN_BODY_VARIABLES } from '@/shared/lib/messageVariables'
 import { CustomSelect } from '@/shared/ui/custom-select'
 import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
 import { cn } from '@/shared/lib/utils'
 import { Image as ImageIcon } from '@phosphor-icons/react'
-import type { BindingSlot, TemplateBindings, BodyBinding, ButtonBinding, LeadBinding } from '@/shared/lib/whatsappTemplate/bindings'
+import type { BindingSlot, TemplateBindings, BodyBinding, ButtonBinding, LeadBinding, CardBindings } from '@/shared/lib/whatsappTemplate/bindings'
 
 interface Props {
   slots: BindingSlot[]
@@ -73,6 +74,68 @@ function setIntentForSlot(bindings: TemplateBindings, slot: BindingSlot, value: 
   const idx = slot.path.split('.')[1]
   const current: ButtonBinding = bindings.buttons?.[idx] ?? { type: 'QUICK_REPLY' }
   onUpdate({ buttons: { ...bindings.buttons, [idx]: { ...current, type: 'QUICK_REPLY', intent: value || undefined } } })
+}
+
+// Slots de card têm path de 3 ou 5 segmentos ("cards.<ci>.header",
+// "cards.<ci>.body.<var>", "cards.<ci>.buttons.<bi>.suffix|coupon") -- em
+// AMBOS os formatos com chave, ela sempre está no índice 3.
+function parseCardSlotPath(path: string): { cardIndex: number; key: string } {
+  const parts = path.split('.')
+  return { cardIndex: Number(parts[1]), key: parts[3] }
+}
+
+function getCardBodyBindingForSlot(bindings: TemplateBindings, slot: BindingSlot): BodyBinding | undefined {
+  const { cardIndex, key } = parseCardSlotPath(slot.path)
+  const card = bindings.cards?.[cardIndex]
+  if (slot.kind === 'body_text') return card?.body?.[key]
+  if (slot.kind === 'button_url_suffix') return card?.buttons?.[key]?.suffix
+  if (slot.kind === 'button_coupon') return card?.buttons?.[key]?.coupon
+  return undefined
+}
+
+function setCardBodyBindingForSlot(bindings: TemplateBindings, slot: BindingSlot, next: BodyBinding, onUpdate: Props['onUpdate']): void {
+  const { cardIndex, key } = parseCardSlotPath(slot.path)
+  const cards = [...(bindings.cards ?? [])]
+  while (cards.length <= cardIndex) cards.push({})
+  const card: CardBindings = { ...cards[cardIndex] }
+  if (slot.kind === 'body_text') {
+    card.body = { ...card.body, [key]: next }
+  } else if (slot.kind === 'button_url_suffix') {
+    const current: ButtonBinding = card.buttons?.[key] ?? { type: 'URL' }
+    card.buttons = { ...card.buttons, [key]: { ...current, type: 'URL', suffix: next } }
+  } else if (slot.kind === 'button_coupon') {
+    const current: ButtonBinding = card.buttons?.[key] ?? { type: 'COPY_CODE' }
+    card.buttons = { ...card.buttons, [key]: { ...current, type: 'COPY_CODE', coupon: next } }
+  }
+  cards[cardIndex] = card
+  onUpdate({ cards })
+}
+
+function setCardIntentForSlot(bindings: TemplateBindings, slot: BindingSlot, value: string, onUpdate: Props['onUpdate']): void {
+  const { cardIndex, key } = parseCardSlotPath(slot.path)
+  const cards = [...(bindings.cards ?? [])]
+  while (cards.length <= cardIndex) cards.push({})
+  const card: CardBindings = { ...cards[cardIndex] }
+  const current: ButtonBinding = card.buttons?.[key] ?? { type: 'QUICK_REPLY' }
+  card.buttons = { ...card.buttons, [key]: { ...current, type: 'QUICK_REPLY', intent: value || undefined } }
+  cards[cardIndex] = card
+  onUpdate({ cards })
+}
+
+function groupSlotsByCard(slots: BindingSlot[]): { nonCardSlots: BindingSlot[]; cardSlotsByIndex: Map<number, BindingSlot[]> } {
+  const nonCardSlots: BindingSlot[] = []
+  const cardSlotsByIndex = new Map<number, BindingSlot[]>()
+  for (const slot of slots) {
+    if (slot.path.startsWith('cards.')) {
+      const cardIndex = Number(slot.path.split('.')[1])
+      const existing = cardSlotsByIndex.get(cardIndex) ?? []
+      existing.push(slot)
+      cardSlotsByIndex.set(cardIndex, existing)
+    } else {
+      nonCardSlots.push(slot)
+    }
+  }
+  return { nonCardSlots, cardSlotsByIndex }
 }
 
 function SrcToggle({ src, onSwitch, disabled }: { src: 'lead' | 'fixed'; onSwitch: (next: 'lead' | 'fixed') => void; disabled?: boolean }) {
@@ -153,12 +216,108 @@ function BodyBindingSlotRow({ slot, bindings, onUpdate, disabled }: { slot: Bind
   )
 }
 
+function renderCardSlot(slot: BindingSlot, bindings: TemplateBindings, onUpdate: Props['onUpdate'], disabled?: boolean) {
+  if (slot.kind === 'header_media') {
+    return (
+      <div key={slot.path} data-slot-path={slot.path} className="rounded-xl border p-3 flex items-center gap-2 text-xs text-muted-foreground">
+        <ImageIcon size={14} className="flex-shrink-0" />
+        <span>{slot.label}: usa a mídia original enviada no template.</span>
+      </div>
+    )
+  }
+  if (slot.kind === 'button_intent') {
+    const { cardIndex, key } = parseCardSlotPath(slot.path)
+    const current = bindings.cards?.[cardIndex]?.buttons?.[key]?.intent ?? ''
+    return (
+      <div key={slot.path} data-slot-path={slot.path} className="space-y-1.5">
+        <Label className="text-xs font-semibold">
+          {slot.label} <span className="text-muted-foreground font-normal">(opcional)</span>
+        </Label>
+        <Input value={current} disabled={disabled} placeholder="ex.: interesse" onChange={e => setCardIntentForSlot(bindings, slot, e.target.value, onUpdate)} />
+      </div>
+    )
+  }
+  const current = getCardBodyBindingForSlot(bindings, slot)
+  const src = current?.src ?? 'fixed'
+  const leadField = current?.src === 'lead' ? current.field : undefined
+  const fallback = current?.src === 'lead' ? current.fallback ?? '' : ''
+  const fixedValue = current?.src === 'fixed' ? current.value : ''
+  return (
+    <div key={slot.path} data-slot-path={slot.path} className="rounded-xl border p-3 space-y-2">
+      <Label className="text-xs font-semibold">{slot.label}</Label>
+      <SrcToggle
+        src={src}
+        disabled={disabled}
+        onSwitch={next => {
+          if (next === 'lead') setCardBodyBindingForSlot(bindings, slot, { src: 'lead', field: 'nome' }, onUpdate)
+          else setCardBodyBindingForSlot(bindings, slot, { src: 'fixed', value: '' }, onUpdate)
+        }}
+      />
+      {src === 'lead' ? (
+        <>
+          <CustomSelect
+            size="sm"
+            value={leadField ?? ''}
+            disabled={disabled}
+            placeholder="Escolha o campo do lead"
+            onValueChange={field => setCardBodyBindingForSlot(bindings, slot, { src: 'lead', field: field as LeadBinding['field'], fallback: fallback || undefined }, onUpdate)}
+            options={LEAD_FIELD_OPTIONS}
+          />
+          <Input
+            value={fallback}
+            disabled={disabled}
+            placeholder="Valor de reserva se o lead não tiver esse dado (opcional)"
+            onChange={e => setCardBodyBindingForSlot(bindings, slot, { src: 'lead', field: leadField ?? 'nome', fallback: e.target.value || undefined }, onUpdate)}
+          />
+        </>
+      ) : (
+        <Input
+          value={fixedValue}
+          disabled={disabled}
+          placeholder="Digite o valor fixo"
+          onChange={e => setCardBodyBindingForSlot(bindings, slot, { src: 'fixed', value: e.target.value }, onUpdate)}
+        />
+      )}
+    </div>
+  )
+}
+
+function CardBindingsAccordion({ cardSlotsByIndex, bindings, onUpdate, disabled }: { cardSlotsByIndex: Map<number, BindingSlot[]> } & Omit<Props, 'slots'>) {
+  const [openIndex, setOpenIndex] = useState(0)
+  const cardIndices = Array.from(cardSlotsByIndex.keys()).sort((a, b) => a - b)
+  return (
+    <div className="space-y-2">
+      {cardIndices.map(ci => {
+        const isOpen = ci === openIndex
+        return (
+          <div key={ci} data-card-index={ci} className="rounded-xl border overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setOpenIndex(isOpen ? -1 : ci)}
+              className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold bg-muted/40 hover:bg-muted transition-colors"
+            >
+              <span>Card {ci + 1}</span>
+              <span className="text-muted-foreground">{isOpen ? '▲' : '▼'}</span>
+            </button>
+            {isOpen && (
+              <div className="p-3 space-y-2.5">
+                {(cardSlotsByIndex.get(ci) ?? []).map(slot => renderCardSlot(slot, bindings, onUpdate, disabled))}
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 export function TemplateBindingsForm({ slots, bindings, onUpdate, disabled }: Props) {
   if (slots.length === 0) return null
+  const { nonCardSlots, cardSlotsByIndex } = groupSlotsByCard(slots)
 
   return (
     <div className="space-y-2.5">
-      {slots.map(slot => {
+      {nonCardSlots.map(slot => {
         if (slot.kind === 'header_media') {
           return (
             <div key={slot.path} data-slot-path={slot.path} className="rounded-xl border p-3 flex items-center gap-2 text-xs text-muted-foreground">
@@ -187,6 +346,9 @@ export function TemplateBindingsForm({ slots, bindings, onUpdate, disabled }: Pr
         // body_text | header_text | button_url_suffix | button_coupon
         return <BodyBindingSlotRow key={slot.path} slot={slot} bindings={bindings} onUpdate={onUpdate} disabled={disabled} />
       })}
+      {cardSlotsByIndex.size > 0 && (
+        <CardBindingsAccordion cardSlotsByIndex={cardSlotsByIndex} bindings={bindings} onUpdate={onUpdate} disabled={disabled} />
+      )}
     </div>
   )
 }
