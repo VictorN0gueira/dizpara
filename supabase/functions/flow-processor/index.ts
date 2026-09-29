@@ -1032,7 +1032,7 @@ async function executeActionNode(
                 language: string
                 parameter_format: 'NAMED' | 'POSITIONAL'
                 components: unknown[]
-                media_assets: { header?: string } | null
+                media_assets: { header?: string; cards?: string[] } | null
               }
               let officialTemplate: OfficialTemplateRowLocal | null = null
               const templateId = String(payload.whatsapp_template_id ?? '').trim()

@@ -398,7 +398,7 @@ Deno.serve(async (req) => {
     variable_map: string[]
     instance_id: string
     components: unknown[]
-    media_assets: { header?: string } | null
+    media_assets: { header?: string; cards?: string[] } | null
     whatsapp_instances: { waba_id: string | null } | null
   }
   // Bloco 6a (Fase 3): components/media_assets são o que faltava pra montar
