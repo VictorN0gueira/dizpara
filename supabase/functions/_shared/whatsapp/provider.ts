@@ -18,11 +18,17 @@ import { validateTemplateParameters, type MetaTemplateAnyParameter } from './tem
 // buildTemplateSendComponents em template-send.ts pro caminho de template
 // rico) -- sendViaMetaOfficial só valida e encaminha, não faz mapeamento de
 // variável nenhum.
+export interface MetaTemplateCardComponent {
+  card_index: number
+  components: MetaTemplateComponent[]
+}
+
 export interface MetaTemplateComponent {
-  type: 'body' | 'header' | 'button'
+  type: 'body' | 'header' | 'button' | 'carousel'
   sub_type?: 'url' | 'quick_reply' | 'copy_code'
   index?: string
   parameters?: MetaTemplateAnyParameter[]
+  cards?: MetaTemplateCardComponent[]
 }
 
 export interface MetaTemplateParams {
@@ -61,7 +67,10 @@ export async function sendViaMetaOfficial(supabase: any, params: MetaSendParams)
   // Só afeta o branch de template: texto/mídia (já em produção) não tinham
   // validação prévia equivalente e continuam sem ela aqui.
   if (params.template) {
-    const allParams = params.template.components.flatMap(c => c.parameters ?? [])
+    const allParams = params.template.components.flatMap(c => [
+      ...(c.parameters ?? []),
+      ...(c.cards ?? []).flatMap(card => card.components.flatMap(cc => cc.parameters ?? [])),
+    ])
     const validation = validateTemplateParameters(allParams)
     if (!validation.valid) {
       return { ok: false, status: 0, rawError: `Parâmetros de template inválidos: ${validation.errors.join('; ')}` }
