@@ -13,6 +13,7 @@ import { buildBusinessContext } from '../_shared/business-context.ts'
 import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
 import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
+import { notifyOrgBillingFailure } from '../_shared/whatsapp/notify-org-billing-failure.ts'
 import { sendEvolutionWithDigitFallback } from '../_shared/whatsapp/evolution-send-with-fallback.ts'
 // Bloco 8b (Fase 3): actionSendWhatsApp passa a usar o mesmo pipeline rico
 // que campanhas/sequência já usam (dispatchMetaMessage/recordOutbound) em
@@ -896,6 +897,11 @@ async function actionSendWhatsApp(
         status: 'failed', errorMessage: `Meta API error: ${dispatchResult.result.status}`,
         metadata: { trigger_id: trigger.id, trigger_name: trigger.name, error_kind: kind },
       })
+      if (kind === 'billing_not_configured') {
+        await notifyOrgBillingFailure({ supabase, orgId: trigger.org_id, instanceName: inst.instance_name ?? inst.id }).catch((e: unknown) =>
+          console.error('[actionSendWhatsApp] notifyOrgBillingFailure falhou:', e),
+        )
+      }
       throw new Error(`Meta API error: ${dispatchResult.result.status}`)
     }
     // WhatsApp API Oficial (Bloco A): a Meta nunca ecoa de volta a mensagem
