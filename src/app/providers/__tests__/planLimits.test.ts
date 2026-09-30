@@ -7,7 +7,6 @@ import {
   TRIGGERS_LIMITS,
   CAMPAIGN_SCHEDULES_LIMITS,
   TEMPLATE_LIMITS,
-  OFFICIAL_INSTANCE_LIMITS,
   OFFICIAL_AUTOMATION_LIMITS,
 } from '../OrgContext'
 
@@ -35,15 +34,21 @@ import {
 // (whatsapp_templates, whatsapp_official_instances, official_automations)
 // foram acrescentados pela migration 524 (WhatsApp API Oficial, Fase 2,
 // Bloco 1) — valores confirmados ao vivo contra plan_resource_limit().
+//
+// Migration 535 (2026-09-30, pedido do usuário: remover restrição de tipo
+// nativa/oficial em conexões WhatsApp) removeu o recurso
+// 'whatsapp_official_instances' inteiramente (o sub-limite por tipo deixou
+// de existir) e subiu whatsapp_instances.pro de 3 para 5 — valores
+// confirmados ao vivo contra plan_resource_limit() antes de editar este
+// teste.
 const SQL_PLAN_RESOURCE_LIMIT = {
   email_configs: { basico: 1, inicial: 2, pro: 5, business: 10 },
-  whatsapp_instances: { basico: 0, inicial: 2, pro: 3, business: 5 },
+  whatsapp_instances: { basico: 0, inicial: 2, pro: 5, business: 5 },
   flow_automations: { basico: 1, inicial: 5, pro: 10, business: 25 },
   triggers: { basico: 1, inicial: 5, pro: 10, business: 25 },
   radar_monitors: { basico: 1, inicial: 3, pro: 10, business: 9999 },
   campaign_schedules: { basico: 1, inicial: 3, pro: 10, business: 25 },
   whatsapp_templates: { basico: 0, inicial: 10, pro: 30, business: 100 },
-  whatsapp_official_instances: { basico: 0, inicial: 1, pro: 2, business: 3 },
   official_automations: { basico: 0, inicial: 2, pro: 5, business: 15 },
 } as const
 
@@ -74,10 +79,6 @@ describe('paridade OrgContext <-> plan_resource_limit (SQL)', () => {
 
   it('TEMPLATE_LIMITS bate com plan_resource_limit(plan, \'whatsapp_templates\')', () => {
     expect(TEMPLATE_LIMITS).toEqual(SQL_PLAN_RESOURCE_LIMIT.whatsapp_templates)
-  })
-
-  it('OFFICIAL_INSTANCE_LIMITS bate com plan_resource_limit(plan, \'whatsapp_official_instances\')', () => {
-    expect(OFFICIAL_INSTANCE_LIMITS).toEqual(SQL_PLAN_RESOURCE_LIMIT.whatsapp_official_instances)
   })
 
   it('OFFICIAL_AUTOMATION_LIMITS bate com plan_resource_limit(plan, \'official_automations\')', () => {

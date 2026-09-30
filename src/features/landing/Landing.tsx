@@ -305,7 +305,7 @@ const plans = [
       { text: '450 leads capturados/mês via Google Maps', included: true },
       { text: 'Base de até 3.500 leads guardados', included: true },
       { text: 'Radar de Oportunidades: 3 monitores', included: true },
-      { text: '2 conexões WhatsApp (nativa + oficial)', included: true },
+      { text: '2 conexões WhatsApp', included: true },
       { text: 'WhatsApp API Oficial (Meta) — até 10 templates aprovados', included: true },
       { text: '50 campanhas de WhatsApp/mês', included: true },
       { text: 'Campanhas para grupos de WhatsApp', included: true },
@@ -345,7 +345,7 @@ const plans = [
       { text: '1.300 leads capturados/mês via Google Maps', included: true },
       { text: 'Base de até 10.000 leads guardados', included: true },
       { text: 'Radar de Oportunidades: 10 monitores', included: true },
-      { text: '3 conexões WhatsApp', included: true },
+      { text: '5 conexões WhatsApp', included: true },
       { text: 'WhatsApp API Oficial (Meta) — até 30 templates aprovados', included: true },
       { text: '150 campanhas de WhatsApp/mês', included: true },
       { text: 'Campanhas para grupos de WhatsApp', included: true },
@@ -1311,7 +1311,7 @@ export default function LandingPage() {
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-foreground">Precisa de mais? Plano Business personalizado</p>
-                  <p className="text-xs text-muted-foreground">+10.000 leads · múltiplas instâncias WhatsApp (nativa + API Oficial Meta, até 100 templates) · onboarding e contrato comercial sob medida</p>
+                  <p className="text-xs text-muted-foreground">+10.000 leads · múltiplas instâncias WhatsApp (até 100 templates) · onboarding e contrato comercial sob medida</p>
                 </div>
               </div>
               <span className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue whitespace-nowrap group-hover:gap-2.5 transition-all">

@@ -157,7 +157,7 @@ const plans: Plan[] = [
       { icon: MapPin, text: '450 leads/mês via Google Maps' },
       { icon: Database, text: 'Base de até 3.500 leads guardados' },
       { icon: Broadcast, text: 'Radar de Oportunidades: 3 monitores' },
-      { icon: WhatsappLogo, text: '2 conexões WhatsApp (nativa + oficial)' },
+      { icon: WhatsappLogo, text: '2 conexões WhatsApp' },
       { icon: SealCheck, text: 'WhatsApp API Oficial (Meta) — até 10 templates aprovados' },
       { icon: MegaphoneSimple, text: '50 campanhas de WhatsApp/mês' },
       { icon: ChatsCircle, text: 'Campanhas para grupos de WhatsApp' },
@@ -201,7 +201,7 @@ const plans: Plan[] = [
       { icon: MapPin, text: '1.300 leads/mês via Google Maps' },
       { icon: Database, text: 'Base de até 10.000 leads guardados' },
       { icon: Broadcast, text: 'Radar de Oportunidades: 10 monitores' },
-      { icon: WhatsappLogo, text: '3 conexões WhatsApp' },
+      { icon: WhatsappLogo, text: '5 conexões WhatsApp' },
       { icon: SealCheck, text: 'WhatsApp API Oficial (Meta) — até 30 templates aprovados' },
       { icon: MegaphoneSimple, text: '150 campanhas de WhatsApp/mês' },
       { icon: ChatsCircle, text: 'Campanhas para grupos de WhatsApp' },
@@ -1466,7 +1466,7 @@ export default function BillingPage() {
               Business
               {plan === 'business' && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-lime text-brand-navy">Plano atual</span>}
             </p>
-            <p className="text-xs text-muted-foreground">+10.000 leads · múltiplas instâncias WhatsApp (nativa + API Oficial Meta, até 100 templates) · onboarding e contrato comercial sob medida · preço sob consulta</p>
+            <p className="text-xs text-muted-foreground">+10.000 leads · múltiplas instâncias WhatsApp (até 100 templates) · onboarding e contrato comercial sob medida · preço sob consulta</p>
           </div>
         </div>
         <span className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue whitespace-nowrap group-hover:gap-2.5 transition-all">

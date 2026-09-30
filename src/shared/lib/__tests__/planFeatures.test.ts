@@ -24,16 +24,20 @@ describe('diffPlanFeatures', () => {
     expect(emailCampaigns).toBeUndefined()
   })
 
-  it('detecta TODAS as diferenças ao pular vários tiers (business -> basico = 22 linhas mudam)', () => {
-    // 22, não mais 19: Fase 2 Bloco 1 (Task 2) liberou "WhatsApp API
-    // Oficial (Meta Cloud API)" pro Starter e adicionou 3 linhas novas de
-    // limite (Templates, Conexões WhatsApp Oficial, Automações WhatsApp
-    // Oficial) -- todas divergem entre business (valor real) e basico
-    // ('—'). Antes disso já eram 19, não mais 18: Bloco E (Task 4) tinha
-    // adicionado a linha "WhatsApp API Oficial (Meta Cloud API)" à
-    // matriz, que também divergia entre business (true) e basico (false).
+  it('detecta TODAS as diferenças ao pular vários tiers (business -> basico = 21 linhas mudam)', () => {
+    // 21, não mais 22: migration 535 (2026-09-30, pedido do usuário: remover
+    // restrição de tipo nativa/oficial em conexões WhatsApp) removeu a linha
+    // "Conexões WhatsApp Oficial (Meta)" da matriz (sub-limite deixou de
+    // existir). Antes disso eram 22, não mais 19: Fase 2 Bloco 1 (Task 2)
+    // liberou "WhatsApp API Oficial (Meta Cloud API)" pro Starter e
+    // adicionou 3 linhas novas de limite (Templates, Conexões WhatsApp
+    // Oficial, Automações WhatsApp Oficial) -- todas divergem entre business
+    // (valor real) e basico ('—'). Antes disso já eram 19, não mais 18:
+    // Bloco E (Task 4) tinha adicionado a linha "WhatsApp API Oficial (Meta
+    // Cloud API)" à matriz, que também divergia entre business (true) e
+    // basico (false).
     const diffs = diffPlanFeatures('business', 'basico')
-    expect(diffs).toHaveLength(22)
+    expect(diffs).toHaveLength(21)
   })
 
   it('preserva a ordem original da PLAN_FEATURE_MATRIX (não reordena por relevância)', () => {
