@@ -17,6 +17,7 @@ import { Input } from '@/shared/ui/input'
 import { CustomSelect } from '@/shared/ui/custom-select'
 import { useAlertDialog } from '@/shared/ui/alert-dialog'
 import { TransferMemberDialog } from '@/features/admin/components/TransferMemberDialog'
+import { OrgResourceLimitsCard } from '@/features/admin/components/OrgResourceLimitsCard'
 import type { Plan } from '@/shared/types/database'
 import { getWarmupState } from '@/shared/lib/warmup'
 
@@ -57,6 +58,16 @@ interface OrgDetail {
   official_whatsapp_blocked_reason: string | null
   official_whatsapp_blocked_at: string | null
   created_at: string
+  // Migration 536: limites customizados por org (Business "sob medida") --
+  // NULL = usa o padrão do plan_resource_limit() do plano, número = override.
+  email_configs_limit: number | null
+  whatsapp_instances_limit: number | null
+  flow_automations_limit: number | null
+  triggers_limit: number | null
+  radar_monitors_limit: number | null
+  campaign_schedules_limit: number | null
+  whatsapp_templates_limit: number | null
+  official_automations_limit: number | null
 }
 
 interface SubDetail {
@@ -163,7 +174,7 @@ export default function AdminOrgDetail() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('organizations')
-        .select('id, name, slug, plan, leads_used, leads_limit, extra_leads, extra_ai_qualifications, leads_cycle_start, leads_storage_cap, leads_stored, whatsapp_campaigns_used, whatsapp_campaign_limit, whatsapp_campaign_cycle_start, suspended_at, suspended_reason, official_whatsapp_blocked, official_whatsapp_blocked_reason, official_whatsapp_blocked_at, created_at')
+        .select('id, name, slug, plan, leads_used, leads_limit, extra_leads, extra_ai_qualifications, leads_cycle_start, leads_storage_cap, leads_stored, whatsapp_campaigns_used, whatsapp_campaign_limit, whatsapp_campaign_cycle_start, suspended_at, suspended_reason, official_whatsapp_blocked, official_whatsapp_blocked_reason, official_whatsapp_blocked_at, created_at, email_configs_limit, whatsapp_instances_limit, flow_automations_limit, triggers_limit, radar_monitors_limit, campaign_schedules_limit, whatsapp_templates_limit, official_automations_limit')
         .eq('id', orgId)
         .maybeSingle()
       if (error) throw error
@@ -1004,6 +1015,14 @@ export default function AdminOrgDetail() {
           </div>
         </div>
       </div>
+
+      {org.plan === 'business' && (
+        <OrgResourceLimitsCard
+          orgId={orgId}
+          org={org}
+          onSaved={invalidate}
+        />
+      )}
 
       {/* Histórico de reembolsos */}
       <div className="bg-card border rounded-2xl overflow-hidden">
