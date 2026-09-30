@@ -41,18 +41,20 @@ const PLAN_FLOW_LIMITS: Record<string, string> = {
   basico: '1',
   inicial: '5',
   pro: '10',
-  business: '25',
+  business: 'personalizado',
 }
 
 // Total de conexões WhatsApp por plano (qualquer combinação de provider
 // desde a migration 535 — sem sub-limite por tipo). Mesmos valores de
 // src/app/providers/OrgContext.tsx WHATSAPP_LIMITS e
 // supabase/functions/connect-whatsapp/index.ts — manter em sincronia.
-const PLAN_WHATSAPP_LIMITS: Record<string, number> = {
-  basico: 0,
-  inicial: 2,
-  pro: 5,
-  business: 5,
+// Migration 536: business vira 'personalizado' (limite configurável por
+// org, um número fixo aqui poderia não bater com o que foi negociado).
+const PLAN_WHATSAPP_LIMITS: Record<string, string> = {
+  basico: '0',
+  inicial: '2',
+  pro: '5',
+  business: 'personalizado',
 }
 
 // Campanhas de WhatsApp DISPARADAS por ciclo (não é volume de mensagens).
@@ -62,7 +64,7 @@ const PLAN_WHATSAPP_CAMPAIGNS: Record<string, string> = {
   basico: '—',
   inicial: '50',
   pro: '150',
-  business: '250',
+  business: 'personalizado',
 }
 
 // Capacidade da BASE de leads (estoque — nunca reseta, eixo distinto de
@@ -72,7 +74,7 @@ const PLAN_STORAGE_CAP: Record<string, string> = {
   basico: '1.500',
   inicial: '3.500',
   pro: '10.000',
-  business: '25.000',
+  business: 'personalizado',
 }
 
 // Fase 2, Bloco 8: mesmo limite de templates do canal oficial (migration 524
@@ -81,7 +83,9 @@ const PLAN_STORAGE_CAP: Record<string, string> = {
 // 535 removeu o sub-limite de CONEXÕES oficiais (era PLAN_OFFICIAL_INSTANCE_LIMITS
 // aqui) -- acesso ao canal oficial agora é só o gate booleano
 // canUseOfficialWhatsApp (importado abaixo), sem contagem de conexão própria.
-const PLAN_TEMPLATE_LIMITS: Record<string, number> = { basico: 0, inicial: 10, pro: 30, business: 100 }
+// Migration 536: business vira string 'personalizado' (limite configurável
+// por org) em vez de número fixo.
+const PLAN_TEMPLATE_LIMITS: Record<string, string> = { basico: '0', inicial: '10', pro: '30', business: 'personalizado' }
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, c => ({
@@ -190,7 +194,7 @@ export function purchaseTemplate(opts: {
       <tr><td style="padding:18px 22px">
         <p style="margin:0 0 4px;color:#71717a;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Plano contratado</p>
         <p style="margin:0;color:#0A0A93;font-size:20px;font-weight:800">${planLabel}</p>
-        <p style="margin:8px 0 0;color:#52525b;font-size:13px">${planPrice} · ${planLeads} leads/mês${(PLAN_WHATSAPP_LIMITS[opts.plan] ?? 0) > 0 ? ` · ${planWhatsappCampaigns} campanhas de WhatsApp/mês` : ''}</p>
+        <p style="margin:8px 0 0;color:#52525b;font-size:13px">${planPrice} · ${planLeads} leads/mês${opts.plan !== 'basico' ? ` · ${planWhatsappCampaigns} campanhas de WhatsApp/mês` : ''}</p>
         <p style="margin:6px 0 0;color:#71717a;font-size:12px">Próxima cobrança: ${nextBilling}</p>
       </td></tr>
     </table>
@@ -228,7 +232,7 @@ export function renewalTemplate(opts: {
   const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
   const planPrice = opts.amountPaidBrl ?? PLAN_PRICES[opts.plan] ?? '—'
   const nextBilling = formatBrazilianDate(opts.currentPeriodEnd)
-  const hasWhatsappCampaigns = (PLAN_WHATSAPP_LIMITS[opts.plan] ?? 0) > 0
+  const hasWhatsappCampaigns = opts.plan !== 'basico'
 
   const body = `
     <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
@@ -535,13 +539,19 @@ export function planChangeTemplate(opts: {
 
   const toFlows = PLAN_FLOW_LIMITS[opts.toPlan] ?? '—'
   const toWhatsappCampaigns = PLAN_WHATSAPP_CAMPAIGNS[opts.toPlan] ?? '—'
-  const fromWhatsappLimit = PLAN_WHATSAPP_LIMITS[opts.fromPlan] ?? 0
-  const toWhatsappLimit = PLAN_WHATSAPP_LIMITS[opts.toPlan] ?? 0
+  // Migration 536: os mapas viraram Record<string,string> (business ganhou o
+  // texto genérico 'personalizado' em vez de um número fixo) -- as comparações
+  // abaixo não podem mais depender do VALOR numérico do limite, só de qual
+  // plano é (mesma troca de (LIMITS[plano] ?? 0) > 0 por plano !== 'basico'
+  // já aplicada nos outros call sites deste arquivo). toWhatsappLimit continua
+  // usado só pra EXIBIR o valor (ex.: "5 conexões" / "personalizado
+  // conexões"), nunca mais pra comparação numérica.
+  const toWhatsappLimit = PLAN_WHATSAPP_LIMITS[opts.toPlan] ?? '—'
   const toStorageCap = PLAN_STORAGE_CAP[opts.toPlan] ?? '—'
-  const gainedWhatsappGroups = fromWhatsappLimit === 0 && toWhatsappLimit > 0
+  const gainedWhatsappGroups = opts.fromPlan === 'basico' && opts.toPlan !== 'basico'
     ? ` Você também já pode disparar <strong>${toWhatsappCampaigns} campanhas de WhatsApp por mês</strong>, incluindo campanhas para grupos de WhatsApp.`
     : ''
-  const lostWhatsappGroups = toWhatsappLimit === 0
+  const lostWhatsappGroups = opts.toPlan === 'basico'
     ? ' <strong>Conexões de WhatsApp, campanhas de WhatsApp e campanhas para grupos foram removidas</strong> — volte a ter acesso fazendo upgrade a qualquer momento.'
     : ''
   const fromHasOfficial = canUseOfficialWhatsApp(opts.fromPlan)
@@ -580,7 +590,7 @@ export function planChangeTemplate(opts: {
       <tr><td style="padding:18px 22px">
         <p style="margin:0 0 4px;color:#71717a;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">${isUp ? 'Upgrade de plano' : 'Mudança de plano'}</p>
         <p style="margin:0;color:#0A0A93;font-size:18px;font-weight:800">${fromLabel} &rarr; ${toLabel}</p>
-        <p style="margin:8px 0 0;color:#52525b;font-size:13px">${toPrice}/mês · ${toLeads} leads/mês${toWhatsappLimit > 0 ? ` · ${toWhatsappCampaigns} campanhas de WhatsApp/mês` : ''}</p>
+        <p style="margin:8px 0 0;color:#52525b;font-size:13px">${toPrice}/mês · ${toLeads} leads/mês${opts.toPlan !== 'basico' ? ` · ${toWhatsappCampaigns} campanhas de WhatsApp/mês` : ''}</p>
         <p style="margin:6px 0 0;color:#71717a;font-size:12px">Vigente imediatamente · Próxima cobrança: ${nextBilling}</p>
       </td></tr>
     </table>
