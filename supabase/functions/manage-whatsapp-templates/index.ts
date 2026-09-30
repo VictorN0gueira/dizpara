@@ -24,7 +24,6 @@ import { parseTemplateComponents } from '../_shared/whatsapp/template-parse.ts'
 import { buildTemplateComponents } from '../_shared/whatsapp/template-build.ts'
 import { validateTemplateForSubmit, validateCategoryLockedOnApproved } from '../_shared/whatsapp/template-validate.ts'
 import { resolveTemplateMedia, type TemplateMediaAssets } from '../_shared/whatsapp/template-media-resolve.ts'
-import { TEMPLATE_LIMITS } from '../_shared/plan-limits.ts'
 
 const META_APP_ID = Deno.env.get('META_APP_ID') ?? ''
 
@@ -387,20 +386,21 @@ interface RemoteTemplate {
   parameter_format?: string
 }
 
-// Fase 3 (Bloco 4a): fonte real do limite de templates por plano --
-// investigação confirmou que NÃO existe coluna/RPC de banco pra isso (ao
-// contrário de leads/flows/campanhas oficiais, que têm trigger de
-// enforcement em migration própria). O único lugar onde o limite hoje é
-// aplicado é o frontend (WhatsAppTemplates.tsx, via useOrg().templateLimit),
-// que lê a constante TEMPLATE_LIMITS de src/app/providers/OrgContext.tsx --
-// puramente cosmético (desabilita o botão "+ Novo template", não impede
-// nada no backend). Mesmo padrão já usado pra PLAN_LIMITS/FLOW_AUTOMATIONS_
-// LIMITS/etc. em _shared/plan-limits.ts: mirror manual da constante do
-// frontend, mantido em sync à mão (ver comentário lá).
+// Fase 3 (Bloco 4a): fonte do limite de templates por plano. Achado ao vivo
+// em 2026-09-30 (Task 4 do plano de Business sob medida): o comentário
+// original aqui dizia "não existe trigger de banco pra isso" -- incorreto,
+// existe sim (enforce_whatsapp_templates_limit, migration 524, confirmado
+// vivo via pg_get_functiondef) -- esta função é só uma checagem AUXILIAR,
+// em memória, dentro de handleSync(), pra não gastar chamadas à Graph API
+// da Meta importando além do limite (o trigger de banco é quem bloqueia
+// de verdade a criação/import de fato). Migration 536: passa a resolver
+// via get_org_resource_limit() (RPC), que já cobre limite customizado por
+// org (plano Business), em vez da constante fixa TEMPLATE_LIMITS[plano].
 // deno-lint-ignore no-explicit-any
 async function getOrgTemplateLimit(supabase: any, orgId: string): Promise<number> {
-  const { data: org } = await supabase.from('organizations').select('plan').eq('id', orgId).maybeSingle()
-  return TEMPLATE_LIMITS[org?.plan ?? ''] ?? 0
+  const { data, error } = await supabase.rpc('get_org_resource_limit', { p_org_id: orgId, p_resource: 'whatsapp_templates' })
+  if (error || data == null) return 0
+  return data as number
 }
 
 // deno-lint-ignore no-explicit-any
