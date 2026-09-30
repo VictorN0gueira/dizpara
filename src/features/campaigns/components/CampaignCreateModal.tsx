@@ -796,25 +796,46 @@ export function CampaignCreateModal({
   // `selectedInstance` (já calculado acima a partir de `_watchedInstanceId` +
   // `whatsappInstances`), sem depender do efeito separado de `waProvider`.
   const selectedMetaInstanceId = selectedInstance?.provider === 'meta_official' ? selectedInstance.id : undefined
+  // Achado real (2026-09-30, teste ao vivo de sequência com template de
+  // carrossel): o comentário original acima ("follow-up explícito" nunca
+  // fechado) avisava que esta query só cobria campanha SIMPLES -- o seletor
+  // de template por-passo (Bloco 8a, `stepChosenTemplate`/`selectStepTemplate`
+  // mais abaixo) já existia na UI, mas `selectableTemplates` nunca incluía a
+  // instância de NENHUM passo de sequência, só `selectedMetaInstanceId`
+  // (campo de instância única, que não existe/não é preenchido em modo
+  // sequência). Resultado: o dropdown de template de qualquer passo de
+  // sequência só mostrava "Sem template (texto livre)", mesmo com uma
+  // instância Meta real selecionada naquele passo. Fix: juntar a instância
+  // única (se houver) com as instâncias Meta de todos os passos de WhatsApp
+  // da sequência antes de consultar.
+  const sequenceMetaInstanceIds = sequenceSteps
+    .filter(s => s.channel === 'whatsapp' && s.whatsapp_instance_id)
+    .map(s => whatsappInstances?.find(i => i.id === s.whatsapp_instance_id))
+    .filter((i): i is NonNullable<typeof i> => i?.provider === 'meta_official')
+    .map(i => i.id)
+  const metaInstanceIds = Array.from(new Set([
+    ...(selectedMetaInstanceId ? [selectedMetaInstanceId] : []),
+    ...sequenceMetaInstanceIds,
+  ])).sort()
   // Bloco 6b-1 (Fase 3): também traz templates 'pending' (não só 'approved')
   // -- o usuário PODE escolher um template ainda em análise da Meta, o
   // Bloco 6a já trata isso no backend com o gate `template_pending`
   // (pausando a campanha até aprovar). Renomeado approvedTemplates ->
   // selectableTemplates pra refletir que agora inclui pendentes.
   const { data: selectableTemplates } = useQuery<DbWhatsAppTemplate[]>({
-    queryKey: ['whatsapp-templates-selectable', selectedMetaInstanceId],
+    queryKey: ['whatsapp-templates-selectable', metaInstanceIds.join(',')],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('whatsapp_templates')
         .select('*')
         .eq('org_id', org!.id)
-        .eq('instance_id', selectedMetaInstanceId!)
+        .in('instance_id', metaInstanceIds)
         .in('status', ['approved', 'pending'])
         .order('name')
       if (error) throw error
       return (data ?? []) as DbWhatsAppTemplate[]
     },
-    enabled: !!org?.id && !!selectedMetaInstanceId,
+    enabled: !!org?.id && metaInstanceIds.length > 0,
   })
 
   // Visibilidade do cooldown anti-ban (lead_instance_contacted) — os 3 modos
