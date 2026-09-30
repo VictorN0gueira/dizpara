@@ -1174,10 +1174,6 @@ export default function LandingPage() {
           {/* Plan cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto items-stretch mb-10">
             {plans.map((plan, planIdx) => {
-              const isBusiness = plan.name === 'Business'
-              const ctaHref = isBusiness
-                ? `https://wa.me/${BUSINESS_CONTACT_WHATSAPP}?text=${encodeURIComponent('Olá! Tenho interesse no plano Business do DizPara e gostaria de discutir volume e preços customizados.')}`
-                : '/auth?tab=signup'
               return (
               <ScrollReveal key={plan.name} variant="scaleIn" delay={planIdx * 0.1} className="relative">
                 {/* Halo pulsante atras do Pro (Mais popular) */}
@@ -1207,16 +1203,10 @@ export default function LandingPage() {
                 {plan.badge && (
                   <div className="absolute -top-4 left-1/2 -translate-x-1/2">
                     <span
-                      className={`text-[10px] font-black uppercase tracking-widest px-4 py-1.5 rounded-full shadow-lg flex items-center gap-1 ${
-                        isBusiness ? 'text-white' : 'text-[#0A0A93]'
-                      }`}
-                      style={
-                        isBusiness
-                          ? { background: 'linear-gradient(135deg, #635BFF, #4F46E5)', boxShadow: '0 4px 14px rgba(99,91,255,0.4)' }
-                          : { background: 'linear-gradient(135deg, #BCE34F, #a8cc44)', boxShadow: '0 4px 14px rgba(188,227,79,0.4)' }
-                      }
+                      className="text-[10px] font-black uppercase tracking-widest px-4 py-1.5 rounded-full shadow-lg flex items-center gap-1 text-[#0A0A93]"
+                      style={{ background: 'linear-gradient(135deg, #BCE34F, #a8cc44)', boxShadow: '0 4px 14px rgba(188,227,79,0.4)' }}
                     >
-                      {isBusiness ? <Crown size={10} weight="fill" /> : <Star size={10} weight="fill" />}
+                      <Star size={10} weight="fill" />
                       {plan.badge}
                     </span>
                   </div>
@@ -1245,17 +1235,13 @@ export default function LandingPage() {
                     </>
                   ) : (
                     <div className="flex items-baseline gap-1">
-                      <span className={`text-4xl font-extrabold ${plan.highlight ? 'text-white' : 'text-foreground'} ${isBusiness ? '!text-2xl' : ''}`}>
+                      <span className={`text-4xl font-extrabold ${plan.highlight ? 'text-white' : 'text-foreground'}`}>
                         {plan.price}
                       </span>
                       {plan.period && (
                         <span className={`text-sm ${plan.highlight ? 'text-white/50' : 'text-muted-foreground'}`}>{plan.period}</span>
                       )}
                     </div>
-                  )}
-
-                  {isBusiness && (
-                    <p className="text-[11px] text-muted-foreground mt-2">Preço calculado conforme volume e necessidades específicas</p>
                   )}
                 </div>
 
@@ -1275,21 +1261,16 @@ export default function LandingPage() {
                 </ul>
 
                 <a
-                  href={ctaHref}
-                  target={isBusiness ? '_blank' : undefined}
-                  rel={isBusiness ? 'noopener noreferrer' : undefined}
+                  href="/auth?tab=signup"
                   className="w-full py-3 px-6 rounded-xl font-bold text-sm transition-all duration-200 flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.98]"
                   style={
                     plan.highlight
                       ? { background: 'linear-gradient(135deg, #BCE34F, #a8cc44)', color: '#0A0A93', boxShadow: '0 4px 20px rgba(188,227,79,0.4)' }
-                      : isBusiness
-                        ? { background: 'linear-gradient(135deg, #635BFF, #4F46E5)', color: 'white', boxShadow: '0 4px 20px rgba(99,91,255,0.3)' }
-                        : { background: '#0A0A93', color: 'white' }
+                      : { background: '#0A0A93', color: 'white' }
                   }
                 >
-                  {isBusiness && <WhatsappLogo size={14} weight="fill" />}
                   {plan.cta}
-                  {!isBusiness && <ArrowRight size={14} weight="bold" />}
+                  <ArrowRight size={14} weight="bold" />
                 </a>
               </div>
               </ScrollReveal>
@@ -1311,7 +1292,7 @@ export default function LandingPage() {
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-foreground">Precisa de mais? Plano Business personalizado</p>
-                  <p className="text-xs text-muted-foreground">+10.000 leads · múltiplas instâncias WhatsApp (até 100 templates) · onboarding e contrato comercial sob medida</p>
+                  <p className="text-xs text-muted-foreground">Leads, conexões WhatsApp e templates sob medida · onboarding e contrato comercial sob medida</p>
                 </div>
               </div>
               <span className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue whitespace-nowrap group-hover:gap-2.5 transition-all">
