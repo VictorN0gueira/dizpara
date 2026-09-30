@@ -2347,7 +2347,7 @@ function WhatsAppSection() {
                           : ` · ~${serviceUsageForInstance.free_quota_remaining_estimate} grátis restantes (estimativa)`}
                       </p>
                       <p className="opacity-80 mt-0.5">
-                        A partir de 1.000/mês por número, a Meta cobra por mensagem na sua própria conta — valor aproximado, a fatura oficial é sempre da Meta.
+                        A partir de 1.000/mês por WABA (conta da Meta — compartilhado entre todos os números dela), a Meta cobra por mensagem na sua própria conta — valor aproximado, a fatura oficial é sempre da Meta.
                       </p>
                       {(isServiceQuotaNearLimit || isServiceQuotaOverLimit) && (
                         <a href="/billing" className="mt-1.5 inline-flex items-center gap-1 font-medium text-brand-blue hover:underline">

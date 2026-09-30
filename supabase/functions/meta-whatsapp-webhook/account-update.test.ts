@@ -93,8 +93,18 @@ function makeFakeSupabase(state: FakeState): any {
           return isMaybeSingle ? { data: matches[0] ?? null, error: null } : { data: matches, error: null }
         }
         if (table === 'notifications') {
-          state.notifications.push(insertRow ?? {})
-          return { error: null }
+          if (insertRow) {
+            state.notifications.push(insertRow)
+            return { error: null }
+          }
+          // SELECT de dedup (notifyOrgBillingFailure/notifyPlatformAdminsOfUnrecognizedAccountEvent):
+          // ignora o filtro de tempo (gte, não aplicável em fixtures estáticas),
+          // considera só org_id/category pra achar uma notificação "recente" já existente.
+          const matches = state.notifications.filter((n) =>
+            (filters.org_id === undefined || n.org_id === filters.org_id) &&
+            (filters.category === undefined || n.category === filters.category),
+          )
+          return isMaybeSingle ? { data: matches[0] ?? null, error: null } : { data: matches, error: null }
         }
         if (table === 'platform_error_log') {
           // logError (_shared/log-error.ts) só faz um .insert() aqui -- não
@@ -132,6 +142,10 @@ function makeFakeSupabase(state: FakeState): any {
         select() { return builder },
         eq(col: string, val: unknown) { filters[col] = val; return builder },
         in(col: string, vals: unknown[]) { filters[col] = { in: vals }; return builder },
+        // gte/limit são no-op na fixture: o dedup de notifyPlatformAdminsOfUnrecognizedAccountEvent
+        // filtra só por org_id/category (ver resolve() acima), sem comparação real de data.
+        gte() { return builder },
+        limit() { return builder },
         update(patch: Record<string, unknown>) { updatePatch = patch; return builder },
         insert(row: Record<string, unknown>) { insertRow = row; return builder },
         maybeSingle() { isMaybeSingle = true; return builder },
@@ -246,6 +260,23 @@ Deno.test('handleAccountUpdate - payload sem quality_rating/current_limit reconh
     assertEquals(notif.type, 'error')
     assertEquals(notif.link, '/admin/sistema')
   }
+})
+
+Deno.test('handleAccountUpdate - 2a notificacao de restricao pro mesmo admin em menos de 1h e deduplicada', async () => {
+  // Achado do round de auditoria "Revise tudo" (2026-09-30): sem dedup, um
+  // evento account_update não-reconhecível repetido pela Meta gerava 1
+  // notificação nova por admin a cada chamada -- ruído real pro superadmin.
+  const state = makeFakeState()
+  state.instances = [baseInstance()]
+  state.platformAdmins = [{ user_id: 'admin-1' }]
+  state.profiles = [{ id: 'admin-1', org_id: 'org-admin-1' }]
+  const supabase = makeFakeSupabase(state)
+
+  await handleAccountUpdate(supabase, WABA_ID, { some_unknown_field: 'xyz' })
+  assertEquals(state.notifications.length, 1)
+
+  await handleAccountUpdate(supabase, WABA_ID, { some_unknown_field: 'xyz' })
+  assertEquals(state.notifications.length, 1)
 })
 
 Deno.test('handleAccountUpdate - waba_id ambiguo (0 ou 2+ candidatas) loga em platform_error_log e retorna sem lancar', async () => {

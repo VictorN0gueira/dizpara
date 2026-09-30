@@ -1639,9 +1639,17 @@ export function CampaignCreateModal({
           mode: metaMessageState.mode, category, recipientCount: selectedLeads.size, outsideWindowCount: outsideCount, priceUsd: 0,
         })
         if (payableCount > 0 && selectedInstance.billing_status !== 'ok') {
+          // Achado de honestidade 2026-09-30: billing_status só é
+          // literalmente sobre pagamento em 'missing' (erro 141006
+          // confirmado) -- 'blocked'/'limited'/'unknown' podem ser outra
+          // causa (qualidade, política, ainda não verificado). Título/texto
+          // não devem afirmar "pagamento" com certeza fora do caso 'missing'.
+          const isPaymentConfirmedMissing = selectedInstance.billing_status === 'missing'
           confirm({
-            title: 'Pagamento pode não estar configurado na Meta',
-            description: `Esta campanha enviaria pelo menos ${payableCount} mensagem(ns) paga(s), mas não conseguimos confirmar que o pagamento está configurado no WhatsApp Manager da Meta para esta conexão. Se não estiver, os envios pagos falham (a campanha pausa automaticamente até você configurar). Deseja continuar mesmo assim?`,
+            title: isPaymentConfirmedMissing ? 'Pagamento não configurado na Meta' : 'Restrição detectada na conexão Meta',
+            description: isPaymentConfirmedMissing
+              ? `Esta campanha enviaria pelo menos ${payableCount} mensagem(ns) paga(s), mas o pagamento não está configurado no WhatsApp Manager da Meta para esta conexão. Os envios pagos vão falhar (a campanha pausa automaticamente até você configurar). Deseja continuar mesmo assim?`
+              : `Esta campanha enviaria pelo menos ${payableCount} mensagem(ns) paga(s), mas a Meta sinalizou uma restrição nesta conexão (pagamento, qualidade ou outro motivo — confira no WhatsApp Manager). Se for pagamento, os envios pagos falham até você configurar. Deseja continuar mesmo assim?`,
             confirmLabel: 'Continuar mesmo assim',
             variant: 'default',
             onConfirm: () => {

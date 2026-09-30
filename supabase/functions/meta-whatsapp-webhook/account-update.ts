@@ -267,6 +267,22 @@ export async function pauseCampaignsForDegradedInstance(
 // `supabase` recebido aqui é sempre o service_role client (ver
 // meta-whatsapp-webhook/index.ts), então a leitura de `platform_admins`
 // (sem policy) funciona normalmente.
+const ACCOUNT_RESTRICTION_ALERT_CATEGORY = 'meta_account_restriction_alert'
+const ACCOUNT_RESTRICTION_DEDUP_WINDOW_HOURS = 1
+
+// Achado real de auditoria (2026-09-30): esta função não tinha NENHUM
+// rate-limit/dedup -- diferente do resto do arquivo (check_webhook_rate_limit
+// pras notificações de qualidade YELLOW/RED logo abaixo) e do padrão irmão
+// (_shared/whatsapp/notify-org-billing-failure.ts, dedup de 6h). Como o
+// shape de um ban/restrição real da Meta NUNCA foi confirmado neste
+// projeto, a condição de disparo é uma heurística ampla que pode capturar
+// reentrega do MESMO webhook (padrão da Meta em timeout/non-200) ou algum
+// evento benigno recorrente -- sem dedup, isso spammaria os platform_admins
+// a cada entrega, treinando-os a ignorar um alerta que deveria ser raro e
+// levado a sério sempre que aparecer. Janela mais curta (1h, não 6h) porque
+// este alerta é mais crítico/raro por natureza -- ainda protege contra o
+// caso real de reentrega em minutos, sem esconder um segundo evento
+// genuinamente novo por tempo demais.
 async function notifyPlatformAdminsOfUnrecognizedAccountEvent(
   // deno-lint-ignore no-explicit-any
   supabase: any,
@@ -292,14 +308,31 @@ async function notifyPlatformAdminsOfUnrecognizedAccountEvent(
     return
   }
 
+  const since = new Date(Date.now() - ACCOUNT_RESTRICTION_DEDUP_WINDOW_HOURS * 60 * 60 * 1000).toISOString()
+
   for (const admin of adminProfiles ?? []) {
+    const { data: recent, error: dedupErr } = await supabase
+      .from('notifications')
+      .select('id')
+      .eq('org_id', admin.org_id)
+      .eq('category', ACCOUNT_RESTRICTION_ALERT_CATEGORY)
+      .gte('created_at', since)
+      .limit(1)
+      .maybeSingle()
+
+    if (dedupErr) {
+      console.error('[meta-whatsapp-webhook][account-update] falha ao checar dedup, notificando mesmo assim:', dedupErr.message)
+    } else if (recent) {
+      continue
+    }
+
     const { error: notifErr } = await supabase.from('notifications').insert({
       org_id: admin.org_id,
       title: '🚨 Evento de conta não reconhecido da Meta — possível restrição/ban de WABA',
       body: `WABA ${wabaId} recebeu um account_update sem quality_rating/current_limit reconhecível — pode ser uma restrição ou banimento de conta. Payload: ${payloadPreview}`,
       type: 'error',
       link: '/admin/sistema',
-      category: 'meta_account_restriction_alert',
+      category: ACCOUNT_RESTRICTION_ALERT_CATEGORY,
     })
     if (notifErr) console.error('[meta-whatsapp-webhook][account-update] falha ao notificar platform_admin:', notifErr.message)
   }

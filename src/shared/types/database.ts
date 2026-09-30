@@ -536,10 +536,6 @@ export type RecipientErrorKind =
   | 'media_unavailable'
   | 'meta_marketing_limited'
   | 'marketing_opted_out'
-  // Task C2 (blindagem Tech Provider, 2026-09-30): billing_status='blocked'
-  // na WABA -- bloqueado preventivamente antes de martelar a Meta. Ver
-  // supabase/functions/_shared/send-errors.ts pro kind completo.
-  | 'meta_billing_blocked'
 
 export interface DbCampaignRecipient {
   id: string

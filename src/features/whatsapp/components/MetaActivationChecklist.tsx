@@ -55,7 +55,17 @@ export function MetaActivationChecklist({ instance }: Props) {
             ? 'Pagamento — verificando…'
             : billingOk
               ? 'Pagamento configurado'
-              : 'Pagamento pendente no WhatsApp Manager'
+              // billing_status só é literalmente sobre pagamento em 'missing'
+              // (erro 141006 confirmado -- _shared/whatsapp/waba-health.ts).
+              // 'blocked'/'limited' vêm de can_send_message BLOCKED/LIMITED
+              // sem esse erro específico -- podem ser qualidade/política, não
+              // necessariamente pagamento. Achado de honestidade 2026-09-30:
+              // rotular os 3 como "Pagamento pendente" seria impreciso.
+              : instance.billing_status === 'missing'
+                ? 'Pagamento pendente no WhatsApp Manager'
+                : instance.billing_status === 'limited'
+                  ? 'Limite de mensagens restrito pela Meta'
+                  : 'Restrição de envio detectada pela Meta'
         }
         action={!billingOk && !billingUnknown ? (
           <a
