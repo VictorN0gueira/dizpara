@@ -83,9 +83,20 @@ export async function checkWhatsAppSendGuard(
     if (instance.quality_rating === 'RED') {
       return { blocked: true, reason: 'qualidade RED na Meta (API oficial) -- envio bloqueado preventivamente' }
     }
-    if (instance.billing_status === 'blocked') {
-      return { blocked: true, reason: 'pagamento bloqueado na Meta (billing_status=blocked) -- envio bloqueado preventivamente' }
-    }
+    // Task C2 (2026-09-30) tentou bloquear aqui em billing_status==='blocked',
+    // mas isso contraria o aviso já documentado na migration 532 (linhas
+    // 10-15): billing_status é um campo POLLED (cron diário/on-demand), não
+    // evento em tempo real, e já foi confirmado AO VIVO ficando preso em
+    // 'blocked' por quase 24h depois do pagamento real já estar corrigido.
+    // Um bloqueio duro aqui, combinado com o caller tratando guard.blocked
+    // como "pular em silêncio" (sem notificar -- ver trigger-processor.ts/
+    // flow-processor.ts), reintroduzia exatamente a falha silenciosa que o
+    // resto deste plano existia pra eliminar: automação para de responder
+    // por até 24h sem NENHUM aviso ao cliente, pior que não bloquear nada.
+    // O sinal real e confiável pra billing é a resposta da PRÓPRIA chamada
+    // de envio (classifyMetaError -> notifyOrgBillingFailure, Hotfix H),
+    // que usa dado ao vivo da Meta, não um campo com cache de até 24h.
+    // billing_status continua só informativo (Connections, admin_waba_health).
     const eligibility = await checkOfficialWhatsAppEligibility(supabase, orgId)
     if (!eligibility.eligible) {
       return {

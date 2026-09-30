@@ -746,13 +746,17 @@ Deno.serve(async (req) => {
   if (isMetaOfficialLegacy && instance) {
     if (instance.quality_rating === 'RED') {
       metaOfficialBlockedLegacy = { errorKind: 'meta_quality_red', errorMsg: ERROR_KIND_LABEL.meta_quality_red }
-    } else if (instance.billing_status === 'blocked') {
-      // Task C2 (blindagem Tech Provider): mesmo freio preventivo do guard
-      // compartilhado (_shared/whatsapp-send-guard.ts) -- send-whatsapp não
-      // chama aquele guard (ver comentário acima), então o gate é espelhado
-      // aqui pro modo legado (campaign_id/campaign_recipients).
-      metaOfficialBlockedLegacy = { errorKind: 'meta_billing_blocked', errorMsg: ERROR_KIND_LABEL.meta_billing_blocked }
     } else {
+      // Task C2 (2026-09-30) tinha um bloqueio duro aqui em
+      // billing_status==='blocked' -- removido: esse campo é POLLED (cron
+      // diário/on-demand), não em tempo real, e já foi confirmado AO VIVO
+      // (migration 532, linhas 10-15) ficando preso em 'blocked' por quase
+      // 24h depois do pagamento real já estar corrigido. Bloquear aqui
+      // marcaria recipients reais como 'falhou' (pagamento bloqueado) com
+      // base num dado que pode estar desatualizado, em vez de deixar a
+      // PRÓPRIA chamada à Meta (mais abaixo) reportar o erro real e atual
+      // via classifyMetaError. billing_status continua só informativo
+      // (Connections, admin_waba_health).
       const eligibilityLegacy = await checkOfficialWhatsAppEligibility(supabase, campaign.org_id)
       if (!eligibilityLegacy.eligible) {
         metaOfficialBlockedLegacy = eligibilityLegacy.reason === 'org_blocked'
@@ -1249,16 +1253,14 @@ Deno.serve(async (req) => {
       if (isMetaOfficialInst) {
         if (instData.quality_rating === 'RED') {
           metaOfficialBlockedInst = { errorKind: 'meta_quality_red', errorMsg: ERROR_KIND_LABEL.meta_quality_red }
-        } else if (instData.billing_status === 'blocked') {
-          // Task C2 (blindagem Tech Provider): mesmo freio do modo legado
-          // (metaOfficialBlockedLegacy acima) espelhado aqui -- este bloco é
-          // o gêmeo por-chip do modo multi-instância; sem este branch, uma
-          // campanha multi-instância continuaria martelando a Meta numa WABA
-          // com billing_status='blocked' enquanto o modo legado já bloqueia
-          // (mesma classe de "corrige um gêmeo, esquece o outro" documentada
-          // no CLAUDE.md deste projeto).
-          metaOfficialBlockedInst = { errorKind: 'meta_billing_blocked', errorMsg: ERROR_KIND_LABEL.meta_billing_blocked }
         } else {
+          // Task C2 (2026-09-30) tinha um bloqueio duro aqui em
+          // billing_status==='blocked' -- removido pelo mesmo motivo do modo
+          // legado (metaOfficialBlockedLegacy acima): o campo é POLLED, já
+          // confirmado ao vivo ficando stale por até 24h (migration 532),
+          // e bloquear aqui marcaria recipients reais como falhos com base
+          // em dado desatualizado em vez de deixar a chamada real à Meta
+          // reportar o erro atual via classifyMetaError.
           if (officialEligibilityCacheMulti === null) {
             officialEligibilityCacheMulti = await checkOfficialWhatsAppEligibility(supabase, campaign.org_id)
           }
