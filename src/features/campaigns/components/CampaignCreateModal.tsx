@@ -754,17 +754,28 @@ export function CampaignCreateModal({
     activeSchedulesCount !== undefined &&
     activeSchedulesCount >= campaignSchedulesLimit
 
+  // Bug real achado ao vivo (Task 13 Step 3, 2026-09-30, teste de sequência
+  // multicanal com WhatsApp/Meta): `channel` é o state do modo campanha
+  // SIMPLES (sempre 'email' por padrão) e nunca é atualizado quando
+  // `isSequence=true` -- todo código que decide "qual contato (email/phone)
+  // este destinatário precisa ter" tem que resolver o canal EFETIVO, que em
+  // sequência vem do 1º passo (mesmo padrão já usado em `channel: isSequence
+  // ? (sequenceSteps[0]?.channel ?? 'email') : data.channel` no submit,
+  // mais abaixo). Usar `channel` puro nesses pontos desabilitava/filtrava
+  // errado leads só-WhatsApp numa sequência que começa por WhatsApp.
+  const recipientChannel: CampaignChannel = isSequence ? (sequenceSteps[0]?.channel ?? 'email') : channel
+
   // Fase 9 da auditoria: o aviso de opt-out (Fase 8.6, abaixo) só existia no
   // modo "Leads" — nos modos Grupos/Smart List, os leads resolvidos vêm de
   // fora do array `leads` carregado (pode passar de milhares), então usa a
   // RPC get_at_risk_recipient_ids (via POST, sem risco de URL longa) em vez
   // de reusar `displayLeads` como o modo Leads faz.
   const { data: groupOrSmartListAtRiskIds = [] } = useQuery<string[]>({
-    queryKey: ['campaign-at-risk-recipients', channel, Array.from(selectedLeads).sort().join(',')],
+    queryKey: ['campaign-at-risk-recipients', recipientChannel, Array.from(selectedLeads).sort().join(',')],
     queryFn: async () => {
       const { data, error } = await supabase.rpc('get_at_risk_recipient_ids' as never, {
         p_lead_ids: Array.from(selectedLeads),
-        p_channel: channel,
+        p_channel: recipientChannel,
       } as never)
       if (error) throw error
       return (data ?? []) as unknown as string[]
@@ -1214,12 +1225,12 @@ export function CampaignCreateModal({
     if (!leads) return []
     const filtered = leadTagFilter === 'todos' ? leads : leads.filter(l => l.tags?.includes(leadTagFilter))
     return [...filtered].sort((a, b) => {
-      const aHas = channel === 'email' ? !!a.email : !!a.phone
-      const bHas = channel === 'email' ? !!b.email : !!b.phone
+      const aHas = recipientChannel === 'email' ? !!a.email : !!a.phone
+      const bHas = recipientChannel === 'email' ? !!b.email : !!b.phone
       if (aHas === bHas) return 0
       return aHas ? -1 : 1
     })
-  }, [leads, leadTagFilter, channel])
+  }, [leads, leadTagFilter, recipientChannel])
 
   // Só relevante pro canal Meta oficial -- Evolution não tem janela de 24h.
   // Usa a RPC instance-scoped (migration 526), filtrada pela conexão que vai
@@ -1296,7 +1307,7 @@ export function CampaignCreateModal({
 
   function toggleAll() {
     // Só opera em leads que têm o contato necessário para o canal da campanha
-    const contactLeads = displayLeads.filter(l => channel === 'email' ? !!l.email : !!l.phone)
+    const contactLeads = displayLeads.filter(l => recipientChannel === 'email' ? !!l.email : !!l.phone)
     const allSelected = contactLeads.length > 0 && contactLeads.every(l => selectedLeads.has(l.id))
     if (allSelected) {
       const next = new Set(selectedLeads)
@@ -1364,7 +1375,7 @@ export function CampaignCreateModal({
     }
     const groupLeadIds = allMemberIds.filter(id => {
       const lead = leadsById.get(id) ?? extraContactById.get(id)
-      return channel === 'email' ? !!lead?.email : !!lead?.phone
+      return recipientChannel === 'email' ? !!lead?.email : !!lead?.phone
     })
 
     setSelectedGroups(prev => new Set(prev).add(group.id))
@@ -3830,7 +3841,7 @@ export function CampaignCreateModal({
                       {recipientMode === 'groups' && selectedGroups.size > 0 && (
                         <span className="text-muted-foreground text-xs">— {selectedGroups.size} grupo{selectedGroups.size !== 1 ? 's' : ''}</span>
                       )}
-                      <span className="text-muted-foreground text-xs ml-auto">via {channel === 'email' ? 'email' : 'WhatsApp'}</span>
+                      <span className="text-muted-foreground text-xs ml-auto">via {recipientChannel === 'email' ? 'email' : 'WhatsApp'}</span>
                     </div>
                   )}
 
@@ -3854,7 +3865,7 @@ export function CampaignCreateModal({
                       acima), zero query nova. */}
                   {recipientMode === 'leads' && selectedLeads.size > 0 && (() => {
                     const atRisk = displayLeads.filter(l => selectedLeads.has(l.id) && (
-                      channel === 'email'
+                      recipientChannel === 'email'
                         ? l.unsubscribed_email
                         : (l.unsubscribed_whatsapp || l.contact_pause_at != null || l.whatsapp_valid === false)
                     ))
@@ -3864,7 +3875,7 @@ export function CampaignCreateModal({
                         <Warning size={14} className="mt-0.5 shrink-0" />
                         <span className="flex-1">
                           <strong>{atRisk.length}</strong> de {selectedLeads.size} selecionados est{atRisk.length > 1 ? 'ão' : 'á'} com
-                          {channel === 'email' ? ' opt-out de e-mail' : ' opt-out, pausados ou sem WhatsApp válido'} — enviar pra eles será bloqueado automaticamente no disparo.
+                          {recipientChannel === 'email' ? ' opt-out de e-mail' : ' opt-out, pausados ou sem WhatsApp válido'} — enviar pra eles será bloqueado automaticamente no disparo.
                         </span>
                         <button
                           type="button"
@@ -3889,7 +3900,7 @@ export function CampaignCreateModal({
                       <Warning size={14} className="mt-0.5 shrink-0" />
                       <span className="flex-1">
                         <strong>{groupOrSmartListAtRiskIds.length}</strong> de {selectedLeads.size} selecionados est{groupOrSmartListAtRiskIds.length > 1 ? 'ão' : 'á'} com
-                        {channel === 'email' ? ' opt-out de e-mail' : ' opt-out, pausados ou sem WhatsApp válido'} — enviar pra eles será bloqueado automaticamente no disparo.
+                        {recipientChannel === 'email' ? ' opt-out de e-mail' : ' opt-out, pausados ou sem WhatsApp válido'} — enviar pra eles será bloqueado automaticamente no disparo.
                       </span>
                       <button
                         type="button"
@@ -3939,17 +3950,7 @@ export function CampaignCreateModal({
                   )}
 
                   {/* ── Aba: Leads individuais ── */}
-                  {recipientMode === 'leads' && (() => {
-                    // Bug real achado ao vivo (Task 13 Step 3, 2026-09-30): em
-                    // Sequência Multicanal, `channel` continua com o valor do
-                    // modo campanha simples (sempre 'email' por padrão) --
-                    // nunca é atualizado quando o usuário liga `isSequence`.
-                    // Usar `channel` aqui desabilitava leads só-WhatsApp numa
-                    // sequência que começa por WhatsApp. Mesmo padrão já usado
-                    // em CampaignCreateModal.tsx:1803/2088 pra resolver o canal
-                    // "efetivo" de uma sequência a partir do 1º passo.
-                    const recipientChannel: CampaignChannel = isSequence ? (sequenceSteps[0]?.channel ?? 'email') : channel
-                    return (
+                  {recipientMode === 'leads' && (
                     <>
                       <div className="flex items-center justify-between gap-3 flex-wrap">
                         <p className="text-sm text-muted-foreground">
@@ -4088,8 +4089,7 @@ export function CampaignCreateModal({
                         )}
                       </div>
                     </>
-                    )
-                  })()}
+                  )}
 
                   {/* ── Aba: Por grupo ── */}
                   {/* ── Aba: Smart List ── */}
@@ -4130,7 +4130,7 @@ export function CampaignCreateModal({
                                 // inclui"), driblando o filtro. Busca o contato direto pra quem
                                 // não está no mapa carregado.
                                 const leadsById = new Map((leads ?? []).map(l => [l.id, l]))
-                                const col = channel === 'email' ? 'email' : 'phone'
+                                const col = recipientChannel === 'email' ? 'email' : 'phone'
                                 const missingIds = ids.filter(id => !leadsById.has(id))
                                 let extraContactById = new Map<string, { email: string | null; phone: string | null }>()
                                 if (missingIds.length > 0) {
