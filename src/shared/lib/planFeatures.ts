@@ -29,17 +29,17 @@ export interface PlanFeatureRow {
 }
 
 export const PLAN_FEATURE_MATRIX: PlanFeatureRow[] = [
-  { label: 'Leads capturados/mês via Google Maps', basico: '200', inicial: '450', pro: '1.300', business: '15.000 (ajustável)' },
-  { label: 'Base de leads (capacidade total)', basico: '1.500', inicial: '3.500', pro: '10.000', business: '25.000' },
-  { label: 'Radar de Oportunidades (monitores)', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
-  { label: 'Fluxos PLUS (automações visuais)', basico: '1', inicial: '5', pro: '10', business: '25' },
-  { label: 'Conexões WhatsApp', basico: '—', inicial: '2', pro: '5', business: '5' },
+  { label: 'Leads capturados/mês via Google Maps', basico: '200', inicial: '450', pro: '1.300', business: 'Sob consulta' },
+  { label: 'Base de leads (capacidade total)', basico: '1.500', inicial: '3.500', pro: '10.000', business: 'Sob consulta' },
+  { label: 'Radar de Oportunidades (monitores)', basico: '1', inicial: '3', pro: '10', business: 'Sob consulta' },
+  { label: 'Fluxos PLUS (automações visuais)', basico: '1', inicial: '5', pro: '10', business: 'Sob consulta' },
+  { label: 'Conexões WhatsApp', basico: '—', inicial: '2', pro: '5', business: 'Sob consulta' },
   { label: 'Aquecimento automático do número', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Campanhas de WhatsApp/mês', basico: '—', inicial: '50', pro: '150', business: '250' },
+  { label: 'Campanhas de WhatsApp/mês', basico: '—', inicial: '50', pro: '150', business: 'Sob consulta' },
   { label: 'Campanhas para grupos de WhatsApp', basico: false, inicial: true, pro: true, business: true },
   { label: 'Mensagens com botões no WhatsApp (após aquecimento)', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Contas de e-mail SMTP', basico: '1', inicial: '2', pro: '5', business: '10' },
-  { label: 'Créditos de IA por semana (cota compartilhada)', basico: '—', inicial: '100', pro: '500', business: '5.000' },
+  { label: 'Contas de e-mail SMTP', basico: '1', inicial: '2', pro: '5', business: 'Sob consulta' },
+  { label: 'Créditos de IA por semana (cota compartilhada)', basico: '—', inicial: '100', pro: '500', business: 'Sob consulta' },
   { label: 'Qualificação automática por IA', basico: false, inicial: true, pro: true, business: true },
   { label: 'Transcrição de áudio (WhatsApp)', basico: false, inicial: true, pro: true, business: true },
   { label: 'Campanhas de e-mail', basico: 'Ilimitadas', inicial: 'Ilimitadas', pro: 'Ilimitadas', business: 'Ilimitadas' },
@@ -55,8 +55,8 @@ export const PLAN_FEATURE_MATRIX: PlanFeatureRow[] = [
   { label: 'Onboarding dedicado', basico: false, inicial: false, pro: false, business: true },
   { label: 'Suporte (e-mail e WhatsApp, resposta em até 24h úteis)', basico: true, inicial: true, pro: true, business: true },
   { label: 'WhatsApp API Oficial (Meta Cloud API)', basico: false, inicial: true, pro: true, business: true },
-  { label: 'Templates de mensagem (WhatsApp Oficial)', basico: '—', inicial: '10', pro: '30', business: '100' },
-  { label: 'Automações usando WhatsApp Oficial', basico: '—', inicial: '2', pro: '5', business: '15' },
+  { label: 'Templates de mensagem (WhatsApp Oficial)', basico: '—', inicial: '10', pro: '30', business: 'Sob consulta' },
+  { label: 'Automações usando WhatsApp Oficial', basico: '—', inicial: '2', pro: '5', business: 'Sob consulta' },
 ]
 
 export interface PlanFeatureDiff {
