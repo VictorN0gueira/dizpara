@@ -59,6 +59,7 @@ export async function recordOutbound(params: RecordOutboundParams): Promise<void
     external_id: params.waMessageId,
     status: 'delivered',
     sent_at: new Date().toISOString(),
+    variant: params.variant,
   }
   // interactive_sent só é preenchido no caso real (free + interativa de fato
   // enviada) -- omitir a chave nos demais casos preserva o comportamento de

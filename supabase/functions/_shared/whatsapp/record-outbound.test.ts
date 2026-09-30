@@ -76,6 +76,24 @@ Deno.test('recordOutbound - variant=template com interactive presente (nao dever
   assertEquals('interactive_sent' in payload, false)
 })
 
+Deno.test('recordOutbound - grava variant no payload do insert (template)', async () => {
+  const { supabase, getPayload } = fakeSupabase()
+  await recordOutbound({
+    supabase, ...BASE, renderedText: 'Ola', waMessageId: 'wamid.6', variant: 'template', interactive: null,
+  })
+  const payload = getPayload() as Record<string, unknown>
+  assertEquals(payload.variant, 'template')
+})
+
+Deno.test('recordOutbound - grava variant no payload do insert (free)', async () => {
+  const { supabase, getPayload } = fakeSupabase()
+  await recordOutbound({
+    supabase, ...BASE, renderedText: 'Oi, tudo bem?', waMessageId: 'wamid.7', variant: 'free', interactive: null,
+  })
+  const payload = getPayload() as Record<string, unknown>
+  assertEquals(payload.variant, 'free')
+})
+
 Deno.test('recordOutbound - erro no insert eh logado e nao lanca', async () => {
   const { supabase } = fakeSupabase({ message: 'boom' })
   let threw = false
