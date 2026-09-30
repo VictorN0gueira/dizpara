@@ -3939,20 +3939,30 @@ export function CampaignCreateModal({
                   )}
 
                   {/* ── Aba: Leads individuais ── */}
-                  {recipientMode === 'leads' && (
+                  {recipientMode === 'leads' && (() => {
+                    // Bug real achado ao vivo (Task 13 Step 3, 2026-09-30): em
+                    // Sequência Multicanal, `channel` continua com o valor do
+                    // modo campanha simples (sempre 'email' por padrão) --
+                    // nunca é atualizado quando o usuário liga `isSequence`.
+                    // Usar `channel` aqui desabilitava leads só-WhatsApp numa
+                    // sequência que começa por WhatsApp. Mesmo padrão já usado
+                    // em CampaignCreateModal.tsx:1803/2088 pra resolver o canal
+                    // "efetivo" de uma sequência a partir do 1º passo.
+                    const recipientChannel: CampaignChannel = isSequence ? (sequenceSteps[0]?.channel ?? 'email') : channel
+                    return (
                     <>
                       <div className="flex items-center justify-between gap-3 flex-wrap">
                         <p className="text-sm text-muted-foreground">
                           Selecione os leads que receberão esta campanha.
                         </p>
                         <div className="flex items-center gap-3">
-                          {displayLeads.some(l => (l.lead_score ?? 0) >= 71 && (channel === 'email' ? !!l.email : !!l.phone)) && (
+                          {displayLeads.some(l => (l.lead_score ?? 0) >= 71 && (recipientChannel === 'email' ? !!l.email : !!l.phone)) && (
                             <button
                               type="button"
                               onClick={() => {
                                 const next = new Set(selectedLeads)
                                 displayLeads.forEach(l => {
-                                  const hasContact = channel === 'email' ? !!l.email : !!l.phone
+                                  const hasContact = recipientChannel === 'email' ? !!l.email : !!l.phone
                                   if ((l.lead_score ?? 0) >= 71 && hasContact) next.add(l.id)
                                 })
                                 setSelectedLeads(next)
@@ -3979,7 +3989,7 @@ export function CampaignCreateModal({
                           )}
                           <button type="button" onClick={toggleAll} className="text-xs text-brand-blue hover:underline font-semibold whitespace-nowrap">
                             {(() => {
-                              const contactLeads = displayLeads.filter(l => channel === 'email' ? !!l.email : !!l.phone)
+                              const contactLeads = displayLeads.filter(l => recipientChannel === 'email' ? !!l.email : !!l.phone)
                               return contactLeads.length > 0 && contactLeads.every(l => selectedLeads.has(l.id)) ? 'Desmarcar todos' : 'Selecionar todos'
                             })()}
                           </button>
@@ -4021,7 +4031,7 @@ export function CampaignCreateModal({
                           </p>
                         )}
                         {displayLeads.map(lead => {
-                          const contact = channel === 'email' ? lead.email : lead.phone
+                          const contact = recipientChannel === 'email' ? lead.email : lead.phone
                           const hasContact = !!contact
                           const selected = selectedLeads.has(lead.id)
                           return (
@@ -4056,7 +4066,7 @@ export function CampaignCreateModal({
                                   )}
                                 </div>
                                 <p className={`text-xs truncate ${hasContact ? 'text-muted-foreground' : 'text-muted-foreground/60'}`}>
-                                  {contact ?? `sem ${channel === 'email' ? 'email' : 'telefone'}`}
+                                  {contact ?? `sem ${recipientChannel === 'email' ? 'email' : 'telefone'}`}
                                 </p>
                                 {/* Sinais compartilhados (Fase 2.0) — é aqui que mandar
                                     campanha pra quem pediu pra parar ou tem WhatsApp
@@ -4078,7 +4088,8 @@ export function CampaignCreateModal({
                         )}
                       </div>
                     </>
-                  )}
+                    )
+                  })()}
 
                   {/* ── Aba: Por grupo ── */}
                   {/* ── Aba: Smart List ── */}
