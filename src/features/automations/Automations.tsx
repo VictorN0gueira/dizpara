@@ -51,7 +51,7 @@ import { asWhatsAppActionPayload, type WhatsAppActionPayload } from '@/features/
 // (Bloco 6b-1) e sequência (Bloco 8a) já usam -- nunca duplicar a lógica de
 // parse/bindings/modo aqui.
 import { parseTemplateComponents } from '@/shared/lib/whatsappTemplate/parse'
-import { deriveBindingSlots, defaultBindings, type TemplateBindings } from '@/shared/lib/whatsappTemplate/bindings'
+import { deriveBindingSlots, defaultBindings, validateBindings, type TemplateBindings } from '@/shared/lib/whatsappTemplate/bindings'
 import { MetaModeSelector } from '@/features/campaigns/components/wizard/meta/MetaModeSelector'
 import { TemplateBindingsForm } from '@/features/campaigns/components/wizard/meta/TemplateBindingsForm'
 import FlowAutomationsList from '@/features/automations/components/flow-editor/FlowAutomationsList'
@@ -361,13 +361,39 @@ function TriggerModal({ initial, prefill, onClose, onSuccess }: {
     for (const at of selectedActions) {
       const p = getPayload(at)
       if (at === 'send_whatsapp') {
+        const wp = asWhatsAppActionPayload(p)
         if (!p.instance_id) {
           toast.error(connectedWaInstances.length === 0
             ? 'Conecte uma instância WhatsApp em Conexões antes de criar este gatilho'
             : 'Selecione uma instância WhatsApp')
           return
         }
-        if (!p.message?.trim()) { toast.error('Digite a mensagem do WhatsApp'); return }
+        // Achado real (2026-09-30, teste ao vivo): em modo 'template' o
+        // textarea de mensagem livre é escondido de propósito (comentário
+        // acima, ~linha 923) -- mas esta validação nunca foi atualizada pra
+        // não exigir mais `message`, bloqueando o "Salvar gatilho" de toda
+        // automação "Só template" com o toast genérico "Digite a mensagem
+        // do WhatsApp", mesmo com o template e os bindings preenchidos.
+        if (wp.message_mode === 'template') {
+          if (!wp.whatsapp_template_id) { toast.error('Selecione um template aprovado da Meta'); return }
+          // Achado real (2026-09-30, teste ao vivo): sem esta checagem, um
+          // gatilho salva com sucesso mesmo com um slot dinâmico obrigatório
+          // vazio (ex.: sufixo de URL do carrossel) -- só falha no disparo
+          // de verdade, com erro cru da Meta ("Parâmetro #4 está vazio") sem
+          // contexto nenhum pro usuário. Mesma validação já usada no wizard
+          // de campanha (CampaignCreateModal.tsx) e por passo de sequência.
+          const wpTemplate = selectableTemplates?.find(t => t.id === wp.whatsapp_template_id)
+          if (wpTemplate && wp.template_bindings) {
+            const parsed = parseTemplateComponents(wpTemplate.components as unknown[])
+            const issues = validateBindings(parsed, wp.template_bindings, org!.id)
+            if (issues.length > 0) {
+              toast.error(`Configuração do template incompleta — ${issues[0].message}`)
+              return
+            }
+          }
+        } else if (!p.message?.trim()) {
+          toast.error('Digite a mensagem do WhatsApp'); return
+        }
         if (p.target === 'group' && !p.group_jid) {
           toast.error('Selecione um grupo de WhatsApp')
           return
