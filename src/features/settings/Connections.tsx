@@ -1107,6 +1107,24 @@ function WhatsAppSection() {
     staleTime: 60_000,
   })
 
+  // Fase B (Task B1): consumo APROXIMADO de mensagens de serviço do mês
+  // corrente por WABA, via get_org_service_message_usage (migration 539) --
+  // conta pelo NOSSO outbound (whatsapp_messages.variant='free'), não pela
+  // fatura real da Meta. Serve só pra dar visibilidade/alerta ao cliente da
+  // cota grátis de 1.000 mensagens/mês, nunca deve ser apresentado como
+  // valor exato ou cobrança oficial (ver comentário da própria RPC).
+  const { data: serviceUsage } = useQuery({
+    queryKey: ['meta-service-message-usage', org?.id],
+    queryFn: async () => {
+      if (!org?.id) return []
+      const { data, error } = await supabase.rpc('get_org_service_message_usage' as never, { p_org_id: org.id } as never)
+      if (error) throw error
+      return data as { instance_id: string; instance_name: string; service_messages_this_month: number; free_quota_remaining_estimate: number }[]
+    },
+    enabled: !!org?.id,
+    staleTime: 60_000,
+  })
+
   // Reconciliação automática: ao carregar a página, pra cada instância
   // marcada como 'connected' ou 'qr_pending' no banco, perguntamos pra
   // Evolution o estado REAL. Se ela diz que caiu (ou foi excluída lá),
@@ -1887,6 +1905,14 @@ function WhatsAppSection() {
           const qualityBadge = isMetaOfficial && inst.quality_rating ? getQualityBadgeConfig(inst.quality_rating) : null
           const costUsdThisCycle = metaOfficialExtra?.costUsdByInstance[inst.id] ?? 0
           const hasBillingIssue = isMetaOfficial && (metaOfficialExtra?.billingIssueByInstance[inst.id] ?? false)
+          // Fase B (Task B1/B2): consumo aproximado de mensagens de serviço +
+          // gancho de upsell honesto -- alto consumo de mensagem de serviço
+          // geralmente correlaciona com alto uso da IA qualificadora, então o
+          // link aponta pro que a DizPara já vende (plano maior/top-up),
+          // sem inventar cobrança nova.
+          const serviceUsageForInstance = isMetaOfficial ? serviceUsage?.find(u => u.instance_id === inst.id) : undefined
+          const isServiceQuotaOverLimit = serviceUsageForInstance?.free_quota_remaining_estimate === 0
+          const isServiceQuotaNearLimit = !isServiceQuotaOverLimit && (serviceUsageForInstance?.free_quota_remaining_estimate ?? Infinity) <= 100
           return (
             <div key={inst.id} className="border rounded-xl hover:bg-muted/20 transition-colors group overflow-hidden">
             <div className="flex items-center gap-3 p-3.5">
@@ -2295,6 +2321,42 @@ function WhatsAppSection() {
                       <CaretRight size={11} />
                     </a>
                   </div>
+
+                  {/* Consumo aproximado de mensagens de serviço + upsell
+                      honesto (Fase B, Tasks B1/B2). "Aproximado" de
+                      propósito -- conta pelo NOSSO outbound
+                      (get_org_service_message_usage), a fatura oficial é
+                      sempre da Meta. O link só aparece perto/acima da cota
+                      (>=900 usadas), aponta pro que a DizPara já vende
+                      (plano maior/top-up de IA e campanhas), sem inventar
+                      nenhum SKU novo de cobrança. */}
+                  {serviceUsageForInstance && (
+                    <div
+                      className={`rounded-lg border px-3 py-2 text-xs ${
+                        isServiceQuotaOverLimit
+                          ? 'border-red-500/30 bg-red-500/5 text-red-600'
+                          : isServiceQuotaNearLimit
+                            ? 'border-amber-500/30 bg-amber-500/5 text-amber-600'
+                            : 'border-border/50 text-muted-foreground'
+                      }`}
+                    >
+                      <p className="font-medium">
+                        ~{serviceUsageForInstance.service_messages_this_month} mensagens de atendimento este mês
+                        {isServiceQuotaOverLimit
+                          ? ' — cota grátis da Meta provavelmente esgotada'
+                          : ` · ~${serviceUsageForInstance.free_quota_remaining_estimate} grátis restantes (estimativa)`}
+                      </p>
+                      <p className="opacity-80 mt-0.5">
+                        A partir de 1.000/mês por número, a Meta cobra por mensagem na sua própria conta — valor aproximado, a fatura oficial é sempre da Meta.
+                      </p>
+                      {(isServiceQuotaNearLimit || isServiceQuotaOverLimit) && (
+                        <a href="/billing" className="mt-1.5 inline-flex items-center gap-1 font-medium text-brand-blue hover:underline">
+                          Ver planos e cotas extras de IA/campanhas
+                          <CaretRight size={11} />
+                        </a>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
