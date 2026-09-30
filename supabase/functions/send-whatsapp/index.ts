@@ -409,20 +409,10 @@ Deno.serve(async (req) => {
   // pra saber a WABA dona do template (Sub-tarefa 5.3 -- comparação correta
   // é por waba_id, não por instance_id: o template pertence à WABA inteira,
   // não a um número específico).
+  // Resolvida mais abaixo, depois de `linkedTemplateId` -- em campanha de
+  // sequência o template mora em `campaign_steps.whatsapp_template_id`, não
+  // em `campaign.whatsapp_template_id` (ver comentário na resolução real).
   let officialTemplate: OfficialTemplateRowLocal | null = null
-  if (campaign.whatsapp_template_id) {
-    const { data: templateRow } = await supabase
-      .from('whatsapp_templates')
-      .select('name, language, parameter_format, variable_map, instance_id, components, media_assets, whatsapp_instances(waba_id)')
-      .eq('id', campaign.whatsapp_template_id)
-      .eq('status', 'approved')
-      .eq('org_id', campaign.org_id)
-      .maybeSingle()
-    // whatsapp_instances(waba_id) infere como array sem tipos de schema
-    // gerados, nunca objeto único -- cast via `unknown` pro tipo NOMEADO
-    // (não `typeof officialTemplate`, ver comentário acima).
-    officialTemplate = (templateRow as unknown as OfficialTemplateRowLocal) ?? null
-  }
 
   // Feature flag por org (Fase 7 da feature de interativas) — kill switch de
   // rollout: false trata a campanha como se `interactive` fosse sempre null,
@@ -527,6 +517,28 @@ Deno.serve(async (req) => {
     !!linkedTemplateId,
   )
   const templateBindingsForGate = (campaign.template_bindings ?? sequenceStep?.template_bindings ?? null) as TemplateBindings | null
+
+  // Bug real achado ao vivo (2026-09-30, teste de sequência com template de
+  // carrossel): esta resolução antes lia só `campaign.whatsapp_template_id`
+  // (sempre null em campanha de sequência, já que o template mora em
+  // `campaign_steps.whatsapp_template_id`) -- `officialTemplate` nunca
+  // resolvia pra sequência nenhuma, mesmo com template aprovado, e a
+  // campanha pausava incondicionalmente com `template_unavailable` (gate
+  // logo abaixo). Usa `linkedTemplateId`, que já faz o fallback correto pro
+  // template do STEP.
+  if (linkedTemplateId) {
+    const { data: templateRow } = await supabase
+      .from('whatsapp_templates')
+      .select('name, language, parameter_format, variable_map, instance_id, components, media_assets, whatsapp_instances(waba_id)')
+      .eq('id', linkedTemplateId)
+      .eq('status', 'approved')
+      .eq('org_id', campaign.org_id)
+      .maybeSingle()
+    // whatsapp_instances(waba_id) infere como array sem tipos de schema
+    // gerados, nunca objeto único -- cast via `unknown` pro tipo NOMEADO
+    // (não `typeof officialTemplate`, ver comentário na declaração acima).
+    officialTemplate = (templateRow as unknown as OfficialTemplateRowLocal) ?? null
+  }
 
   if ((resolvedMessageMode === 'template' || resolvedMessageMode === 'combined') && linkedTemplateId && !officialTemplate) {
     // officialTemplate só é resolvido acima quando status='approved' -- se
