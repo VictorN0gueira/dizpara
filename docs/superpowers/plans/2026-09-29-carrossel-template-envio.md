@@ -27,7 +27,7 @@
 - Modify: `supabase/functions/_shared/whatsapp/template-bindings.ts:77-82` (deriveBindingSlots), `:121-126` (defaultBindings), `:169-173` (validateBindings)
 - Test: `supabase/functions/_shared/whatsapp/template-bindings.test.ts`
 
-- [ ] **Step 1: Escrever os testes que falham**
+- [x] **Step 1: Escrever os testes que falham**
 
 Adicionar ao final de `template-bindings.test.ts`:
 
@@ -89,12 +89,12 @@ Deno.test('validateBindings - carrossel com todos os campos preenchidos nao gera
 })
 ```
 
-- [ ] **Step 2: Rodar os testes e confirmar que falham**
+- [x] **Step 2: Rodar os testes e confirmar que falham**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions/_shared/whatsapp/template-bindings.test.ts`
 Expected: FAIL nos 4 testes novos (paths ausentes / issues ausentes) — os demais testes do arquivo continuam passando.
 
-- [ ] **Step 3: Implementar o fix**
+- [x] **Step 3: Implementar o fix**
 
 Em `template-bindings.ts`, substituir o bloco `deriveBindingSlots` (linhas 77-82):
 
@@ -157,17 +157,17 @@ Substituir o branch `cards.` dentro de `validateBindings` (linhas 169-173):
     }
 ```
 
-- [ ] **Step 4: Rodar os testes e confirmar que passam**
+- [x] **Step 4: Rodar os testes e confirmar que passam**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions/_shared/whatsapp/template-bindings.test.ts`
 Expected: PASS em todos.
 
-- [ ] **Step 5: Rodar a suíte completa do backend (checar 0 regressão)**
+- [x] **Step 5: Rodar a suíte completa do backend (checar 0 regressão)**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions`
 Expected: mesma contagem de passed da baseline + 4 novos, `0 failed` (baseline conhecida: 824-833 passed / 1 failed pré-existente não relacionado, `stripe-prices.test.ts`).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add supabase/functions/_shared/whatsapp/template-bindings.ts supabase/functions/_shared/whatsapp/template-bindings.test.ts
@@ -186,11 +186,11 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 - Modify: `src/shared/lib/whatsappTemplate/bindings.ts:79-84` (deriveBindingSlots), `:123-128` (defaultBindings), `:171-175` (validateBindings)
 - Test: `src/shared/lib/whatsappTemplate/__tests__/bindings.test.ts`
 
-- [ ] **Step 1: Ler `__tests__/bindings.test.ts` pra confirmar a convenção exata (vitest describe/it/expect) antes de escrever**
+- [x] **Step 1: Ler `__tests__/bindings.test.ts` pra confirmar a convenção exata (vitest describe/it/expect) antes de escrever**
 
 Run: nenhum comando — só leitura do arquivo pra copiar o padrão de fixture/import usado (`describe`/`it`/`expect` do vitest, mesmos imports relativos de `../bindings`/`../parse`).
 
-- [ ] **Step 2: Escrever os testes que falham**
+- [x] **Step 2: Escrever os testes que falham**
 
 Adicionar ao `bindings.test.ts` (usando a mesma fixture `CARROSSEL` do Task 1, adaptada pra `parseTemplateComponents` do módulo frontend — mesma assinatura, import de `../parse`):
 
@@ -247,26 +247,26 @@ describe('validateBindings - carrossel', () => {
 })
 ```
 
-- [ ] **Step 3: Rodar e confirmar falha**
+- [x] **Step 3: Rodar e confirmar falha**
 
 Run: `pnpm vitest run src/shared/lib/whatsappTemplate/__tests__/bindings.test.ts`
 Expected: FAIL nos 3 blocos novos.
 
-- [ ] **Step 4: Aplicar exatamente o mesmo diff do Task 1 neste arquivo**
+- [x] **Step 4: Aplicar exatamente o mesmo diff do Task 1 neste arquivo**
 
 Repetir literalmente as 3 substituições do Task 1 Step 3 em `src/shared/lib/whatsappTemplate/bindings.ts` (mesmo código, arquivo espelho).
 
-- [ ] **Step 5: Rodar e confirmar sucesso**
+- [x] **Step 5: Rodar e confirmar sucesso**
 
 Run: `pnpm vitest run src/shared/lib/whatsappTemplate/__tests__/bindings.test.ts`
 Expected: PASS.
 
-- [ ] **Step 6: Rodar a suíte frontend completa**
+- [x] **Step 6: Rodar a suíte frontend completa**
 
 Run: `pnpm vitest run`
 Expected: mesma contagem da baseline (470 passed, 45 arquivos) + 3 novos, 0 failed.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/shared/lib/whatsappTemplate/bindings.ts "src/shared/lib/whatsappTemplate/__tests__/bindings.test.ts"
@@ -284,7 +284,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 **Files:**
 - Modify: `supabase/functions/_shared/whatsapp/provider.ts:21-26`
 
-- [ ] **Step 1: Implementar (tipo puro, sem teste dedicado — validado indiretamente pelos testes do Task 4)**
+- [x] **Step 1: Implementar (tipo puro, sem teste dedicado — validado indiretamente pelos testes do Task 4)**
 
 Substituir:
 
@@ -314,12 +314,12 @@ export interface MetaTemplateComponent {
 }
 ```
 
-- [ ] **Step 2: Confirmar que nada quebrou**
+- [x] **Step 2: Confirmar que nada quebrou**
 
 Run: `deno check supabase/functions/_shared/whatsapp/provider.ts`
 Expected: sem erro novo (o tipo só ganhou campos opcionais e um novo valor de union — nenhum uso existente de `MetaTemplateComponent.type` faz `switch` exaustivo sobre os 3 valores antigos que quebraria com o 4º).
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add supabase/functions/_shared/whatsapp/provider.ts
@@ -338,7 +338,7 @@ Este é o núcleo do envio: monta `{type:'carousel', cards:[{card_index, compone
 - Modify: `supabase/functions/_shared/whatsapp/template-send.ts:56-110`
 - Test: `supabase/functions/_shared/whatsapp/template-send.test.ts`
 
-- [ ] **Step 1: Escrever os testes que falham**
+- [x] **Step 1: Escrever os testes que falham**
 
 Adicionar ao final de `template-send.test.ts`:
 
@@ -405,12 +405,12 @@ Deno.test('buildTemplateSendComponents - carrossel sem bindings de card usa fall
 })
 ```
 
-- [ ] **Step 2: Rodar e confirmar falha**
+- [x] **Step 2: Rodar e confirmar falha**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions/_shared/whatsapp/template-send.test.ts`
 Expected: FAIL (carrossel não gera nenhum componente `type:'carousel'` hoje).
 
-- [ ] **Step 3: Implementar o branch de carrossel**
+- [x] **Step 3: Implementar o branch de carrossel**
 
 Em `template-send.ts`, substituir o bloco placeholder (linhas 103-107):
 
@@ -450,17 +450,17 @@ Em `template-send.ts`, substituir o bloco placeholder (linhas 103-107):
   }
 ```
 
-- [ ] **Step 4: Rodar e confirmar sucesso**
+- [x] **Step 4: Rodar e confirmar sucesso**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions/_shared/whatsapp/template-send.test.ts`
 Expected: PASS em todos (novos e antigos).
 
-- [ ] **Step 5: `deno check` do arquivo (import de `MetaTemplateComponent` já existe na linha 16, confirmar que compila com o tipo novo do Task 3)**
+- [x] **Step 5: `deno check` do arquivo (import de `MetaTemplateComponent` já existe na linha 16, confirmar que compila com o tipo novo do Task 3)**
 
 Run: `deno check supabase/functions/_shared/whatsapp/template-send.ts`
 Expected: sem erro novo.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add supabase/functions/_shared/whatsapp/template-send.ts supabase/functions/_shared/whatsapp/template-send.test.ts
@@ -479,7 +479,7 @@ Hoje a função só resolve `media_assets.header`. Precisa iterar `media_assets.
 - Modify: `supabase/functions/_shared/whatsapp/template-send-media.ts`
 - Test: `supabase/functions/_shared/whatsapp/template-send-media.test.ts`
 
-- [ ] **Step 1: Escrever os testes que falham**
+- [x] **Step 1: Escrever os testes que falham**
 
 Adicionar ao final de `template-send-media.test.ts`:
 
@@ -536,12 +536,12 @@ Deno.test('resolveSendTimeMedia - template nao-carrossel nunca tenta resolver ca
 })
 ```
 
-- [ ] **Step 2: Rodar e confirmar falha**
+- [x] **Step 2: Rodar e confirmar falha**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions/_shared/whatsapp/template-send-media.test.ts`
 Expected: FAIL (função não aceita nem resolve `cards` hoje; `result.cards` é sempre `undefined`).
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 Substituir o corpo inteiro de `resolveSendTimeMedia` em `template-send-media.ts`:
 
@@ -592,12 +592,12 @@ Atualizar também o comentário de cabeçalho do arquivo (linha 7-8), removendo 
 // (decisão YAGNI, ver cabeçalho do plano do Bloco 6a).
 ```
 
-- [ ] **Step 4: Rodar e confirmar sucesso**
+- [x] **Step 4: Rodar e confirmar sucesso**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions/_shared/whatsapp/template-send-media.test.ts`
 Expected: PASS em todos (novos e os 5 antigos, sem regressão).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add supabase/functions/_shared/whatsapp/template-send-media.ts supabase/functions/_shared/whatsapp/template-send-media.test.ts
@@ -616,7 +616,7 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 - Modify: `supabase/functions/_shared/whatsapp/meta-dispatch.ts:15,26-32,63-77`
 - Test: `supabase/functions/_shared/whatsapp/meta-dispatch.test.ts`
 
-- [ ] **Step 1: Atualizar o teste #2 existente (hoje trava o comportamento de rejeição, precisa refletir a exceção nova de mídia ausente)**
+- [x] **Step 1: Atualizar o teste #2 existente (hoje trava o comportamento de rejeição, precisa refletir a exceção nova de mídia ausente)**
 
 Substituir o teste `'dispatchMetaMessage - 2) template carrossel retorna erro claro sem tentar enviar'` por:
 
@@ -643,7 +643,7 @@ Deno.test('dispatchMetaMessage - 2) template carrossel sem media_assets.cards la
 })
 ```
 
-- [ ] **Step 2: Estender `fakeSupabase` pra suportar download de mídia (necessário pro teste de sucesso do carrossel)**
+- [x] **Step 2: Estender `fakeSupabase` pra suportar download de mídia (necessário pro teste de sucesso do carrossel)**
 
 Modificar a interface `FetchStubOptions` em `meta-dispatch.test.ts` (adicionar `mediaBytes`, reusada tanto por `stubFetch` quanto por `fakeSupabase`):
 
@@ -668,7 +668,7 @@ E o bloco `storage` dentro de `fakeSupabase`:
     },
 ```
 
-- [ ] **Step 3: Adicionar o teste de sucesso do carrossel**
+- [x] **Step 3: Adicionar o teste de sucesso do carrossel**
 
 Adicionar ao final de `meta-dispatch.test.ts`:
 
@@ -694,12 +694,12 @@ Deno.test('dispatchMetaMessage - 10) template carrossel com media_assets.cards p
 })
 ```
 
-- [ ] **Step 4: Rodar e confirmar falha nos 2 pontos (teste #2 alterado e teste #10 novo)**
+- [x] **Step 4: Rodar e confirmar falha nos 2 pontos (teste #2 alterado e teste #10 novo)**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions/_shared/whatsapp/meta-dispatch.test.ts`
 Expected: FAIL no teste #2 (código ainda rejeita carrossel antes de chegar no erro de mídia) e no #10 (idem).
 
-- [ ] **Step 5: Implementar — remover o guard e alargar os tipos**
+- [x] **Step 5: Implementar — remover o guard e alargar os tipos**
 
 Em `meta-dispatch.ts`, remover `type ResolvedMedia` do import da linha 15 (deixa de ser usado após este fix):
 
@@ -736,22 +736,22 @@ async function sendTemplate(p: DispatchMetaMessageParams, accessTokenForMedia: s
 }
 ```
 
-- [ ] **Step 6: Rodar e confirmar sucesso**
+- [x] **Step 6: Rodar e confirmar sucesso**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions/_shared/whatsapp/meta-dispatch.test.ts`
 Expected: PASS nos 10 testes (9 antigos ajustados + 1 novo).
 
-- [ ] **Step 7: `deno check` do arquivo**
+- [x] **Step 7: `deno check` do arquivo**
 
 Run: `deno check supabase/functions/_shared/whatsapp/meta-dispatch.ts`
 Expected: sem erro novo (confirmar que `ResolvedMedia` não sobrou como import não-usado).
 
-- [ ] **Step 8: Rodar a suíte completa do backend**
+- [x] **Step 8: Rodar a suíte completa do backend**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions`
 Expected: sem regressão (mesma contagem da baseline após os Tasks 1/4/5 + este).
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add supabase/functions/_shared/whatsapp/meta-dispatch.ts supabase/functions/_shared/whatsapp/meta-dispatch.test.ts
@@ -771,12 +771,12 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>"
 - Modify: `supabase/functions/trigger-processor/index.ts` (tipo `OfficialTemplateRowLocal`, ~linha 860)
 - Modify: `supabase/functions/flow-processor/index.ts` (tipo `OfficialTemplateRowLocal`, ~linha 1035)
 
-- [ ] **Step 1: Localizar e confirmar as 3 ocorrências exatas antes de editar**
+- [x] **Step 1: Localizar e confirmar as 3 ocorrências exatas antes de editar**
 
 Run: `grep -n "media_assets: { header?: string } | null" supabase/functions/send-whatsapp/index.ts supabase/functions/trigger-processor/index.ts supabase/functions/flow-processor/index.ts`
 Expected: 3 linhas, uma por arquivo (confirmar número de linha real antes do Edit, pode ter mudado desde a leitura original desta pesquisa).
 
-- [ ] **Step 2: Editar as 3 ocorrências (mesma troca textual nos 3 arquivos)**
+- [x] **Step 2: Editar as 3 ocorrências (mesma troca textual nos 3 arquivos)**
 
 Em cada um dos 3 arquivos, trocar:
 
@@ -790,12 +790,12 @@ por:
     media_assets: { header?: string; cards?: string[] } | null
 ```
 
-- [ ] **Step 3: `deno check` dos 3 arquivos**
+- [x] **Step 3: `deno check` dos 3 arquivos**
 
 Run: `deno check supabase/functions/send-whatsapp/index.ts supabase/functions/trigger-processor/index.ts supabase/functions/flow-processor/index.ts`
 Expected: sem erro novo (o tipo só ganhou um campo opcional a mais, compatível com tudo que já lia `media_assets.header`).
 
-- [ ] **Step 4: `deno check` do projeto inteiro comparado à baseline**
+- [x] **Step 4: `deno check` do projeto inteiro comparado à baseline**
 
 Run (baseline, ANTES desta task, via stash escopado nos 3 arquivos):
 ```bash
@@ -805,12 +805,12 @@ git stash pop
 ```
 Anotar o número de erros baseline, depois rodar o mesmo `deno check` com as mudanças aplicadas e confirmar contagem IDÊNTICA (nenhum erro novo introduzido).
 
-- [ ] **Step 5: Rodar a suíte completa do backend**
+- [x] **Step 5: Rodar a suíte completa do backend**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions`
 Expected: sem regressão.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add supabase/functions/send-whatsapp/index.ts supabase/functions/trigger-processor/index.ts supabase/functions/flow-processor/index.ts
@@ -829,7 +829,7 @@ Nenhum dos 4 call sites (`CampaignCreateModal.tsx`, `Automations.tsx`, `FlowConf
 - Modify: `src/features/campaigns/components/wizard/meta/TemplateBindingsForm.tsx`
 - Test: `src/features/campaigns/components/wizard/meta/TemplateBindingsForm.test.tsx`
 
-- [ ] **Step 1: Escrever os testes que falham**
+- [x] **Step 1: Escrever os testes que falham**
 
 Adicionar ao final de `TemplateBindingsForm.test.tsx`:
 
@@ -888,12 +888,12 @@ describe('TemplateBindingsForm - carrossel', () => {
 })
 ```
 
-- [ ] **Step 2: Rodar e confirmar falha**
+- [x] **Step 2: Rodar e confirmar falha**
 
 Run: `pnpm vitest run src/features/campaigns/components/wizard/meta/TemplateBindingsForm.test.tsx`
 Expected: FAIL (nenhum `[data-card-index]` existe hoje, slots de card renderizam soltos como se fossem slots normais e quebram com `slot.path.split('.')[1]` interpretando o índice do card como se fosse índice de variável/botão).
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 No topo de `TemplateBindingsForm.tsx`, adicionar `useState` como primeiro import (o arquivo hoje não importa nada de `'react'` porque usa JSX automático — `useState` precisa de import explícito):
 
@@ -1111,22 +1111,22 @@ export function TemplateBindingsForm({ slots, bindings, onUpdate, disabled }: Pr
 }
 ```
 
-- [ ] **Step 4: Rodar e confirmar sucesso**
+- [x] **Step 4: Rodar e confirmar sucesso**
 
 Run: `pnpm vitest run src/features/campaigns/components/wizard/meta/TemplateBindingsForm.test.tsx`
 Expected: PASS em todos (4 antigos + 3 novos).
 
-- [ ] **Step 5: `pnpm build` (tsc -b + vite build) pra confirmar que os 4 call sites continuam compilando sem alteração**
+- [x] **Step 5: `pnpm build` (tsc -b + vite build) pra confirmar que os 4 call sites continuam compilando sem alteração**
 
 Run: `pnpm build`
 Expected: build limpo, sem erro novo em `CampaignCreateModal.tsx`, `Automations.tsx` ou `FlowConfigPanel.tsx`.
 
-- [ ] **Step 6: Rodar a suíte frontend completa**
+- [x] **Step 6: Rodar a suíte frontend completa**
 
 Run: `pnpm vitest run`
 Expected: sem regressão.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/features/campaigns/components/wizard/meta/TemplateBindingsForm.tsx src/features/campaigns/components/wizard/meta/TemplateBindingsForm.test.tsx
@@ -1143,27 +1143,27 @@ Rodar a suíte inteira (backend + frontend) mais uma vez do zero, depois de todo
 
 **Files:** nenhum (só verificação).
 
-- [ ] **Step 1: Backend — `deno check` do projeto inteiro**
+- [x] **Step 1: Backend — `deno check` do projeto inteiro**
 
 Run: `deno check $(find supabase/functions -name "*.ts" ! -path "*/node_modules/*" ! -name "*.test.ts")`
 Expected: mesma contagem de erros da baseline conhecida do projeto (dezenas de erros pré-existentes de clientes Supabase sem tipagem gerada) — **zero erro novo**.
 
-- [ ] **Step 2: Backend — suíte de testes completa**
+- [x] **Step 2: Backend — suíte de testes completa**
 
 Run: `deno test --config supabase/functions/deno.json --no-check --allow-env --permit-no-files supabase/functions`
 Expected: baseline (824-833 passed / 1 failed pré-existente) + os testes novos dos Tasks 1, 4, 5 e 6 (12 novos no total), `0 failed` além do pré-existente já conhecido.
 
-- [ ] **Step 3: Frontend — build de produção**
+- [x] **Step 3: Frontend — build de produção**
 
 Run: `pnpm build`
 Expected: limpo, sem erro de tipo.
 
-- [ ] **Step 4: Frontend — suíte de testes completa**
+- [x] **Step 4: Frontend — suíte de testes completa**
 
 Run: `pnpm vitest run`
 Expected: baseline (470 passed, 45 arquivos) + os testes novos dos Tasks 2 e 8 (6 novos no total).
 
-- [ ] **Step 5: Se qualquer passo falhar, corrigir e voltar ao Step 1 antes de prosseguir pro Task 10.**
+- [x] **Step 5: Se qualquer passo falhar, corrigir e voltar ao Step 1 antes de prosseguir pro Task 10.**
 
 ---
 
@@ -1172,15 +1172,15 @@ Expected: baseline (470 passed, 45 arquivos) + os testes novos dos Tasks 2 e 8 (
 **Files:** os 8 arquivos modificados nos Tasks 1, 3, 4, 5, 6, 7:
 `_shared/whatsapp/template-bindings.ts`, `_shared/whatsapp/provider.ts`, `_shared/whatsapp/template-send.ts`, `_shared/whatsapp/template-send-media.ts`, `_shared/whatsapp/meta-dispatch.ts`, `send-whatsapp/index.ts`, `trigger-processor/index.ts`, `flow-processor/index.ts`.
 
-- [ ] **Step 1: PARAR e pedir confirmação explícita ao usuário antes de tocar em produção**, listando exatamente os 8 arquivos que vão subir.
+- [x] **Step 1: PARAR e pedir confirmação explícita ao usuário antes de tocar em produção**, listando exatamente os 8 arquivos que vão subir.
 
-- [ ] **Step 2: Escrever o script de deploy no scratchpad** (mesmo padrão de `deploy_media_assets_fix.py`, `REMOTE_BASE`/`LOCAL_BASE` iguais, `FILES` com os 8 caminhos relativos a `supabase/functions/`), com backup `.bak_<timestamp>` de cada arquivo antes de sobrescrever.
+- [x] **Step 2: Escrever o script de deploy no scratchpad** (mesmo padrão de `deploy_media_assets_fix.py`, `REMOTE_BASE`/`LOCAL_BASE` iguais, `FILES` com os 8 caminhos relativos a `supabase/functions/`), com backup `.bak_<timestamp>` de cada arquivo antes de sobrescrever.
 
-- [ ] **Step 3: Rodar o script via SSH, reiniciar `dizpara_supabase-functions-1`.**
+- [x] **Step 3: Rodar o script via SSH, reiniciar `dizpara_supabase-functions-1`.**
 
-- [ ] **Step 4: Boot-health-check** — `curl` em `send-whatsapp`, `trigger-processor`, `flow-processor`, `manage-whatsapp-templates` esperando 401/400/405 (nunca 500 de `worker boot error`).
+- [x] **Step 4: Boot-health-check** — `curl` em `send-whatsapp`, `trigger-processor`, `flow-processor`, `manage-whatsapp-templates` esperando 401/400/405 (nunca 500 de `worker boot error`).
 
-- [ ] **Step 5: Comparar `md5sum` de cada um dos 8 arquivos local vs. servidor**, confirmando deploy real (não só o hash do processo reiniciado).
+- [x] **Step 5: Comparar `md5sum` de cada um dos 8 arquivos local vs. servidor**, confirmando deploy real (não só o hash do processo reiniciado).
 
 ---
 
@@ -1188,19 +1188,19 @@ Expected: baseline (470 passed, 45 arquivos) + os testes novos dos Tasks 2 e 8 (
 
 Mesmo bug e mesma técnica já provados em `dzp_spike_rico_img` (commit `d3d3c7e`, deployado): o template foi criado via script de spike bruto, nunca passou pelo fluxo de upload do estúdio, então `media_assets` está vazio no banco mesmo com o template `approved` na Meta. Sem isso, nenhum teste de envio real deste plano (Task 12) consegue rodar — `resolveSendTimeMedia` vai lançar o erro "sem media_assets.cards[N] gravado".
 
-- [ ] **Step 1: PARAR e pedir confirmação explícita** — esta ação edita um template já aprovado, o que dispara reanálise da Meta (minutos a 24h) e deixa o template temporariamente `pending` (não pode ser reeditado nem enviado nesse meio-tempo).
+- [x] **Step 1: PARAR e pedir confirmação explícita** — esta ação edita um template já aprovado, o que dispara reanálise da Meta (minutos a 24h) e deixa o template temporariamente `pending` (não pode ser reeditado nem enviado nesse meio-tempo).
 
-- [ ] **Step 2: Login como admin na org DizPara Admin (Playwright, headless), navegar até `/connections/templates`.**
+- [x] **Step 2: Login como admin na org DizPara Admin (Playwright, headless), navegar até `/connections/templates`.**
 
-- [ ] **Step 3: Abrir `dzp_spike_carrossel` (approved — 4 ícones na linha, editar = índice 2, lição já documentada neste projeto sobre a diferença de contagem de ícones entre draft e approved).**
+- [x] **Step 3: Abrir `dzp_spike_carrossel` (approved — 4 ícones na linha, editar = índice 2, lição já documentada neste projeto sobre a diferença de contagem de ícones entre draft e approved).**
 
-- [ ] **Step 4: Fazer upload de uma imagem de teste (redimensionada ≥1500x1000 se necessário) em CADA card que tiver header de mídia**, sem alterar texto/variáveis (evita reprovação por mudança de conteúdo).
+- [x] **Step 4: Fazer upload de uma imagem de teste (redimensionada ≥1500x1000 se necessário) em CADA card que tiver header de mídia**, sem alterar texto/variáveis (evita reprovação por mudança de conteúdo).
 
-- [ ] **Step 5: Clicar em "Salvar e reenviar pra análise".**
+- [x] **Step 5: Clicar em "Salvar e reenviar pra análise".**
 
-- [ ] **Step 6: Confirmar via query direta no banco (`whatsapp_templates` da org DizPara Admin) que `media_assets.cards` foi persistido** (prova do fix do Task 1 do plano anterior, `handleEdit`, funcionando também pra carrossel) e que `status='pending'`.
+- [x] **Step 6: Confirmar via query direta no banco (`whatsapp_templates` da org DizPara Admin) que `media_assets.cards` foi persistido** (prova do fix do Task 1 do plano anterior, `handleEdit`, funcionando também pra carrossel) e que `status='pending'`.
 
-- [ ] **Step 7: Aguardar aprovação da Meta** (checar periodicamente via sync ou webhook, não bloquear o resto da sessão nisso).
+- [x] **Step 7: Aguardar aprovação da Meta** (checar periodicamente via sync ou webhook, não bloquear o resto da sessão nisso).
 
 ---
 
@@ -1208,13 +1208,13 @@ Mesmo bug e mesma técnica já provados em `dzp_spike_rico_img` (commit `d3d3c7e
 
 Bloqueado até o Task 11 resultar em `status='approved'` de novo.
 
-- [ ] **Step 1: Criar uma campanha de teste ("teste carrossel envio (apagar)") na org DizPara Admin, canal Meta, template `dzp_spike_carrossel`, modo `template`, 1 destinatário (o próprio número de teste).**
+- [x] **Step 1: Criar uma campanha de teste ("teste carrossel envio (apagar)") na org DizPara Admin, canal Meta, template `dzp_spike_carrossel`, modo `template`, 1 destinatário (o próprio número de teste).**
 
-- [ ] **Step 2: Preencher os bindings no wizard** (variável de corpo top-level + variáveis/cupom/intenção dos cards, exercitando o acordeão do Task 8 de verdade no navegador).
+- [x] **Step 2: Preencher os bindings no wizard** (variável de corpo top-level + variáveis/cupom/intenção dos cards, exercitando o acordeão do Task 8 de verdade no navegador).
 
-- [ ] **Step 3: Disparar e confirmar entrega real** — verificar `campaign_recipients.status='enviado'`/`delivered_at` preenchido via query direta no banco (nunca só o toast da UI), e abrir o WhatsApp de teste pra confirmar visualmente que o carrossel chegou com as N cards, mídia e botões corretos.
+- [x] **Step 3: Disparar e confirmar entrega real** — verificar `campaign_recipients.status='enviado'`/`delivered_at` preenchido via query direta no banco (nunca só o toast da UI), e abrir o WhatsApp de teste pra confirmar visualmente que o carrossel chegou com as N cards, mídia e botões corretos.
 
-- [ ] **Step 4: Se falhar, capturar o erro exato** (log da Edge Function via `docker logs`, ou `campaign_recipients.error_msg`) e voltar pro `systematic-debugging` antes de tentar de novo — não adivinhar.
+- [x] **Step 4: Se falhar, capturar o erro exato** (log da Edge Function via `docker logs`, ou `campaign_recipients.error_msg`) e voltar pro `systematic-debugging` antes de tentar de novo — não adivinhar.
 
 ---
 
