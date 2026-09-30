@@ -71,6 +71,7 @@ import { interpolateVars } from '@/shared/lib/messageVars'
 import { PhoneFrame } from '@/features/campaigns/components/preview/PhoneFrame'
 import { MessagePreview } from '@/features/campaigns/components/preview/MessagePreview'
 import { fromPlainText, fromTemplate } from '@/features/campaigns/components/preview/previewAdapters'
+import { useTemplateMediaPreviewUrls } from '@/features/campaigns/components/preview/useTemplateMediaPreviewUrls'
 import type { DbCampaign, DbCampaignRecipient, RecipientErrorKind, DbCampaignStep, DbCampaignInstanceConfig, InstanceConfigStatus, InstanceLimitAction, DbCampaignEvent, DbWhatsappGroup, DbWhatsAppTemplate, DbWhatsAppConversationPrice } from '@/shared/types/database'
 
 interface RecipientWithLead extends DbCampaignRecipient {
@@ -1028,6 +1029,15 @@ export default function CampaignDetailPage() {
   // no texto, mesmo fallback que interpolateVars já usa pra grupo).
   const previewLead = recipients?.[0]?.leads ?? null
 
+  // Achado real (2026-09-30): fromTemplate() cai no exampleHandle cru da
+  // Meta quando nenhum override de URL é passado -- pra um template
+  // aprovado, esse handle é um token opaco da Resumable Upload API, nunca
+  // uma URL de imagem carregável, então o preview sempre mostrava ícone
+  // quebrado nesta tela (só o editor tinha preview funcionando, com a
+  // signed URL gerada na hora do upload). useTemplateMediaPreviewUrls
+  // resolve os PATHS persistidos em media_assets de volta em signed URLs.
+  const { headerUrl: templateHeaderUrl, cardsUrls: templateCardsUrls } = useTemplateMediaPreviewUrls(linkedTemplate?.media_assets)
+
   const templatePreviewMessage = useMemo(() => {
     if (!linkedTemplate) return null
     const parsed = parseTemplateComponents(linkedTemplate.components as unknown[])
@@ -1044,8 +1054,8 @@ export default function CampaignDetailPage() {
       linkedTemplate.variable_map ?? [],
       extractTemplateExampleValues(linkedTemplate.components),
     )
-    return fromTemplate(parsed, bodyText)
-  }, [linkedTemplate])
+    return fromTemplate(parsed, bodyText, templateHeaderUrl, templateCardsUrls)
+  }, [linkedTemplate, templateHeaderUrl, templateCardsUrls])
 
   const freePreviewMessage = useMemo(() => {
     if (!campaign?.body_text && !campaign?.media_url) return null

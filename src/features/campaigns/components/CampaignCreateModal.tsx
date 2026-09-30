@@ -68,6 +68,7 @@ import { PhoneFrame } from '@/features/campaigns/components/preview/PhoneFrame'
 import { MessagePreview } from '@/features/campaigns/components/preview/MessagePreview'
 import { fromPlainText, fromTemplate, fromInteractive } from '@/features/campaigns/components/preview/previewAdapters'
 import { useSampleLead } from '@/features/campaigns/components/preview/useSampleLead'
+import { useTemplateMediaPreviewUrls } from '@/features/campaigns/components/preview/useTemplateMediaPreviewUrls'
 import { parseTemplateComponents } from '@/shared/lib/whatsappTemplate/parse'
 import { deriveBindingSlots, validateBindings, defaultBindings, type TemplateBindings } from '@/shared/lib/whatsappTemplate/bindings'
 import type { MessageMode } from '@/shared/lib/whatsappTemplate/messageMode'
@@ -2345,11 +2346,17 @@ export function CampaignCreateModal({
     return fromPlainText(resolvedBody, mediaPreviewUrl && mediaType ? { url: mediaPreviewUrl, type: mediaType as 'image' | 'video' | 'document' | 'audio' } : undefined)
   }, [interactiveAllowedForCampaignType, interactiveMsg, activeBody, previewLead, mediaPreviewUrl, mediaType])
 
+  // Achado real (2026-09-30): fromTemplate() cai no exampleHandle cru da
+  // Meta quando nenhum override de URL é passado -- pra um template
+  // aprovado, esse handle é um token opaco da Resumable Upload API, nunca
+  // uma URL de imagem carregável (mesmo bug do preview em CampaignDetail).
+  const { headerUrl: chosenTemplateHeaderUrl, cardsUrls: chosenTemplateCardsUrls } = useTemplateMediaPreviewUrls(chosenTemplate?.media_assets)
+
   const templatePreviewMessage = useMemo(() => {
     if (!chosenTemplate) return null
     const parsed = parseTemplateComponents((chosenTemplate.components as unknown[]) ?? [])
-    return fromTemplate(parsed, templatePreviewText)
-  }, [chosenTemplate, templatePreviewText])
+    return fromTemplate(parsed, templatePreviewText, chosenTemplateHeaderUrl, chosenTemplateCardsUrls)
+  }, [chosenTemplate, templatePreviewText, chosenTemplateHeaderUrl, chosenTemplateCardsUrls])
 
   // Preview único (comportamento pré-existente, preservado 1:1) -- com
   // template escolhido, mostra só o template, em qualquer modo.
