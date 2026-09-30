@@ -71,6 +71,20 @@ export interface DbOrganization {
   // devolve a linha inteira via to_jsonb(o), então não precisou de RPC nova.
   official_whatsapp_blocked: boolean
   official_whatsapp_blocked_reason: string | null
+  // Limites customizados por org (migration 536) -- plano Business "sob
+  // medida": NULL = usa o padrão do plan_resource_limit() do plano; um
+  // número = override definido pelo superadmin pra essa org específica.
+  // get_my_org_context() já devolve a linha inteira via to_jsonb(o), então
+  // não precisou de RPC nova (mesmo padrão de official_whatsapp_blocked
+  // acima).
+  email_configs_limit: number | null
+  whatsapp_instances_limit: number | null
+  flow_automations_limit: number | null
+  triggers_limit: number | null
+  radar_monitors_limit: number | null
+  campaign_schedules_limit: number | null
+  whatsapp_templates_limit: number | null
+  official_automations_limit: number | null
 }
 
 export interface DbPlatformAdmin {
@@ -104,6 +118,7 @@ export type AdminAction =
   | 'reset_whatsapp_campaign_quota'
   | 'grant_refund_exception'
   | 'update_org_storage_cap'
+  | 'update_org_resource_limits'
   | 'recount_leads_stored'
   | 'set_wa_warmup_level'
   // Fase 9 do plano Anti-ban v3

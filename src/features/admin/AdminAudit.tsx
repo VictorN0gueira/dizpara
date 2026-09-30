@@ -58,6 +58,10 @@ const ACTION_LABELS: Record<AdminAction, { label: string; color: string }> = {
   set_official_whatsapp_blocked: { label: 'Alterou bloqueio WhatsApp Oficial', color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
   // Bloco 7 (Fase 2): reconciliação de webhook Meta via painel admin
   reconcile_meta_webhook: { label: 'Reconciliou webhook Meta', color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
+  // Migration 536 (Task 2): limites de recurso customizados por org (plano Business "sob medida") --
+  // ACTION_LABELS é Record<AdminAction, ...> exaustivo, então essa entrada é obrigatória pro build
+  // (achado ao rodar `pnpm build` durante a Task 2, não estava previsto no plano).
+  update_org_resource_limits: { label: 'Ajustou limites customizados', color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
 }
 
 const PAGE_SIZE = 50
