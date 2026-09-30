@@ -942,6 +942,17 @@ async function executeActionNode(
       const mentionsEveryOne = target === 'group' && payload.mention_all === true
       const mediaUrl = String(payload.media_url ?? '').trim()
       const mediaType = String(payload.media_type ?? '') as 'image' | 'video' | 'document' | ''
+      // Achado real (2026-09-30, teste ao vivo Task 13/Bloco 8c): em modo
+      // 'template' o campo de texto livre fica vazio de propósito (a UI
+      // esconde o textarea -- FlowConfigPanel.tsx, mesmo padrão de
+      // Automations.tsx) -- sem este OR, o gate abaixo (`if (message && ...)`)
+      // nunca entrava no bloco de envio, e a execução caía direto no
+      // nodesLog.push genérico de 'success' no fim da função (~linha 1466),
+      // sem chamar dispatchMetaMessage nem gravar nada -- reportava sucesso
+      // sem enviar mensagem nenhuma. Confirmado ao vivo via
+      // flow_automation_runs.nodes_log (run de 15ms, interpolated_message
+      // vazio, nenhum whatsapp_messages novo).
+      const hasWaTemplate = !!String(payload.whatsapp_template_id ?? '').trim()
 
       // Guards de opt-out/pausa/descarte só fazem sentido pra destino lead — mesmo
       // precedente já usado em campanhas e trigger-processor. pode_contatar() é a
@@ -966,7 +977,7 @@ async function executeActionNode(
         }
       }
 
-      if (message && instanceId && hasDestination) {
+      if ((message || hasWaTemplate) && instanceId && hasDestination) {
         // BUG-9 FIX: verificar org_id para evitar uso cross-org de instâncias WhatsApp
         const { data: instance } = await supabase
           .from('whatsapp_instances')
