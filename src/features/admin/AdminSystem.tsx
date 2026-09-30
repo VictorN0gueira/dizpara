@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Pulse, Clock, WhatsappLogo, Bug, EnvelopeSimple, HardDrives, CircleNotch, Warning, CheckCircle, XCircle, MagnifyingGlass, PaperPlaneTilt, CurrencyDollar, Receipt } from '@phosphor-icons/react'
+import { Pulse, Clock, WhatsappLogo, Bug, EnvelopeSimple, HardDrives, CircleNotch, Warning, CheckCircle, XCircle, MagnifyingGlass, PaperPlaneTilt, CurrencyDollar, Receipt, ShieldCheck } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { CronHealthTable } from '@/features/admin/components/CronHealthTable'
 import { WhatsAppHealthGrid } from '@/features/admin/components/WhatsAppHealthGrid'
@@ -31,6 +32,19 @@ interface WhatsappCampaignHealth {
   failed_24h: number
   sent_7d: number
   failed_7d: number
+}
+
+// Contrato exato de admin_waba_health() (migration 540).
+interface WabaHealthRow {
+  org_id: string
+  org_name: string
+  instance_id: string
+  instance_name: string
+  quality_rating: string | null
+  messaging_limit_tier: string | null
+  billing_status: string
+  billing_checked_at: string | null
+  risk_rank: number
 }
 
 // Contrato exato de admin_system_stats() (migration 431).
@@ -153,6 +167,57 @@ function WhatsappCampaignHealthSection() {
   )
 }
 
+// Saúde cross-org das WABAs (blindagem da conta Tech Provider — ver
+// docs/superpowers/plans/2026-09-30-whatsapp-meta-pricing-oct2026.md,
+// Task C1b). Prioriza risco (quality_rating RED/billing bloqueado primeiro)
+// via `risk_rank`, já ordenado pela própria RPC (migration 540).
+function WabaHealthSection() {
+  const { data, isLoading, isError } = useQuery<WabaHealthRow[]>({
+    queryKey: ['admin-waba-health'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('admin_waba_health' as never)
+      if (error) throw error
+      return (data ?? []) as WabaHealthRow[]
+    },
+    refetchInterval: REFETCH_INTERVAL_MS,
+  })
+
+  if (isLoading) {
+    return <div className="py-6 flex justify-center"><CircleNotch size={18} className="animate-spin text-muted-foreground/50" /></div>
+  }
+  if (isError || !data) {
+    return (
+      <div className="py-6 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
+        <Warning size={18} className="text-amber-500" />
+        Não foi possível carregar a saúde das WABAs.
+      </div>
+    )
+  }
+  if (data.length === 0) {
+    return <p className="text-sm text-muted-foreground">Nenhuma WABA conectada.</p>
+  }
+
+  return (
+    <div className="divide-y border rounded-2xl overflow-hidden bg-card">
+      {data.map(row => (
+        <Link
+          key={row.instance_id}
+          to={`/admin/orgs/${row.org_id}`}
+          className="px-4 py-3 flex items-center gap-3 hover:bg-muted/30 transition-colors"
+        >
+          <span className={`h-2 w-2 rounded-full flex-shrink-0 ${row.risk_rank === 0 ? 'bg-red-500' : row.risk_rank === 1 ? 'bg-amber-500' : 'bg-muted-foreground/30'}`} />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium truncate">{row.org_name} — {row.instance_name}</p>
+            <p className="text-xs text-muted-foreground">
+              qualidade: {row.quality_rating ?? 'desconhecida'} · tier: {row.messaging_limit_tier ?? 'desconhecido'} · pagamento: {row.billing_status}
+            </p>
+          </div>
+        </Link>
+      ))}
+    </div>
+  )
+}
+
 function BackupSection() {
   const { data, isLoading, isError } = useQuery<SystemStats | null>({
     queryKey: ['admin-system-stats'],
@@ -264,6 +329,10 @@ export default function AdminSystem() {
 
       <SectionCard icon={<Receipt size={16} className="text-teal-500" />} title="Custo WhatsApp Oficial">
         <WhatsAppOfficialCostPanel />
+      </SectionCard>
+
+      <SectionCard icon={<ShieldCheck size={16} className="text-emerald-500" />} title="Saúde das WABAs (Tech Provider)">
+        <WabaHealthSection />
       </SectionCard>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
