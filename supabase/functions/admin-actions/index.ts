@@ -8,7 +8,7 @@ import {
   isTargetPlatformAdmin, isValidUuid, isValidEmail,
 } from '../_shared/admin-auth.ts'
 import { reconcileConnectedInstances } from '../_shared/wa-connection-check.ts'
-import { WHATSAPP_CAMPAIGN_LIMITS, disableExcessFlows, disableExcessOfficialAutomations, disableExcessOfficialInstances } from '../_shared/plan-limits.ts'
+import { WHATSAPP_CAMPAIGN_LIMITS, disableExcessFlows, disableExcessOfficialAutomations, disableExcessWhatsappInstances } from '../_shared/plan-limits.ts'
 import { logError } from '../_shared/log-error.ts'
 import { registerMetaWebhook } from '../_shared/meta-webhook-register.ts'
 import { PERMISSION_KEYS, type PermissionKey } from '../_shared/permissions.ts'
@@ -211,7 +211,7 @@ async function updateOrgPlan(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: R
 
   await disableExcessFlows(ctx.adminClient, String(orgId), newPlan)
   await disableExcessOfficialAutomations(ctx.adminClient, String(orgId), newPlan)
-  await disableExcessOfficialInstances(ctx.adminClient, String(orgId), newPlan)
+  await disableExcessWhatsappInstances(ctx.adminClient, String(orgId), newPlan)
 
   // Atualiza a subscription para refletir o plano e desbloquear o acesso (sem mexer em Stripe).
   // Usa check-then-update-or-insert porque UPDATE silencioso não cria linha quando não existe.

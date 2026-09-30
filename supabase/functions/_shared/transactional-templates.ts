@@ -11,6 +11,8 @@
 // Compatibilidade de email: estilos inline, tabelas pra layout, sem CSS
 // avancado (Outlook + Gmail clipam media queries e classes).
 
+import { canUseOfficialWhatsApp } from './plan-features.ts'
+
 const APP_URL = 'https://dizpara.com'
 
 const PLAN_LABELS: Record<string, string> = {
@@ -42,12 +44,14 @@ const PLAN_FLOW_LIMITS: Record<string, string> = {
   business: '25',
 }
 
-// Mesmos valores de src/app/providers/OrgContext.tsx WHATSAPP_LIMITS e
+// Total de conexões WhatsApp por plano (qualquer combinação de provider
+// desde a migration 535 — sem sub-limite por tipo). Mesmos valores de
+// src/app/providers/OrgContext.tsx WHATSAPP_LIMITS e
 // supabase/functions/connect-whatsapp/index.ts — manter em sincronia.
 const PLAN_WHATSAPP_LIMITS: Record<string, number> = {
   basico: 0,
   inicial: 2,
-  pro: 3,
+  pro: 5,
   business: 5,
 }
 
@@ -71,12 +75,13 @@ const PLAN_STORAGE_CAP: Record<string, string> = {
   business: '25.000',
 }
 
-// Fase 2, Bloco 8: mesmos limites do canal oficial (migration 524 /
-// OrgContext.tsx TEMPLATE_LIMITS/OFFICIAL_INSTANCE_LIMITS) -- mantidos
-// em sync manualmente, mesma convencao dos mapas PLAN_WHATSAPP_LIMITS/
-// PLAN_FLOW_LIMITS acima.
+// Fase 2, Bloco 8: mesmo limite de templates do canal oficial (migration 524
+// / OrgContext.tsx TEMPLATE_LIMITS) -- mantido em sync manualmente, mesma
+// convencao dos mapas PLAN_WHATSAPP_LIMITS/PLAN_FLOW_LIMITS acima. Migration
+// 535 removeu o sub-limite de CONEXÕES oficiais (era PLAN_OFFICIAL_INSTANCE_LIMITS
+// aqui) -- acesso ao canal oficial agora é só o gate booleano
+// canUseOfficialWhatsApp (importado abaixo), sem contagem de conexão própria.
 const PLAN_TEMPLATE_LIMITS: Record<string, number> = { basico: 0, inicial: 10, pro: 30, business: 100 }
-const PLAN_OFFICIAL_INSTANCE_LIMITS: Record<string, number> = { basico: 0, inicial: 1, pro: 2, business: 3 }
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, c => ({
@@ -539,13 +544,18 @@ export function planChangeTemplate(opts: {
   const lostWhatsappGroups = toWhatsappLimit === 0
     ? ' <strong>Conexões de WhatsApp, campanhas de WhatsApp e campanhas para grupos foram removidas</strong> — volte a ter acesso fazendo upgrade a qualquer momento.'
     : ''
-  const fromOfficialInstances = PLAN_OFFICIAL_INSTANCE_LIMITS[opts.fromPlan] ?? 0
-  const toOfficialInstances = PLAN_OFFICIAL_INSTANCE_LIMITS[opts.toPlan] ?? 0
+  const fromHasOfficial = canUseOfficialWhatsApp(opts.fromPlan)
+  const toHasOfficial = canUseOfficialWhatsApp(opts.toPlan)
   const toTemplates = PLAN_TEMPLATE_LIMITS[opts.toPlan] ?? 0
-  const gainedOfficialChannel = fromOfficialInstances === 0 && toOfficialInstances > 0
-    ? ` Você também já pode conectar um número verificado pela <strong>API Oficial do WhatsApp (Meta Cloud API)</strong>, com até <strong>${toOfficialInstances} conexão(ões)</strong> e <strong>${toTemplates} templates</strong> aprovados.`
+  // Migration 535: não existe mais um sub-teto de CONEXÕES exclusivo pro
+  // canal oficial -- o limite agora é só o total de whatsapp_instances
+  // (toWhatsappLimit acima), qualquer combinação de tipo. O que diferencia
+  // um plano do outro pro canal oficial é só o acesso (gate booleano) e o
+  // número de templates aprovados.
+  const gainedOfficialChannel = !fromHasOfficial && toHasOfficial
+    ? ` Você também já pode conectar um número verificado pela <strong>API Oficial do WhatsApp (Meta Cloud API)</strong>, usando qualquer uma das suas <strong>${toWhatsappLimit} conexões WhatsApp</strong>, com até <strong>${toTemplates} templates</strong> aprovados.`
     : ''
-  const lostOfficialChannel = toOfficialInstances === 0 && fromOfficialInstances > 0
+  const lostOfficialChannel = !toHasOfficial && fromHasOfficial
     ? ' <strong>Conexões e templates do WhatsApp API Oficial (Meta) foram removidos</strong> — volte a ter acesso fazendo upgrade a qualquer momento.'
     : ''
   const extra = isUp

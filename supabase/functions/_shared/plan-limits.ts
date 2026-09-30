@@ -44,15 +44,17 @@ export const CAMPAIGN_SCHEDULES_LIMITS: Record<string, number> = {
   business: 25,
 }
 
-// Sub-limite de conexões com provider='meta_official' DENTRO do total de
-// whatsapp_instances. IMPORTANTE: manter em sync com:
-//   - migration 524_official_whatsapp_plan_limits.sql (plan_resource_limit, whatsapp_official_instances)
-//   - src/app/providers/OrgContext.tsx OFFICIAL_INSTANCE_LIMITS
-export const OFFICIAL_INSTANCE_LIMITS: Record<string, number> = {
+// Total de conexões WhatsApp por plano (qualquer combinação de provider --
+// migration 535 removeu o sub-limite separado por tipo 'meta_official' que
+// existia aqui; "pro" subiu de 3 para 5 na mesma migration).
+// IMPORTANTE: manter em sync com:
+//   - migration 535_remove_official_whatsapp_instance_type_restriction.sql (plan_resource_limit, whatsapp_instances)
+//   - src/app/providers/OrgContext.tsx WHATSAPP_LIMITS
+export const WHATSAPP_INSTANCE_LIMITS: Record<string, number> = {
   basico: 0,
-  inicial: 1,
-  pro: 2,
-  business: 3,
+  inicial: 2,
+  pro: 5,
+  business: 5,
 }
 
 // Templates aprovados/importados do canal oficial (whatsapp_templates),
@@ -216,28 +218,28 @@ export async function disableExcessOfficialAutomations(
   }
 }
 
-// Desconecta (nunca apaga) conexões oficiais (meta_official) acima do novo
-// limite do plano -- sub-limite dentro do total de whatsapp_instances. A
-// migration 524 (enforce_official_instance_limit) só bloqueia CRIAR uma
-// conexão nova acima do limite; esta função fecha o outro lado do
-// downgrade (conexão já existente). Desconecta as MAIS RECENTES primeiro,
+// Desconecta (nunca apaga) conexões WhatsApp acima do novo TOTAL do plano --
+// qualquer provider, sem distinção de tipo (migration 535 removeu o
+// sub-limite por tipo que esta função antes fechava só pro lado
+// meta_official). A trigger `enforce_whatsapp_instance_limit` só bloqueia
+// CRIAR uma conexão nova acima do limite; esta função fecha o outro lado do
+// downgrade (conexões já existentes). Desconecta as MAIS RECENTES primeiro,
 // mesma convenção de disableExcessFlows -- o cliente fica com a(s)
 // conexão(ões) mais antiga(s) ainda ativa(s).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function disableExcessOfficialInstances(
+export async function disableExcessWhatsappInstances(
   supabase: any,
   orgId: string,
   newPlan: string,
 ): Promise<void> {
   // Mesmo fallback `?? 1` de disableExcessOfficialAutomations acima (ver
   // comentário lá) -- plano desconhecido nunca deveria chegar aqui, mas se
-  // chegar, desconectar TODAS as conexões Meta da org é pior que deixar 1.
-  const limit = OFFICIAL_INSTANCE_LIMITS[newPlan] ?? 1
+  // chegar, desconectar TODAS as conexões da org é pior que deixar 1.
+  const limit = WHATSAPP_INSTANCE_LIMITS[newPlan] ?? 1
   const { data: connectedInstances } = await supabase
     .from('whatsapp_instances')
     .select('id')
     .eq('org_id', orgId)
-    .eq('provider', 'meta_official')
     .eq('status', 'connected')
     .order('created_at', { ascending: false })
 
@@ -250,6 +252,6 @@ export async function disableExcessOfficialInstances(
     .update({ status: 'disconnected', webhook_registered: false })
     .in('id', toDisconnect.map((i: { id: string }) => i.id))
     .eq('org_id', orgId)
-  if (error) console.error(`[disableExcessOfficialInstances] falha ao desconectar conexoes Meta excedentes (org ${orgId}):`, error)
-  else console.log(`[disableExcessOfficialInstances] ${excessCount} conexao(oes) Meta desconectada(s) em ${orgId} (novo limite: ${limit})`)
+  if (error) console.error(`[disableExcessWhatsappInstances] falha ao desconectar conexoes excedentes (org ${orgId}):`, error)
+  else console.log(`[disableExcessWhatsappInstances] ${excessCount} conexao(oes) desconectada(s) em ${orgId} (novo limite: ${limit})`)
 }

@@ -1,10 +1,15 @@
 // Bloco 8, Task 8 (WhatsApp oficial): cobertura de disableExcessOfficialAutomations
-// e disableExcessOfficialInstances -- as duas funções novas que fecham o lado
+// e disableExcessWhatsappInstances -- as duas funções novas que fecham o lado
 // "downgrade com recurso já existente acima do limite" que os triggers de
-// banco (migration 524) não cobrem (eles só bloqueiam CRIAR recurso novo).
+// banco não cobrem (eles só bloqueiam CRIAR recurso novo).
+//
+// Migration 535 (2026-09-30): removeu o sub-limite por TIPO de conexão
+// (antes só 'meta_official' entrava nessa contagem/desconexão) -- agora
+// disableExcessWhatsappInstances desconecta pelo TOTAL, qualquer provider,
+// sem distinção. Os testes abaixo foram reescritos pra refletir isso.
 
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { disableExcessOfficialAutomations, disableExcessOfficialInstances } from './plan-limits.ts'
+import { disableExcessOfficialAutomations, disableExcessWhatsappInstances } from './plan-limits.ts'
 
 // Fake supabase com dispatch genérico por tabela (mesmo padrão de
 // meta-whatsapp-webhook/account-update.test.ts): cada `.eq()`/`.in()`
@@ -168,31 +173,40 @@ Deno.test('disableExcessOfficialAutomations - nao toca em nada quando nao excede
   assertEquals(state.updates.length, 0)
 })
 
-// ── disableExcessOfficialInstances ──────────────────────────────────────────
+// ── disableExcessWhatsappInstances ──────────────────────────────────────────
 
-Deno.test('disableExcessOfficialInstances - desconecta so meta_official conectada, nao mexe em Evolution nem em meta_official ja desconectada', async () => {
+Deno.test('disableExcessWhatsappInstances - desconecta as mais recentes primeiro, ignorando provider (nao distingue nativa/oficial desde a migration 535)', async () => {
   const state = makeFakeState()
   state.tables.whatsapp_instances = [
-    { id: 'inst-official-connected', org_id: ORG_ID, provider: 'meta_official', status: 'connected', created_at: 't1' },
-    { id: 'inst-official-disconnected', org_id: ORG_ID, provider: 'meta_official', status: 'disconnected', created_at: 't2' },
-    { id: 'inst-evo-connected', org_id: ORG_ID, provider: 'evolution', status: 'connected', created_at: 't3' },
+    { id: 'inst-1-antiga', org_id: ORG_ID, provider: 'meta_official', status: 'connected', created_at: '2026-01-01T00:00:00Z' },
+    { id: 'inst-2-meio', org_id: ORG_ID, provider: 'evolution', status: 'connected', created_at: '2026-02-01T00:00:00Z' },
+    { id: 'inst-3-recente', org_id: ORG_ID, provider: 'meta_official', status: 'connected', created_at: '2026-03-01T00:00:00Z' },
+    { id: 'inst-4-desconectada', org_id: ORG_ID, provider: 'evolution', status: 'disconnected', created_at: '2026-04-01T00:00:00Z' },
   ]
   const supabase = makeFakeSupabase(state)
 
-  // basico = limite 0 -- a unica conexao oficial conectada ja excede.
-  await disableExcessOfficialInstances(supabase, ORG_ID, 'basico')
+  // inicial = limite total 2 -- 3 conexoes CONECTADAS (qualquer provider),
+  // excede em 1: só a mais recente (inst-3-recente, oficial) desconecta,
+  // mesmo com inst-2-meio sendo nativa -- a ordem é só por created_at, nunca
+  // por tipo.
+  await disableExcessWhatsappInstances(supabase, ORG_ID, 'inicial')
 
-  assertEquals(disabledIds(state, 'whatsapp_instances'), ['inst-official-connected'])
+  assertEquals(disabledIds(state, 'whatsapp_instances'), ['inst-3-recente'])
   assertEquals(patchFor(state, 'whatsapp_instances'), { status: 'disconnected', webhook_registered: false })
 })
 
-Deno.test('disableExcessOfficialInstances - nao desconecta nada quando nao excede o limite', async () => {
+Deno.test('disableExcessWhatsappInstances - nao desconecta nada quando nao excede o limite total', async () => {
   const state = makeFakeState()
-  state.tables.whatsapp_instances = [officialInstance()]
+  state.tables.whatsapp_instances = [
+    officialInstance(),
+    { id: EVOLUTION_INSTANCE_ID, org_id: ORG_ID, provider: 'evolution', status: 'connected', created_at: '2026-01-01T00:00:00Z' },
+  ]
   const supabase = makeFakeSupabase(state)
 
-  // inicial = limite 1 -- 1 conexao oficial conectada, nao excede.
-  await disableExcessOfficialInstances(supabase, ORG_ID, 'inicial')
+  // inicial = limite total 2 -- 1 oficial + 1 nativa conectadas, nao excede
+  // (essa combinação 1+1 já funcionava antes; o que mudou é que 2 oficiais
+  // ou 2 nativas também caberiam aqui agora).
+  await disableExcessWhatsappInstances(supabase, ORG_ID, 'inicial')
 
   assertEquals(state.updates.length, 0)
 })
@@ -221,7 +235,7 @@ Deno.test('disableExcessOfficialAutomations - plano desconhecido usa fallback co
   assertEquals(disabledIds(state, 'triggers'), ['trig-2-recente'])
 })
 
-Deno.test('disableExcessOfficialInstances - plano desconhecido usa fallback conservador (?? 1), mantem 1 conexao', async () => {
+Deno.test('disableExcessWhatsappInstances - plano desconhecido usa fallback conservador (?? 1), mantem 1 conexao', async () => {
   const state = makeFakeState()
   state.tables.whatsapp_instances = [officialInstance()]
   const supabase = makeFakeSupabase(state)
@@ -229,7 +243,7 @@ Deno.test('disableExcessOfficialInstances - plano desconhecido usa fallback cons
   // Com o fallback antigo (?? 0) esta única conexão conectada seria
   // desconectada; com `?? 1` (fallback correto) ela fica, igual a um plano
   // 'inicial' de verdade.
-  await disableExcessOfficialInstances(supabase, ORG_ID, 'plano-inexistente')
+  await disableExcessWhatsappInstances(supabase, ORG_ID, 'plano-inexistente')
 
   assertEquals(state.updates.length, 0)
 })
