@@ -21,25 +21,37 @@ Alternativa descartada: um único JSONB (`organizations.custom_resource_limits`)
 
 ## Escopo
 
+**Achado importante ao investigar o código (revisão desta spec após leitura completa)**: boa parte do "Business vira Fale conosco / sob consulta" **já está implementada** em `Billing.tsx` e `Landing.tsx` — não foi pedido do zero, é um ajuste do que falta. Confirmado ao vivo:
+- `Billing.tsx`: `plans[].find(business)` já tem `price: 'Sob consulta'`, `priceId: ''` (checkout bloqueado por `redirectToCheckout` quando vazio), `cta: 'Falar com vendas'`, e já é excluído do grid principal (`plans.filter(p => p.key !== 'business')`) e mostrado num banner à parte com link `wa.me` pro número `5581984451243` (mesmo número que o usuário confirmou).
+- `Landing.tsx`: mesmo padrão — Business não está no array `plans` (só Básico/Starter/Pro), aparece num banner separado "Business / Enterprise" com o mesmo link de WhatsApp.
+- `create-checkout-session`/`SUBSCRIPTION_PRICES` (`_shared/stripe-prices.ts`): só existe 1 Price ID de Business, marcado "antigo" (retrocompat de assinante legado) — não há price atual ofertável, checkout self-service pra Business novo já não existe na prática.
+- `transactional-templates.ts`: `PLAN_PRICES.business = 'sob consulta'` e `PLAN_LEADS.business = 'customizado'` já não citam número.
+
+**O que REALMENTE falta** (o "não liste quantidade neles e nem nada" ainda não está 100%):
+- `Billing.tsx`, bullets do card Business (`features[]`, ~linha 233-252): 4 itens ainda citam número fixo — "15.000 leads/mês (ajustável)", "Base de até 25.000 leads guardados", "250 campanhas de WhatsApp/mês", "25 Fluxos PLUS".
+- `Landing.tsx`, banner Business (~linha 1314): "+10.000 leads · múltiplas instâncias WhatsApp (até 100 templates)" ainda cita 2 números.
+- `PLAN_FEATURE_MATRIX` (`planFeatures.ts`): 9 linhas numéricas ainda mostram o valor fixo de Business na tabela de comparação detalhada (usada tanto em Landing quanto Billing).
+- `transactional-templates.ts`: `PLAN_FLOW_LIMITS`, `PLAN_WHATSAPP_LIMITS`, `PLAN_WHATSAPP_CAMPAIGNS`, `PLAN_STORAGE_CAP`, `PLAN_TEMPLATE_LIMITS` ainda têm um número fixo pra `business` (usados em `purchaseTemplate`/`renewalTemplate`/`planChangeTemplate`) — passam a citar texto genérico quando o plano é business, mesmo padrão já usado por `PLAN_PRICES`/`PLAN_LEADS`.
+- Código morto encontrado em `Landing.tsx`: o branch `isBusiness` dentro do `.map()` dos 3 cards (`plans.map`) nunca executa (Business não está nesse array) — candidato a limpeza, baixa prioridade.
+
 **Dentro do escopo:**
 - 8 colunas novas em `organizations` (uma por recurso de `plan_resource_limit()`), nullable, `NULL` = usa o padrão do plano.
-- Função nova `get_org_resource_limit(org_id, resource)` que resolve `COALESCE(override, plan_resource_limit(plano, recurso))`, usada pelos ~9 triggers/checagens de enforcement no lugar da chamada direta.
+- Função nova `get_org_resource_limit(org_id, resource)` — usada só pelas Edge Functions via RPC (`manage-whatsapp-templates`); os 9 triggers de enforcement fazem o `COALESCE` inline a partir do mesmo `SELECT ... FOR UPDATE` que já travam (sem query extra).
 - Correção de bug pré-existente encontrado no levantamento: `enforce_campaign_schedules_limit` lê o plano de `subscriptions`, não de `organizations` (inconsistente com os outros 8 triggers) — corrigido na mesma migration, já que o trigger precisa ser reescrito de qualquer forma.
-- Limpeza automática dos overrides no trigger que já sincroniza mudança de plano (mesmo lugar que já reseta `leads_storage_cap`).
-- Seção nova "Limites personalizados" em `AdminOrgDetail.tsx`, visível só quando `org.plan === 'business'`, um campo por recurso, mesmo padrão visual do card "Plano e limites" já existente.
-- Ação nova `update_org_resource_limits` em `admin-actions/index.ts`, mesmo esqueleto de `updateOrgStorageCap` (busca `before`, aplica update, audit log).
-- `manage-whatsapp-templates/index.ts`: `getOrgTemplateLimit()` passa a resolver via `get_org_resource_limit` (RPC) em vez de `TEMPLATE_LIMITS[plan]` fixo.
-- `OrgContext.tsx`: os limites usados pela UI do cliente, pra orgs Business, passam a vir do registro real da org (as 8 colunas, expostas na query já existente) em vez da constante fixa por plano.
-- `PLAN_FEATURE_MATRIX` (`planFeatures.ts`): as linhas numéricas trocam o valor da coluna Business de número fixo pra um texto ("Sob consulta"/"Personalizável", a definir na etapa de plano).
-- Landing/Billing: card do plano Business perde o preço, botão vira "Fale conosco" (link de WhatsApp/e-mail, sem checkout).
-- `create-checkout-session/index.ts`: remove `business` do allowlist de planos self-service.
-- `transactional-templates.ts`: e-mail de troca de plano pra Business para de citar números fixos.
+- Limpeza automática dos overrides em `_sync_leads_storage_cap()` (o trigger que já reseta `leads_storage_cap`/`whatsapp_campaign_limit` na troca de plano — confirmado ao vivo via `pg_get_functiondef`).
+- Seção nova "Limites personalizados" em `AdminOrgDetail.tsx` (componente novo `OrgResourceLimitsCard.tsx`), visível só quando `org.plan === 'business'`.
+- Ação nova `update_org_resource_limits` em `admin-actions/index.ts`, mesmo esqueleto de `updateOrgStorageCap`.
+- `manage-whatsapp-templates/index.ts`: `getOrgTemplateLimit()` passa a chamar `get_org_resource_limit` via RPC — e corrige de carona o comentário desatualizado que diz "não existe trigger de banco" (existe, `enforce_whatsapp_templates_limit`, migration 524, confirmado vivo).
+- `OrgContext.tsx` + `DbOrganization` (`database.ts`): os 8 limites derivados passam a ser `org?.<coluna> ?? CONSTANTE[plan]`.
+- `PLAN_FEATURE_MATRIX`: as 9 linhas numéricas trocam Business por `'Sob consulta'` (mesma string já usada em `Billing.tsx`, pra manter um termo único).
+- Limpeza dos 6 números fixos remanescentes (4 em Billing.tsx, 2 em Landing.tsx) + `transactional-templates.ts`.
 
 **Fora do escopo:**
 - Qualquer mudança no eixo de leads (`leads_limit`/`leads_storage_cap`) — já são configuráveis por org, nenhuma mudança necessária ali.
 - Interface pro CLIENTE ver/editar seus próprios limites customizados (isso é decisão comercial, só o superadmin mexe).
-- Automatizar o "Fale conosco" (ex.: CRM, formulário estruturado) — vira só um link/CTA na Fase 1, sem pipeline de vendas.
-- Migrar assinaturas Business já existentes no Stripe (se houver) — tratado como decisão operacional separada, não faz parte desta implementação.
+- Automatizar o "Fale conosco" além do link `wa.me` já existente (CRM, formulário estruturado) — já está no padrão certo, não precisa de mudança.
+- Migrar/tocar a assinatura Stripe legada de Business já existente (`price_1TY6XHDEIM6JilOtpAQy6e0S`) — fica como está, retrocompat.
+- Reescrever a lógica de upgrade/downgrade pra Business em `Billing.tsx` (linha ~1095-1105, "Pro → Business: não tem checkout público") — já funciona como deveria.
 
 ## Arquitetura
 
@@ -105,13 +117,14 @@ Trigger de sincronização de troca de plano (o mesmo que já reseta `leads_stor
 ### Frontend (cliente)
 
 - **`OrgContext.tsx`**: a query que já carrega a org passa a selecionar as 8 colunas novas. Os limites expostos pelo contexto (`WHATSAPP_LIMITS[plan]`, etc.) continuam existindo como fallback, mas o valor EFETIVO usado pela UI (contadores, botões desabilitados) vira `org.whatsapp_instances_limit ?? WHATSAPP_LIMITS[org.plan]` — mesma lógica de `COALESCE` do backend, espelhada em JS.
-- **`planFeatures.ts` (`PLAN_FEATURE_MATRIX`)**: as linhas numéricas (Leads capturados, Base de leads, Radar, Fluxos PLUS, Conexões WhatsApp, Campanhas/mês, Contas de e-mail, Templates, Automações oficiais) trocam o valor da coluna `business` de um número fixo pra uma string fixa de "sob consulta" (texto exato a definir na fase de plano, ex. `'Sob consulta'`). Linhas booleanas (Aquecimento automático, Grupos, etc.) não mudam — continuam `true` pra Business normalmente.
-- **Landing.tsx / Billing.tsx**: o card do plano Business (bullets + preço + botão) perde o preço em R$, ganha um CTA "Fale conosco" (link `https://wa.me/558184451243`, confirmado com o usuário — número +55 81 8445-1243, sem o 9º dígito por ser formato de linha fixa/comercial) no lugar do botão de assinar.
-- **`create-checkout-session/index.ts`**: remove `'business'` da lista de planos aceitos pra criar uma sessão de checkout self-service — se alguém tentar (ex. replay de request antigo), recebe erro claro em vez de criar uma sessão Stripe.
+- **`planFeatures.ts` (`PLAN_FEATURE_MATRIX`)**: as 9 linhas numéricas trocam o valor da coluna `business` de um número fixo pra `'Sob consulta'` (mesma string já usada em `Billing.tsx`). Linhas booleanas não mudam.
+- **`Billing.tsx`**: 4 bullets do card Business trocam de número fixo pra texto sem quantidade. Preço/CTA/exclusão do checkout já estão corretos, não mexer.
+- **`Landing.tsx`**: banner Business troca os 2 números remanescentes por texto sem quantidade. Cleanup opcional: remover o branch `isBusiness` morto dentro do `.map()` dos 3 cards (nunca executa, Business não está nesse array).
+- **`create-checkout-session`/`stripe-webhook`**: nenhuma mudança necessária — confirmado que não há Price ID atual de Business no allowlist self-service (só 1 legado, retrocompat).
 
 ### E-mails
 
-`transactional-templates.ts` — `planChangeTemplate` (e-mail de troca de plano): quando o plano de destino é `business`, o texto para de citar `PLAN_WHATSAPP_LIMITS`/`PLAN_TEMPLATE_LIMITS` fixos e usa uma frase genérica (ex.: "limites personalizados conforme combinado com nosso time") — evita mostrar um número que pode não bater com o que foi negociado de verdade pra aquela org.
+`transactional-templates.ts` — os 5 mapas que ainda citam número fixo pra `business` (`PLAN_FLOW_LIMITS`, `PLAN_WHATSAPP_LIMITS`, `PLAN_WHATSAPP_CAMPAIGNS`, `PLAN_STORAGE_CAP`, `PLAN_TEMPLATE_LIMITS`) passam a ter um valor de texto genérico, mesmo padrão já usado por `PLAN_PRICES.business` e `PLAN_LEADS.business`.
 
 ## Segurança / validação
 
