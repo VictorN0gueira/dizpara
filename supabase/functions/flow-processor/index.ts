@@ -13,6 +13,7 @@ import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
 import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
 import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
+import { notifyOrgBillingFailure } from '../_shared/whatsapp/notify-org-billing-failure.ts'
 import { sendEvolutionWithDigitFallback } from '../_shared/whatsapp/evolution-send-with-fallback.ts'
 // Bloco 8c (Fase 3): mesmo pipeline rico que trigger-processor (Bloco 8b) e
 // campanhas/sequência já usam -- import de sendViaMetaOfficial removido,
@@ -1077,6 +1078,11 @@ async function executeActionNode(
 
               if (!dispatchResult.result.ok) {
                 const kind = classifyMetaError(dispatchResult.result.rawError ?? '')
+                if (kind === 'billing_not_configured') {
+                  await notifyOrgBillingFailure({ supabase, orgId, instanceName: instance.instance_name ?? instanceId }).catch((e: unknown) =>
+                    console.error('[flow-processor] notifyOrgBillingFailure falhou:', e),
+                  )
+                }
                 throw new Error(`Meta API error: ${dispatchResult.result.status} (${kind})`)
               }
               // WhatsApp API Oficial (Bloco A): ver comentário equivalente em
