@@ -33,16 +33,26 @@ export async function handleAccountUpdate(supabase: any, wabaId: string, value: 
   const qualityRating = (value as { current_limit?: string; quality_rating?: string }).quality_rating ?? null
   const messagingLimitTier = (value as { current_limit?: string }).current_limit ?? null
   if (!qualityRating && !messagingLimitTier) {
+    // Blindagem Tech Provider (2026-09-30): esse é exatamente o formato que
+    // um evento de RESTRIÇÃO/BAN de conta teria (não é quality/tier
+    // reconhecido) -- o shape exato de ban/restrição da Meta nunca foi
+    // observado neste projeto (não documentado publicamente de forma
+    // estável), então em vez de tentar casar campos específicos que
+    // poderiam nunca bater, tratamos QUALQUER account_update não
+    // reconhecido como potencial restrição e alertamos o superadmin ativo
+    // (não só um log passivo que dependeria de alguém abrir /admin/sistema
+    // por acaso -- risco alto demais pra conta Tech Provider compartilhada).
     // payloadPreview computado uma única vez e reusado no console.warn e no
     // context do logError abaixo (achado de revisão de código, correção LOW).
     const payloadPreview = JSON.stringify(value).slice(0, 500)
     console.warn('[meta-whatsapp-webhook] account_update recebido sem quality_rating/current_limit reconhecível -- payload real:', payloadPreview)
     await logError(supabase, {
       functionName: 'meta-whatsapp-webhook/account-update',
-      error: new Error('account_update sem quality_rating/current_limit reconhecível'),
+      error: new Error('account_update sem quality_rating/current_limit reconhecível -- possível restrição/ban de conta'),
       context: { wabaId, payload: payloadPreview },
       severity: 'warning',
     })
+    await notifyPlatformAdminsOfUnrecognizedAccountEvent(supabase, wabaId, payloadPreview)
     return
   }
 
@@ -236,5 +246,61 @@ export async function pauseCampaignsForDegradedInstance(
     console.error('[meta-whatsapp-webhook] falha ao pausar campanhas por qualidade degradada:', pauseErr.message)
   } else {
     console.log(`[meta-whatsapp-webhook] ${allIds.length} campanha(s) pausada(s) por qualidade RED (instância ${instanceId})`)
+  }
+}
+
+// Alerta os superadmins da plataforma (não uma org específica -- este
+// evento é WABA-wide e pode nem resolver pra uma org, ver o `return` no
+// bloco de resolução de instância acima).
+//
+// DIVERGÊNCIA do plano original (Task C3, Step 1): superadmin NÃO é
+// `profiles.role = 'platform_admin'` -- essa coluna nem ACEITA esse valor
+// (CHECK constraint em profiles.role só permite 'owner'/'admin'/'member',
+// migration 001_initial.sql:30). O mecanismo real, confirmado via grep nas
+// migrations, é uma tabela dedicada: `public.platform_admins` (PK
+// `user_id` referenciando auth.users(id), zero policy de RLS -- só
+// acessível via service_role ou pela função SECURITY DEFINER
+// `is_platform_admin()`, migrations 025_superadmin.sql/322_lockdown_is_platform_admin.sql).
+// `notifications.org_id` é NOT NULL, então pra cada platform_admin
+// resolvemos o org_id via `profiles` (profiles.id = auth.users.id =
+// platform_admins.user_id, mesma FK usada em toda a base). O client
+// `supabase` recebido aqui é sempre o service_role client (ver
+// meta-whatsapp-webhook/index.ts), então a leitura de `platform_admins`
+// (sem policy) funciona normalmente.
+async function notifyPlatformAdminsOfUnrecognizedAccountEvent(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  wabaId: string,
+  payloadPreview: string,
+): Promise<void> {
+  const { data: admins, error: adminsError } = await supabase
+    .from('platform_admins')
+    .select('user_id')
+  if (adminsError) {
+    console.error('[meta-whatsapp-webhook][account-update] falha ao buscar platform_admins pra alerta:', adminsError.message)
+    return
+  }
+  const adminUserIds = (admins ?? []).map((a: { user_id: string }) => a.user_id)
+  if (adminUserIds.length === 0) return
+
+  const { data: adminProfiles, error: profilesError } = await supabase
+    .from('profiles')
+    .select('id, org_id')
+    .in('id', adminUserIds)
+  if (profilesError) {
+    console.error('[meta-whatsapp-webhook][account-update] falha ao resolver org_id dos platform_admins:', profilesError.message)
+    return
+  }
+
+  for (const admin of adminProfiles ?? []) {
+    const { error: notifErr } = await supabase.from('notifications').insert({
+      org_id: admin.org_id,
+      title: '🚨 Evento de conta não reconhecido da Meta — possível restrição/ban de WABA',
+      body: `WABA ${wabaId} recebeu um account_update sem quality_rating/current_limit reconhecível — pode ser uma restrição ou banimento de conta. Payload: ${payloadPreview}`,
+      type: 'error',
+      link: '/admin/sistema',
+      category: 'meta_account_restriction_alert',
+    })
+    if (notifErr) console.error('[meta-whatsapp-webhook][account-update] falha ao notificar platform_admin:', notifErr.message)
   }
 }

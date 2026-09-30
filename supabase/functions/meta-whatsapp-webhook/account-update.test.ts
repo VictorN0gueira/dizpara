@@ -36,6 +36,12 @@ interface FakeState {
   // deno-lint-ignore no-explicit-any
   notifications: Record<string, any>[]
   pausedIds: string[]
+  // Task C3 (blindagem Tech Provider): platform_admins/profiles usados por
+  // notifyPlatformAdminsOfUnrecognizedAccountEvent -- default vazio pra não
+  // quebrar os testes existentes (payload não reconhecido sem nenhum
+  // platform_admin cadastrado = 0 notificações, comportamento anterior).
+  platformAdmins: { user_id: string }[]
+  profiles: { id: string; org_id: string }[]
   // Achado de revisão (MEDIUM): captura as chamadas de logError (insert em
   // platform_error_log) pra permitir asserção simples nos 2 branches novos
   // do Bloco 7 (payload sem sinal reconhecível / waba_id ambíguo).
@@ -54,6 +60,7 @@ function makeFakeState(): FakeState {
   return {
     instances: [], campaigns: [], configs: [], notifications: [], pausedIds: [], errorLogs: [],
     rateLimitOk: true, rateLimitError: null, rateLimitCalls: [],
+    platformAdmins: [], profiles: [],
   }
 }
 
@@ -107,6 +114,15 @@ function makeFakeSupabase(state: FakeState): any {
           }
           const matches = state.campaigns.filter((c) => matchesFilters(c, filters))
           return { data: matches.map((c) => ({ id: c.id })), error: null }
+        }
+        if (table === 'platform_admins') {
+          // notifyPlatformAdminsOfUnrecognizedAccountEvent só faz .select('user_id')
+          // sem filtro -- retorna todos os platform_admins mockados.
+          return { data: state.platformAdmins, error: null }
+        }
+        if (table === 'profiles') {
+          const matches = state.profiles.filter((p) => matchesFilters(p, filters))
+          return { data: matches, error: null }
         }
         throw new Error(`tabela inesperada no fakeSupabase: ${table}`)
       }
@@ -204,6 +220,32 @@ Deno.test('handleAccountUpdate - payload sem quality_rating/current_limit reconh
   assertEquals(state.notifications.length, 0)
   assertEquals(state.errorLogs.length, 1)
   assertEquals(state.errorLogs[0].function_name, 'meta-whatsapp-webhook/account-update')
+})
+
+// Task C3 (blindagem Tech Provider, 2026-09-30): payload não reconhecido
+// (potencial restrição/ban de conta) agora também alerta ativamente os
+// platform_admins via notifications, além do log passivo já coberto pelo
+// teste acima.
+Deno.test('handleAccountUpdate - payload sem quality_rating/current_limit reconhecivel notifica cada platform_admin', async () => {
+  const state = makeFakeState()
+  state.instances = [baseInstance()]
+  state.platformAdmins = [{ user_id: 'admin-1' }, { user_id: 'admin-2' }]
+  state.profiles = [
+    { id: 'admin-1', org_id: 'org-admin-1' },
+    { id: 'admin-2', org_id: 'org-admin-2' },
+  ]
+  const supabase = makeFakeSupabase(state)
+
+  await handleAccountUpdate(supabase, WABA_ID, { some_unknown_field: 'xyz' })
+
+  assertEquals(state.notifications.length, 2)
+  const orgIds = new Set(state.notifications.map((n) => n.org_id))
+  assertEquals(orgIds, new Set(['org-admin-1', 'org-admin-2']))
+  for (const notif of state.notifications) {
+    assertEquals(notif.category, 'meta_account_restriction_alert')
+    assertEquals(notif.type, 'error')
+    assertEquals(notif.link, '/admin/sistema')
+  }
 })
 
 Deno.test('handleAccountUpdate - waba_id ambiguo (0 ou 2+ candidatas) loga em platform_error_log e retorna sem lancar', async () => {
