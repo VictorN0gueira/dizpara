@@ -88,6 +88,7 @@ Deno.serve(async (req) => {
       case 'grant_extra_leads':       return withCors(await grantExtraLeads(ctx, payload))
       case 'revoke_extra_leads':      return withCors(await revokeExtraLeads(ctx, payload))
       case 'update_org_storage_cap':  return withCors(await updateOrgStorageCap(ctx, payload))
+      case 'update_org_resource_limits': return withCors(await updateOrgResourceLimits(ctx, payload))
       case 'recount_leads_stored':    return withCors(await recountLeadsStored(ctx, payload))
       case 'create_user_org':         return withCors(await createUserOrg(ctx, payload))
       case 'suspend_org':             return withCors(await suspendOrg(ctx, payload))
@@ -404,6 +405,77 @@ async function updateOrgStorageCap(ctx: Awaited<ReturnType<typeof requireAdmin>>
 
   const auditId = await auditLog(ctx, {
     action: 'update_org_storage_cap',
+    target_org_id: orgId,
+    before,
+    after,
+  })
+  return jsonResponse({ ok: true, audit_id: auditId, after })
+}
+
+// Migration 536: os 8 recursos hoje fixos em plan_resource_limit() viram
+// configuráveis por org (plano Business "sob medida", pedido do usuário
+// 2026-09-30). Mesmo esqueleto de updateOrgStorageCap acima -- só aplica
+// se a org estiver em 'business' no momento da chamada, pra não deixar
+// override "adormecido" numa org em outro plano (o trigger de troca de
+// plano, _sync_leads_storage_cap, já zera os overrides ao SAIR do plano
+// em que foram definidos -- ver migration 536).
+const RESOURCE_COLUMNS: Record<string, string> = {
+  email_configs: 'email_configs_limit',
+  whatsapp_instances: 'whatsapp_instances_limit',
+  flow_automations: 'flow_automations_limit',
+  triggers: 'triggers_limit',
+  radar_monitors: 'radar_monitors_limit',
+  campaign_schedules: 'campaign_schedules_limit',
+  whatsapp_templates: 'whatsapp_templates_limit',
+  official_automations: 'official_automations_limit',
+}
+
+async function updateOrgResourceLimits(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido (esperado UUID)' }, 400)
+  const orgId = p.org_id
+  const overrides = p.overrides as Record<string, unknown> | undefined
+  if (!overrides || typeof overrides !== 'object') {
+    return jsonResponse({ error: 'overrides é obrigatório (objeto {recurso: numero|null})' }, 400)
+  }
+
+  const { data: before, error: bErr } = await ctx.adminClient
+    .from('organizations')
+    .select('id, name, plan, email_configs_limit, whatsapp_instances_limit, flow_automations_limit, triggers_limit, radar_monitors_limit, campaign_schedules_limit, whatsapp_templates_limit, official_automations_limit')
+    .eq('id', orgId)
+    .maybeSingle()
+  if (bErr || !before) return jsonResponse({ error: 'Org não encontrada' }, 404)
+  if (before.plan !== 'business') {
+    return jsonResponse({ error: `Limites customizados só se aplicam a orgs no plano Business (esta org está em "${before.plan}").` }, 409)
+  }
+
+  const update: Record<string, number | null> = {}
+  for (const [resource, column] of Object.entries(RESOURCE_COLUMNS)) {
+    if (!(resource in overrides)) continue
+    const raw = overrides[resource]
+    if (raw === null) {
+      update[column] = null
+      continue
+    }
+    const n = Number(raw)
+    if (!Number.isFinite(n) || n < 0 || n > 1_000_000) {
+      return jsonResponse({ error: `${resource}: valor inválido (0 a 1.000.000, ou null pra voltar ao padrão do plano)` }, 400)
+    }
+    update[column] = Math.floor(n)
+  }
+  if (Object.keys(update).length === 0) {
+    return jsonResponse({ error: 'Nenhum recurso reconhecido em overrides' }, 400)
+  }
+
+  const { data: after, error: uErr } = await ctx.adminClient
+    .from('organizations')
+    .update(update)
+    .eq('id', orgId)
+    .select('id, name, plan, email_configs_limit, whatsapp_instances_limit, flow_automations_limit, triggers_limit, radar_monitors_limit, campaign_schedules_limit, whatsapp_templates_limit, official_automations_limit')
+    .single()
+  if (uErr) throw uErr
+
+  const auditId = await auditLog(ctx, {
+    action: 'update_org_resource_limits',
     target_org_id: orgId,
     before,
     after,
