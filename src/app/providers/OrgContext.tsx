@@ -395,10 +395,13 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const isOverStorageCap = !isUnlimitedStorage && leadsStorageCap != null && leadsStored >= leadsStorageCap
   const isNearStorageCap = !isUnlimitedStorage && !isOverStorageCap && leadsStorageCap != null && leadsStored >= leadsStorageCap * 0.8
 
-  const canUseWhatsApp = WHATSAPP_LIMITS[plan] > 0
-  const whatsappLimit = WHATSAPP_LIMITS[plan]
-  const emailLimit = EMAIL_LIMITS[plan]
-  const monitorLimit = MONITOR_LIMITS[plan]
+  // Migration 536: limite EFETIVO é o override da org (Business sob medida)
+  // quando definido, senão o padrão do plano -- mesma lógica de COALESCE já
+  // usada no banco (get_org_resource_limit).
+  const canUseWhatsApp = (org?.whatsapp_instances_limit ?? WHATSAPP_LIMITS[plan]) > 0
+  const whatsappLimit = org?.whatsapp_instances_limit ?? WHATSAPP_LIMITS[plan]
+  const emailLimit = org?.email_configs_limit ?? EMAIL_LIMITS[plan]
+  const monitorLimit = org?.radar_monitors_limit ?? MONITOR_LIMITS[plan]
 
   // Cota de campanhas de WhatsApp — mesmo padrão de leads (plano + extras
   // persistentes, migration 279). Colunas chegam via get_my_org_context()
@@ -533,11 +536,11 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const currentRole: OrgRole = (profile?.role ?? 'member') as OrgRole
   const isAdmin = currentRole === 'owner' || currentRole === 'admin'
   const memberLimit = MEMBER_LIMITS[plan]
-  const flowAutomationsLimit = FLOW_AUTOMATIONS_LIMITS[plan]
-  const triggersLimit = TRIGGERS_LIMITS[plan]
-  const campaignSchedulesLimit = CAMPAIGN_SCHEDULES_LIMITS[plan]
-  const templateLimit = TEMPLATE_LIMITS[plan]
-  const officialAutomationLimit = OFFICIAL_AUTOMATION_LIMITS[plan]
+  const flowAutomationsLimit = org?.flow_automations_limit ?? FLOW_AUTOMATIONS_LIMITS[plan]
+  const triggersLimit = org?.triggers_limit ?? TRIGGERS_LIMITS[plan]
+  const campaignSchedulesLimit = org?.campaign_schedules_limit ?? CAMPAIGN_SCHEDULES_LIMITS[plan]
+  const templateLimit = org?.whatsapp_templates_limit ?? TEMPLATE_LIMITS[plan]
+  const officialAutomationLimit = org?.official_automations_limit ?? OFFICIAL_AUTOMATION_LIMITS[plan]
 
   function hasPermission(key: PermissionKey): boolean {
     if (currentRole === 'owner') return true
