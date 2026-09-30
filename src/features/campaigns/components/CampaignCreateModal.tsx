@@ -5085,7 +5085,7 @@ export function CampaignCreateModal({
                   <div className="mt-2 p-4 rounded-2xl bg-muted/40 border space-y-2">
                     <p className="text-xs font-black text-muted-foreground uppercase tracking-widest mb-3">Resumo da campanha</p>
                     {[
-                      { label: 'Canal', value: channel === 'email' ? 'Email' : 'WhatsApp' },
+                      { label: 'Canal', value: recipientChannel === 'email' ? 'Email' : 'WhatsApp' },
                       { label: 'Destinatários', value: isEditing ? 'Mantidos da campanha' : `${selectedLeads.size} lead${selectedLeads.size !== 1 ? 's' : ''}` },
                       { label: 'Mídia', value: mediaFile ? mediaFile.name : 'Nenhuma' },
                       { label: 'Envio', value: scheduleMode && scheduledAt ? 'Agendado' : 'Imediato (como rascunho)' },
