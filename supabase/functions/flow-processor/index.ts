@@ -982,7 +982,7 @@ async function executeActionNode(
         // BUG-9 FIX: verificar org_id para evitar uso cross-org de instâncias WhatsApp
         const { data: instance } = await supabase
           .from('whatsapp_instances')
-          .select('instance_name, evolution_url, status, connected_at, risk_profile, provider, phone_number_id, quality_rating, messaging_limit_tier')
+          .select('instance_name, evolution_url, status, connected_at, risk_profile, provider, phone_number_id, quality_rating, messaging_limit_tier, billing_status')
           .eq('id', instanceId)
           .eq('org_id', orgId)
           .single()
@@ -998,7 +998,7 @@ async function executeActionNode(
         // Fase 23.3: mesmo aquecimento/freio de saúde/piso de madrugada que
         // uma campanha já respeita no mesmo chip -- pulado inteiramente pra
         // provider='meta_official' (ver _shared/whatsapp-send-guard.ts).
-        const guardResult = await checkWhatsAppSendGuard(supabase, { id: instanceId, connected_at: instance.connected_at, risk_profile: instance.risk_profile, provider: instance.provider, quality_rating: instance.quality_rating, messaging_limit_tier: instance.messaging_limit_tier }, orgId)
+        const guardResult = await checkWhatsAppSendGuard(supabase, { id: instanceId, connected_at: instance.connected_at, risk_profile: instance.risk_profile, provider: instance.provider, quality_rating: instance.quality_rating, messaging_limit_tier: instance.messaging_limit_tier, billing_status: instance.billing_status }, orgId)
         if (guardResult.blocked) {
           nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: `bloqueado por anti-ban (${guardResult.reason})` } })
           return

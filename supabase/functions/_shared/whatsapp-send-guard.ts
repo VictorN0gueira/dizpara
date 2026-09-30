@@ -44,6 +44,9 @@ export interface WhatsAppGuardInstance {
   // Fase 2, Bloco 3: opcional pelo mesmo motivo de quality_rating -- callers
   // antigos podem não selecionar a coluna, não porque o campo não exista.
   messaging_limit_tier?: string | null
+  // Task C2 (blindagem Tech Provider): já gravado desde a migration 532
+  // (waba-health.ts) mas nunca lido no envio até agora -- só exibido.
+  billing_status?: string | null
 }
 
 export interface WhatsAppGuardResult {
@@ -79,6 +82,9 @@ export async function checkWhatsAppSendGuard(
   if (instance.provider === 'meta_official') {
     if (instance.quality_rating === 'RED') {
       return { blocked: true, reason: 'qualidade RED na Meta (API oficial) -- envio bloqueado preventivamente' }
+    }
+    if (instance.billing_status === 'blocked') {
+      return { blocked: true, reason: 'pagamento bloqueado na Meta (billing_status=blocked) -- envio bloqueado preventivamente' }
     }
     const eligibility = await checkOfficialWhatsAppEligibility(supabase, orgId)
     if (!eligibility.eligible) {

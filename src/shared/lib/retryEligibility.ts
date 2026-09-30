@@ -53,6 +53,10 @@ export const PERMANENT_ERROR_KINDS: Set<RecipientErrorKind> = new Set([
   'media_unavailable',
   'meta_marketing_limited',
   'marketing_opted_out',
+  // Task C2 (blindagem Tech Provider, 2026-09-30): billing_status='blocked'
+  // não é transitório -- só resolve quando o pagamento for corrigido na
+  // Meta, mesmo motivo de meta_org_blocked/meta_plan_ineligible acima.
+  'meta_billing_blocked',
 ])
 
 // 'send_timeout' não é permanente (pode ter sido entregue) nem seguro pra

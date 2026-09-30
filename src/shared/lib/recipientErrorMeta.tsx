@@ -157,6 +157,16 @@ const META: Record<RecipientErrorKind, ErrorMeta> = {
     tone: RED,
     actionHint: 'Bloqueio administrativo (kill-switch) ativo para o canal oficial desta organização. Contate o suporte.',
   },
+  // Task C2 (blindagem Tech Provider, 2026-09-30): billing_status='blocked'
+  // na WABA (whatsapp-send-guard.ts) -- bloqueado preventivamente antes de
+  // martelar a Meta, mesmo padrão de meta_org_blocked acima.
+  meta_billing_blocked: {
+    label: 'Pagamento bloqueado',
+    fullLabel: 'Pagamento bloqueado na Meta',
+    Icon: CreditCard,
+    tone: RED,
+    actionHint: 'Pagamento bloqueado no WhatsApp Manager da Meta para esta WABA — resolva a pendência de cobrança para retomar o envio.',
+  },
   meta_plan_ineligible: {
     label: 'Fora do plano',
     fullLabel: 'Plano da organização não inclui o canal oficial da Meta',
