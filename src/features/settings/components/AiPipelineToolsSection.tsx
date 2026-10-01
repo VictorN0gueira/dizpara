@@ -149,7 +149,18 @@ export function AiPipelineToolsSection() {
         </p>
       </div>
 
-      <Dialog open={editingStage !== null} onOpenChange={(open) => { if (!open) setEditingStatus(null) }}>
+      <Dialog
+        open={editingStage !== null}
+        onOpenChange={(open) => {
+          // Achado MEDIUM da review (Task 22, react-reviewer): fechar via X/Esc/
+          // clique fora enquanto salvar/restaurar está em voo não bloqueava --
+          // o toast de resultado aparecia depois que a tela já "parecia" fechada.
+          // A confirmação de descartar texto não salvo (dirty-check) fica pra
+          // depois, fora de escopo desta rodada.
+          if (open || saveRule.isPending || resetRule.isPending) return
+          setEditingStatus(null)
+        }}
+      >
         <DialogContent>
           {editingStage && editingRule && (
             <>
