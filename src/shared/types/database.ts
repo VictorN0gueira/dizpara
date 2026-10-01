@@ -91,6 +91,11 @@ export interface DbOrganization {
   campaign_schedules_limit: number | null
   whatsapp_templates_limit: number | null
   official_automations_limit: number | null
+  // IA qualificadora por ferramentas (migration 550) -- toggle mestre;
+  // escrito só via RPC set_ai_pipeline_tools_enabled (UPDATE direto em
+  // organizations é fechado desde a migration 035). get_my_org_context()
+  // já devolve a linha inteira via to_jsonb(o).
+  ai_pipeline_tools_enabled: boolean
 }
 
 export interface DbPlatformAdmin {
@@ -1043,6 +1048,20 @@ export interface DbPipelineStage {
   updated_at: string
 }
 
+// Regras da IA qualificadora por estágio (migration 550). `status` é o slug
+// do estágio (sistema ou customizado) -- não é FK física, ver a migration.
+export interface DbAiPipelineStageRule {
+  org_id: string
+  status: string
+  instructions: string | null
+  can_move_stage: boolean
+  can_tag: boolean
+  can_edit_lead: boolean
+  can_add_note: boolean
+  created_at: string
+  updated_at: string
+}
+
 export interface DbRadarMonitor {
   id: string
   org_id: string
@@ -1397,6 +1416,13 @@ export interface Database {
         Omit<DbPipelineStage, 'id' | 'created_at' | 'updated_at' | 'status' | 'is_system' | 'kind' | 'deleted_at'>
           & Partial<Pick<DbPipelineStage, 'status' | 'is_system' | 'kind' | 'deleted_at'>>,
         Partial<Omit<DbPipelineStage, 'id' | 'created_at'>>
+      >
+      // Sem registro aqui, .from('ai_pipeline_stage_rules') cairia no
+      // fallback genérico do supabase-js (Update resolve pra `never`).
+      ai_pipeline_stage_rules: TableDef<
+        DbAiPipelineStageRule,
+        Omit<DbAiPipelineStageRule, 'created_at' | 'updated_at'>,
+        Partial<Omit<DbAiPipelineStageRule, 'org_id' | 'status' | 'created_at'>>
       >
       radar_monitors: TableDef<
         DbRadarMonitor,
