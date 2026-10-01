@@ -14,15 +14,18 @@
 // sem lead correspondente é descartada silenciosamente (DizPara é CRM de
 // prospecção, não inbox, decisão já tomada no macro plano).
 //
-// INCERTEZA REAL (ver cabeçalho do plano do Bloco D,
-// docs/superpowers/plans/2026-09-21-whatsapp-oficial-bloco-d-coexistencia.md):
-// o payload exato de `history` NUNCA foi visto ao vivo neste projeto -- os
-// dois shapes abaixo (achatado/aninhado) são baseados na documentação
-// oficial da Meta e em referências de terceiros já lidas nesta sessão
-// (Chatwoot, evo-crm-community), não em payload real capturado. Por isso
-// todo acesso a campo é defensivo (optional chaining) e o payload cru é
-// logado a cada execução até isso ser confirmado ao vivo em produção (mesmo
-// padrão de handle-echo.ts/handle-contact-sync.ts).
+// CONFIRMADO AO VIVO EM 2026-09-30 (instância meta-1303584199506876, org
+// DizPara Admin): o formato aninhado real da Meta traz phase/chunk_order/
+// progress dentro de `history[].metadata`, NÃO direto no bloco -- a suposição
+// anterior (direto no bloco, nunca confirmada ao vivo) fazia a atualização de
+// progresso nunca rodar contra o payload real (`block?.phase` sempre
+// `undefined`), travando a UI em "Sincronizando... 0%" pra sempre mesmo com
+// as mensagens sendo gravadas com sucesso (bug reaberto, 2ª instância da
+// mesma classe já corrigida em 2026-09-25 -- ver CLAUDE.md). O formato
+// achatado (`value.messages[]`) e a posição exata de `errors` (block-level
+// vs. aninhado em metadata) continuam sem confirmação ao vivo -- todo acesso
+// a campo segue defensivo (optional chaining), e o payload cru segue logado
+// a cada execução.
 
 interface HistoryMessage {
   id?: string
@@ -39,8 +42,18 @@ interface HistoryThread {
   messages?: HistoryMessage[]
 }
 
+interface HistoryBlockMetadata {
+  phase?: number
+  chunk_order?: number
+  progress?: number
+}
+
 interface HistoryBlock {
   threads?: HistoryThread[]
+  metadata?: HistoryBlockMetadata
+  // Fallbacks defensivos -- caso a Meta também entregue algum variant com
+  // esses campos direto no bloco (nunca visto, mas a leitura de metadata
+  // acima tem prioridade por ser a única confirmada ao vivo).
   phase?: number
   chunk_order?: number
   progress?: number
@@ -77,11 +90,17 @@ export async function handleHistorySync(
   // também carrega o progresso da fase (phase/chunk_order/progress) e,
   // quando a Meta reporta falha do lado dela, `errors`.
   for (const block of value?.history ?? []) {
+    // metadata.* é a leitura PRIMÁRIA (confirmada ao vivo) -- os campos soltos
+    // no bloco são só fallback defensivo, nunca confirmados.
+    const phase = block?.metadata?.phase ?? block?.phase
+    const chunkOrder = block?.metadata?.chunk_order ?? block?.chunk_order
+    const progressValue = block?.metadata?.progress ?? block?.progress
+
     if (block?.errors && block.errors.length > 0) {
       console.error('[handle-history-sync] Meta reportou erro no sync de histórico:', JSON.stringify(block.errors).slice(0, 500))
       const { error } = await supabase.from('whatsapp_history_sync_log')
         .update({ status: 'failed', error_message: JSON.stringify(block.errors).slice(0, 500) })
-        .eq('instance_id', instanceId).eq('sync_type', 'history').eq('phase', block.phase ?? 0)
+        .eq('instance_id', instanceId).eq('sync_type', 'history').eq('phase', phase ?? 0)
       if (error) console.error('[handle-history-sync] falha ao marcar sync como failed:', error.message)
       // Bloco com erro não traz threads/mensagens úteis -- não tenta
       // processar o resto dele, mas os DEMAIS blocos do array continuam
@@ -98,17 +117,17 @@ export async function handleHistorySync(
       }
     }
 
-    if (block?.phase !== undefined) {
-      const progress = block.progress ?? 0
+    if (phase !== undefined) {
+      const progress = progressValue ?? 0
       const completed = progress >= 100
       const { error } = await supabase.from('whatsapp_history_sync_log').upsert({
         instance_id: instanceId,
         org_id: orgId,
         sync_type: 'history',
-        phase: block.phase,
+        phase,
         status: completed ? 'completed' : 'in_progress',
         progress,
-        chunk_order: block.chunk_order ?? null,
+        chunk_order: chunkOrder ?? null,
         completed_at: completed ? new Date().toISOString() : null,
       }, { onConflict: 'instance_id,sync_type,phase' })
       // onConflict casa com o índice único (instance_id, sync_type, phase) da

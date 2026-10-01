@@ -148,8 +148,7 @@ Deno.test('handleHistorySync - formato aninhado: thread casando lead grava inbou
     metadata: { display_phone_number: BUSINESS_PHONE, phone_number_id: 'pnid-1' },
     history: [
       {
-        phase: 0,
-        progress: 50,
+        metadata: { phase: 0, progress: 50 },
         threads: [
           {
             id: CONTACT_PHONE,
@@ -188,7 +187,7 @@ Deno.test('handleHistorySync - formato aninhado: direção via comparação com 
     metadata: { display_phone_number: BUSINESS_PHONE },
     history: [
       {
-        phase: 0,
+        metadata: { phase: 0 },
         threads: [
           {
             id: CONTACT_PHONE,
@@ -317,7 +316,7 @@ Deno.test('handleHistorySync - progresso 100% marca whatsapp_history_sync_log co
   await handleHistorySync(supabase, INSTANCE_ID, ORG_ID, {
     metadata: { display_phone_number: BUSINESS_PHONE },
     history: [
-      { phase: 0, progress: 100, chunk_order: 5, threads: [] },
+      { metadata: { phase: 0, progress: 100, chunk_order: 5 }, threads: [] },
     ],
   })
 
@@ -327,6 +326,47 @@ Deno.test('handleHistorySync - progresso 100% marca whatsapp_history_sync_log co
   assertEquals(row.progress, 100)
   assertEquals(row.chunk_order, 5)
   assertNotEquals(row.completed_at, null)
+})
+
+// Bug real confirmado ao vivo em 2026-09-30 (instância meta-1303584199506876,
+// org DizPara Admin): o payload REAL da Meta aninha phase/chunk_order/progress
+// dentro de `history[].metadata`, não direto no bloco -- a suposição anterior
+// (testada acima só com phase/progress direto no bloco, nunca confirmada ao
+// vivo) fazia `block?.phase !== undefined` ser SEMPRE falso contra o payload
+// real, então o upsert de progresso nunca rodava: 3 fases chegaram da Meta
+// (0/1/2, mensagens gravadas com sucesso -- 15 linhas em whatsapp_messages),
+// e mesmo assim a UI ficou travada em "Sincronizando... 0%" indefinidamente,
+// sem nenhum erro no log. Payload abaixo é uma amostra real, reduzida.
+Deno.test('handleHistorySync - payload real da Meta (phase/chunk_order/progress aninhados em metadata) atualiza o progresso', async () => {
+  const state = makeFakeState()
+  state.leads = [leadWithPhone('5511919351515')]
+  const supabase = makeFakeSupabase(state)
+
+  await handleHistorySync(supabase, INSTANCE_ID, ORG_ID, {
+    messaging_product: 'whatsapp',
+    metadata: { display_phone_number: '558184451243', phone_number_id: '1303584199506876' },
+    history: [
+      {
+        metadata: { phase: 0, chunk_order: 1, progress: 100 },
+        threads: [
+          {
+            id: '5511919351515',
+            context: { wa_id: '5511919351515' },
+            messages: [
+              { from: '5511919351515', id: 'wamid.real-1', timestamp: '1790627652', type: 'text', text: { body: 'oi' } },
+            ],
+          },
+        ],
+      },
+    ],
+  })
+
+  assertEquals(state.syncLogRows.length, 1)
+  assertEquals(state.syncLogRows[0].phase, 0)
+  assertEquals(state.syncLogRows[0].status, 'completed')
+  assertEquals(state.syncLogRows[0].progress, 100)
+  assertEquals(state.syncLogRows[0].chunk_order, 1)
+  assertNotEquals(state.syncLogRows[0].completed_at, null)
 })
 
 Deno.test('handleHistorySync - mensagem sem lead correspondente e descartada sem erro', async () => {
