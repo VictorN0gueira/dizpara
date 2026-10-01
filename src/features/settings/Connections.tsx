@@ -1640,7 +1640,7 @@ function WhatsAppSection() {
             </p>
           </div>
           <Button asChild className="bg-brand-lime hover:bg-brand-lime/90 text-brand-navy font-bold">
-            <a href="/billing">Fazer upgrade →</a>
+            <RouterLink to="/billing">Fazer upgrade →</RouterLink>
           </Button>
         </div>
       </div>
@@ -1915,7 +1915,16 @@ function WhatsAppSection() {
           const isServiceQuotaNearLimit = !isServiceQuotaOverLimit && (serviceUsageForInstance?.free_quota_remaining_estimate ?? Infinity) <= 100
           return (
             <div key={inst.id} className="border rounded-xl hover:bg-muted/20 transition-colors group overflow-hidden">
-            <div className="flex items-center gap-3 p-3.5">
+            <div className="flex flex-wrap items-center gap-3 p-3.5">
+              {/* Achado real (2026-10-01, react-reviewer): icone+nome agrupados
+                  num sub-flex próprio (min-w-0) pra sempre ficarem juntos --
+                  sem isso, o nome (flex-1 min-w-0, único item sem piso de
+                  largura) absorvia sozinho todo o aperto dos badges/botões
+                  vizinhos (que têm min-width:auto implícito) e colapsava pra
+                  width:0 em telas <1600px (confirmado via getBoundingClientRect
+                  em produção real). flex-wrap na linha deixa badges/ações
+                  quebrarem pra 2ª linha em vez de espremer o nome a zero. */}
+              <div className="flex items-center gap-3 min-w-0 flex-1 basis-[180px]">
               <div className="relative">
                 <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
                   isMetaOfficial ? 'bg-indigo-100 dark:bg-indigo-950/40' : 'bg-green-100 dark:bg-green-950/40'
@@ -1993,7 +2002,9 @@ function WhatsAppSection() {
                   }
                 </p>
               </div>
+              </div>
 
+              <div className="flex flex-wrap items-center gap-2">
               <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border ${sc.color}`}>
                 {sc.icon}
                 {sc.label}
@@ -2079,6 +2090,7 @@ function WhatsAppSection() {
                   </button>
                 )
               )}
+              </div>
 
               {/* Botões por estado — visíveis ao hover */}
               <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -2350,10 +2362,10 @@ function WhatsAppSection() {
                         A partir de 1.000/mês por WABA (conta da Meta — compartilhado entre todos os números dela), a Meta cobra por mensagem na sua própria conta — valor aproximado, a fatura oficial é sempre da Meta.
                       </p>
                       {(isServiceQuotaNearLimit || isServiceQuotaOverLimit) && (
-                        <a href="/billing" className="mt-1.5 inline-flex items-center gap-1 font-medium text-brand-blue hover:underline">
+                        <RouterLink to="/billing" className="mt-1.5 inline-flex items-center gap-1 font-medium text-brand-blue hover:underline">
                           Ver planos e cotas extras de IA/campanhas
                           <CaretRight size={11} />
-                        </a>
+                        </RouterLink>
                       )}
                     </div>
                   )}
