@@ -28,11 +28,25 @@ export default defineConfig({
       },
     },
     {
+      // Achado real (2026-10-01): nenhum spec de e2e/prod/ carregava sessão
+      // nenhuma -- e2e/prod/.auth/state.json existia (desde junho) mas nunca
+      // era referenciado em lugar nenhum, então toda asserção que dependia de
+      // tela autenticada rodava deslogada contra produção. `setup` loga uma
+      // vez (auth.setup.ts) e salva a sessão; `prod` depende dele e reusa via
+      // storageState.
+      name: 'setup',
+      testMatch: ['**/prod/auth.setup.ts'],
+      use: { ...devices['Desktop Chrome'], baseURL: 'https://dizpara.com' },
+    },
+    {
       name: 'prod',
       testMatch: ['**/prod/**'],
+      testIgnore: ['**/prod/auth.setup.ts'],
+      dependencies: ['setup'],
       use: {
         ...devices['Desktop Chrome'],
         baseURL: 'https://dizpara.com',
+        storageState: 'e2e/prod/.auth/state.json',
         trace: 'on-first-retry',
         screenshot: 'only-on-failure',
       },

@@ -1084,7 +1084,7 @@ const CampaignRow = memo(function CampaignRow({
   const rateLabel = isCompleted ? 'entrega' : 'progresso'
 
   return (
-    <div className="flex items-center gap-4 px-5 py-4 hover:bg-muted/20 transition-colors group">
+    <div className="flex items-center gap-4 px-5 py-4 hover:bg-muted/20 transition-colors group" data-testid="campaign-row">
       {/* Channel icon */}
       <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
         c.campaign_type === 'sequence'

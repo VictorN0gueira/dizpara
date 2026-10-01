@@ -14,8 +14,13 @@ async function openCreateModal(page: import('@playwright/test').Page) {
     .or(page.locator('[data-testid="new-campaign"]'))
   await btn.waitFor({ state: 'visible', timeout: 10_000 })
   await btn.click()
-  // O modal deve abrir
-  await page.waitForSelector('[role="dialog"]', { timeout: 8_000 })
+  // Achado real (2026-10-01): CampaignCreateModal.tsx nunca usou role="dialog"
+  // -- o seletor antigo nunca deu match, mascarando que o modal sempre abriu
+  // normalmente (só foi descoberto depois de consertar o login do projeto
+  // "prod", que até então rodava 100% deslogado e escondia esse bug atrás de
+  // falhas de auth). data-testid="campaign-modal" adicionado ao componente
+  // pra ter um gancho estável (mesmo usado no resto deste arquivo).
+  await page.waitForSelector('[data-testid="campaign-modal"]', { timeout: 8_000 })
 }
 
 // ────────────────────────────────────────────────────
@@ -36,7 +41,7 @@ test.describe('Lista de campanhas', () => {
   test('mostra lista de campanhas ou estado vazio', async ({ page }) => {
     await goToCampaigns(page)
     // Ou tem campanhas listadas, ou mostra mensagem de vazio
-    const hasCampaigns = await page.locator('a[href*="/campaigns/"]').count() > 0
+    const hasCampaigns = await page.getByRole('link', { name: /ver detalhes de/i }).count() > 0
     const hasEmptyState = await page.getByText(/nenhuma campanha/i).isVisible()
       || await page.getByText(/criar.*primeira/i).isVisible()
       || await page.getByText(/nova campanha/i).isVisible()
@@ -54,7 +59,7 @@ test.describe('Lista de campanhas', () => {
   test('cards de campanha mostram badges de status', async ({ page }) => {
     await goToCampaigns(page)
     // Se há campanhas, cada card deve mostrar um status
-    const campaigns = page.locator('a[href*="/campaigns/"]')
+    const campaigns = page.getByRole('link', { name: /ver detalhes de/i })
     const count = await campaigns.count()
     if (count === 0) {
       test.skip()
@@ -81,21 +86,21 @@ test.describe('Modal de criação de campanha', () => {
   test('modal abre ao clicar em Nova Campanha', async ({ page }) => {
     await goToCampaigns(page)
     await openCreateModal(page)
-    await expect(page.locator('[role="dialog"]')).toBeVisible()
+    await expect(page.locator('[data-testid="campaign-modal"]')).toBeVisible()
   })
 
   test('modal fecha ao clicar em Cancelar ou fechar', async ({ page }) => {
     await goToCampaigns(page)
     await openCreateModal(page)
     // Tenta fechar via botão Cancelar ou X
-    const closeBtn = page.locator('[role="dialog"]')
+    const closeBtn = page.locator('[data-testid="campaign-modal"]')
       .getByRole('button', { name: /cancelar|fechar|close/i })
-      .or(page.locator('[role="dialog"] button[aria-label="Close"]'))
-      .or(page.locator('[role="dialog"] button[aria-label="Fechar"]'))
+      .or(page.locator('[data-testid="campaign-modal"] button[aria-label="Close"]'))
+      .or(page.locator('[data-testid="campaign-modal"] button[aria-label="Fechar"]'))
     const closeBtnVisible = await closeBtn.count() > 0
     if (closeBtnVisible) {
       await closeBtn.first().click()
-      await expect(page.locator('[role="dialog"]')).not.toBeVisible({ timeout: 5_000 })
+      await expect(page.locator('[data-testid="campaign-modal"]')).not.toBeVisible({ timeout: 5_000 })
     }
   })
 
@@ -104,11 +109,11 @@ test.describe('Modal de criação de campanha', () => {
     await openCreateModal(page)
     // Deve ter campo de nome
     await expect(
-      page.locator('[role="dialog"]').getByPlaceholder(/nome/i)
-        .or(page.locator('[role="dialog"] input[name*="name"]'))
+      page.locator('[data-testid="campaign-modal"]').getByPlaceholder(/nome/i)
+        .or(page.locator('[data-testid="campaign-modal"] input[name*="name"]'))
     ).toBeVisible({ timeout: 8_000 })
     // Deve ter seleção de canal (email/WhatsApp)
-    const hasChannel = await page.locator('[role="dialog"]').getByText(/email|whatsapp/i).count() > 0
+    const hasChannel = await page.locator('[data-testid="campaign-modal"]').getByText(/email|whatsapp/i).count() > 0
     expect(hasChannel).toBeTruthy()
   })
 
@@ -116,15 +121,15 @@ test.describe('Modal de criação de campanha', () => {
     await goToCampaigns(page)
     await openCreateModal(page)
     // Clica em avançar sem preencher o nome
-    const nextBtn = page.locator('[role="dialog"]').getByRole('button', { name: /próximo|avançar|next/i })
+    const nextBtn = page.locator('[data-testid="campaign-modal"]').getByRole('button', { name: /próximo|avançar|next/i })
     if (await nextBtn.count() === 0) {
       test.skip()
       return
     }
     await nextBtn.click()
     // Deve mostrar erro de validação ou permanecer no step 1
-    const stillOnStep1 = await page.locator('[role="dialog"]').getByRole('button', { name: /próximo|avançar|next/i }).isVisible()
-    const hasError = await page.locator('[role="dialog"]').getByText(/obrigatório|required|preencha/i).isVisible()
+    const stillOnStep1 = await page.locator('[data-testid="campaign-modal"]').getByRole('button', { name: /próximo|avançar|next/i }).isVisible()
+    const hasError = await page.locator('[data-testid="campaign-modal"]').getByText(/obrigatório|required|preencha/i).isVisible()
     expect(stillOnStep1 || hasError).toBeTruthy()
   })
 
@@ -132,13 +137,13 @@ test.describe('Modal de criação de campanha', () => {
     await goToCampaigns(page)
     await openCreateModal(page)
     // Preenche o nome
-    const nameInput = page.locator('[role="dialog"]')
+    const nameInput = page.locator('[data-testid="campaign-modal"]')
       .getByPlaceholder(/nome/i)
-      .or(page.locator('[role="dialog"] input[name*="name"]'))
+      .or(page.locator('[data-testid="campaign-modal"] input[name*="name"]'))
       .first()
     await nameInput.fill('Campanha E2E Teste')
     // Avança
-    const nextBtn = page.locator('[role="dialog"]').getByRole('button', { name: /próximo|avançar|next/i }).first()
+    const nextBtn = page.locator('[data-testid="campaign-modal"]').getByRole('button', { name: /próximo|avançar|next/i }).first()
     if (await nextBtn.count() === 0) {
       test.skip()
       return
@@ -146,7 +151,7 @@ test.describe('Modal de criação de campanha', () => {
     await nextBtn.click()
     await page.waitForTimeout(1_000)
     // Step 2 deve mostrar opções de destinatários
-    const hasRecipients = await page.locator('[role="dialog"]')
+    const hasRecipients = await page.locator('[data-testid="campaign-modal"]')
       .getByText(/destinatário|leads|grupo/i).count() > 0
     expect(hasRecipients).toBeTruthy()
   })
@@ -156,10 +161,28 @@ test.describe('Modal de criação de campanha', () => {
 // Testes: Detalhe de Campanha
 // ────────────────────────────────────────────────────
 
+// Achado real (2026-10-01): toda linha desktop existe em DUAS variantes no
+// DOM ao mesmo tempo (mobile "md:hidden" + desktop CampaignRow) -- a mobile,
+// escondida via CSS no viewport padrão do Playwright (1280px, >= md), ainda
+// casa com `a[href*="/campaigns/"]` mas tem bounding box 0x0 (display:none),
+// o que o actionability check do Playwright reporta como "not visible" pra
+// sempre. `getByRole('link', {name: /ver detalhes de/i})` usa o aria-label
+// único do ícone de seta (sempre visível, nunca a variante mobile escondida)
+// -- mas esse link não tem texto próprio (só aria-label), então filtrar por
+// status ("enviando"/"concluída") precisa ser feito na LINHA inteira
+// (`data-testid="campaign-row"`, adicionado ao componente), não no link.
+function campaignLink(page: import('@playwright/test').Page) {
+  return page.getByRole('link', { name: /ver detalhes de/i })
+}
+
+function campaignRowByStatus(page: import('@playwright/test').Page, statusPattern: RegExp) {
+  return page.locator('[data-testid="campaign-row"]').filter({ hasText: statusPattern })
+}
+
 test.describe('Detalhe de campanha', () => {
   test('clicar em uma campanha navega para a página de detalhe', async ({ page }) => {
     await goToCampaigns(page)
-    const links = page.locator('a[href*="/campaigns/"]')
+    const links = campaignLink(page)
     const count = await links.count()
     if (count === 0) {
       test.skip()
@@ -173,7 +196,7 @@ test.describe('Detalhe de campanha', () => {
 
   test('página de detalhe mostra informações da campanha', async ({ page }) => {
     await goToCampaigns(page)
-    const links = page.locator('a[href*="/campaigns/"]')
+    const links = campaignLink(page)
     const count = await links.count()
     if (count === 0) {
       test.skip()
@@ -188,7 +211,7 @@ test.describe('Detalhe de campanha', () => {
 
   test('detalhe mostra tab de Destinatários', async ({ page }) => {
     await goToCampaigns(page)
-    const links = page.locator('a[href*="/campaigns/"]')
+    const links = campaignLink(page)
     const count = await links.count()
     if (count === 0) {
       test.skip()
@@ -205,20 +228,20 @@ test.describe('Detalhe de campanha', () => {
 
   test('botão Disparar está desabilitado enquanto campanha está enviando', async ({ page }) => {
     await goToCampaigns(page)
-    const links = page.locator('a[href*="/campaigns/"]')
+    const links = campaignLink(page)
     const count = await links.count()
     if (count === 0) {
       test.skip()
       return
     }
-    // Procura uma campanha em status 'enviando'
-    const sendingCard = page.locator('a[href*="/campaigns/"]').filter({ hasText: /enviando/i })
-    if (await sendingCard.count() === 0) {
+    // Procura uma linha com status 'enviando' e navega pelo link dentro dela
+    const sendingRow = campaignRowByStatus(page, /enviando/i)
+    if (await sendingRow.count() === 0) {
       // Não há campanha em envio; só verificamos que o botão não dispara duplo-clique
       test.skip()
       return
     }
-    await sendingCard.first().click()
+    await sendingRow.first().getByRole('link', { name: /ver detalhes de/i }).click()
     await page.waitForLoadState('networkidle')
     // Botão disparar deve estar desabilitado quando status é 'enviando'
     const dispatchBtn = page.getByRole('button', { name: /disparar/i })
@@ -229,15 +252,17 @@ test.describe('Detalhe de campanha', () => {
 
   test('openRate não exibido quando campanha tem 3000+ destinatários não carregados', async ({ page }) => {
     await goToCampaigns(page)
-    const links = page.locator('a[href*="/campaigns/"]')
+    const links = campaignLink(page)
     const count = await links.count()
     if (count === 0) {
       test.skip()
       return
     }
     // Navega para a primeira campanha concluída (se houver)
-    const concludedCard = page.locator('a[href*="/campaigns/"]').filter({ hasText: /concluída/i })
-    const target = (await concludedCard.count() > 0) ? concludedCard.first() : links.first()
+    const concludedRow = campaignRowByStatus(page, /concluída/i)
+    const target = (await concludedRow.count() > 0)
+      ? concludedRow.first().getByRole('link', { name: /ver detalhes de/i })
+      : links.first()
     await target.click()
     await page.waitForLoadState('networkidle')
     // Se o openRate aparecer, deve ser um número (não NaN ou undefined)
@@ -259,12 +284,12 @@ test.describe('Prevenção de duplo-clique no disparo', () => {
   test('disparar uma campanha rascunho mostra estado de envio imediatamente', async ({ page }) => {
     await goToCampaigns(page)
     // Procura campanha em rascunho
-    const draftCard = page.locator('a[href*="/campaigns/"]').filter({ hasText: /rascunho/i })
-    if (await draftCard.count() === 0) {
+    const draftRow = campaignRowByStatus(page, /rascunho/i)
+    if (await draftRow.count() === 0) {
       test.skip()
       return
     }
-    await draftCard.first().click()
+    await draftRow.first().getByRole('link', { name: /ver detalhes de/i }).click()
     await page.waitForLoadState('networkidle')
     const dispatchBtn = page.getByRole('button', { name: /disparar/i })
     if (await dispatchBtn.count() === 0) {
