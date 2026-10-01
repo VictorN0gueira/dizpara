@@ -402,7 +402,7 @@ export function CampaignCreateModal({
   useEffect(() => {
     if (!isRecurring || !scheduledAt) return
     setRecurrenceRule((prev) => defaultsFromAnchor(prev.freq, new Date(scheduledAt)))
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- só a âncora (scheduledAt) deve disparar a resincronização; recurrenceRule.freq é lido via updater function, não precisa estar na dep array
+    // só a âncora (scheduledAt) deve disparar a resincronização; recurrenceRule.freq é lido via updater function, não precisa estar na dep array (eslint-disable antigo removido -- lint confirma que a dep array já está completa sem ele)
   }, [isRecurring, scheduledAt])
 
   // Anti-ban settings
@@ -1271,7 +1271,6 @@ export function CampaignCreateModal({
   const usedTemplateVars = useMemo(() => {
     const text = [subjectValue, ...variantBodies].join(' ').toLowerCase()
     return Object.keys(VAR_TO_COLUMN).filter(v => text.includes(`{${v}}`))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subjectValue, variantBodies])
 
   // Conta destinatários sem dado, em chunks (cobre seleção via picker, Smart List ou grupo).
