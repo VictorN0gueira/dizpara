@@ -77,6 +77,18 @@ Deno.test('execMoverEstagio - check_violation do banco é lógico: 1 tentativa s
   assertEquals(sleeps, [])
 })
 
+Deno.test('execMoverEstagio - erro transitório ao reverificar estágio customizado é retentado, não vira erro lógico permanente (achado HIGH da review Task 22)', async () => {
+  const transient = { data: null, error: { message: 'connection reset', code: '' } }
+  const { client, calls } = makeFakeSupabase({
+    pipelineStageChecks: [transient, transient, { data: { status: 'custom_ab12cd34' }, error: null }],
+  })
+  const { ctx, sleeps } = makeCtx()
+  const moved = await execMoverEstagio(client, makeLead(), { status: 'custom_ab12cd34', motivo: 'x' }, ctx)
+  assertEquals(moved?.status, 'custom_ab12cd34')
+  assertEquals(sleeps, [300, 800])
+  assertEquals(calls.updates.length, 1)
+})
+
 Deno.test('execMoverEstagio - erro transitório é retentado e cascateia uma vez só', async () => {
   const transient = { data: null, error: { message: 'fetch failed', code: '' } }
   const { client, calls } = makeFakeSupabase({
@@ -174,13 +186,21 @@ Deno.test('execRegistrarNota - com confianca grava qualificação de perfil rica
   assertEquals(entry.classificacao, 'Qualificação da IA')
 })
 
-Deno.test('execRegistrarNota - com confianca E movedTo usa o label do estágio como classificacao', async () => {
+Deno.test('execRegistrarNota - com confianca E movedTo usa o label do estágio como classificacao e o sentimento do kind do estágio (achado HIGH da review Task 22 -- antes ficava sempre "neutro")', async () => {
   const { client, calls } = makeFakeSupabase()
   const { ctx } = makeCtx()
   await execRegistrarNota(client, makeLead(), { nota: 'Fechou', confianca: 0.95 }, ctx, { status: 'qualificado', label: 'Qualificado', kind: 'ganho' })
   const entry = calls.rpcs[0].args.p_entry as Record<string, unknown>
   assertEquals(entry.classificacao, 'Qualificado')
   assertEquals(entry.altera_pipeline, true)
+  assertEquals(entry.sentimento, 'positivo')
+})
+
+Deno.test('execRegistrarNota - com confianca E movedTo pra estágio de perda grava sentimento negativo', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await execRegistrarNota(client, makeLead(), { nota: 'Pediu pra sair', confianca: 0.9 }, ctx, { status: 'descartado', label: 'Descartado', kind: 'perda' })
+  assertEquals((calls.rpcs[0].args.p_entry as Record<string, unknown>).sentimento, 'negativo')
 })
 
 Deno.test('execRegistrarNota - confianca fora de 0..1 é tratada como ausente (nota simples)', async () => {

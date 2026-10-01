@@ -43,9 +43,14 @@ export function makeFakeSupabase(opts: {
   leadUpdates?: FakeDbResult[]
   rpc?: Record<string, FakeDbResult[]>
   customStageActive?: boolean
+  // Fila pra simular retry da re-checagem de estágio customizado em
+  // execMoverEstagio (1 item consumido por tentativa) -- tem prioridade
+  // sobre `customStageActive` quando informada.
+  pipelineStageChecks?: FakeDbResult[]
 } = {}) {
   const calls: FakeCalls = { updates: [], rpcs: [], inserts: [] }
   const leadQueue = [...(opts.leadUpdates ?? [])]
+  const pipelineStageQueue = [...(opts.pipelineStageChecks ?? [])]
   const rpcQueues: Record<string, FakeDbResult[]> = {}
   for (const [fn, results] of Object.entries(opts.rpc ?? {})) rpcQueues[fn] = [...results]
   const next = (queue: FakeDbResult[] | undefined, fallback: FakeDbResult) =>
@@ -75,10 +80,10 @@ export function makeFakeSupabase(opts: {
         chain.select = () => chain
         chain.eq = () => chain
         chain.is = () => chain
-        chain.maybeSingle = () => Promise.resolve({
+        chain.maybeSingle = () => Promise.resolve(next(pipelineStageQueue, {
           data: opts.customStageActive ? { status: 'custom_ab12cd34' } : null,
           error: null,
-        })
+        }))
         return chain
       }
       return {

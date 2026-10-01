@@ -4,7 +4,7 @@
 // AiToolLogicalError (sem retry); SÓ a escrita no banco passa por
 // runWithToolRetry -- efeitos colaterais (notificação, cascata de evento)
 // ficam FORA do retry pra nunca duplicarem.
-import { isAllowedLeadStatus } from '../_shared/pipeline-stages.ts'
+import { SYSTEM_LEAD_STATUSES } from '../_shared/pipeline-stages.ts'
 import { buildAiNoteEntry, type AiNoteEntry, nowSaoPauloIso } from '../_shared/ai-notes.ts'
 import { type ActiveStage, type AiEditableLeadField, isAiEditableLeadField } from './ai-tools-schema.ts'
 import { AiToolLogicalError, runWithToolRetry, throwIfDbError, type ToolRetryOptions } from './ai-tools-retry.ts'
@@ -77,10 +77,29 @@ export async function execMoverEstagio(
     throw new AiToolLogicalError(`estágio "${status}" não está entre os estágios oferecidos ao modelo`)
   }
 
-  // Mesmo helper de actionChangeStatus: o estágio pode ter sido excluído
-  // entre o prompt ser montado e a tool rodar.
-  if (!(await isAllowedLeadStatus(supabase, lead.org_id, status))) {
-    throw new AiToolLogicalError(`estágio "${status}" não é mais um estágio ativo da org`)
+  // Defesa em profundidade: o estágio customizado pode ter sido excluído
+  // entre o prompt ser montado e a tool rodar. Estágio de sistema nunca
+  // precisa de round-trip (sempre válido). Consulta própria (em vez de
+  // isAllowedLeadStatus de _shared/pipeline-stages.ts) PASSANDO por
+  // runWithToolRetry: achado HIGH da review (Task 22) -- isAllowedLeadStatus
+  // engole timeout/erro de rede e devolve `false` igual a "não existe",
+  // o que fazia um blip transitório de infra virar erro lógico permanente
+  // (sem retry) em vez de ser retentado como as outras escritas desta tool.
+  if (!SYSTEM_LEAD_STATUSES.has(status)) {
+    const active = await runWithToolRetry(async () => {
+      const { data, error } = await supabase
+        .from('pipeline_stages')
+        .select('status')
+        .eq('org_id', lead.org_id)
+        .eq('status', status)
+        .is('deleted_at', null)
+        .maybeSingle()
+      throwIfDbError(error)
+      return !!data
+    }, ctx.retry)
+    if (!active) {
+      throw new AiToolLogicalError(`estágio "${status}" não é mais um estágio ativo da org`)
+    }
   }
 
   const oldStatus = lead.status
@@ -188,15 +207,24 @@ export async function execRegistrarNota(
   const classificacao = movedTo ? movedTo.label : 'Qualificação da IA'
 
   const entry: AiNoteEntry = confianca !== null
-    ? buildAiNoteEntry({
-        origem: 'gatilho',
-        classification: classificacao,
-        confidence: confianca,
-        pontosFortesRaw: args['pontos_fortes'],
-        pontosAtencaoRaw: args['pontos_atencao'],
-        recomendacao: nota,
-        alteraPipeline: movedTo !== null,
-      })
+    ? {
+        // buildAiNoteEntry deriva `sentimento` via sentimentFor(classification),
+        // que só reconhece um vocabulário técnico fixo (interesse/negativo/
+        // promissor/fraco/...) -- `classificacao` aqui é o LABEL de exibição
+        // do estágio (ex.: "Qualificado"), nunca bate nesse vocabulário e
+        // sempre caía no fallback 'neutro' (achado HIGH da review, Task 22).
+        // Sobrescreve com o mesmo critério já usado na branch sem confiança.
+        ...buildAiNoteEntry({
+          origem: 'gatilho',
+          classification: classificacao,
+          confidence: confianca,
+          pontosFortesRaw: args['pontos_fortes'],
+          pontosAtencaoRaw: args['pontos_atencao'],
+          recomendacao: nota,
+          alteraPipeline: movedTo !== null,
+        }),
+        sentimento: sentimentForMove(movedTo),
+      }
     : {
         data: nowSaoPauloIso(),
         origem: 'gatilho',

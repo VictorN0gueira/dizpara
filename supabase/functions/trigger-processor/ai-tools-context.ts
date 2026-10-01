@@ -23,11 +23,17 @@ export type AiToolModeSetup =
   | { mode: 'skip'; reason: string }
   | { mode: 'tools'; tools: OpenAiTool[]; offeredToolNames: AiToolName[]; activeStages: ActiveStage[]; rule: AiStageRule }
 
+// null = falha de leitura (fail-closed -- achado HIGH da review, Task 22: antes
+// disto, erro de consulta caía no MESMO fallback de "org sem estágio
+// customizado", e prepareAiToolMode continuava em modo 'tools' com os 4
+// estágios de sistema mesmo que a org real já tivesse migrado pra estágios
+// customizados -- um blip transitório de rede podia mover um lead pra uma
+// coluna que não existe mais, o mesmo incidente documentado no CLAUDE.md).
 export async function loadActiveStages(
   // deno-lint-ignore no-explicit-any
   supabase: any,
   orgId: string,
-): Promise<ActiveStage[]> {
+): Promise<ActiveStage[] | null> {
   const { data, error } = await supabase
     .from('pipeline_stages')
     .select('status, label, kind, position')
@@ -35,8 +41,8 @@ export async function loadActiveStages(
     .is('deleted_at', null)
     .order('position')
   if (error) {
-    console.error(`[ai-tools] falha ao listar estágios ativos (org=${orgId}) -- usando só os 4 estágios de sistema:`, error.message)
-    return DEFAULT_SYSTEM_STAGES.map(s => ({ ...s }))
+    console.error(`[ai-tools] falha ao listar estágios ativos (org=${orgId}) -- fail-closed:`, error.message)
+    return null
   }
   const rows = (data ?? []) as Array<{ status: string; label: string | null; kind: string | null }>
   // Mesmo fallback de usePipelineStages (frontend): org sem nenhuma linha
@@ -98,6 +104,7 @@ export async function prepareAiToolMode(
   if (!rule) return { mode: 'skip', reason: 'falha ao ler a regra do estágio atual' }
 
   const activeStages = await loadActiveStages(supabase, lead.org_id)
+  if (activeStages === null) return { mode: 'skip', reason: 'falha ao listar estágios ativos' }
   const tools = buildToolsForStage(rule, activeStages)
   if (tools.length === 0) {
     return { mode: 'skip', reason: `nenhuma ação liberada no estágio "${lead.status}"` }

@@ -22,6 +22,10 @@ Deno.test('isLogicalToolError - ERRCODEs de regra de negócio da spec são lógi
   }
 })
 
+Deno.test('isLogicalToolError - 23505 (unique_violation) é lógico: repetir sempre dá o mesmo conflito de chave (achado da review, Task 22)', () => {
+  assert(isLogicalToolError(new AiToolDbError('duplicado', '23505')))
+})
+
 Deno.test('isLogicalToolError - erro sem código, outro código ou erro de rede é transitório', () => {
   assert(!isLogicalToolError(new AiToolDbError('timeout', null)))
   assert(!isLogicalToolError(new AiToolDbError('statement timeout', '57014')))

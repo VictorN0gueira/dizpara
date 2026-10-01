@@ -15,7 +15,11 @@
 // consulta: mantém o mesmo comportamento de hoje (status desconhecido =
 // ação pulada), nunca mais permissivo que antes.
 
-const SYSTEM_LEAD_STATUSES = new Set(['novo', 'em_contato', 'qualificado', 'descartado', 'vendido'])
+// Exportado pra quem precisa do mesmo atalho "é estágio de sistema, sem
+// round-trip" fora deste helper (ex.: ai-tools-executors.ts, que precisa
+// classificar separadamente erro de infra vs. "estágio não existe" -- ver
+// achado HIGH da review do Plano 2/3, Task 22).
+export const SYSTEM_LEAD_STATUSES = new Set(['novo', 'em_contato', 'qualificado', 'descartado', 'vendido'])
 
 export async function isAllowedLeadStatus(
   // deno-lint-ignore no-explicit-any

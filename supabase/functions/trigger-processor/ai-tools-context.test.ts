@@ -97,11 +97,24 @@ Deno.test('prepareAiToolMode - falha ao ler a regra do estágio é fail-closed (
   assertEquals((await prepareAiToolMode(supabase, LEAD)).mode, 'skip')
 })
 
-Deno.test('loadActiveStages - erro ou lista vazia caem nos 4 estágios de sistema', async () => {
-  const comErro = await loadActiveStages(fakeSupabase({ pipeline_stages: { data: null, error: { message: 'x' } } }), 'org-1')
+Deno.test('prepareAiToolMode - falha ao listar estágios ativos é fail-closed (skip, achado HIGH da review Task 22)', async () => {
+  const supabase = fakeSupabase({
+    organizations: ON,
+    ai_pipeline_stage_rules: { data: null, error: null },
+    pipeline_stages: { data: null, error: { message: 'connection reset' } },
+  })
+  const result = await prepareAiToolMode(supabase, LEAD)
+  assertEquals(result.mode, 'skip')
+})
+
+Deno.test('loadActiveStages - lista vazia (org sem estágio customizado) cai nos 4 estágios de sistema', async () => {
   const vazio = await loadActiveStages(fakeSupabase({ pipeline_stages: { data: [], error: null } }), 'org-1')
-  assertEquals(comErro, DEFAULT_SYSTEM_STAGES.map(s => ({ ...s })))
   assertEquals(vazio, DEFAULT_SYSTEM_STAGES.map(s => ({ ...s })))
+})
+
+Deno.test('loadActiveStages - erro de consulta devolve null (fail-closed, achado HIGH da review Task 22 -- antes caía incorretamente no mesmo fallback de "lista vazia")', async () => {
+  const comErro = await loadActiveStages(fakeSupabase({ pipeline_stages: { data: null, error: { message: 'x' } } }), 'org-1')
+  assertEquals(comErro, null)
 })
 
 Deno.test('loadActiveStages - kind desconhecido vira null', async () => {

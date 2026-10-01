@@ -22,8 +22,11 @@ export class AiToolDbError extends Error {
 
 // 22023 invalid_parameter_value, 23514 check_violation (ex.:
 // validate_lead_status da migration 547 rejeitando estágio excluído),
-// 42501 insufficient_privilege.
-const LOGICAL_PG_ERRCODES = new Set(['22023', '23514', '42501'])
+// 42501 insufficient_privilege, 23505 unique_violation (achado da review,
+// Task 22: repetir a mesma operação sempre dá o mesmo conflito de chave,
+// retry nunca resolveria -- nenhum write atual das tools bate em constraint
+// UNIQUE, mas a classificação em si estava errada antes desta correção).
+const LOGICAL_PG_ERRCODES = new Set(['22023', '23514', '42501', '23505'])
 
 export function throwIfDbError(error: { message?: string; code?: string } | null | undefined): void {
   if (!error) return
