@@ -21,9 +21,19 @@ import { sendEvolutionWithDigitFallback } from '../_shared/whatsapp/evolution-se
 // não sobrou nenhum outro uso dele neste arquivo (confirmado com grep antes
 // de tirar; dispatchMetaMessage chama sendViaMetaOfficial internamente).
 import { dispatchMetaMessage } from '../_shared/whatsapp/meta-dispatch.ts'
+import { resolveMetaInteractive } from '../_shared/whatsapp/meta-interactive-resolve.ts'
 import { recordOutbound } from '../_shared/whatsapp/record-outbound.ts'
 import { resolveMessageMode, type MessageMode } from '../_shared/whatsapp/message-mode.ts'
 import type { TemplateBindings } from '../_shared/whatsapp/template-bindings.ts'
+// O EDITOR do nó "Enviar WhatsApp" (FlowConfigPanel.tsx) ainda não expõe UI
+// pra configurar uma interativa LIVRE -- fora de escopo desta task (ver
+// CLAUDE.md). Mas o MOTOR de execução (este arquivo) não depende da UI pra
+// ler o campo: parseStoredInteractive degrada pra null com segurança
+// (payload.interactive ausente/malformado = campanha de texto puro), então
+// ler aqui já deixa este call site PRONTO pro dia em que o editor existir,
+// sem precisar tocar de novo nesta função -- mesmo contrato que
+// send-whatsapp/index.ts já usa pra campaign.interactive/campaign_steps.interactive.
+import { parseStoredInteractive } from '../_shared/interactive-normalize.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -1077,6 +1087,24 @@ async function executeActionNode(
                 officialTemplate = (templateRow as unknown as OfficialTemplateRowLocal) ?? null
               }
               const mode = resolveMessageMode((payload.message_mode as MessageMode | null) ?? null, !!officialTemplate)
+
+              // Mensagem interativa LIVRE (ver nota no import acima): lida
+              // defensivamente do payload do nó -- hoje sempre `undefined`
+              // (o editor não expõe essa UI ainda), então parseStoredInteractive
+              // degrada pra null e nada muda pra nenhum fluxo existente.
+              // Diferente de send-whatsapp/index.ts, NÃO interpola via
+              // interpolateInteractive ({nome}/{email}/...) -- Fluxos PLUS usa
+              // um sistema de variável PRÓPRIO (resolveTokens, baseado em
+              // {{node.saida}}, não {nome}), e misturar os dois sistemas sem
+              // uma decisão de design explícita (fora de escopo aqui, já que
+              // não existe UI nenhuma produzindo este payload hoje) seria pior
+              // que não interpolar. Se o editor ganhar suporte um dia, decidir
+              // ali qual sistema de variável usar nos campos da interativa.
+              const nodeInteractive = resolveMetaInteractive(mode, parseStoredInteractive(payload.interactive))
+              if (nodeInteractive.issues.length > 0) {
+                throw new Error(`Mensagem interativa inválida pro canal Meta: ${nodeInteractive.issues.map(i => i.message).join('; ')}`)
+              }
+
               const { data: accessTokenForMedia } = await supabase.rpc('get_meta_token', { p_instance_id: instanceId })
 
               const dispatchResult = await dispatchMetaMessage({
@@ -1092,6 +1120,7 @@ async function executeActionNode(
                 freeText: message,
                 freeMediaUrl: mediaUrl || undefined,
                 freeMediaType: (mediaType || undefined) as 'image' | 'video' | 'document' | 'audio' | undefined,
+                interactive: nodeInteractive.interactive ?? undefined,
               }, (accessTokenForMedia as string | null) ?? '')
 
               if (!dispatchResult.result.ok) {
@@ -1119,11 +1148,11 @@ async function executeActionNode(
                 supabase, orgId, instanceId, leadId: lead.id, phone: number,
                 renderedText: dispatchResult.renderedText, waMessageId: dispatchResult.result.waMessageId ?? null,
                 variant: dispatchResult.variant,
-                // Fluxos PLUS não monta nenhuma InteractiveMessage pro envio
-                // Meta (fora de escopo deste bloco -- dispatchMetaMessage não
-                // recebe `interactive` aqui) -- mesmo `null` que
-                // trigger-processor/index.ts (Bloco 8b) já passa.
-                interactive: null,
+                // nodeInteractive.interactive (ver acima) -- hoje é sempre
+                // null na prática (editor não expõe a UI ainda), mas o call
+                // site já grava o objeto real pro dia em que isso mudar, em
+                // vez de um `null` hardcoded que ficaria errado silenciosamente.
+                interactive: nodeInteractive.interactive,
               })
               await logTransactionalSend(supabase, {
                 channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: number, status: 'sent',

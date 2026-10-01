@@ -12,6 +12,7 @@ import { resolveMessageMode, type MessageMode } from '../_shared/whatsapp/messag
 import { validateBindings, type TemplateBindings } from '../_shared/whatsapp/template-bindings.ts'
 import { parseTemplateComponents } from '../_shared/whatsapp/template-parse.ts'
 import { dispatchMetaMessage, type OfficialTemplateRow } from '../_shared/whatsapp/meta-dispatch.ts'
+import { resolveMetaInteractive } from '../_shared/whatsapp/meta-interactive-resolve.ts'
 import { recordOutbound } from '../_shared/whatsapp/record-outbound.ts'
 import { getWarmupState, clampSpeed, stepDownSpeed, applyVolumeRange } from '../_shared/warmup.ts'
 import { isRiskProfile, isUnrestricted, getHealthThrottle, DEFAULT_RISK_PROFILE, type RiskProfile } from '../_shared/risk-profile.ts'
@@ -766,6 +767,20 @@ Deno.serve(async (req) => {
     }
   }
 
+  // Mensagem interativa LIVRE pro canal Meta (ver comentário completo
+  // equivalente no modo multi-instância, metaInteractiveResolvedInst) --
+  // calculado 1x pra função inteira porque o modo legado usa instância/
+  // template fixos (não por chip). Reusa a MESMA `campaignInteractive` já
+  // resolvida acima pro canal Evolution.
+  const templateBelongsToWabaForInteractiveGateLegacy = !!(officialTemplate?.whatsapp_instances?.waba_id && officialTemplate.whatsapp_instances.waba_id === instance?.waba_id)
+  const effectiveModeForInteractiveGateLegacy: MessageMode = templateBelongsToWabaForInteractiveGateLegacy ? resolvedMessageMode : 'free'
+  const metaInteractiveResolvedLegacy = isMetaOfficialLegacy
+    ? resolveMetaInteractive(effectiveModeForInteractiveGateLegacy, campaignInteractive)
+    : { interactive: null, issues: [] }
+  const metaInteractiveIssuesMsgLegacy = metaInteractiveResolvedLegacy.issues.length > 0
+    ? metaInteractiveResolvedLegacy.issues.map(i => i.message).join('; ')
+    : null
+
   // ─── Ler configurações anti-ban da campanha ───────────────────────────────
   const requestedSpeed: SendSpeed = (campaign.send_speed ?? 'medio') as SendSpeed
   const randomInterval: boolean = campaign.random_interval ?? false
@@ -1272,6 +1287,31 @@ Deno.serve(async (req) => {
         }
       }
 
+      // Mensagem interativa LIVRE pro canal Meta (fiação da Frente 1 desta
+      // task -- a camada de baixo, dispatchMetaMessage/sendFree em
+      // meta-dispatch.ts, já sabia montar o payload via
+      // buildMetaInteractiveMessage, só nunca recebia o campo). Reusa a
+      // MESMA `campaignInteractive` já resolvida acima (linha ~485) pro
+      // canal Evolution -- mesmo dado, dois destinos. Calculado 1x por
+      // CONFIG (chip), não por destinatário: effectiveMode pode variar
+      // entre chips porque o template pode não pertencer à WABA de um chip
+      // específico (mesma checagem de waba_id usada mais abaixo pra decidir
+      // o modo efetivo de ENVIO -- resolveMetaInteractive em si não usa
+      // waba_id, só o modo). Validado ANTES do loop de destinatários
+      // (resolveMetaInteractive -> validateInteractiveForMeta) pelo mesmo
+      // motivo de templateBindingIssuesMsg acima: se a interativa salva não
+      // é válida pra Meta, TODO destinatário deste chip falharia do mesmo
+      // jeito -- defesa em profundidade, já que o composer (frontend) já
+      // deveria ter barrado isso na edição.
+      const templateBelongsToWabaForInteractiveGateInst = !!(officialTemplate?.whatsapp_instances?.waba_id && officialTemplate.whatsapp_instances.waba_id === instData.waba_id)
+      const effectiveModeForInteractiveGateInst: MessageMode = templateBelongsToWabaForInteractiveGateInst ? resolvedMessageMode : 'free'
+      const metaInteractiveResolvedInst = isMetaOfficialInst
+        ? resolveMetaInteractive(effectiveModeForInteractiveGateInst, campaignInteractive)
+        : { interactive: null, issues: [] }
+      const metaInteractiveIssuesMsgInst = metaInteractiveResolvedInst.issues.length > 0
+        ? metaInteractiveResolvedInst.issues.map(i => i.message).join('; ')
+        : null
+
       // Verificar warmup desta instância (mesmo contrato que modo legado)
       const warmupInst = getWarmupState(instData.connected_at)
       // Personalidade persistente do chip (Fase 6.3 do plano Anti-ban v3) —
@@ -1648,6 +1688,22 @@ Deno.serve(async (req) => {
           totalFailedMulti++
           continue
         }
+        // Mensagem interativa LIVRE inválida pra Meta -- calculada 1x por
+        // chip acima (metaInteractiveIssuesMsgInst), mesmo padrão de marcar
+        // 'falhou' + `continue` do bloqueio de bindings logo acima. Reusa
+        // 'unsupported_by_provider' (não existe error_kind dedicado pra
+        // "config de interativa inválida" -- mesma categoria já usada pro
+        // bloqueio de grupo no canal Meta, logo abaixo: um problema
+        // PERMANENTE de configuração, não uma falha transitória de envio).
+        if (metaInteractiveIssuesMsgInst) {
+          await supabase.from('campaign_recipients').update({
+            status: 'falhou',
+            error_msg: metaInteractiveIssuesMsgInst,
+            error_kind: 'unsupported_by_provider',
+          }).eq('id', recipient.id)
+          totalFailedMulti++
+          continue
+        }
         // Grupo de WhatsApp (recipient_type='wa_group'): destinatário sem lead_id,
         // identificado por group_jid (formato "...@g.us"). Nunca deve tocar leads/
         // Kanban/qualificação por IA — grupo é só para campanhas de marketing.
@@ -1844,8 +1900,15 @@ Deno.serve(async (req) => {
             // mídia — dispatchMetaMessage já aceita os dois (ver
             // _shared/whatsapp/meta-dispatch.ts). Este branch vem ANTES de
             // mediaUrl/attemptInteractiveMulti de propósito: instância Meta
-            // sempre usa este caminho, nunca cai em interativa (não suportada
-            // ainda — ver nota "Antes de começar" no topo do plano).
+            // nunca usa o gate/quota/circuit-breaker de interativa do bloco
+            // Evolution logo acima (attemptInteractiveMulti) -- esses
+            // conceitos são 100% Evolution (aquecimento de chip, teto diário
+            // por chip). Mensagem interativa LIVRE da Meta é resolvida à
+            // parte (metaInteractiveResolvedInst, calculada 1x por chip
+            // acima e já validada antes do loop de destinatários) e passada
+            // pra dispatchMetaMessage logo abaixo -- ver
+            // meta-interactive-resolve.ts pro porquê de nunca vazar em modo
+            // 'template'.
             //
             // Bloco 6a (Fase 3): dispatchMetaMessage substitui o hardcode
             // anterior (só {type:'body', parameters}) -- agora monta
@@ -1880,6 +1943,15 @@ Deno.serve(async (req) => {
             // no CLAUDE.md: lógica assumida por distância).
             if (!lead) throw new Error('[send-whatsapp] lead ausente ao montar envio Meta -- nao deveria acontecer (grupo bloqueado antes)')
 
+            // Interpolação por-destinatário ({nome}/{email}/etc nos botões,
+            // título, rodapé) -- a VALIDAÇÃO (metaInteractiveResolvedInst)
+            // já rodou 1x por chip, sobre o template CRU, mesmo contrato que
+            // a Evolution usa (interactive-interpolate.ts, Fase 7). `lead`
+            // já está garantido não-nulo acima; grupo nunca chega aqui.
+            const interactiveForMetaMulti = metaInteractiveResolvedInst.interactive
+              ? interpolateInteractive(metaInteractiveResolvedInst.interactive, lead, false, now)
+              : null
+
             // accessTokenForMedia é buscado separadamente do token que
             // sendViaMetaOfficial (dentro de dispatchMetaMessage) já busca
             // pra si mesma -- só é de fato usado quando o header do template
@@ -1899,6 +1971,7 @@ Deno.serve(async (req) => {
               freeText: body,
               freeMediaUrl: mediaUrl || undefined,
               freeMediaType: (mediaType || undefined) as 'image' | 'video' | 'document' | 'audio' | undefined,
+              interactive: interactiveForMetaMulti ?? undefined,
             }, (accessTokenForMediaMulti as string | null) ?? '')
 
             if (!dispatchResultMulti.result.ok) {
@@ -1919,13 +1992,11 @@ Deno.serve(async (req) => {
                 supabase, orgId: campaign.org_id, instanceId: config.instance_id,
                 leadId: recipient.lead_id as string, phone,
                 renderedText: dispatchResultMulti.renderedText, waMessageId: waMessageIdMulti,
-                // Bloco 7 (Fase 3): recordOutbound passou a exigir o objeto
-                // real (`interactive`), não mais um booleano -- este call
-                // site ainda não monta uma InteractiveMessage pro envio Meta
-                // (dispatchMetaMessage não recebe `interactive` aqui, fora do
-                // escopo deste bloco), então `null` preserva o comportamento
-                // de sempre (interactive_sent nunca gravado por este caminho).
-                variant: dispatchResultMulti.variant, interactive: null,
+                // Bloco 7 (Fase 3) previa este campo pro dia em que este call
+                // site montasse uma InteractiveMessage de verdade -- agora
+                // monta (interactiveForMetaMulti, calculado acima): grava o
+                // objeto REAL enviado, igual já acontecia pro canal Evolution.
+                variant: dispatchResultMulti.variant, interactive: interactiveForMetaMulti,
               })
             }
           } else if (mediaUrl && mediaType) {
@@ -2700,6 +2771,17 @@ Deno.serve(async (req) => {
       failed++
       continue
     }
+    // Mensagem interativa LIVRE inválida pra Meta -- ver comentário
+    // equivalente no modo multi-instância acima (metaInteractiveIssuesMsgInst).
+    if (metaInteractiveIssuesMsgLegacy) {
+      await supabase.from('campaign_recipients').update({
+        status: 'falhou',
+        error_msg: metaInteractiveIssuesMsgLegacy,
+        error_kind: 'unsupported_by_provider',
+      }).eq('id', recipient.id)
+      failed++
+      continue
+    }
     // Grupo de WhatsApp (recipient_type='wa_group'): destinatário sem lead_id,
     // identificado por group_jid. Nunca deve tocar leads/Kanban/qualificação
     // por IA — grupo é só para campanhas de marketing.
@@ -2909,6 +2991,13 @@ Deno.serve(async (req) => {
         // ordem de código como garantia implícita de non-null).
         if (!lead) throw new Error('[send-whatsapp] lead ausente ao montar envio Meta -- nao deveria acontecer (grupo bloqueado antes)')
 
+        // Interpolação por-destinatário -- ver comentário equivalente no
+        // modo multi-instância acima (interactiveForMetaMulti). Validação
+        // já rodou 1x pra função inteira (metaInteractiveResolvedLegacy).
+        const interactiveForMetaLegacy = metaInteractiveResolvedLegacy.interactive
+          ? interpolateInteractive(metaInteractiveResolvedLegacy.interactive, lead, false, now)
+          : null
+
         const { data: accessTokenForMediaLegacy } = await supabase.rpc('get_meta_token', { p_instance_id: instance!.id })
         const dispatchResultLegacy = await dispatchMetaMessage({
           supabase,
@@ -2923,6 +3012,7 @@ Deno.serve(async (req) => {
           freeText: body,
           freeMediaUrl: mediaUrl || undefined,
           freeMediaType: (mediaType || undefined) as 'image' | 'video' | 'document' | 'audio' | undefined,
+          interactive: interactiveForMetaLegacy ?? undefined,
         }, (accessTokenForMediaLegacy as string | null) ?? '')
 
         if (!dispatchResultLegacy.result.ok) {
@@ -2938,9 +3028,10 @@ Deno.serve(async (req) => {
             supabase, orgId: campaign.org_id, instanceId: instance!.id,
             leadId: recipient.lead_id as string, phone,
             renderedText: dispatchResultLegacy.renderedText, waMessageId: waMessageIdLegacy,
-            // Bloco 7 (Fase 3): ver comentário equivalente no modo
-            // multi-instância acima -- mesmo `null`, mesma razão.
-            variant: dispatchResultLegacy.variant, interactive: null,
+            // Bloco 7 (Fase 3) previa este campo pro dia em que este call
+            // site montasse uma InteractiveMessage de verdade -- agora monta
+            // (interactiveForMetaLegacy, calculado acima).
+            variant: dispatchResultLegacy.variant, interactive: interactiveForMetaLegacy,
           })
         }
       } else if (mediaUrl && mediaType) {
