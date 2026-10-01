@@ -34,6 +34,29 @@ const GRAPH_BASE = `https://graph.facebook.com/${META_GRAPH_VERSION}`
 // worker da Edge Function indefinidamente.
 const FETCH_TIMEOUT_MS = 15_000
 
+// Nome usado como chave em cron_job_heartbeats (migration 543) -- consultado
+// pelo watchdog check_meta_token_refresh_cron_health(), que alerta se não
+// há sucesso registrado há mais de 30h. Ver comentário completo na
+// migration sobre por que isso é necessário (net.http_post é assíncrono --
+// cron.job_run_details por si só não revela se a Edge Function de fato
+// rodou/terminou com sucesso).
+const HEARTBEAT_JOB_NAME = 'meta-token-refresh'
+
+// Best-effort: uma falha ao gravar o heartbeat nunca pode derrubar a
+// resposta real do cron -- só console.error, mesmo padrão de resiliência
+// do resto deste arquivo (try/catch por item, nunca propaga pra fora).
+// deno-lint-ignore no-explicit-any
+async function recordHeartbeat(supabase: any, patch: Record<string, unknown>): Promise<void> {
+  try {
+    const { error } = await supabase
+      .from('cron_job_heartbeats')
+      .upsert({ job_name: HEARTBEAT_JOB_NAME, ...patch }, { onConflict: 'job_name' })
+    if (error) console.error('[meta-token-refresh] falha ao gravar heartbeat:', error.message)
+  } catch (e) {
+    console.error('[meta-token-refresh] erro inesperado ao gravar heartbeat:', e instanceof Error ? e.message : String(e))
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
@@ -60,6 +83,10 @@ Deno.serve(async (req: Request) => {
   if (fetchErr) {
     console.error('[meta-token-refresh] falha ao buscar instâncias expirando:', fetchErr)
     await logError(supabase, { functionName: 'meta-token-refresh', error: fetchErr, context: { step: 'fetch_expiring' } })
+    await recordHeartbeat(supabase, {
+      last_run_at: new Date().toISOString(),
+      last_error: fetchErr.message ?? String(fetchErr),
+    })
     return new Response(JSON.stringify({ error: 'internal' }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
@@ -182,7 +209,20 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  return new Response(JSON.stringify({ renewed, failed, total: (expiring ?? []).length }), {
+  const summary = { renewed, failed, total: (expiring ?? []).length }
+
+  // Run inteiro chegou até aqui = sucesso do cron em si, mesmo que
+  // falhas pontuais por instância tenham acontecido (já contadas em
+  // `failed` e já visíveis via logError/platform_error_log individualmente
+  // -- o heartbeat aqui é sobre "o cron está vivo", não "zero erros").
+  await recordHeartbeat(supabase, {
+    last_run_at: new Date().toISOString(),
+    last_success_at: new Date().toISOString(),
+    last_error: null,
+    last_run_summary: summary,
+  })
+
+  return new Response(JSON.stringify(summary), {
     status: 200, headers: { ...CORS, 'Content-Type': 'application/json' },
   })
 })
