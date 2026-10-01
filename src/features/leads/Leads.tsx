@@ -63,7 +63,8 @@ import { CustomSelect } from '@/shared/ui/custom-select'
 import { useTeamMembers } from '@/shared/hooks/useTeamMembers'
 import { useLeadSelection } from '@/shared/hooks/useLeadSelection'
 import { LeadRow } from '@/features/leads/components/LeadRow'
-import { statusConfig } from '@/shared/lib/leadStatusConfig'
+import { statusConfig, getStatusConfig } from '@/shared/lib/leadStatusConfig'
+import { usePipelineStages } from '@/features/pipeline/hooks/usePipelineStages'
 import { CsvImportModal } from '@/features/leads/components/import/CsvImportModal'
 import { GoogleSheetsImportModal } from '@/features/leads/components/import/GoogleSheetsImportModal'
 import type { DbLead, LeadStatus } from '@/shared/types/database'
@@ -180,6 +181,11 @@ export default function LeadsPage() {
     org, leadsUsed, leadsLimit, leadsPercent, refetch: refetchOrg, isAdmin, hasPermission,
     leadsStored, leadsStorageCap, storagePercent, isOverStorageCap, isNearStorageCap,
   } = useOrg()
+  // Achado HIGH dos reviews (2026-10-01): getStatusConfig(lead.status) sem
+  // `stages` sempre cai no fallback cru (slug opaco) pra estágio customizado
+  // -- buscado uma vez aqui e repassado pra LeadRow/LeadDetailModal/uso
+  // inline abaixo, em vez de cada um indexar statusConfig direto.
+  const { data: pipelineStages } = usePipelineStages(org?.id)
   const { user } = useAuth()
   const qc = useQueryClient()
   const { confirm, dialog } = useAlertDialog()
@@ -2363,7 +2369,7 @@ export default function LeadsPage() {
                       </div>
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <span className="truncate">{lead.phone ?? lead.email ?? '—'}</span>
-                        {lead.status && <span className="flex-shrink-0">· {statusConfig[lead.status].label}</span>}
+                        {lead.status && <span className="flex-shrink-0">· {getStatusConfig(lead.status, pipelineStages).label}</span>}
                       </div>
                     </div>
                   </button>
@@ -2430,6 +2436,7 @@ export default function LeadsPage() {
                   <LeadRow
                     key={lead.id}
                     lead={lead}
+                    stages={pipelineStages}
                     selected={selected.has(lead.id)}
                     assignedMember={lead.assigned_to ? (teamMembersById.get(lead.assigned_to) ?? null) : null}
                     lastInteraction={lastInteractionByLead.get(lead.id) ?? null}
@@ -2543,6 +2550,7 @@ export default function LeadsPage() {
       {viewingLead && (
         <LeadDetailModal
           lead={viewingLead}
+          stages={pipelineStages}
           onClose={() => setViewingLead(null)}
           onEdit={() => { setEditingLead(viewingLead); setViewingLead(null) }}
         />

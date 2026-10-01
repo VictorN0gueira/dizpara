@@ -1,14 +1,15 @@
 import { useState, useEffect, useRef } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowCounterClockwise, FloppyDisk, X, ArrowUp, ArrowDown } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, FloppyDisk, X, ArrowUp, ArrowDown, Plus, Trash, Lock } from '@phosphor-icons/react'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
+import { CustomSelect } from '@/shared/ui/custom-select'
 import { supabase } from '@/shared/lib/supabase'
-import type { LeadStatus } from '@/shared/types/database'
 import type { PipelineStage } from './KanbanBoard'
 import { DEFAULT_PIPELINE_STAGES } from './pipelineDefaults'
+import { usePipelineStages } from '../hooks/usePipelineStages'
 
 const PALETTE = [
   { color: '#09C0E0', label: 'Cyan' },
@@ -22,6 +23,21 @@ const PALETTE = [
 ]
 
 const DEFAULTS = DEFAULT_PIPELINE_STAGES
+const VENDIDO_STAGE: PipelineStage = { status: 'vendido', label: 'Vendido', color: '#10b981', position: 99, is_system: true, kind: 'ganho' }
+
+// Colunas de pipeline dinâmicas (migration 546/547/548): o estágio de
+// entrada ('novo') fica sempre travado na primeira posição; os estágios
+// terminais (kind='ganho'/'perda' -- qualificado/descartado/vendido) ficam
+// sempre travados no fim. Só o meio (em_contato + customizados, todos
+// kind='em_andamento') é reordenável -- evita que um reorder acidental
+// faça "Qualificado" deixar de ser a última etapa antes do fechamento.
+function isLocked(stage: Pick<PipelineStage, 'kind'>): boolean {
+  return stage.kind === 'entrada' || stage.kind === 'ganho' || stage.kind === 'perda'
+}
+
+function reindexPositions(stages: PipelineStage[]): PipelineStage[] {
+  return stages.map((s, i) => ({ ...s, position: i }))
+}
 
 interface PipelineStagesSheetProps {
   open: boolean
@@ -33,8 +49,9 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
   const qc = useQueryClient()
   const [draft, setDraft] = useState<PipelineStage[]>(DEFAULTS)
   const draftInitialized = useRef(false)
+  const [deletingStatus, setDeletingStatus] = useState<string | null>(null)
+  const [reassignTo, setReassignTo] = useState('')
 
-  // Fecha no Escape
   useEffect(() => {
     if (!open) return
     const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -42,28 +59,15 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
     return () => document.removeEventListener('keydown', handler)
   }, [open, onClose])
 
-  // Quando o painel fecha, reseta a flag para que na próxima abertura o draft seja recarregado
   useEffect(() => {
-    if (!open) draftInitialized.current = false
+    if (!open) { draftInitialized.current = false; setDeletingStatus(null) }
   }, [open])
 
-  const { data: stagesData } = useQuery({
-    queryKey: ['pipeline-stages', orgId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('pipeline_stages')
-        .select('*')
-        .eq('org_id', orgId)
-        .order('position')
-      if (error) throw error
-      const rows = (data ?? []) as PipelineStage[]
-      return DEFAULTS.map(d => rows.find(r => r.status === d.status) ?? d)
-    },
-    enabled: open,
-  })
+  // Achado CRITICAL dos reviews (2026-10-01): esta query tinha a MESMA chave
+  // de Pipeline.tsx mas um shape diferente -- as duas contaminavam o cache
+  // uma da outra. Fonte única agora em usePipelineStages.
+  const { data: stagesData } = usePipelineStages(orgId, { enabled: open })
 
-  // Inicializa o draft apenas uma vez por abertura do painel — evita resetar edições em andamento
-  // Ordenado por position: reflete a ordem real das colunas, não a ordem fixa de DEFAULTS.
   useEffect(() => {
     if (stagesData && !draftInitialized.current) {
       setDraft([...stagesData].sort((a, b) => a.position - b.position))
@@ -71,8 +75,17 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
     }
   }, [stagesData])
 
+  const hasVendido = draft.some(s => s.status === 'vendido')
+
   const saveMutation = useMutation({
     mutationFn: async (stages: PipelineStage[]) => {
+      // Só label/cor/posição -- criação de estágio novo é uma mutation
+      // própria (createStageMutation, abaixo), não passa por aqui. Todas as
+      // linhas em `draft` já têm status real (atribuído pelo banco no
+      // momento da criação), então upsert por (org_id,status) nunca cria
+      // linha nova aqui -- só atualiza as 3 colunas editáveis, sem tocar em
+      // is_system/kind/deleted_at (o upsert do supabase-js só escreve as
+      // colunas enviadas).
       const rows = stages.map(s => ({
         org_id: orgId,
         status: s.status,
@@ -88,42 +101,164 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
       toast.success('Colunas atualizadas!')
       onClose()
     },
-    onError: () => toast.error('Erro ao salvar colunas'),
+    // Achado MEDIUM dos reviews: mensagem genérica descartava o err.message
+    // real -- relevante porque o teto de 15 estágios (migration 549) lança
+    // uma mensagem informativa ("limite de 15 estágios... atingido") que
+    // ficava invisível, o usuário só via "Erro ao salvar colunas".
+    onError: (err: Error) => toast.error(err.message || 'Erro ao salvar colunas'),
   })
 
-  function setLabel(status: LeadStatus, label: string) {
+  // Estágio novo: INSERT sem `status` -- o trigger generate_pipeline_stage_slug
+  // (migration 546) gera o slug opaco no banco. Mutation própria (não entra
+  // no draft como linha "pendente de status") pra nunca ter 2 linhas sem
+  // identificador único coexistindo no draft local.
+  //
+  // Achado CRITICAL dos reviews: calcular a posição "final" aqui olhando só
+  // os estágios não-travados colidia com a posição de um terminal já
+  // existente (ex.: com só os 4 defaults, o novo estágio nascia em
+  // position=2, igual à de "Qualificado") -- e essa duplicata ia direto pro
+  // banco, persistida, mesmo sem o usuário clicar "Salvar". Fix: insere numa
+  // posição temporária que nunca colide (sempre maior que qualquer position
+  // real, que são pequenas e contíguas), e corrige de verdade no onSuccess.
+  const TEMP_STAGE_POSITION = 1000
+  const createStageMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await supabase
+        .from('pipeline_stages')
+        .insert({ org_id: orgId, label: 'Novo estágio', color: PALETTE[0].color, position: TEMP_STAGE_POSITION })
+        .select('status, label, color, position, is_system, kind, deleted_at')
+        .single()
+      if (error) throw error
+      return data as PipelineStage
+    },
+    onSuccess: async (created) => {
+      const reindexed = reindexInMiddle([...draft, created])
+      setDraft(reindexed)
+      // Persiste a posição corrigida de verdade -- sem isso, a linha ficava
+      // com a position temporária no banco até o próximo "Salvar" manual.
+      await persistStagePositions(reindexed)
+      qc.invalidateQueries({ queryKey: ['pipeline-stages', orgId] })
+    },
+    onError: (err: Error) => toast.error(err.message || 'Erro ao criar estágio'),
+  })
+
+  const activateVendidoMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await supabase
+        .from('pipeline_stages')
+        .insert({ org_id: orgId, status: 'vendido', label: VENDIDO_STAGE.label, color: VENDIDO_STAGE.color, position: draft.length, is_system: true, kind: 'ganho' })
+        .select('status, label, color, position, is_system, kind, deleted_at')
+        .single()
+      if (error) throw error
+      return data as PipelineStage
+    },
+    onSuccess: (created) => {
+      setDraft(prev => [...prev, created])
+      qc.invalidateQueries({ queryKey: ['pipeline-stages', orgId] })
+      toast.success('Coluna "Vendido" ativada!')
+    },
+    onError: (err: Error) => toast.error(err.message || 'Erro ao ativar coluna Vendido'),
+  })
+
+  const deleteStageMutation = useMutation({
+    mutationFn: async ({ status, reassignTo }: { status: string; reassignTo: string }) => {
+      const { error } = await supabase.rpc('delete_pipeline_stage', {
+        p_org_id: orgId,
+        p_status: status,
+        p_reassign_to: reassignTo,
+      })
+      if (error) throw error
+    },
+    onSuccess: async (_data, { status }) => {
+      // Mesma correção do create: persiste a reindexação de verdade, não só
+      // no estado local -- senão a exclusão deixava lacunas de position no
+      // banco até o próximo "Salvar" manual.
+      const reindexed = reindexPositions(draft.filter(s => s.status !== status))
+      setDraft(reindexed)
+      await persistStagePositions(reindexed)
+      qc.invalidateQueries({ queryKey: ['pipeline-stages', orgId] })
+      qc.invalidateQueries({ queryKey: ['pipeline', orgId] })
+      setDeletingStatus(null)
+      toast.success('Estágio excluído — leads realocados')
+    },
+    onError: (err: Error) => {
+      // Achado HIGH dos reviews: sem isso, uma tentativa de excluir um
+      // estágio que nunca vai funcionar (ex. de sistema) deixava o diálogo
+      // de confirmação aberto pra sempre, convidando a clicar "Confirmar" em
+      // loop sem nenhuma pista de que é permanente.
+      setDeletingStatus(null)
+      toast.error(err.message || 'Erro ao excluir estágio')
+    },
+  })
+
+  // Persistência best-effort da reindexação (create/delete) -- se falhar,
+  // loga e avisa, mas não desfaz a operação principal que já teve sucesso;
+  // o próximo "Salvar" manual corrige qualquer position desatualizada.
+  async function persistStagePositions(stages: PipelineStage[]) {
+    const rows = stages.map(s => ({ org_id: orgId, status: s.status, label: s.label, color: s.color, position: s.position }))
+    const { error } = await supabase.from('pipeline_stages').upsert(rows, { onConflict: 'org_id,status' })
+    if (error) {
+      console.error('[PipelineStagesSheet] falha ao persistir reindexação de position:', error.message)
+      toast.error('A ordem das colunas pode estar incorreta — clique em Salvar para corrigir')
+    }
+  }
+
+  // Reinsere o estágio recém-criado mantendo as travas de posição (entrada
+  // sempre 0, terminais sempre no fim) -- reindexa tudo em sequência.
+  function reindexInMiddle(stages: PipelineStage[]): PipelineStage[] {
+    const start = stages.filter(s => s.kind === 'entrada')
+    const end = stages.filter(s => s.kind === 'ganho' || s.kind === 'perda')
+    const middle = stages.filter(s => !isLocked(s))
+    return reindexPositions([...start, ...middle, ...end])
+  }
+
+  function setLabel(status: string, label: string) {
     setDraft(prev => prev.map(s => s.status === status ? { ...s, label } : s))
   }
 
-  function setColor(status: LeadStatus, color: string) {
+  function setColor(status: string, color: string) {
     setDraft(prev => prev.map(s => s.status === status ? { ...s, color } : s))
   }
 
-  // Move a etapa no array e renumera position pra refletir a nova ordem visual —
-  // nunca toca no campo status (só label/color/position são reordenáveis).
-  function moveStage(index: number, direction: -1 | 1) {
+  // Só reordena dentro da faixa do meio (não-travados) -- novo sempre 0º,
+  // terminais sempre últimos.
+  function moveStage(status: string, direction: -1 | 1) {
     setDraft(prev => {
-      const target = index + direction
-      if (target < 0 || target >= prev.length) return prev
-      const next = [...prev]
-      ;[next[index], next[target]] = [next[target], next[index]]
-      return next.map((s, i) => ({ ...s, position: i }))
+      const middleStatuses = prev.filter(s => !isLocked(s)).map(s => s.status)
+      const idx = middleStatuses.indexOf(status)
+      const targetIdx = idx + direction
+      if (idx === -1 || targetIdx < 0 || targetIdx >= middleStatuses.length) return prev
+      const reordered = [...middleStatuses]
+      ;[reordered[idx], reordered[targetIdx]] = [reordered[targetIdx], reordered[idx]]
+      const middleMap = new Map(prev.filter(s => !isLocked(s)).map(s => [s.status, s]))
+      const start = prev.filter(s => s.kind === 'entrada')
+      const end = prev.filter(s => s.kind === 'ganho' || s.kind === 'perda')
+      const middle = reordered.map(st => middleMap.get(st)!)
+      return reindexPositions([...start, ...middle, ...end])
     })
+  }
+
+  function startDelete(status: string) {
+    const firstValidTarget = draft.find(s => s.status !== status && !isLocked(s))
+      ?? draft.find(s => s.status === 'novo')
+    setReassignTo(firstValidTarget?.status ?? 'novo')
+    setDeletingStatus(status)
   }
 
   if (!open) return null
 
+  const reassignOptions = draft
+    .filter(s => s.status !== deletingStatus && !isLocked(s))
+    .map(s => ({ value: s.status, label: s.label }))
+
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-end" onClick={onClose}>
-      {/* Overlay */}
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
 
-      {/* Painel lateral */}
       <div
         className="relative z-10 h-full w-80 sm:w-96 bg-card border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right duration-300"
         onClick={e => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-border shrink-0">
           <h2 className="font-semibold text-base">Configurar colunas</h2>
           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose} aria-label="Fechar">
@@ -131,50 +266,68 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
           </Button>
         </div>
 
-        {/* Conteúdo */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
-          {draft.map((stage, index) => {
-            const def = DEFAULTS.find(d => d.status === stage.status)!
+          {draft.map((stage) => {
+            const locked = isLocked(stage)
+            const isDeleting = deletingStatus === stage.status
+            const middleStatuses = draft.filter(s => !isLocked(s)).map(s => s.status)
+            const middleIdx = middleStatuses.indexOf(stage.status)
             return (
               <div key={stage.status} className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <Label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-                    {def.label}
+                  <Label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-1.5">
+                    {stage.label}
+                    {stage.is_system && (
+                      <span title="Estágio de sistema — não pode ser excluído" className="inline-flex items-center gap-0.5 text-muted-foreground/70">
+                        <Lock size={10} />
+                      </span>
+                    )}
                   </Label>
                   <div className="flex items-center gap-0.5">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-5 w-5"
-                      disabled={index === 0}
-                      onClick={() => moveStage(index, -1)}
-                      aria-label={`Mover ${stage.label || def.label} pra cima`}
-                    >
-                      <ArrowUp size={11} />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-5 w-5"
-                      disabled={index === draft.length - 1}
-                      onClick={() => moveStage(index, 1)}
-                      aria-label={`Mover ${stage.label || def.label} pra baixo`}
-                    >
-                      <ArrowDown size={11} />
-                    </Button>
+                    {!locked && (
+                      <>
+                        <Button
+                          variant="ghost" size="icon" className="h-5 w-5"
+                          disabled={middleIdx <= 0}
+                          onClick={() => moveStage(stage.status, -1)}
+                          aria-label={`Mover ${stage.label} pra cima`}
+                        >
+                          <ArrowUp size={11} />
+                        </Button>
+                        <Button
+                          variant="ghost" size="icon" className="h-5 w-5"
+                          disabled={middleIdx === -1 || middleIdx >= middleStatuses.length - 1}
+                          onClick={() => moveStage(stage.status, 1)}
+                          aria-label={`Mover ${stage.label} pra baixo`}
+                        >
+                          <ArrowDown size={11} />
+                        </Button>
+                      </>
+                    )}
+                    {/* Achado HIGH dos reviews: o botão de excluir era gated
+                        por `!locked` (baseado em `kind`), mas a trava real de
+                        exclusão no banco é `is_system` -- "Em Contato" tem
+                        kind='em_andamento' (não-locked, reordenável), mas é
+                        is_system=true, então o botão aparecia ativo e
+                        qualquer clique falhava sempre no servidor. */}
+                    {!stage.is_system && (
+                      <Button
+                        variant="ghost" size="icon" className="h-5 w-5 text-destructive hover:text-destructive"
+                        onClick={() => startDelete(stage.status)}
+                        aria-label={`Excluir ${stage.label}`}
+                      >
+                        <Trash size={11} />
+                      </Button>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <div
-                    className="w-3 h-3 rounded-full shrink-0"
-                    style={{ background: stage.color }}
-                  />
+                  <div className="w-3 h-3 rounded-full shrink-0" style={{ background: stage.color }} />
                   <Input
                     value={stage.label}
                     onChange={e => setLabel(stage.status, e.target.value)}
                     className="h-8 text-sm flex-1"
                     maxLength={30}
-                    placeholder={def.label}
                   />
                 </div>
                 <div className="flex gap-2 flex-wrap">
@@ -185,33 +338,76 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
                       onClick={() => setColor(stage.status, p.color)}
                       className={[
                         'w-6 h-6 rounded-full border-2 transition-all duration-150',
-                        stage.color === p.color
-                          ? 'border-foreground scale-110 shadow-md'
-                          : 'border-transparent hover:scale-105',
+                        stage.color === p.color ? 'border-foreground scale-110 shadow-md' : 'border-transparent hover:scale-105',
                       ].join(' ')}
                       style={{ background: p.color }}
                     />
                   ))}
                 </div>
+
+                {isDeleting && (
+                  <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 space-y-2">
+                    <p className="text-xs text-muted-foreground">
+                      Leads neste estágio serão movidos para:
+                    </p>
+                    <CustomSelect value={reassignTo} onValueChange={setReassignTo} options={reassignOptions} />
+                    <div className="flex gap-2 justify-end">
+                      <Button variant="ghost" size="sm" onClick={() => setDeletingStatus(null)}>Cancelar</Button>
+                      <Button
+                        size="sm" variant="destructive"
+                        disabled={deleteStageMutation.isPending}
+                        onClick={() => deleteStageMutation.mutate({ status: stage.status, reassignTo })}
+                      >
+                        {deleteStageMutation.isPending ? 'Excluindo…' : 'Confirmar exclusão'}
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </div>
             )
           })}
+
+          <Button
+            variant="outline" size="sm" className="w-full gap-1.5"
+            onClick={() => createStageMutation.mutate()}
+            disabled={createStageMutation.isPending || draft.filter(s => !isLocked(s)).length >= 10}
+          >
+            <Plus size={14} />
+            {createStageMutation.isPending ? 'Criando…' : 'Adicionar estágio'}
+          </Button>
+
+          {!hasVendido && (
+            <Button
+              variant="ghost" size="sm" className="w-full gap-1.5 text-muted-foreground"
+              onClick={() => activateVendidoMutation.mutate()}
+              disabled={activateVendidoMutation.isPending}
+            >
+              <Plus size={14} />
+              {activateVendidoMutation.isPending ? 'Ativando…' : 'Ativar coluna Vendido'}
+            </Button>
+          )}
         </div>
 
-        {/* Footer */}
         <div className="flex items-center gap-2 px-6 py-4 border-t border-border shrink-0">
           <Button
-            variant="ghost"
-            size="sm"
-            className="gap-1.5 text-muted-foreground"
-            onClick={() => setDraft(DEFAULTS)}
+            variant="ghost" size="sm" className="gap-1.5 text-muted-foreground"
+            title="Restaura label e cor dos estágios de sistema (não mexe em position nem em estágios customizados)"
+            onClick={() => setDraft(prev => prev.map(s => {
+              // Achado HIGH dos reviews: espalhar o objeto DEFAULTS inteiro
+              // (incluindo `position: 0/1/2/3` fixo) por cima do estágio de
+              // sistema corrompia a ordem sempre que `em_contato` tivesse
+              // sido reordenado pra conviver entre estágios customizados --
+              // aqui só label/cor são tocados, nunca position.
+              if (!s.is_system) return s
+              const def = DEFAULTS.find(d => d.status === s.status)
+              return def ? { ...s, label: def.label, color: def.color } : s
+            }))}
           >
             <ArrowCounterClockwise size={14} />
             Padrões
           </Button>
           <Button
-            size="sm"
-            className="gap-1.5 flex-1"
+            size="sm" className="gap-1.5 flex-1"
             onClick={() => saveMutation.mutate(draft)}
             disabled={saveMutation.isPending}
           >

@@ -10,7 +10,13 @@ export type OrgRole = 'owner' | 'admin' | 'member'
 export type SubscriptionStatus = 'active' | 'trialing' | 'past_due' | 'canceled' | 'canceling' | 'incomplete' | 'incomplete_expired' | 'unpaid' | 'paused'
 export type EmailProvider = 'smtp' | 'gmail' | 'outlook'
 export type WhatsAppStatus = 'disconnected' | 'qr_pending' | 'connected' | 'error'
-export type LeadStatus = 'novo' | 'em_contato' | 'qualificado' | 'descartado'
+// 'vendido' é permitido no banco desde a migration 410 (bug latente: faltava
+// aqui). Os 5 são os estágios de SISTEMA do pipeline dinâmico (migration
+// 546/547) -- um lead pode estar num estágio CUSTOMIZADO da org também,
+// por isso DbLead.status (abaixo) é `string`, não `LeadStatus`. Use
+// LeadStatus só onde a âncora de sistema é intencional (ex.: mapear
+// intenção da IA -> status, filtros fixos de sistema).
+export type LeadStatus = 'novo' | 'em_contato' | 'qualificado' | 'descartado' | 'vendido'
 export type CampaignChannel = 'email' | 'whatsapp'
 export type CampaignStatus = 'rascunho' | 'agendada' | 'enviando' | 'concluida' | 'pausada' | 'erro'
 export type SendSpeed = 'muito_lento' | 'lento' | 'medio' | 'rapido'
@@ -298,7 +304,12 @@ export interface DbLead {
   source: string
   source_id: string | null
   tags: string[]
-  status: LeadStatus
+  // Pipeline dinâmico (migration 546/547): pode ser um dos 5 estágios de
+  // sistema (LeadStatus) ou o slug de um estágio CUSTOMIZADO da org -- por
+  // isso `string`, não `LeadStatus`. Resolver label/cor sempre via
+  // getStatusConfig() (src/shared/lib/leadStatusConfig.ts), nunca indexando
+  // um Record<LeadStatus,...> direto com este campo.
+  status: string
   custom_fields: Record<string, unknown>
   photo_url: string | null
   lead_score: number | null
@@ -1019,10 +1030,15 @@ export interface DbLeadScoringConfig {
 export interface DbPipelineStage {
   id: string
   org_id: string
-  status: LeadStatus
+  // Pipeline dinâmico (migration 546/547): pode ser um dos 5 estágios de
+  // sistema (LeadStatus) ou um slug customizado da org.
+  status: string
   label: string
   color: string
   position: number
+  is_system: boolean
+  kind: 'entrada' | 'em_andamento' | 'ganho' | 'perda' | null
+  deleted_at: string | null
   created_at: string
   updated_at: string
 }
@@ -1373,7 +1389,13 @@ export interface Database {
       >
       pipeline_stages: TableDef<
         DbPipelineStage,
-        Omit<DbPipelineStage, 'id' | 'created_at' | 'updated_at'>,
+        // Achado do review de TypeScript: um Partial genérico (como
+        // tags/triggers acima) tornava org_id/label opcionais também --
+        // essas duas colunas NÃO têm default no banco, só status/is_system/
+        // kind/deleted_at têm (trigger/default, migration 546). Tipo
+        // cirúrgico: só as colunas com default real ficam opcionais.
+        Omit<DbPipelineStage, 'id' | 'created_at' | 'updated_at' | 'status' | 'is_system' | 'kind' | 'deleted_at'>
+          & Partial<Pick<DbPipelineStage, 'status' | 'is_system' | 'kind' | 'deleted_at'>>,
         Partial<Omit<DbPipelineStage, 'id' | 'created_at'>>
       >
       radar_monitors: TableDef<
@@ -1450,6 +1472,7 @@ export interface Database {
       restart_campaign: FnDef<{ p_id: string }, number>
       delete_campaign: FnDef<{ p_campaign_id: string }, void>
       delete_custom_field_definition: FnDef<{ p_field_id: string }, { ok: boolean; error?: string; leads_cleaned?: number }>
+      delete_pipeline_stage: FnDef<{ p_org_id: string; p_status: string; p_reassign_to: string }, { success: boolean; leads_reassigned: number }>
       update_campaign_instance_split: FnDef<{
         p_campaign_id: string
         p_entries: { instance_id: string; split_pct: number; sort_order: number }[]

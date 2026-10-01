@@ -30,14 +30,8 @@ import { useAuth } from '@/app/providers/AuthContext'
 import { useTeamMembers } from '@/shared/hooks/useTeamMembers'
 import { AI_TAG_META } from '@/features/pipeline/components/LeadCardParts'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/shared/ui/dialog'
-import type { DbLead, LeadStatus } from '@/shared/types/database'
-
-const STATUS: Record<LeadStatus, { label: string; dot: string; bg: string; text: string }> = {
-  novo:       { label: 'Novo',       dot: 'bg-brand-cyan', bg: 'bg-brand-cyan/15', text: 'text-brand-cyan' },
-  em_contato: { label: 'Em contato', dot: 'bg-brand-blue', bg: 'bg-brand-blue/15', text: 'text-brand-blue' },
-  qualificado: { label: 'Qualificado', dot: 'bg-green-500',  bg: 'bg-green-100 dark:bg-green-950/40', text: 'text-green-700 dark:text-green-400' },
-  descartado: { label: 'Descartado', dot: 'bg-zinc-400',   bg: 'bg-muted', text: 'text-muted-foreground' },
-}
+import type { DbLead } from '@/shared/types/database'
+import { getStatusConfig, type PipelineStageLookup } from '@/shared/lib/leadStatusConfig'
 
 const RECIPIENT_STATUS: Record<string, { label: string; cls: string }> = {
   pendente: { label: 'Pendente', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400' },
@@ -127,8 +121,11 @@ function Section({ title, count, children }: { title: string; count?: number; ch
   )
 }
 
-export function LeadDetailModal({ lead, onClose, onEdit }: {
+export function LeadDetailModal({ lead, stages, onClose, onEdit }: {
   lead: DbLead
+  /** Estágios ativos da org (migration 546) -- resolve o label real de um
+   * estágio customizado em getStatusConfig; sem isso cai no slug cru. */
+  stages?: PipelineStageLookup[]
   onClose: () => void
   onEdit: () => void
 }) {
@@ -163,7 +160,7 @@ export function LeadDetailModal({ lead, onClose, onEdit }: {
   // Sincroniza localAssignedTo quando o lead muda (abre modal diferente) ou
   // quando assigned_to é atualizado via realtime por outro usuário
   useEffect(() => { setLocalAssignedTo(lead.assigned_to ?? null) }, [lead.id, lead.assigned_to])
-  const st = STATUS[lead.status]
+  const st = getStatusConfig(lead.status, stages)
 
   // Notas (bonus migration 039): editavel inline, salva no blur ou via botao.
   const [notes, setNotes] = useState(lead.notes ?? '')

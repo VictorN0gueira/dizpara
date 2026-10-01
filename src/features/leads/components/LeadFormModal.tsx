@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
@@ -27,7 +27,9 @@ import { Label } from '@/shared/ui/label'
 import { TagPicker } from '@/shared/ui/tag-picker'
 import { CustomSelect } from '@/shared/ui/custom-select'
 import { fetchAllOrgTags } from '@/shared/lib/tags'
-import type { DbLead, DbLeadCustomFieldDefinition, LeadStatus } from '@/shared/types/database'
+import type { DbLead, DbLeadCustomFieldDefinition } from '@/shared/types/database'
+import { usePipelineStages } from '@/features/pipeline/hooks/usePipelineStages'
+import { DEFAULT_PIPELINE_STAGES } from '@/features/pipeline/components/pipelineDefaults'
 
 const schema = z.object({
   name: z.string().trim().min(1, 'Nome obrigatório'),
@@ -40,22 +42,17 @@ const schema = z.object({
   website: z.string().url('URL inválida').optional().or(z.literal('')),
   cnpj: z.string().optional().nullable(),
   rating: z.coerce.number().min(0).max(5).optional().or(z.literal('')),
-  status: z.enum(['novo', 'em_contato', 'qualificado', 'descartado']),
+  // Pipeline dinâmico (migration 546/547): status deixou de ser um enum
+  // fechado de 4 valores -- pode ser um estágio customizado da org.
+  status: z.string().min(1, 'Selecione um status'),
   tags: z.string().optional(),
 })
 
 type FormData = z.infer<typeof schema>
 
-const statusOptions: { value: LeadStatus; label: string }[] = [
-  { value: 'novo', label: 'Novo' },
-  { value: 'em_contato', label: 'Em contato' },
-  { value: 'qualificado', label: 'Qualificado' },
-  { value: 'descartado', label: 'Descartado' },
-]
-
 interface Props {
   lead?: DbLead
-  defaultStatus?: LeadStatus
+  defaultStatus?: string
   onClose: () => void
   onSuccess: () => void
 }
@@ -63,6 +60,22 @@ interface Props {
 export function LeadFormModal({ lead, defaultStatus, onClose, onSuccess }: Props) {
   const { org } = useOrg()
   const isEditing = !!lead
+
+  // Achado HIGH dos reviews (2026-10-01): statusOptions era fixo nos 4
+  // estágios de sistema -- editar um lead em 'vendido' ou em estágio
+  // customizado mostrava o <CustomSelect> vazio (sem item correspondendo ao
+  // value salvo), e salvar sem perceber rebaixava o lead silenciosamente pra
+  // uma das 4 opções visíveis. Agora populado a partir de pipeline_stages,
+  // sempre incluindo o status atual do lead mesmo que ele não esteja na
+  // lista (ex.: estágio soft-deletado entre a abertura do form e o save).
+  const { data: pipelineStages } = usePipelineStages(org?.id)
+  const statusOptions = useMemo(() => {
+    const base = (pipelineStages ?? DEFAULT_PIPELINE_STAGES).map(s => ({ value: s.status, label: s.label }))
+    if (lead?.status && !base.some(o => o.value === lead.status)) {
+      return [...base, { value: lead.status, label: lead.status }]
+    }
+    return base
+  }, [pipelineStages, lead?.status])
   const [step, setStep] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [customFieldDefs, setCustomFieldDefs] = useState<DbLeadCustomFieldDefinition[]>([])
@@ -412,7 +425,7 @@ export function LeadFormModal({ lead, defaultStatus, onClose, onSuccess }: Props
                     <Label htmlFor="status">Status</Label>
                     <CustomSelect
                       value={watch('status') ?? 'novo'}
-                      onValueChange={v => setValue('status', v as LeadStatus, { shouldDirty: true })}
+                      onValueChange={v => setValue('status', v, { shouldDirty: true })}
                       options={statusOptions}
                     />
                   </div>

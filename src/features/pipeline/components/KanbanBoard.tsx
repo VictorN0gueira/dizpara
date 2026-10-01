@@ -15,13 +15,18 @@ import { toast } from 'sonner'
 import { KanbanColumn } from './KanbanColumn'
 import { KanbanCardOverlay } from './KanbanCard'
 import { supabase } from '@/shared/lib/supabase'
-import type { DbLead, DbOrgMember, LeadStatus } from '@/shared/types/database'
+import type { DbLead, DbOrgMember } from '@/shared/types/database'
 
 export interface PipelineStage {
-  status: LeadStatus
+  // Pipeline dinâmico (migration 546/547): status deixa de ser só um dos 4
+  // valores fixos -- pode ser o slug de um estágio CUSTOMIZADO da org.
+  status: string
   label: string
   color: string
   position: number
+  is_system?: boolean
+  kind?: 'entrada' | 'em_andamento' | 'ganho' | 'perda' | null
+  deleted_at?: string | null
 }
 
 interface KanbanBoardProps {
@@ -33,7 +38,7 @@ interface KanbanBoardProps {
   teamMembers: DbOrgMember[]
   onCardClick: (lead: DbLead) => void
   onEditLead: (lead: DbLead) => void
-  onAddLead: (status: LeadStatus) => void
+  onAddLead: (status: string) => void
   selectedIds: Set<string>
   onSelect: (leadId: string, shiftKey: boolean, orderedIds: string[]) => void
 }
@@ -67,7 +72,7 @@ export function KanbanBoard({
     const lead = active.data.current?.lead as DbLead | undefined
     if (!lead) return
 
-    const newStatus = over.id as LeadStatus
+    const newStatus = over.id as string
     if (!stages.find(s => s.status === newStatus)) return
     if (newStatus === lead.status) return
 

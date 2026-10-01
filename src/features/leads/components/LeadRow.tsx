@@ -17,7 +17,7 @@ import {
   ChatCircleDots,
 } from '@phosphor-icons/react'
 import type { DbLead, DbOrgMember, LeadStatus } from '@/shared/types/database'
-import { statusConfig } from '@/shared/lib/leadStatusConfig'
+import { getStatusConfig, type PipelineStageLookup } from '@/shared/lib/leadStatusConfig'
 import { cn } from '@/shared/lib/utils'
 import { LeadScoreBadge } from '@/features/leads/components/LeadScoreBadge'
 import { LeadQualitySignals } from '@/features/leads/components/LeadQualitySignals'
@@ -32,7 +32,14 @@ const avatarBg: Record<LeadStatus, string> = {
   em_contato: 'bg-brand-blue/15 text-brand-blue',
   qualificado: 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400',
   descartado: 'bg-muted text-muted-foreground',
+  vendido: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400',
 }
+// Colunas de pipeline dinâmicas (migration 546): lead.status pode ser um
+// slug customizado fora deste Record -- indexação direta não quebra (vira
+// "undefined" dentro do template literal, uma classe CSS inexistente e
+// inofensiva), mas o avatar fica sem cor nenhuma. Fallback neutro, mesma
+// causa raiz do crash de statusConfig corrigido logo abaixo.
+const FALLBACK_AVATAR_BG = 'bg-muted text-muted-foreground'
 
 export function LeadAvatar({ lead, initial }: { lead: DbLead; initial: string }) {
   const [imgFailed, setImgFailed] = useState(false)
@@ -50,7 +57,7 @@ export function LeadAvatar({ lead, initial }: { lead: DbLead; initial: string })
     )
   }
   return (
-    <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-sm font-bold flex-shrink-0 ${avatarBg[lead.status]}`}>
+    <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-sm font-bold flex-shrink-0 ${(avatarBg as Record<string, string | undefined>)[lead.status] ?? FALLBACK_AVATAR_BG}`}>
       {initial}
     </div>
   )
@@ -65,6 +72,9 @@ export interface LeadLastInteraction {
 interface LeadRowProps {
   lead: DbLead
   selected: boolean
+  /** Estágios ativos da org (migration 546) -- resolve o label real de um
+   * estágio customizado em getStatusConfig; sem isso cai no slug cru. */
+  stages?: PipelineStageLookup[]
   assignedMember?: DbOrgMember | null
   /** Fase 2.3 — agregado de campaign_recipients, undefined enquanto carrega. */
   lastInteraction?: LeadLastInteraction | null
@@ -83,6 +93,7 @@ interface LeadRowProps {
 function LeadRowImpl({
   lead,
   selected,
+  stages,
   lastInteraction,
   respondedAt,
   assignedMember,
@@ -93,7 +104,7 @@ function LeadRowImpl({
   onToggleFavorite,
   isFavoriteToggling = false,
 }: LeadRowProps) {
-  const s = statusConfig[lead.status]
+  const s = getStatusConfig(lead.status, stages)
   const initial = lead.name.trim().charAt(0).toUpperCase()
   // Selo "dentro da janela de 24h" -- janela de customer service da Meta que
   // dispensa template aprovado pra texto livre (ver docs/superpowers/plans/

@@ -24,6 +24,7 @@ import { dispatchMetaMessage } from '../_shared/whatsapp/meta-dispatch.ts'
 import { recordOutbound } from '../_shared/whatsapp/record-outbound.ts'
 import { resolveMessageMode } from '../_shared/whatsapp/message-mode.ts'
 import type { TemplateBindings } from '../_shared/whatsapp/template-bindings.ts'
+import { isAllowedLeadStatus } from '../_shared/pipeline-stages.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -1194,10 +1195,6 @@ async function actionAddTag(
   }, depth)
 }
 
-// Fase 23.7: divergia de flow-processor (que tem 'vendido') — gatilho change_status
-// → vendido falhava aqui com "invalid status" e o mesmo payload funcionava num fluxo PLUS.
-const VALID_LEAD_STATUSES = ['novo', 'em_contato', 'qualificado', 'descartado', 'vendido'] as const
-
 async function actionChangeStatus(
   supabase: ReturnType<typeof createClient>,
   trigger: Trigger,
@@ -1207,9 +1204,19 @@ async function actionChangeStatus(
   const payload = trigger.action_payload as { status?: string }
   if (!payload.status) return
 
-  if (!(VALID_LEAD_STATUSES as readonly string[]).includes(payload.status)) {
-    console.error(`trigger ${trigger.id}: invalid status value "${payload.status}"`)
-    return
+  // Colunas de pipeline dinâmicas (migration 546/547): os 5 estágios de
+  // sistema (novo/em_contato/qualificado/descartado/vendido) continuam
+  // sempre válidos; qualquer outro valor agora pode ser um estágio
+  // customizado ATIVO da org, não mais uma lista fixa -- sem isso, uma
+  // automação configurada pra mover lead pra um estágio customizado seria
+  // silenciosamente ignorada.
+  // Achado CRITICAL dos reviews (2026-10-01): antes fazia só console.error +
+  // return normal -- executeSingleAction (que só cai no catch se algo for
+  // lançado) seguia até `return true`, reportando a ação como sucesso mesmo
+  // rejeitada. Lançar garante log real (logError) + entrada no retry de
+  // gatilhos agendados (que depende de executeSingleAction retornar false).
+  if (!(await isAllowedLeadStatus(supabase, lead.org_id, payload.status))) {
+    throw new Error(`status inválido para mudança de lead: "${payload.status}" não é um estágio de sistema nem um estágio ativo da org`)
   }
 
   const oldStatus = lead.status
@@ -1221,12 +1228,25 @@ async function actionChangeStatus(
   // segunda cascatear lead_status_changed de novo mesmo sem transição real
   // (old_status === new_status), disparando WhatsApp/e-mail em duplicidade
   // pra qualquer terceira automação encadeada nesse evento.
-  const { data: changed } = await supabase.from('leads').update({ status: payload.status })
+  const { data: changed, error: updateErr } = await supabase.from('leads').update({ status: payload.status })
     .eq('id', lead.id).eq('org_id', lead.org_id).neq('status', payload.status)
     .select('id').maybeSingle()
-  lead.status = payload.status // mantém snapshot in-memory em sync para actions subsequentes
+
+  // Achado CRITICAL dos reviews: `error` nunca era checado -- numa corrida
+  // real (estágio excluído entre o check acima e este UPDATE), o trigger
+  // validate_lead_status (migration 547) rejeita e `error` vem preenchido
+  // com `data=null`, caindo no MESMO `if (!changed)` do caso inofensivo "já
+  // estava nesse status", sem nenhum log. Lançar aqui expõe a falha real.
+  if (updateErr) {
+    throw new Error(`falha ao mudar status do lead para "${payload.status}": ${updateErr.message}`)
+  }
 
   if (!changed) return // já estava nesse status — não recascateia
+
+  // Só sincroniza o snapshot in-memory DEPOIS de confirmar sucesso real --
+  // antes era feito incondicionalmente, contaminando actions subsequentes da
+  // mesma cadeia com um status que nunca chegou a ser persistido.
+  lead.status = payload.status
 
   // Cascateia lead_status_changed para outros gatilhos encadeados
   await fireEventAsync({

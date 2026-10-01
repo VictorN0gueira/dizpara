@@ -25,6 +25,7 @@ import { resolveMetaInteractive } from '../_shared/whatsapp/meta-interactive-res
 import { recordOutbound } from '../_shared/whatsapp/record-outbound.ts'
 import { resolveMessageMode, type MessageMode } from '../_shared/whatsapp/message-mode.ts'
 import type { TemplateBindings } from '../_shared/whatsapp/template-bindings.ts'
+import { isAllowedLeadStatus } from '../_shared/pipeline-stages.ts'
 // O EDITOR do nó "Enviar WhatsApp" (FlowConfigPanel.tsx) ainda não expõe UI
 // pra configurar uma interativa LIVRE -- fora de escopo desta task (ver
 // CLAUDE.md). Mas o MOTOR de execução (este arquivo) não depende da UI pra
@@ -53,9 +54,6 @@ const EVO_URL_HOSTNAME = (() => {
 
 // Allowlist de campos permitidos em lead/update_field — protege colunas sensíveis (org_id, etc.)
 const ALLOWED_LEAD_WRITE_FIELDS = new Set(['name', 'email', 'phone', 'city', 'category', 'notes'])
-
-// Status válidos para leads
-const VALID_LEAD_STATUSES = new Set(['novo', 'em_contato', 'qualificado', 'descartado', 'vendido'])
 
 type FlowNode = {
   id: string
@@ -1728,10 +1726,24 @@ async function executeLeadOperation(
       await supabase.from('leads').update({ [field]: value }).eq('id', lead.id).eq('org_id', lead.org_id)
     }
   } else if (operation === 'change_status') {
-    // BUG-5 FIX: validar status contra enum antes de escrever
+    // Colunas de pipeline dinâmicas (migration 546/547): os 5 estágios de
+    // sistema continuam sempre válidos; qualquer outro valor agora pode ser
+    // um estágio customizado ATIVO da org, não mais uma lista fixa (BUG-5
+    // FIX original) -- sem isso, um fluxo configurado pra mover lead pra um
+    // estágio customizado lançaria "Status inválido" sempre.
     const newStatus = String(payload.status ?? '')
-    if (!VALID_LEAD_STATUSES.has(newStatus)) throw new Error(`Status inválido: "${newStatus}"`)
-    await supabase.from('leads').update({ status: newStatus }).eq('id', lead.id).eq('org_id', lead.org_id)
+    if (!(await isAllowedLeadStatus(supabase, lead.org_id, newStatus))) {
+      throw new Error(`Status inválido: "${newStatus}"`)
+    }
+    // Achado CRITICAL dos reviews (2026-10-01): o retorno do update() era
+    // descartado por completo -- numa corrida real (estágio excluído entre o
+    // check acima e este UPDATE), o trigger validate_lead_status (migration
+    // 547) rejeita a escrita, mas o nó caía direto no nodesLog genérico de
+    // SUCESSO (executeActionNode), mostrando "sucesso" no histórico do Fluxo
+    // pro cliente mesmo o lead nunca tendo mudado de estágio. Checar `error`
+    // aqui faz a exceção cair no catch já existente, que loga status:'error'.
+    const { error: updateErr } = await supabase.from('leads').update({ status: newStatus }).eq('id', lead.id).eq('org_id', lead.org_id)
+    if (updateErr) throw new Error(`falha ao mudar status do lead para "${newStatus}": ${updateErr.message}`)
   } else if (operation === 'update_score') {
     const op = String(payload.operation ?? 'set')
     const val = Number(payload.value ?? 0)

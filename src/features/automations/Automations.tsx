@@ -91,11 +91,18 @@ export const ACTION_CONFIG: Record<TriggerActionType, { label: string; desc: str
   },
 }
 
+// Achado MEDIUM dos reviews: mesma classe de drift motor-clássico vs.
+// motor-PLUS já documentada no CLAUDE.md (Fase 23.7) -- faltava 'vendido'
+// aqui, já presente em LEAD_STATUSES (flow-editor/types.ts). O backend
+// (trigger-processor) já aceita 'vendido' e qualquer estágio customizado
+// (isAllowedLeadStatus) -- esta lista continua fixa nos 5 de sistema
+// (estágios customizados ficam pra uma tarefa própria de UI dinâmica).
 export const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: 'novo', label: 'Novo' },
   { value: 'em_contato', label: 'Em contato' },
   { value: 'qualificado', label: 'Qualificado' },
   { value: 'descartado', label: 'Descartado' },
+  { value: 'vendido', label: 'Vendido' },
 ]
 
 const STATUS_ANY = [

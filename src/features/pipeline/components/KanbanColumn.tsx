@@ -5,7 +5,7 @@ import { Plus, CircleNotch, CaretLeft, CaretRight, Fire } from '@phosphor-icons/
 import { Button } from '@/shared/ui/button'
 import { KanbanCard } from './KanbanCard'
 import { supabase } from '@/shared/lib/supabase'
-import type { DbLead, DbOrgMember, LeadStatus } from '@/shared/types/database'
+import type { DbLead, DbOrgMember } from '@/shared/types/database'
 import type { PipelineStage } from './KanbanBoard'
 
 const PAGE_SIZE = 30
@@ -19,7 +19,7 @@ interface KanbanColumnProps {
   teamMembers: DbOrgMember[]
   onCardClick: (lead: DbLead) => void
   onEditLead: (lead: DbLead) => void
-  onAddLead: (status: LeadStatus) => void
+  onAddLead: (status: string) => void
   selectedIds: Set<string>
   onSelect: (leadId: string, shiftKey: boolean, orderedIds: string[]) => void
 }

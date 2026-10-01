@@ -15,13 +15,14 @@ import { CustomSelect, type SelectOption } from '@/shared/ui/custom-select'
 import { KanbanBoard, type PipelineStage } from '@/features/pipeline/components/KanbanBoard'
 import { DEFAULT_PIPELINE_STAGES } from '@/features/pipeline/components/pipelineDefaults'
 import { PipelineStagesSheet } from '@/features/pipeline/components/PipelineStagesSheet'
+import { usePipelineStages } from '@/features/pipeline/hooks/usePipelineStages'
 import { LeadDetailModal } from '@/features/leads/components/LeadDetailModal'
 import { LeadFormModal } from '@/features/leads/components/LeadFormModal'
 import { useOrg } from '@/app/providers/OrgContext'
 import { useAlertDialog } from '@/shared/ui/alert-dialog'
 import { supabase } from '@/shared/lib/supabase'
 import { fetchAllOrgTags } from '@/shared/lib/tags'
-import type { DbLead, DbOrgMember, LeadStatus } from '@/shared/types/database'
+import type { DbLead, DbOrgMember } from '@/shared/types/database'
 import { invalidateLeads } from '@/shared/lib/invalidate'
 
 const DEFAULT_STAGES = DEFAULT_PIPELINE_STAGES
@@ -43,8 +44,8 @@ interface MobilePipelineColumnProps {
   teamMembers: DbOrgMember[]
   onCardClick: (lead: DbLead) => void
   onEditLead: (lead: DbLead) => void
-  onAddLead: (status: LeadStatus) => void
-  onMove: (lead: DbLead, newStatus: LeadStatus) => void
+  onAddLead: (status: string) => void
+  onMove: (lead: DbLead, newStatus: string) => void
   selectedIds: Set<string>
   onSelect: (leadId: string, shiftKey: boolean, orderedIds: string[]) => void
 }
@@ -56,7 +57,7 @@ function MobilePipelineColumn({
   const [movingLeadId, setMovingLeadId] = useState<string | null>(null)
   const { isFavorited, toggleFavorite, isTogglingFavorite } = useLeadFavorite()
 
-  const handleMove = async (lead: DbLead, newStatus: LeadStatus) => {
+  const handleMove = async (lead: DbLead, newStatus: string) => {
     if (movingLeadId) return
     setMovingLeadId(lead.id)
     try { await onMove(lead, newStatus) }
@@ -219,8 +220,8 @@ export default function Pipeline() {
   const [stagesOpen, setStagesOpen]   = useState(false)
   const [viewingLead, setViewingLead] = useState<DbLead | null>(null)
   const [editingLead, setEditingLead] = useState<DbLead | null>(null)
-  const [newLeadStatus, setNewLeadStatus] = useState<LeadStatus | null>(null)
-  const [activeTab, setActiveTab]     = useState<LeadStatus>('novo')
+  const [newLeadStatus, setNewLeadStatus] = useState<string | null>(null)
+  const [activeTab, setActiveTab]     = useState<string>('novo')
   const [tagInputOpen, setTagInputOpen] = useState(false)
   const [bulkTagInput, setBulkTagInput] = useState('')
 
@@ -245,7 +246,7 @@ export default function Pipeline() {
   }
 
   const bulkMoveMutation = useMutation({
-    mutationFn: async ({ ids, status }: { ids: string[]; status: LeadStatus }) => {
+    mutationFn: async ({ ids, status }: { ids: string[]; status: string }) => {
       // Fase 8 da mega-auditoria (MÉDIO, defesa em profundidade): RLS já
       // impede isso hoje (confirmado ao vivo), mas as outras mutations desta
       // tela (KanbanBoard.tsx) já incluem org_id explícito — alinha aqui.
@@ -302,7 +303,7 @@ export default function Pipeline() {
     setTagInputOpen(false)
   }
 
-  const moveLead = useCallback(async (lead: DbLead, newStatus: LeadStatus) => {
+  const moveLead = useCallback(async (lead: DbLead, newStatus: string) => {
     const oldStatus = lead.status
     // Fase 8 da mega-auditoria: org_id explícito (defesa em profundidade,
     // RLS já cobre) + compare-and-swap (.eq('status', lead.status)) — mesmo
@@ -402,30 +403,14 @@ export default function Pipeline() {
     return () => { supabase.removeChannel(channel) }
   }, [org?.id, qc])
 
-  // Stages com fallback para defaults
-  const { data: stages } = useQuery<PipelineStage[]>({
-    queryKey: ['pipeline-stages', org?.id],
-    queryFn: async () => {
-      if (!org?.id) return DEFAULT_STAGES
-      const { data } = await supabase
-        .from('pipeline_stages')
-        .select('*')
-        .eq('org_id', org.id)
-        .order('position')
-      const rows = (data ?? []) as PipelineStage[]
-      return DEFAULT_STAGES.map(d => rows.find(r => r.status === d.status) ?? d)
-    },
-    enabled: !!org?.id,
-    // Sem initialData: com staleTime>0, initialData marca a query como "fresca"
-    // e o fetch real nunca dispara no mount — labels/cores/ordem customizados
-    // ficavam invisíveis por até 60s após todo reload. Os usos de `stages`
-    // já fazem `?? DEFAULT_STAGES`, então o fallback síncrono continua igual
-    // enquanto carrega; só o refetch deixa de ser bloqueado.
-    staleTime: 60_000,
-  })
+  // Achado CRITICAL dos reviews (2026-10-01): esta query tinha a MESMA chave
+  // de PipelineStagesSheet.tsx mas devolvia só os 4 estágios fixos, nunca
+  // customizados/vendido -- além de contaminar o cache um do outro. Fonte
+  // única agora em usePipelineStages (src/features/pipeline/hooks/).
+  const { data: stages } = usePipelineStages(org?.id)
 
-  // A query acima sempre devolve na ordem fixa de DEFAULT_STAGES — reordenar
-  // pela Fase 5 (PipelineStagesSheet) muda position, não a ordem do array.
+  // usePipelineStages já ordena por position no servidor, mas reordena de
+  // novo aqui por segurança (ex.: cache desatualizado durante um reorder).
   const orderedStages = [...(stages ?? DEFAULT_STAGES)].sort((a, b) => a.position - b.position)
 
   // Tags para o filtro
@@ -441,7 +426,7 @@ export default function Pipeline() {
   ]
 
   const handleCardClick = useCallback((lead: DbLead) => setViewingLead(lead), [])
-  const handleAddLead   = useCallback((status: LeadStatus) => setNewLeadStatus(status), [])
+  const handleAddLead   = useCallback((status: string) => setNewLeadStatus(status), [])
 
   function handleLeadSaved() {
     invalidateLeads(qc)
@@ -654,6 +639,7 @@ export default function Pipeline() {
       {viewingLead && (
         <LeadDetailModal
           lead={viewingLead}
+          stages={stages}
           onClose={() => setViewingLead(null)}
           onEdit={() => {
             setEditingLead(viewingLead)
