@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertRejects } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { execMoverEstagio } from './ai-tools-executors.ts'
+import { execAplicarTag, execMoverEstagio, execRegistrarNota, execRemoverTag } from './ai-tools-executors.ts'
 import { AiToolDbError, AiToolLogicalError } from './ai-tools-retry.ts'
 import { makeCtx, makeFakeSupabase, makeLead } from './ai-tools-test-fakes.ts'
 
@@ -98,4 +98,118 @@ Deno.test('execMoverEstagio - sem motivo usa texto padrão na notificação', as
   assert(notif)
   assertEquals(notif.row.body, 'Movido pela IA qualificadora a partir da conversa no WhatsApp.')
   assertEquals(notif.row.type, 'info')
+})
+
+Deno.test('execAplicarTag - chama add_lead_tag_atomic com tag aparada e sincroniza lead.tags', async () => {
+  const { client, calls } = makeFakeSupabase({
+    rpc: { add_lead_tag_atomic: [{ data: { tags: ['qualificado-ia'], changed: true }, error: null }] },
+  })
+  const { ctx } = makeCtx()
+  const lead = makeLead()
+  await execAplicarTag(client, lead, { tag: '  qualificado-ia ' }, ctx)
+  assertEquals(calls.rpcs, [
+    { fn: 'add_lead_tag_atomic', args: { p_lead_id: 'lead-1', p_org_id: 'org-1', p_tag: 'qualificado-ia' } },
+  ])
+  assertEquals(lead.tags, ['qualificado-ia'])
+})
+
+Deno.test('execAplicarTag - tag acima de 50 caracteres é erro lógico, sem RPC', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await assertRejects(() => execAplicarTag(client, makeLead(), { tag: 'x'.repeat(51) }, ctx), AiToolLogicalError)
+  assertEquals(calls.rpcs.length, 0)
+})
+
+Deno.test('execAplicarTag - tag vazia é erro lógico', async () => {
+  const { client } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await assertRejects(() => execAplicarTag(client, makeLead(), { tag: '   ' }, ctx), AiToolLogicalError)
+})
+
+Deno.test('execRemoverTag - chama remove_lead_tag_atomic e sincroniza lead.tags', async () => {
+  const { client, calls } = makeFakeSupabase({
+    rpc: { remove_lead_tag_atomic: [{ data: { tags: [], changed: true }, error: null }] },
+  })
+  const { ctx } = makeCtx()
+  const lead = makeLead({ tags: ['frio'] })
+  await execRemoverTag(client, lead, { tag: 'frio' }, ctx)
+  assertEquals(calls.rpcs[0].fn, 'remove_lead_tag_atomic')
+  assertEquals(calls.rpcs[0].args.p_tag, 'frio')
+  assertEquals(lead.tags, [])
+})
+
+Deno.test('execRegistrarNota - sem confianca grava nota simples (sem pontos_fortes/atencao)', async () => {
+  const { client, calls } = makeFakeSupabase({ rpc: { append_lead_ai_note_atomic: [{ data: [], error: null }] } })
+  const { ctx } = makeCtx()
+  await execRegistrarNota(client, makeLead(), { nota: 'Pediu orçamento pra 3 lojas' }, ctx, null)
+  assertEquals(calls.rpcs[0].fn, 'append_lead_ai_note_atomic')
+  const entry = calls.rpcs[0].args.p_entry as Record<string, unknown>
+  assertEquals(entry.origem, 'gatilho')
+  assertEquals(entry.classificacao, 'anotação')
+  assertEquals(entry.sentimento, 'neutro')
+  assertEquals(entry.confianca, null)
+  assertEquals(entry.pontos_fortes, [])
+  assertEquals(entry.pontos_atencao, [])
+  assertEquals(entry.recomendacao, 'Pediu orçamento pra 3 lojas')
+  assertEquals(entry.altera_pipeline, false)
+  assertEquals(entry.texto_legado, null)
+  assert(typeof entry.data === 'string' && entry.data.endsWith('-03:00'))
+})
+
+Deno.test('execRegistrarNota - com confianca grava qualificação de perfil rica (via buildAiNoteEntry)', async () => {
+  const { client, calls } = makeFakeSupabase({ rpc: { append_lead_ai_note_atomic: [{ data: [], error: null }] } })
+  const { ctx } = makeCtx()
+  await execRegistrarNota(client, makeLead(), {
+    nota: 'Lead promissor, já avaliou preços',
+    confianca: 0.8,
+    pontos_fortes: ['Avaliação Google: 5 (10 avaliações)', 'Sem site cadastrado — pode precisar do serviço'],
+    pontos_atencao: ['x'.repeat(10), 1, null, 'y'.repeat(10)],
+  }, ctx, null)
+  const entry = calls.rpcs[0].args.p_entry as Record<string, unknown>
+  assertEquals(entry.confianca, 0.8)
+  assertEquals(entry.pontos_fortes, ['Avaliação Google: 5 (10 avaliações)', 'Sem site cadastrado — pode precisar do serviço'])
+  // Mesma sanitização de buildAiNoteEntry: item não-string descartado, teto de 3.
+  assertEquals(entry.pontos_atencao, ['x'.repeat(10), 'y'.repeat(10)])
+  assertEquals(entry.recomendacao, 'Lead promissor, já avaliou preços')
+  assertEquals(entry.classificacao, 'Qualificação da IA')
+})
+
+Deno.test('execRegistrarNota - com confianca E movedTo usa o label do estágio como classificacao', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await execRegistrarNota(client, makeLead(), { nota: 'Fechou', confianca: 0.95 }, ctx, { status: 'qualificado', label: 'Qualificado', kind: 'ganho' })
+  const entry = calls.rpcs[0].args.p_entry as Record<string, unknown>
+  assertEquals(entry.classificacao, 'Qualificado')
+  assertEquals(entry.altera_pipeline, true)
+})
+
+Deno.test('execRegistrarNota - confianca fora de 0..1 é tratada como ausente (nota simples)', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await execRegistrarNota(client, makeLead(), { nota: 'x', confianca: 1.5 }, ctx, null)
+  assertEquals((calls.rpcs[0].args.p_entry as Record<string, unknown>).confianca, null)
+})
+
+Deno.test('execRegistrarNota - nota depois de mover pra estágio de ganho marca altera_pipeline e sentimento positivo', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await execRegistrarNota(client, makeLead(), { nota: 'Quer fechar' }, ctx, { status: 'qualificado', label: 'Qualificado', kind: 'ganho' })
+  const entry = calls.rpcs[0].args.p_entry as Record<string, unknown>
+  assertEquals(entry.altera_pipeline, true)
+  assertEquals(entry.sentimento, 'positivo')
+  assertEquals(entry.classificacao, 'Qualificado')
+})
+
+Deno.test('execRegistrarNota - nota depois de mover pra estágio de perda tem sentimento negativo', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await execRegistrarNota(client, makeLead(), { nota: 'Pediu pra sair' }, ctx, { status: 'descartado', label: 'Descartado', kind: 'perda' })
+  assertEquals((calls.rpcs[0].args.p_entry as Record<string, unknown>).sentimento, 'negativo')
+})
+
+Deno.test('execRegistrarNota - nota acima de 500 caracteres é truncada, não rejeitada', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await execRegistrarNota(client, makeLead(), { nota: 'y'.repeat(700) }, ctx, null)
+  assertEquals(((calls.rpcs[0].args.p_entry as Record<string, unknown>).recomendacao as string).length, 500)
 })

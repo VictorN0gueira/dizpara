@@ -5,6 +5,7 @@
 // runWithToolRetry -- efeitos colaterais (notificação, cascata de evento)
 // ficam FORA do retry pra nunca duplicarem.
 import { isAllowedLeadStatus } from '../_shared/pipeline-stages.ts'
+import { buildAiNoteEntry, type AiNoteEntry, nowSaoPauloIso } from '../_shared/ai-notes.ts'
 import type { ActiveStage } from './ai-tools-schema.ts'
 import { AiToolLogicalError, runWithToolRetry, throwIfDbError, type ToolRetryOptions } from './ai-tools-retry.ts'
 
@@ -110,4 +111,108 @@ export async function execMoverEstagio(
 
   await ctx.onStatusChanged(oldStatus, status)
   return stage
+}
+
+// Mesmo teto da criação manual de tag (TagsSection.tsx).
+const MAX_TAG_LENGTH = 50
+const MAX_NOTE_LENGTH = 500
+
+// aplicar_tag NÃO cascateia tag_added -- mesmo comportamento do modo
+// clássico, que aplica qualificado-ia/descartado-ia sem cascatear.
+export async function execAplicarTag(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  lead: AiToolLead,
+  args: Record<string, unknown>,
+  ctx: AiToolExecutionContext,
+): Promise<void> {
+  const tag = requireStringArg(args, 'tag', { maxLen: MAX_TAG_LENGTH, truncate: false })
+  const result = await runWithToolRetry(async () => {
+    const { data, error } = await supabase.rpc('add_lead_tag_atomic', {
+      p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: tag,
+    })
+    throwIfDbError(error)
+    return data as { tags?: unknown; changed?: unknown } | null
+  }, ctx.retry)
+  if (Array.isArray(result?.tags)) lead.tags = result.tags as string[]
+}
+
+export async function execRemoverTag(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  lead: AiToolLead,
+  args: Record<string, unknown>,
+  ctx: AiToolExecutionContext,
+): Promise<void> {
+  const tag = requireStringArg(args, 'tag', { maxLen: MAX_TAG_LENGTH, truncate: false })
+  const result = await runWithToolRetry(async () => {
+    const { data, error } = await supabase.rpc('remove_lead_tag_atomic', {
+      p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: tag,
+    })
+    throwIfDbError(error)
+    return data as { tags?: unknown; changed?: unknown } | null
+  }, ctx.retry)
+  if (Array.isArray(result?.tags)) lead.tags = result.tags as string[]
+}
+
+function sentimentForMove(movedTo: ActiveStage | null): AiNoteEntry['sentimento'] {
+  if (movedTo?.kind === 'ganho') return 'positivo'
+  if (movedTo?.kind === 'perda') return 'negativo'
+  return 'neutro'
+}
+
+// Mesmo formato estruturado de _shared/ai-notes.ts (append_lead_ai_note_atomic
+// recebe jsonb desde a migration 456). movedTo = estágio pro qual ESTA
+// resposta moveu o lead (executeAiToolCalls roda as notas por último) --
+// alimenta altera_pipeline e o badge de sentimento do Kanban, que lê a
+// entrada mais recente de ai_notes.
+//
+// Quando o modelo preenche `confianca` (0.0-1.0), a nota é tratada como uma
+// qualificação de PERFIL de verdade e reusa buildAiNoteEntry -- a MESMA
+// sanitização/teto (4 pontos_fortes, 3 pontos_atencao, filtra item não-string)
+// que o modo clássico (qualify-leads-manual/classify-lead-responses/o próprio
+// qualificador reativo) já usa pro card "Anotações da IA" do Kanban. Sem
+// confianca, cai na nota simples de sempre -- não regride nenhum caso hoje
+// coberto, só enriquece quando o modelo tem sinal suficiente pra qualificar.
+export async function execRegistrarNota(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  lead: AiToolLead,
+  args: Record<string, unknown>,
+  ctx: AiToolExecutionContext,
+  movedTo: ActiveStage | null,
+): Promise<void> {
+  const nota = requireStringArg(args, 'nota', { maxLen: MAX_NOTE_LENGTH, truncate: true })
+  const confiancaRaw = args['confianca']
+  const confianca = typeof confiancaRaw === 'number' && confiancaRaw >= 0 && confiancaRaw <= 1 ? confiancaRaw : null
+  const classificacao = movedTo ? movedTo.label : 'Qualificação da IA'
+
+  const entry: AiNoteEntry = confianca !== null
+    ? buildAiNoteEntry({
+        origem: 'gatilho',
+        classification: classificacao,
+        confidence: confianca,
+        pontosFortesRaw: args['pontos_fortes'],
+        pontosAtencaoRaw: args['pontos_atencao'],
+        recomendacao: nota,
+        alteraPipeline: movedTo !== null,
+      })
+    : {
+        data: nowSaoPauloIso(),
+        origem: 'gatilho',
+        classificacao: movedTo ? movedTo.label : 'anotação',
+        sentimento: sentimentForMove(movedTo),
+        confianca: null,
+        pontos_fortes: [],
+        pontos_atencao: [],
+        recomendacao: nota,
+        altera_pipeline: movedTo !== null,
+        texto_legado: null,
+      }
+  await runWithToolRetry(async () => {
+    const { error } = await supabase.rpc('append_lead_ai_note_atomic', {
+      p_lead_id: lead.id, p_org_id: lead.org_id, p_entry: entry,
+    })
+    throwIfDbError(error)
+  }, ctx.retry)
 }
