@@ -256,7 +256,11 @@ Deno.test('handleAccountUpdate - payload sem quality_rating/current_limit reconh
   const orgIds = new Set(state.notifications.map((n) => n.org_id))
   assertEquals(orgIds, new Set(['org-admin-1', 'org-admin-2']))
   for (const notif of state.notifications) {
-    assertEquals(notif.category, 'meta_account_restriction_alert')
+    // category precisa ser um valor aceito pelo CHECK de notifications.category
+    // (migration 300: 'leads'/'campanhas'/'whatsapp'/'billing'/'sistema') --
+    // achado real (2026-09-30): o valor original aqui violava essa constraint.
+    assertEquals(notif.category, 'whatsapp')
+    assertEquals(notif.metadata?.alert_type, 'account_restriction')
     assertEquals(notif.type, 'error')
     assertEquals(notif.link, '/admin/sistema')
   }

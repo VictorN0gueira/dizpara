@@ -267,7 +267,18 @@ export async function pauseCampaignsForDegradedInstance(
 // `supabase` recebido aqui é sempre o service_role client (ver
 // meta-whatsapp-webhook/index.ts), então a leitura de `platform_admins`
 // (sem policy) funciona normalmente.
-const ACCOUNT_RESTRICTION_ALERT_CATEGORY = 'meta_account_restriction_alert'
+// Achado real (2026-09-30, por um subagente corrigindo outra coisa na mesma
+// sessão): `notifications.category` tem CHECK restrito a ('leads',
+// 'campanhas', 'whatsapp', 'billing', 'sistema') desde a migration 300 --
+// 'meta_account_restriction_alert' (valor original, nunca testado contra
+// Postgres real) violaria essa constraint e faria o INSERT abaixo falhar
+// SEMPRE, silenciosamente (só `console.error`, nunca propaga) -- o alerta de
+// restrição/ban de conta nunca teria chegado a um platform_admin de verdade.
+// Fix: usa a categoria já aceita 'whatsapp' (mesma das notificações de
+// qualidade YELLOW/RED logo acima) e distingue este alerta específico via
+// `metadata->>'alert_type'`, usado tanto pro INSERT quanto pro dedup.
+const ACCOUNT_RESTRICTION_ALERT_CATEGORY = 'whatsapp'
+const ACCOUNT_RESTRICTION_ALERT_TYPE = 'account_restriction'
 const ACCOUNT_RESTRICTION_DEDUP_WINDOW_HOURS = 1
 
 // Achado real de auditoria (2026-09-30): esta função não tinha NENHUM
@@ -316,6 +327,7 @@ async function notifyPlatformAdminsOfUnrecognizedAccountEvent(
       .select('id')
       .eq('org_id', admin.org_id)
       .eq('category', ACCOUNT_RESTRICTION_ALERT_CATEGORY)
+      .eq('metadata->>alert_type', ACCOUNT_RESTRICTION_ALERT_TYPE)
       .gte('created_at', since)
       .limit(1)
       .maybeSingle()
@@ -333,6 +345,7 @@ async function notifyPlatformAdminsOfUnrecognizedAccountEvent(
       type: 'error',
       link: '/admin/sistema',
       category: ACCOUNT_RESTRICTION_ALERT_CATEGORY,
+      metadata: { alert_type: ACCOUNT_RESTRICTION_ALERT_TYPE },
     })
     if (notifErr) console.error('[meta-whatsapp-webhook][account-update] falha ao notificar platform_admin:', notifErr.message)
   }
