@@ -18,8 +18,16 @@ CREATE TABLE IF NOT EXISTS public.pipeline_followup_rules (
   repeat_interval_hours integer CHECK (repeat_interval_hours IS NULL OR repeat_interval_hours > 0),
   max_attempts integer NOT NULL DEFAULT 1 CHECK (max_attempts >= 1),
   channel_type text NOT NULL CHECK (channel_type IN ('email', 'whatsapp')),
-  email_config_id uuid REFERENCES public.email_configs(id) ON DELETE SET NULL,
-  instance_id uuid REFERENCES public.whatsapp_instances(id) ON DELETE SET NULL,
+  -- RESTRICT, não SET NULL (fix da review Task 1): o CHECK
+  -- pipeline_followup_rules_channel_shape abaixo EXIGE email_config_id/
+  -- instance_id preenchido conforme channel_type -- SET NULL numa exclusão
+  -- de email_configs/whatsapp_instances ainda referenciado violaria esse
+  -- CHECK na hora, gerando um check_violation confuso numa tabela
+  -- aparentemente sem relação. RESTRICT falha com erro de FK claro
+  -- ("ainda referenciada por pipeline_followup_rules") -- mesmo padrão já
+  -- usado nas migrations 199/516 pra FK de dependência crítica.
+  email_config_id uuid REFERENCES public.email_configs(id) ON DELETE RESTRICT,
+  instance_id uuid REFERENCES public.whatsapp_instances(id) ON DELETE RESTRICT,
   message_body text NOT NULL CHECK (char_length(message_body) <= 2000),
   whatsapp_template_id uuid REFERENCES public.whatsapp_templates(id) ON DELETE SET NULL,
   is_active boolean NOT NULL DEFAULT true,
@@ -48,6 +56,15 @@ CREATE TRIGGER pipeline_followup_rules_updated_at
 CREATE INDEX IF NOT EXISTS idx_pipeline_followup_rules_org_status
   ON public.pipeline_followup_rules (org_id, status) WHERE is_active;
 
+-- Índices de FK (fix da review Task 1) -- nenhuma delas tinha índice
+-- próprio além da PK/índice composto acima.
+CREATE INDEX IF NOT EXISTS idx_pipeline_followup_rules_email_config
+  ON public.pipeline_followup_rules (email_config_id) WHERE email_config_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_pipeline_followup_rules_instance
+  ON public.pipeline_followup_rules (instance_id) WHERE instance_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_pipeline_followup_rules_template
+  ON public.pipeline_followup_rules (whatsapp_template_id) WHERE whatsapp_template_id IS NOT NULL;
+
 -- 1 linha por (lead, regra) com follow-up agendado ou já processado.
 -- Caminho 'immediate': inserida já com status='sent' (ver comentário acima).
 -- Caminho 'inactivity': inserida com status='pending', scheduled_for no
@@ -70,6 +87,11 @@ CREATE INDEX IF NOT EXISTS idx_pipeline_followup_schedule_lead
   ON public.pipeline_followup_schedule (lead_id) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS idx_pipeline_followup_schedule_volume
   ON public.pipeline_followup_schedule (org_id, last_sent_at) WHERE status = 'sent';
+-- Fix da review Task 1: rule_id tem ON DELETE CASCADE e a tabela cresce por
+-- design -- sem índice, excluir uma regra faz table scan completo pra achar
+-- os agendamentos a cascatear.
+CREATE INDEX IF NOT EXISTS idx_pipeline_followup_schedule_rule
+  ON public.pipeline_followup_schedule (rule_id);
 
 -- RLS: owner/admin pra tudo (mesmo recorte de ai_pipeline_stage_rules,
 -- migration 550) -- a UI de follow-up só aparece pra eles, e as regras
