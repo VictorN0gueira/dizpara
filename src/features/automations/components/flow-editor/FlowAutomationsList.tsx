@@ -5,6 +5,7 @@ import {
   Plus, PencilSimple, Trash, Lightning, ClockCounterClockwise,
   ToggleLeft, ToggleRight, Spinner, Lightning as LightningIcon, Play,
 } from '@phosphor-icons/react'
+import { Link } from 'react-router-dom'
 import { useOrg } from '@/app/providers/OrgContext'
 import { supabase } from '@/shared/lib/supabase'
 import type { FlowAutomation } from './types'
@@ -210,12 +211,12 @@ export default function FlowAutomationsList({ onEditFlow }: Props) {
           </span>
           {isAtFlowLimit && (
             isAdmin ? (
-              <a
-                href="/billing"
+              <Link
+                to="/billing"
                 className="text-xs bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-2 py-0.5 rounded-full font-medium hover:bg-amber-200 dark:hover:bg-amber-900/60 transition-colors"
               >
                 Fazer upgrade
-              </a>
+              </Link>
             ) : (
               <span className="text-xs bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-2 py-0.5 rounded-full font-medium">
                 Limite atingido

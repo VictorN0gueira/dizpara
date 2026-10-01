@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom'
+
 export default function DescadastroPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
@@ -14,13 +16,13 @@ export default function DescadastroPage() {
         </p>
         <p className="text-xs text-slate-400 border-t border-slate-100 pt-4 mt-2">
           Seus dados são tratados conforme a{' '}
-          <a href="/lgpd" className="underline hover:text-slate-600 transition-colors">
+          <Link to="/lgpd" className="underline hover:text-slate-600 transition-colors">
             Lei Geral de Proteção de Dados (LGPD)
-          </a>
+          </Link>
           . Para exercer outros direitos sobre seus dados, acesse nossa{' '}
-          <a href="/privacidade" className="underline hover:text-slate-600 transition-colors">
+          <Link to="/privacidade" className="underline hover:text-slate-600 transition-colors">
             Política de Privacidade
-          </a>
+          </Link>
           .
         </p>
       </div>

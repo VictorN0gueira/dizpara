@@ -1260,8 +1260,8 @@ export default function LandingPage() {
                   ))}
                 </ul>
 
-                <a
-                  href="/auth?tab=signup"
+                <Link
+                  to="/auth?tab=signup"
                   className="w-full py-3 px-6 rounded-xl font-bold text-sm transition-all duration-200 flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.98]"
                   style={
                     plan.highlight
@@ -1271,7 +1271,7 @@ export default function LandingPage() {
                 >
                   {plan.cta}
                   <ArrowRight size={14} weight="bold" />
-                </a>
+                </Link>
               </div>
               </ScrollReveal>
               )

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, Link } from 'react-router-dom'
 import { supabase } from '@/shared/lib/supabase'
 import { CircleNotch, CheckCircle, Warning, ArrowLeft } from '@phosphor-icons/react'
 import type { DbCaptureForm, CaptureFormField } from '@/shared/types/database'
@@ -777,7 +777,7 @@ export default function CaptureFormPublic() {
         <div className="py-4 text-center flex-shrink-0">
           <p className={`text-[10px] ${isDark ? 'text-white/20' : 'text-zinc-300'}`}>
             Powered by{' '}
-            <a href="/" className={`font-semibold ${isDark ? 'text-white/40 hover:text-white/60' : 'text-zinc-400 hover:text-zinc-600'}`}>DizPara</a>
+            <Link to="/" className={`font-semibold ${isDark ? 'text-white/40 hover:text-white/60' : 'text-zinc-400 hover:text-zinc-600'}`}>DizPara</Link>
           </p>
         </div>
       </div>
@@ -855,7 +855,7 @@ export default function CaptureFormPublic() {
 
           <p className={`text-center text-[10px] mt-5 ${isDark ? 'text-white/20' : 'text-zinc-300'}`}>
             Powered by{' '}
-            <a href="/" className={`font-semibold ${isDark ? 'text-white/40 hover:text-white/60' : 'text-zinc-400 hover:text-zinc-600'}`}>DizPara</a>
+            <Link to="/" className={`font-semibold ${isDark ? 'text-white/40 hover:text-white/60' : 'text-zinc-400 hover:text-zinc-600'}`}>DizPara</Link>
           </p>
         </div>
       </div>

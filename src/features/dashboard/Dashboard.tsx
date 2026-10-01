@@ -629,9 +629,9 @@ export default function DashboardPage() {
                 {' '}{scoreDistribution.total.toLocaleString('pt-BR')} leads avaliados
               </p>
             </div>
-            <a href="/leads" className="text-xs font-semibold text-brand-blue hover:underline">
+            <Link to="/leads" className="text-xs font-semibold text-brand-blue hover:underline">
               Ver leads quentes →
-            </a>
+            </Link>
           </div>
           {/* Barra de distribuição empilhada */}
           {(() => {

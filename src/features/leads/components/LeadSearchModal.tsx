@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { toast } from 'sonner'
+import { Link } from 'react-router-dom'
 import {
   MagnifyingGlass,
   X,
@@ -550,13 +551,13 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                     }
                   </p>
                   <div className="flex gap-2 flex-wrap">
-                    <a
-                      href="/billing#topup"
+                    <Link
+                      to="/billing#topup"
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white transition-all hover:opacity-90 active:scale-[0.98]"
                       style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
                     >
                       Comprar pacote extra →
-                    </a>
+                    </Link>
                     {isBusinessPlan && (
                       <a
                         href={`https://wa.me/${BUSINESS_CONTACT_WHATSAPP}?text=${encodeURIComponent('Olá! Meu limite de leads do plano Business foi atingido e preciso de um acordo de volume maior.')}`}
@@ -567,12 +568,12 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                         Falar com especialista
                       </a>
                     )}
-                    <a
-                      href="/billing"
+                    <Link
+                      to="/billing"
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold border border-border bg-card hover:bg-muted/40 transition-colors"
                     >
                       Ver planos
-                    </a>
+                    </Link>
                   </div>
                 </div>
               )}
@@ -588,7 +589,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                     <p className="text-xs text-muted-foreground mt-0.5">
                       Restam <strong>{remaining.toLocaleString('pt-BR')}</strong> leads.
                       {' '}
-                      <a href="/billing#topup" className="underline hover:text-brand-blue">Comprar pacote extra</a>
+                      <Link to="/billing#topup" className="underline hover:text-brand-blue">Comprar pacote extra</Link>
                       {' '}antes de estourar.
                     </p>
                   </div>

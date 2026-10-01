@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Cookie } from '@phosphor-icons/react'
 import { loadGA, setAnalyticsConsent, hasCookieChoice, trackPageView } from '@/shared/lib/analytics'
 
@@ -41,9 +42,9 @@ export function CookieNotice() {
               <p className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
                 Usamos cookies essenciais para manter sua sessão e, com seu consentimento,
                 cookies de análise (Google Analytics) para entender o uso e melhorar a plataforma.{' '}
-                <a href="/privacidade" className="underline hover:text-brand-blue transition-colors">
+                <Link to="/privacidade" className="underline hover:text-brand-blue transition-colors">
                   Saiba mais
-                </a>.
+                </Link>.
               </p>
             </div>
           </div>

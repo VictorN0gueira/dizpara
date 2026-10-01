@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
-import { useNavigate } from 'react-router-dom'
+import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Link, Plus, Trash, PencilSimple, Copy, QrCode,
@@ -207,7 +207,7 @@ export default function FormsPage() {
           <Warning size={16} className="text-amber-500 flex-shrink-0" />
           <p className="text-sm text-amber-700 dark:text-amber-400">
             Você atingiu o limite de <strong>{formLimit} formulários</strong> do plano {plan}.{' '}
-            <a href="/billing" className="underline font-semibold">Faça upgrade</a> para criar mais.
+            <RouterLink to="/billing" className="underline font-semibold">Faça upgrade</RouterLink> para criar mais.
           </p>
         </div>
       )}

@@ -7,6 +7,7 @@
 // este cálculo específico de "a recorrência que estou criando vai caber",
 // que é sobre custo futuro, não sobre o estado atual da org.
 
+import { Link } from 'react-router-dom'
 import { estimateOccurrencesPerCycle, type RecurrenceRule } from '@/shared/lib/recurrence'
 
 interface RecurrenceQuotaForecastProps {
@@ -46,7 +47,7 @@ export function RecurrenceQuotaForecast({
       {effectiveWhatsappCampaignLimit === 0 ? (
         <p>
           Seu plano não inclui campanhas de WhatsApp. Recorrências de WhatsApp exigem upgrade de plano.{' '}
-          <a href="/billing" className="underline font-medium">Ver planos</a>
+          <Link to="/billing" className="underline font-medium">Ver planos</Link>
         </p>
       ) : (
         <>
@@ -59,13 +60,13 @@ export function RecurrenceQuotaForecast({
           {impossible && (
             <p className="mt-1.5 font-medium">
               Essa recorrência ultrapassa sua cota disponível. Reduza a frequência ou faça upgrade.{' '}
-              <a href="/billing" className="underline">Ver planos</a>
+              <Link to="/billing" className="underline">Ver planos</Link>
             </p>
           )}
           {tight && (
             <p className="mt-1.5">
               Isso consome mais da metade da sua cota. Considere uma frequência menor ou faça upgrade.{' '}
-              <a href="/billing" className="underline">Ver planos</a>
+              <Link to="/billing" className="underline">Ver planos</Link>
             </p>
           )}
         </>

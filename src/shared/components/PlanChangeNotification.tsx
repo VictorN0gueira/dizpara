@@ -6,6 +6,7 @@ import {
   CheckCircle,
   Warning,
 } from '@phosphor-icons/react'
+import { Link } from 'react-router-dom'
 import { useOrg } from '@/app/providers/OrgContext'
 import type { Plan } from '@/shared/types/database'
 import { diffPlanFeatures, type PlanFeatureDiff } from '@/shared/lib/planFeatures'
@@ -231,12 +232,12 @@ function DowngradeCard({
 
         {/* Ações */}
         <div className="flex gap-2">
-          <a
-            href="/billing"
+          <Link
+            to="/billing"
             className="flex-1 rounded-xl bg-gradient-to-br from-[#0A0A93] to-[#008BFE] py-2 text-center text-xs font-semibold text-white transition-opacity hover:opacity-90"
           >
             Reativar {PLAN_LABEL[event.from]}
-          </a>
+          </Link>
           <button
             onClick={onDismiss}
             className="flex-1 rounded-xl border border-border py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"

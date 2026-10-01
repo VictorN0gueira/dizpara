@@ -6,6 +6,7 @@ import {
   Pause, Play, Storefront, Star, Clock, Warning, Phone, Globe, Broadcast,
   CaretLeft, CaretRight, PencilSimple, EnvelopeSimple, IdentificationCard, WhatsappLogo,
 } from '@phosphor-icons/react'
+import { Link } from 'react-router-dom'
 import { supabase } from '@/shared/lib/supabase'
 import { useOrg } from '@/app/providers/OrgContext'
 import { useAuth } from '@/app/providers/AuthContext'
@@ -840,13 +841,13 @@ export default function RadarPage() {
               </p>
             </div>
           </div>
-          <a
-            href="/billing#topup"
+          <Link
+            to="/billing#topup"
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white transition-all hover:opacity-90 active:scale-[0.98]"
             style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)' }}
           >
             Comprar pacote extra →
-          </a>
+          </Link>
         </div>
       )}
       {!isOverLeadsLimit && isNearLeadsLimit && (
@@ -856,7 +857,7 @@ export default function RadarPage() {
             <p className="text-xs text-amber-700">
               Você está perto do limite de leads do ciclo ({leadsUsed.toLocaleString('pt-BR')}/{effectiveLeadsLimit.toLocaleString('pt-BR')}).
               Restam <strong>{leadsRemaining.toLocaleString('pt-BR')}</strong> — o Radar também consome dessa cota a cada varredura.
-              {' '}<a href="/billing#topup" className="underline hover:text-brand-blue">Comprar pacote extra</a>.
+              {' '}<Link to="/billing#topup" className="underline hover:text-brand-blue">Comprar pacote extra</Link>.
             </p>
           </div>
         </div>
@@ -874,12 +875,12 @@ export default function RadarPage() {
                 : 'Sua base de leads está perto do limite do plano.'}
               {' '}As oportunidades <strong>arquivadas</strong> aqui no Radar ocupam a base mesmo sem aparecer em Leads.
             </p>
-            <a
-              href="/leads?purge=radar_arquivado"
+            <Link
+              to="/leads?purge=radar_arquivado"
               className={`inline-block mt-1.5 text-xs font-bold underline ${isOverStorageCap ? 'text-destructive' : 'text-amber-700'}`}
             >
               Esvaziar arquivados →
-            </a>
+            </Link>
           </div>
         </div>
       )}

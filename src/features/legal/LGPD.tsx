@@ -1,4 +1,5 @@
 import { ShieldCheck, User, Database, Envelope, ArrowsClockwise, Trash, Download, XCircle } from '@phosphor-icons/react'
+import { Link } from 'react-router-dom'
 import PublicLayout from '@/shared/components/layout/PublicLayout'
 import { useMeta } from '@/shared/hooks/useMeta'
 
@@ -109,7 +110,7 @@ export default function LGPDPage() {
             <div className="space-y-4 text-sm text-muted-foreground">
               <p>
                 Exclusão, correção, oposição e revogação de consentimento têm um canal automático — acesse{' '}
-                <a href="/meus-dados" className="underline font-semibold" style={{ color: '#0A0A93' }}>dizpara.com/meus-dados</a>.
+                <Link to="/meus-dados" className="underline font-semibold" style={{ color: '#0A0A93' }}>dizpara.com/meus-dados</Link>.
                 Para os demais direitos ou outras dúvidas, entre em contato com nosso Encarregado de Dados (DPO), Victor Nogueira:
               </p>
               <div className="flex flex-col sm:flex-row gap-3">
