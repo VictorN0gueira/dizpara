@@ -39,6 +39,7 @@ import { LeadScoringSection } from '@/features/settings/components/LeadScoringSe
 import { KnowledgeBaseSection } from '@/features/settings/components/KnowledgeBaseSection'
 import { TeamSection } from '@/features/settings/components/TeamSection'
 import { ActivityLogSection } from '@/features/settings/components/ActivityLogSection'
+import { AiPipelineToolsSection } from '@/features/settings/components/AiPipelineToolsSection'
 import { getInitials } from '@/shared/lib/utils'
 import { useAlertDialog } from '@/shared/ui/alert-dialog'
 import type { CustomFieldType, DbLeadCustomFieldDefinition } from '@/shared/types/database'
@@ -1141,6 +1142,11 @@ export default function SettingsPage() {
           DELETE pra qualquer membro da org — alinhado agora pra owner+admin
           nos dois lados, ver migration 409). */}
       {(currentRole === 'owner' || currentRole === 'admin') && <KnowledgeBaseSection />}
+
+      {/* IA qualificadora por ferramentas (migration 550) — dono e admin,
+          mesmo recorte da RLS de ai_pipeline_stage_rules e da RPC
+          set_ai_pipeline_tools_enabled. */}
+      {(currentRole === 'owner' || currentRole === 'admin') && <AiPipelineToolsSection />}
 
       {/* Segurança */}
       <div className="bg-card border rounded-2xl overflow-hidden">
