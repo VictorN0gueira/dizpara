@@ -27,6 +27,19 @@ interface AiUsage {
   per_org: PerOrgRow[] | null
   daily_trend: DailyTrendRow[] | null
 }
+// IA qualificadora por ferramentas (migration 551, RPC admin_ai_tools_usage).
+interface PerToolRow {
+  tool: string
+  calls: number
+}
+interface AiToolsUsage {
+  qualify_calls: number
+  tool_mode_calls: number
+  calls_with_tools: number
+  tool_mode_cost_usd: number
+  calls_with_tools_cost_usd: number
+  per_tool: PerToolRow[] | null
+}
 
 const REFETCH_INTERVAL_MS = 15_000
 
@@ -41,6 +54,16 @@ const USAGE_SITE_LABELS: Record<string, string> = {
   generate_message: 'Geração de mensagem',
   places_cache_embedding: 'Cache semântico de busca (embedding)',
   whatsapp_audio_transcription: 'Transcrição de áudio (WhatsApp)',
+}
+
+// Nomes de tool são contrato definitivo (trigger-processor/ai-tools-schema.ts)
+// -- fallback pro nome cru nunca esconde uma tool nova sem rótulo.
+const TOOL_LABELS: Record<string, string> = {
+  mover_estagio_pipeline: 'Mover estágio',
+  aplicar_tag: 'Aplicar tag',
+  remover_tag: 'Remover tag',
+  registrar_nota: 'Registrar nota',
+  editar_lead: 'Editar lead',
 }
 
 function formatUsdSmall(usd: number): string {
@@ -95,6 +118,42 @@ function DailyCostChart({ trend }: { trend: DailyTrendRow[] }) {
   )
 }
 
+function AiToolsUsageCard({ usage }: { usage: AiToolsUsage }) {
+  return (
+    <div className="bg-card border rounded-2xl p-3 space-y-2">
+      <p className="text-xs text-muted-foreground">Qualificação automática com ferramentas (30d)</p>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div>
+          <p className="text-[11px] text-muted-foreground">Chamadas de qualificação</p>
+          <p className="text-lg font-bold tabular-nums">{usage.qualify_calls}</p>
+        </div>
+        <div>
+          <p className="text-[11px] text-muted-foreground">Em modo ferramentas</p>
+          <p className="text-lg font-bold tabular-nums">{usage.tool_mode_calls}</p>
+        </div>
+        <div>
+          <p className="text-[11px] text-muted-foreground">Usaram ao menos 1 ferramenta</p>
+          <p className="text-lg font-bold tabular-nums">{usage.calls_with_tools}</p>
+        </div>
+        <div>
+          <p className="text-[11px] text-muted-foreground">Custo das que usaram</p>
+          <p className="text-lg font-bold tabular-nums">{formatBRL(usage.calls_with_tools_cost_usd)}</p>
+          <p className="text-[11px] text-muted-foreground">{formatUsdSmall(usage.calls_with_tools_cost_usd)}</p>
+        </div>
+      </div>
+      {usage.per_tool && usage.per_tool.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {usage.per_tool.map(t => (
+            <span key={t.tool} className="text-[11px] px-2 py-0.5 rounded-full border bg-muted/40 tabular-nums">
+              {TOOL_LABELS[t.tool] ?? t.tool}: {t.calls}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function AiUsagePanel() {
   const queryClient = useQueryClient()
 
@@ -109,11 +168,24 @@ export function AiUsagePanel() {
     refetchInterval: REFETCH_INTERVAL_MS,
   })
 
+  // Query separada de admin_ai_usage: falha aqui não derruba o painel inteiro.
+  const { data: toolsUsage, isError: toolsUsageError } = useQuery<AiToolsUsage>({
+    queryKey: ['admin-ai-tools-usage'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('admin_ai_tools_usage' as never, { p_days: 30 } as never)
+      if (error) throw error
+      const row = Array.isArray(data) ? data[0] : data
+      return row as AiToolsUsage
+    },
+    refetchInterval: REFETCH_INTERVAL_MS,
+  })
+
   useEffect(() => {
     const channel = supabase
       .channel('admin-ai-usage')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ai_usage_log' }, () => {
         queryClient.invalidateQueries({ queryKey: ['admin-ai-usage'] })
+        queryClient.invalidateQueries({ queryKey: ['admin-ai-tools-usage'] })
       })
       .subscribe()
     return () => { supabase.removeChannel(channel) }
@@ -157,6 +229,13 @@ export function AiUsagePanel() {
           </div>
         )}
       </div>
+
+      {toolsUsage && <AiToolsUsageCard usage={toolsUsage} />}
+      {toolsUsageError && (
+        <p className="text-xs text-muted-foreground flex items-center gap-1">
+          <Warning size={12} className="text-amber-500" /> Não foi possível carregar o uso de ferramentas da IA.
+        </p>
+      )}
 
       {data.daily_trend && data.daily_trend.length > 0 && (
         <DailyCostChart trend={data.daily_trend} />
