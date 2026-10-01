@@ -113,11 +113,21 @@ export async function checkWhatsAppSendGuard(
     // estourar o tier da conta sem nenhum freio local.
     const tierCap = getTierDailyCap(instance.messaging_limit_tier)
     if (Number.isFinite(tierCap)) {
-      const { data: sentTodayRaw } = await supabase.rpc('get_instance_sent_today', {
+      const { data: sentTodayRaw, error: sentTodayErr } = await supabase.rpc('get_instance_sent_today', {
         p_instance_id: instance.id,
         p_exclude_campaign: null,
         p_today: todayBRT(),
       })
+      // Fail-open: se a RPC falhar (rede, permissão revogada, função
+      // renomeada), cai em sentToday=0 -- igual já fazia antes, SEM nunca
+      // bloquear o teto do tier da Meta por uma falha transitória nossa. O
+      // que muda aqui é só tornar a falha DIAGNOSTICÁVEL: antes era 100%
+      // silenciosa (achado silent-failure-hunter, 2026-09-30) -- sem este
+      // log, o freio de teto diário podia ficar inerte indefinidamente sem
+      // nenhum rastro.
+      if (sentTodayErr) {
+        console.error('[whatsapp-send-guard] get_instance_sent_today falhou (tier Meta, fail-open):', sentTodayErr.message)
+      }
       const sentToday = typeof sentTodayRaw === 'number' ? sentTodayRaw : 0
       if (sentToday >= tierCap) {
         return { blocked: true, reason: `teto diário do tier da Meta atingido (${sentToday}/${tierCap})` }
@@ -137,10 +147,19 @@ export async function checkWhatsAppSendGuard(
   const warmup = getWarmupState(instance.connected_at)
   let volumeAdjustedMaxPerDay = warmup.maxPerDay
 
-  const { data: healthRaw } = await supabase.rpc('get_instance_health', {
+  const { data: healthRaw, error: healthErr } = await supabase.rpc('get_instance_health', {
     p_instance_id: instance.id,
     p_org_id: orgId,
   })
+  // Fail-open: se a RPC falhar, health fica null e o código abaixo pula o
+  // ajuste de volumeAdjustedMaxPerDay/healthThrottleCapMultiplier -- mesmo
+  // comportamento de antes, SEM bloquear o envio por uma falha transitória
+  // nossa. O que muda é só tornar a falha DIAGNOSTICÁVEL (achado
+  // silent-failure-hunter, 2026-09-30): sem este log, o freio de saúde da
+  // instância podia ficar inerte indefinidamente sem nenhum rastro.
+  if (healthErr) {
+    console.error('[whatsapp-send-guard] get_instance_health falhou (fail-open):', healthErr.message)
+  }
   const health = healthRaw as {
     score?: number
     reply_rate_pct?: number | null
@@ -171,11 +190,16 @@ export async function checkWhatsAppSendGuard(
 
   if (!Number.isFinite(jitteredMaxPerDay)) return { blocked: false }
 
-  const { data: sentTodayRaw } = await supabase.rpc('get_instance_sent_today', {
+  const { data: sentTodayRaw, error: sentTodayErr } = await supabase.rpc('get_instance_sent_today', {
     p_instance_id: instance.id,
     p_exclude_campaign: null,
     p_today: today,
   })
+  // Fail-open: mesmo raciocínio dos dois pontos acima -- sentToday cai pra 0
+  // (nunca bloqueia por falha nossa), só deixa de ser silencioso.
+  if (sentTodayErr) {
+    console.error('[whatsapp-send-guard] get_instance_sent_today falhou (aquecimento/saúde, fail-open):', sentTodayErr.message)
+  }
   const sentToday = typeof sentTodayRaw === 'number' ? sentTodayRaw : 0
 
   if (sentToday >= jitteredMaxPerDay) {

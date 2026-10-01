@@ -321,3 +321,64 @@ Deno.test(
     }
   },
 )
+
+Deno.test(
+  'checkWhatsAppSendGuard — get_instance_health/get_instance_sent_today retornando error: loga explicitamente em vez de falhar em silêncio (achado silent-failure-hunter, 2026-09-30)',
+  async () => {
+    // Antes desta correção, as 3 chamadas de RPC deste arquivo destructuravam
+    // só `{ data }` -- um `error` da RPC (rede, permissão revogada, função
+    // renomeada) ficava 100% silencioso, caindo no fallback (sentToday=0,
+    // health=null) sem nenhum rastro. Este teste trava esse contrato: o
+    // comportamento de fail-open continua (sem bloquear por falha nossa),
+    // mas agora passa por console.error.
+    const originalDateNow = Date.now
+    Date.now = () => NOON_BRT_AS_UTC_MS
+    const originalConsoleError = console.error
+    const loggedMessages: string[] = []
+    console.error = (...args: unknown[]) => {
+      loggedMessages.push(args.map((a) => String(a)).join(' '))
+    }
+
+    try {
+      // deno-lint-ignore no-explicit-any
+      const supabase: any = {
+        rpc: (fn: string) => {
+          if (fn === 'get_instance_health') {
+            return Promise.resolve({ data: null, error: { message: 'erro simulado de get_instance_health' } })
+          }
+          if (fn === 'get_instance_sent_today') {
+            return Promise.resolve({ data: null, error: { message: 'erro simulado de get_instance_sent_today' } })
+          }
+          throw new Error(`RPC inesperada neste teste: ${fn}`)
+        },
+      }
+
+      const result = await checkWhatsAppSendGuard(
+        supabase,
+        baseInstance({
+          connected_at: new Date().toISOString(),
+          risk_profile: 'equilibrado',
+          provider: 'evolution',
+        }),
+        'org-1',
+      )
+
+      // Fail-open preservado: nenhum bloqueio novo introduzido por uma falha
+      // nossa de RPC -- só a diagnosticabilidade mudou.
+      assertEquals(result, { blocked: false })
+
+      const joined = loggedMessages.join('\n')
+      assertEquals(joined.includes('get_instance_health'), true, 'deveria logar a falha de get_instance_health')
+      assertEquals(joined.includes('erro simulado de get_instance_health'), true)
+      assertEquals(
+        joined.includes('get_instance_sent_today'),
+        true,
+        'deveria logar a falha de get_instance_sent_today',
+      )
+      assertEquals(joined.includes('erro simulado de get_instance_sent_today'), true)
+    } finally {
+      Date.now = originalDateNow
+      console.error = originalConsoleError
+    }
+  },
+)
