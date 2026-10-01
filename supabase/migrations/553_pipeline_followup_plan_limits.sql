@@ -29,6 +29,15 @@
 --   - CASE INTEIRO colado abaixo é a saída real de pg_get_functiondef,
 --     reformatada só pra indentação (sem nenhuma mudança de valor/branch
 --     fora dos 2 branches novos ao final).
+--
+-- Fix round 1 (review da Task 2): as 2 chaves novas caíam em ELSE 0 pro
+-- plano 'basico' -- confirmado que 'basico' é plano ATIVO vendido hoje
+-- (Billing.tsx), não legado, então isso zeraria a feature pra esse tier sem
+-- nenhuma decisão de produto por trás (mesma classe de "exclusão silenciosa"
+-- já documentada como causa de incidente real -- migration 455, CLAUDE.md).
+-- Adicionado 'basico'=1 em pipeline_followup_rules (espelha os outros 4
+-- recursos "categoria automação" do mesmo CASE) e 'basico'=30 em
+-- pipeline_followup_volume_monthly (fração conservadora de inicial=100).
 CREATE OR REPLACE FUNCTION public.plan_resource_limit(p_plan text, p_resource text)
   RETURNS integer
   LANGUAGE sql
@@ -99,8 +108,17 @@ AS $function$
     -- Recurso novo (migration 553, Plano 3/3 -- follow-up por estágio):
     -- quantidade de pipeline_followup_rules com is_active=true ao mesmo
     -- tempo, por org (enforçado por trigger de banco, migration 552).
+    -- 'basico'=1: mesmo valor dos outros 4 recursos "categoria automação"
+    -- já presentes neste CASE (flow_automations/triggers/radar_monitors/
+    -- campaign_schedules) -- follow-up por estágio é arquiteturalmente da
+    -- mesma categoria, diferente de whatsapp_templates/official_automations
+    -- (específicos de WhatsApp Oficial, de fora do plano basico). Fix da
+    -- review Task 2: basico é plano ATIVO vendido hoje (R$87/mês,
+    -- Billing.tsx), não legado -- cair no ELSE 0 zeraria a feature pra esse
+    -- tier sem nenhuma decisão de produto por trás.
     WHEN p_resource = 'pipeline_followup_rules' THEN
       CASE p_plan
+        WHEN 'basico'   THEN 1
         WHEN 'inicial'  THEN 1
         WHEN 'pro'      THEN 3
         WHEN 'business' THEN 10
@@ -109,8 +127,12 @@ AS $function$
     -- Recurso novo (migration 553): envios reais de follow-up por mês, por
     -- org (conta os caminhos immediate E inactivity juntos -- enforçado no
     -- motor de envio, não por trigger -- ver Task 5).
+    -- 'basico'=30: sem precedente direto de "volume" no CASE pra espelhar
+    -- (fix da review Task 2) -- fração conservadora de inicial=100,
+    -- suficiente pra 1 regra ativa rodando num plano de entrada.
     WHEN p_resource = 'pipeline_followup_volume_monthly' THEN
       CASE p_plan
+        WHEN 'basico'   THEN 30
         WHEN 'inicial'  THEN 100
         WHEN 'pro'      THEN 500
         WHEN 'business' THEN 2000
@@ -125,8 +147,9 @@ COMMENT ON FUNCTION public.plan_resource_limit(text, text) IS
   'email_configs, whatsapp_instances (TOTAL, agnóstico de provider — sem '
   'sub-limite de tipo desde a migration 535), flow_automations, triggers, '
   'radar_monitors, campaign_schedules, whatsapp_templates, '
-  'official_automations, pipeline_followup_rules (migration 553), '
-  'pipeline_followup_volume_monthly (migration 553). Migration 535 removeu '
+  'official_automations, pipeline_followup_rules (migration 553, com tier '
+  'basico=1), pipeline_followup_volume_monthly (migration 553, com tier '
+  'basico=30). Migration 535 removeu '
   'whatsapp_official_instances (sub-limite de tipo dentro de '
   'whatsapp_instances) — ATENÇÃO ao reescrever esta função: colar o CASE '
   'inteiro da definição viva (pg_get_functiondef), nunca só da migration '
