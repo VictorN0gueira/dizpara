@@ -107,14 +107,23 @@ test.describe('Modal de criação de campanha', () => {
   test('step 1 mostra campos de configuração básica', async ({ page }) => {
     await goToCampaigns(page)
     await openCreateModal(page)
-    // Deve ter campo de nome
-    await expect(
-      page.locator('[data-testid="campaign-modal"]').getByPlaceholder(/nome/i)
-        .or(page.locator('[data-testid="campaign-modal"] input[name*="name"]'))
-    ).toBeVisible({ timeout: 8_000 })
-    // Deve ter seleção de canal (email/WhatsApp)
+    // Achado real (2026-10-01): a Etapa 1 de verdade (step===0 no código) é
+    // "Canal" (seleção de email/WhatsApp) -- o campo de nome só aparece na
+    // Etapa 2 ("Mensagem", step===1, CampaignCreateModal.tsx:2848). O teste
+    // assumia os dois juntos na mesma etapa, suposição nunca confirmada
+    // contra o wizard real (só foi possível testar depois de destravar a
+    // suíte E2E, que até então rodava 100% deslogada).
     const hasChannel = await page.locator('[data-testid="campaign-modal"]').getByText(/email|whatsapp/i).count() > 0
     expect(hasChannel).toBeTruthy()
+    // Avança pra Etapa 2 (Mensagem), onde o campo de nome realmente vive
+    await page.locator('[data-testid="campaign-modal"]').getByRole('button', { name: /próximo|avançar|next/i }).first().click()
+    // Achado real (2026-10-01): getByPlaceholder(/nome/i) é ambíguo -- o
+    // textarea de mensagem tem placeholder "Olá {nome},..." (confirmado via
+    // strict-mode violation do Playwright), casando com a regex por acaso.
+    // input#name é o seletor real e único (confirmado no DOM ao vivo).
+    await expect(
+      page.locator('[data-testid="campaign-modal"] input#name')
+    ).toBeVisible({ timeout: 8_000 })
   })
 
   test('step 1: botão Avançar exige nome da campanha', async ({ page }) => {
@@ -136,11 +145,12 @@ test.describe('Modal de criação de campanha', () => {
   test('step 2 aparece após preencher nome e avançar', async ({ page }) => {
     await goToCampaigns(page)
     await openCreateModal(page)
-    // Preenche o nome
-    const nameInput = page.locator('[data-testid="campaign-modal"]')
-      .getByPlaceholder(/nome/i)
-      .or(page.locator('[data-testid="campaign-modal"] input[name*="name"]'))
-      .first()
+    // Mesmo achado do teste acima: o nome vive na Etapa 2 (Mensagem), não na
+    // Etapa 1 (Canal) onde o modal abre -- avança uma etapa antes de preencher.
+    await page.locator('[data-testid="campaign-modal"]').getByRole('button', { name: /próximo|avançar|next/i }).first().click()
+    // Preenche o nome (input#name -- getByPlaceholder(/nome/i) é ambíguo,
+    // ver comentário do teste "step 1 mostra campos de configuração básica")
+    const nameInput = page.locator('[data-testid="campaign-modal"] input#name')
     await nameInput.fill('Campanha E2E Teste')
     // Avança
     const nextBtn = page.locator('[data-testid="campaign-modal"]').getByRole('button', { name: /próximo|avançar|next/i }).first()
