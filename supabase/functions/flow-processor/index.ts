@@ -14,6 +14,7 @@ import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
 import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
 import { notifyOrgBillingFailure } from '../_shared/whatsapp/notify-org-billing-failure.ts'
+import { notifyOrgSendBlocked, isSendBlockedNotifiableCode } from '../_shared/whatsapp/notify-org-send-blocked.ts'
 import { sendEvolutionWithDigitFallback } from '../_shared/whatsapp/evolution-send-with-fallback.ts'
 // Bloco 8c (Fase 3): mesmo pipeline rico que trigger-processor (Bloco 8b) e
 // campanhas/sequência já usam -- import de sendViaMetaOfficial removido,
@@ -1001,6 +1002,23 @@ async function executeActionNode(
         const guardResult = await checkWhatsAppSendGuard(supabase, { id: instanceId, connected_at: instance.connected_at, risk_profile: instance.risk_profile, provider: instance.provider, quality_rating: instance.quality_rating, messaging_limit_tier: instance.messaging_limit_tier, billing_status: instance.billing_status }, orgId)
         if (guardResult.blocked) {
           nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: `bloqueado por anti-ban (${guardResult.reason})` } })
+          // Achado real (silent-failure-hunter, 2026-09-30): nodesLog só é
+          // visível se o cliente abrir o detalhe da execução do fluxo na UI
+          // manualmente -- nenhum aviso PROATIVO existia, mesma falha já
+          // corrigida em trigger-processor/index.ts (ver comentário lá e em
+          // notify-org-send-blocked.ts pro motivo de só estes 4 códigos
+          // meta_official serem notificados, não os 2 de autoproteção
+          // rotineira do provider evolution). `!dryRun` evita notificar
+          // quando o cliente só está testando o nó no editor de fluxos
+          // (executeActionNode(..., true) em "testar nó", linha ~466).
+          if (!dryRun && isSendBlockedNotifiableCode(guardResult.code)) {
+            await notifyOrgSendBlocked({
+              supabase,
+              orgId,
+              instanceName: instance.instance_name ?? instanceId,
+              code: guardResult.code,
+            }).catch((e: unknown) => console.error('[flow-processor] notifyOrgSendBlocked falhou:', e))
+          }
           return
         }
 

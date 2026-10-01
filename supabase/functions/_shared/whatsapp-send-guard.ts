@@ -49,9 +49,31 @@ export interface WhatsAppGuardInstance {
   billing_status?: string | null
 }
 
+// Achado real (2026-09-30, silent-failure-hunter): trigger-processor e
+// flow-processor tratavam `blocked:true` como "pular em silêncio" pro
+// cliente (console.warn/nodesLog, nenhuma notificação) -- os 4 primeiros
+// motivos abaixo (todos exclusivos de provider='meta_official') são
+// ACIONÁVEIS pelo cliente (qualidade caiu, bloqueio administrativo, plano
+// não permite, teto diário da Meta estourado), então ganharam um `code`
+// estável pra _shared/whatsapp/notify-org-send-blocked.ts mapear pra uma
+// notificação sem depender de parsear a string livre de `reason` (que é só
+// pra log/debug, pode mudar de texto sem aviso). `madrugada_floor`/
+// `warmup_daily_cap` (exclusivos de provider evolution) também ganharam
+// `code` por completude de tipo, mas são travas de autoproteção ROTINEIRAS
+// (disparam toda noite / todo dia ao bater o volume normal) -- deliberadamente
+// NÃO notificadas, ver comentário em notify-org-send-blocked.ts.
+export type WhatsAppGuardBlockCode =
+  | 'quality_red'
+  | 'org_blocked'
+  | 'plan_ineligible'
+  | 'tier_daily_cap'
+  | 'madrugada_floor'
+  | 'warmup_daily_cap'
+
 export interface WhatsAppGuardResult {
   blocked: boolean
   reason?: string
+  code?: WhatsAppGuardBlockCode
 }
 
 /**
@@ -81,7 +103,7 @@ export async function checkWhatsAppSendGuard(
   // real, checado a cada envio (não só na conexão inicial).
   if (instance.provider === 'meta_official') {
     if (instance.quality_rating === 'RED') {
-      return { blocked: true, reason: 'qualidade RED na Meta (API oficial) -- envio bloqueado preventivamente' }
+      return { blocked: true, code: 'quality_red', reason: 'qualidade RED na Meta (API oficial) -- envio bloqueado preventivamente' }
     }
     // Task C2 (2026-09-30) tentou bloquear aqui em billing_status==='blocked',
     // mas isso contraria o aviso já documentado na migration 532 (linhas
@@ -101,6 +123,7 @@ export async function checkWhatsAppSendGuard(
     if (!eligibility.eligible) {
       return {
         blocked: true,
+        code: eligibility.reason === 'org_blocked' ? 'org_blocked' : 'plan_ineligible',
         reason: eligibility.reason === 'org_blocked'
           ? 'canal oficial do WhatsApp bloqueado administrativamente (kill-switch)'
           : 'plano atual não inclui o canal oficial do WhatsApp (Meta)',
@@ -130,7 +153,7 @@ export async function checkWhatsAppSendGuard(
       }
       const sentToday = typeof sentTodayRaw === 'number' ? sentTodayRaw : 0
       if (sentToday >= tierCap) {
-        return { blocked: true, reason: `teto diário do tier da Meta atingido (${sentToday}/${tierCap})` }
+        return { blocked: true, code: 'tier_daily_cap', reason: `teto diário do tier da Meta atingido (${sentToday}/${tierCap})` }
       }
     }
     return { blocked: false }
@@ -141,7 +164,7 @@ export async function checkWhatsAppSendGuard(
   if (unrestricted) return { blocked: false }
 
   if (isMadrugadaFloorActive()) {
-    return { blocked: true, reason: 'piso de madrugada (00h-06h BRT) ativo' }
+    return { blocked: true, code: 'madrugada_floor', reason: 'piso de madrugada (00h-06h BRT) ativo' }
   }
 
   const warmup = getWarmupState(instance.connected_at)
@@ -203,7 +226,7 @@ export async function checkWhatsAppSendGuard(
   const sentToday = typeof sentTodayRaw === 'number' ? sentTodayRaw : 0
 
   if (sentToday >= jitteredMaxPerDay) {
-    return { blocked: true, reason: `teto diário de aquecimento/saúde atingido (${sentToday}/${jitteredMaxPerDay})` }
+    return { blocked: true, code: 'warmup_daily_cap', reason: `teto diário de aquecimento/saúde atingido (${sentToday}/${jitteredMaxPerDay})` }
   }
   return { blocked: false }
 }

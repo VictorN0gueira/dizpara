@@ -14,6 +14,7 @@ import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
 import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
 import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
 import { notifyOrgBillingFailure } from '../_shared/whatsapp/notify-org-billing-failure.ts'
+import { notifyOrgSendBlocked, isSendBlockedNotifiableCode } from '../_shared/whatsapp/notify-org-send-blocked.ts'
 import { sendEvolutionWithDigitFallback } from '../_shared/whatsapp/evolution-send-with-fallback.ts'
 // Bloco 8b (Fase 3): actionSendWhatsApp passa a usar o mesmo pipeline rico
 // que campanhas/sequência já usam (dispatchMetaMessage/recordOutbound) em
@@ -822,6 +823,23 @@ async function actionSendWhatsApp(
   const guardResult = await checkWhatsAppSendGuard(supabase, inst, trigger.org_id)
   if (guardResult.blocked) {
     console.warn(`[actionSendWhatsApp] bloqueado por anti-ban (${guardResult.reason}) — instância ${inst.id}`)
+    // Achado real (silent-failure-hunter, 2026-09-30): até aqui este bloqueio
+    // não deixava NENHUM rastro visível pro cliente -- só este console.warn,
+    // que só o superadmin vê via SSH (diferente do flow-processor, que pelo
+    // menos grava em nodesLog). Dos motivos que o guard pode devolver, só os
+    // 4 exclusivos de provider='meta_official' são acionáveis pelo cliente
+    // (ver isSendBlockedNotifiableCode) -- os 2 motivos exclusivos de
+    // provider evolution (piso de madrugada, teto de aquecimento/saúde) são
+    // travas ROTINEIRAS esperadas, não notificadas (ver comentário em
+    // notify-org-send-blocked.ts).
+    if (isSendBlockedNotifiableCode(guardResult.code)) {
+      await notifyOrgSendBlocked({
+        supabase,
+        orgId: trigger.org_id,
+        instanceName: inst.instance_name ?? inst.id,
+        code: guardResult.code,
+      }).catch((e: unknown) => console.error('[actionSendWhatsApp] notifyOrgSendBlocked falhou:', e))
+    }
     return
   }
 

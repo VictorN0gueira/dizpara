@@ -101,6 +101,12 @@ Deno.test(
 
     assertEquals(result.blocked, true)
     assertEquals(result.reason, 'qualidade RED na Meta (API oficial) -- envio bloqueado preventivamente')
+    // Achado real (2026-09-30, silent-failure-hunter): trigger-processor e
+    // flow-processor só tratavam `reason` (string livre, só pra log) --
+    // nenhum dos dois notificava o cliente. `code` é o contrato estável que
+    // notify-org-send-blocked.ts usa pra decidir SE/COMO notificar, sem
+    // depender de parsear texto em português.
+    assertEquals(result.code, 'quality_red')
   },
 )
 
@@ -117,6 +123,7 @@ Deno.test(
 
     assertEquals(result.blocked, true)
     assertEquals(result.reason, 'canal oficial do WhatsApp bloqueado administrativamente (kill-switch)')
+    assertEquals(result.code, 'org_blocked')
   },
 )
 
@@ -133,6 +140,7 @@ Deno.test(
 
     assertEquals(result.blocked, true)
     assertEquals(result.reason, 'plano atual não inclui o canal oficial do WhatsApp (Meta)')
+    assertEquals(result.code, 'plan_ineligible')
   },
 )
 
@@ -179,6 +187,7 @@ Deno.test(
 
     assertEquals(result.blocked, true)
     assertEquals(result.reason, 'teto diário do tier da Meta atingido (50/50)')
+    assertEquals(result.code, 'tier_daily_cap')
   },
 )
 
@@ -379,6 +388,80 @@ Deno.test(
     } finally {
       Date.now = originalDateNow
       console.error = originalConsoleError
+    }
+  },
+)
+
+// Dois testes novos (2026-09-30, mesmo achado silent-failure-hunter acima):
+// confirmam que os 2 motivos de bloqueio exclusivos do provider 'evolution'
+// também ganharam `code` -- mas um código DIFERENTE dos 4 do meta_official,
+// de propósito: notify-org-send-blocked.ts só aceita os 4 códigos
+// acionáveis por tipo (SendBlockedNotifiableCode), então 'madrugada_floor'/
+// 'warmup_daily_cap' nunca batem nesse union e o caller (trigger-processor/
+// flow-processor) nunca tenta notificar por eles -- são travas ROTINEIRAS
+// (toda noite / todo dia ao bater o volume normal), não falhas reais.
+const MIDNIGHT_BRT_AS_UTC_MS = new Date('2026-01-15T05:00:00.000Z').getTime() // 02h BRT
+
+Deno.test(
+  'checkWhatsAppSendGuard — provider evolution + piso de madrugada ativo: bloqueia com code=madrugada_floor',
+  async () => {
+    const originalDateNow = Date.now
+    Date.now = () => MIDNIGHT_BRT_AS_UTC_MS
+    try {
+      // deno-lint-ignore no-explicit-any
+      const supabase: any = {
+        rpc: () => {
+          throw new Error('nenhuma RPC deveria ser chamada -- piso de madrugada decide antes')
+        },
+      }
+
+      const result = await checkWhatsAppSendGuard(
+        supabase,
+        baseInstance({ connected_at: new Date().toISOString(), risk_profile: 'equilibrado', provider: 'evolution' }),
+        'org-1',
+      )
+
+      assertEquals(result.blocked, true)
+      assertEquals(result.code, 'madrugada_floor')
+    } finally {
+      Date.now = originalDateNow
+    }
+  },
+)
+
+Deno.test(
+  'checkWhatsAppSendGuard — provider evolution + teto diário de aquecimento/saúde atingido: bloqueia com code=warmup_daily_cap',
+  async () => {
+    const originalDateNow = Date.now
+    Date.now = () => NOON_BRT_AS_UTC_MS
+    try {
+      // deno-lint-ignore no-explicit-any
+      const supabase: any = {
+        rpc: (fn: string) => {
+          if (fn === 'get_instance_health') {
+            return Promise.resolve({
+              data: { score: 100, reply_rate_pct: 50, days_since_last_send: 0, active_days_7d: 7 },
+            })
+          }
+          if (fn === 'get_instance_sent_today') {
+            // Bem acima de qualquer teto de aquecimento plausível pra
+            // garantir estouro independente do dia de aquecimento calculado.
+            return Promise.resolve({ data: 999999 })
+          }
+          return Promise.resolve({ data: null })
+        },
+      }
+
+      const result = await checkWhatsAppSendGuard(
+        supabase,
+        baseInstance({ connected_at: new Date().toISOString(), risk_profile: 'equilibrado', provider: 'evolution' }),
+        'org-1',
+      )
+
+      assertEquals(result.blocked, true)
+      assertEquals(result.code, 'warmup_daily_cap')
+    } finally {
+      Date.now = originalDateNow
     }
   },
 )
