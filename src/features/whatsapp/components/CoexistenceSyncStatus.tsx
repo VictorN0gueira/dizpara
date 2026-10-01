@@ -88,8 +88,18 @@ export function CoexistenceSyncStatus({ instanceId }: Props) {
       return (data ?? []) as unknown as SyncLogRow[]
     },
     // Enquanto a sincronização não termina, atualiza sozinha -- o usuário
-    // não deveria precisar dar F5 pra ver o progresso avançar.
-    refetchInterval: 60_000,
+    // não deveria precisar dar F5 pra ver o progresso avançar. Achado de
+    // revisão (2026-10-01): sem a forma-função, o polling continuava pra
+    // sempre mesmo com tudo completed/failed -- pára assim que não sobrar
+    // nenhum sync_type em andamento.
+    refetchInterval: (query) => {
+      const data = query.state.data
+      if (!data) return 60_000
+      const stillRunning = summarizeByType(data).some(
+        (s) => s.status !== 'completed' && s.status !== 'failed',
+      )
+      return stillRunning ? 60_000 : false
+    },
   })
 
   const summaries = summarizeByType(rows ?? [])

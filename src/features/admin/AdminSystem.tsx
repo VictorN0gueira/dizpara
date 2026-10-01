@@ -205,7 +205,12 @@ function WabaHealthSection() {
           to={`/admin/orgs/${row.org_id}`}
           className="px-4 py-3 flex items-center gap-3 hover:bg-muted/30 transition-colors"
         >
-          <span className={`h-2 w-2 rounded-full flex-shrink-0 ${row.risk_rank === 0 ? 'bg-red-500' : row.risk_rank === 1 ? 'bg-amber-500' : 'bg-muted-foreground/30'}`} />
+          <span
+            className={`h-2 w-2 rounded-full flex-shrink-0 ${row.risk_rank === 0 ? 'bg-red-500' : row.risk_rank === 1 ? 'bg-amber-500' : 'bg-muted-foreground/30'}`}
+            role="img"
+            aria-label={row.risk_rank === 0 ? 'Risco alto' : row.risk_rank === 1 ? 'Risco médio' : 'Sem risco aparente'}
+            title={row.risk_rank === 0 ? 'Risco alto' : row.risk_rank === 1 ? 'Risco médio' : 'Sem risco aparente'}
+          />
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium truncate">{row.org_name} — {row.instance_name}</p>
             <p className="text-xs text-muted-foreground">
