@@ -6,6 +6,7 @@
 // ficam FORA do retry pra nunca duplicarem.
 import { SYSTEM_LEAD_STATUSES } from '../_shared/pipeline-stages.ts'
 import { buildAiNoteEntry, type AiNoteEntry, nowSaoPauloIso } from '../_shared/ai-notes.ts'
+import { logError } from '../_shared/log-error.ts'
 import {
   type ActiveStage,
   type AiEditableLeadField,
@@ -145,7 +146,19 @@ export async function execMoverEstagio(
     type: stage.kind === 'ganho' ? 'success' : 'info',
     link: '/pipeline',
   })
-  if (notifErr) console.warn(`[ai-tools] notificação de movimentação falhou (lead=${lead.id}):`, notifErr.message)
+  if (notifErr) {
+    console.warn(`[ai-tools] notificação de movimentação falhou (lead=${lead.id}):`, notifErr.message)
+    // Achado LOW da review (Task 22): antes só console.warn -- invisível
+    // pro superadmin em /admin/sistema, mesmo padrão de observabilidade
+    // que as outras falhas de tool já usam.
+    await logError(supabase, {
+      functionName: 'trigger-processor',
+      error: new Error(notifErr.message),
+      orgId: lead.org_id,
+      severity: 'warning',
+      context: { feature: 'ai_pipeline_tools', tool: 'mover_estagio_pipeline', lead_id: lead.id, stage: status },
+    })
+  }
 
   await ctx.onStatusChanged(oldStatus, status)
   return stage
@@ -172,7 +185,12 @@ export async function execAplicarTag(
     throwIfDbError(error)
     return data as { tags?: unknown; changed?: unknown } | null
   }, ctx.retry)
-  if (Array.isArray(result?.tags)) lead.tags = result.tags as string[]
+  // changed=false cobre dois casos (migration 411): "tag já estava aplicada"
+  // (benigno) e "nenhuma linha bateu id+org_id" (lead sumiu/org mismatch,
+  // raro) -- nos dois, `tags` vem de um SELECT de fallback que, no 2º caso,
+  // devolve [] e sobrescreveria o snapshot em memória incorretamente
+  // (achado MEDIUM da review, Task 22). Só sincroniza numa mudança real.
+  if (result?.changed === true && Array.isArray(result.tags)) lead.tags = result.tags as string[]
 }
 
 export async function execRemoverTag(
@@ -197,7 +215,9 @@ export async function execRemoverTag(
     throwIfDbError(error)
     return data as { tags?: unknown; changed?: unknown } | null
   }, ctx.retry)
-  if (Array.isArray(result?.tags)) lead.tags = result.tags as string[]
+  // Mesmo raciocínio de execAplicarTag: changed=false não distingue "tag já
+  // não estava lá" de "lead sumiu" -- só sincroniza numa mudança real.
+  if (result?.changed === true && Array.isArray(result.tags)) lead.tags = result.tags as string[]
 }
 
 function sentimentForMove(movedTo: ActiveStage | null): AiNoteEntry['sentimento'] {

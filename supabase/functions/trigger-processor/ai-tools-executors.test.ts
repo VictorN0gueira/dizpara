@@ -126,6 +126,24 @@ Deno.test('execMoverEstagio - erro transitório é retentado e cascateia uma vez
   assertEquals(statusEvents.length, 1)
 })
 
+Deno.test('execMoverEstagio - falha ao notificar não derruba a tool, mas vira platform_error_log (achado LOW da review Task 22 -- antes só console.warn, invisível em /admin/sistema)', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const originalFrom = client.from.bind(client)
+  // deno-lint-ignore no-explicit-any
+  client.from = (table: string) => {
+    if (table === 'notifications') return { insert: () => Promise.resolve({ error: { message: 'insert falhou' } }) }
+    return originalFrom(table)
+  }
+  const { ctx, statusEvents } = makeCtx()
+  const lead = makeLead()
+  const moved = await execMoverEstagio(client, lead, { status: 'qualificado', motivo: 'x', confianca: 0.9 }, ctx)
+  assertEquals(moved?.status, 'qualificado')
+  assertEquals(statusEvents.length, 1)
+  const errLog = calls.inserts.find(i => i.table === 'platform_error_log')
+  assert(errLog)
+  assertEquals(errLog.row.severity, 'warning')
+})
+
 Deno.test('execMoverEstagio - sem motivo usa texto padrão na notificação', async () => {
   const { client, calls } = makeFakeSupabase()
   const { ctx } = makeCtx()
@@ -147,6 +165,16 @@ Deno.test('execAplicarTag - chama add_lead_tag_atomic com tag aparada e sincroni
     { fn: 'add_lead_tag_atomic', args: { p_lead_id: 'lead-1', p_org_id: 'org-1', p_tag: 'qualificado-ia' } },
   ])
   assertEquals(lead.tags, ['qualificado-ia'])
+})
+
+Deno.test('execAplicarTag - changed=false (lead não encontrado/org mismatch) não sobrescreve lead.tags em memória com o fallback vazio da RPC (achado MEDIUM da review Task 22)', async () => {
+  const { client } = makeFakeSupabase({
+    rpc: { add_lead_tag_atomic: [{ data: { tags: [], changed: false }, error: null }] },
+  })
+  const { ctx } = makeCtx()
+  const lead = makeLead({ tags: ['frio', 'quente'] })
+  await execAplicarTag(client, lead, { tag: 'novo' }, ctx)
+  assertEquals(lead.tags, ['frio', 'quente'])
 })
 
 Deno.test('execAplicarTag - tag acima de 50 caracteres é erro lógico, sem RPC', async () => {
@@ -179,6 +207,16 @@ Deno.test('execRemoverTag - tag que não é de origem-IA é erro lógico, sem RP
   const { ctx } = makeCtx()
   await assertRejects(() => execRemoverTag(client, makeLead({ tags: ['vip'] }), { tag: 'vip' }, ctx), AiToolLogicalError)
   assertEquals(calls.rpcs.length, 0)
+})
+
+Deno.test('execRemoverTag - changed=false não sobrescreve lead.tags em memória com o fallback vazio da RPC (achado MEDIUM da review Task 22)', async () => {
+  const { client } = makeFakeSupabase({
+    rpc: { remove_lead_tag_atomic: [{ data: { tags: [], changed: false }, error: null }] },
+  })
+  const { ctx } = makeCtx()
+  const lead = makeLead({ tags: ['bot-detectado', 'frio'] })
+  await execRemoverTag(client, lead, { tag: 'bot-detectado' }, ctx)
+  assertEquals(lead.tags, ['bot-detectado', 'frio'])
 })
 
 Deno.test('execRegistrarNota - sem confianca grava nota simples (sem pontos_fortes/atencao)', async () => {
