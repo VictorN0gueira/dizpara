@@ -6,7 +6,13 @@
 // ficam FORA do retry pra nunca duplicarem.
 import { SYSTEM_LEAD_STATUSES } from '../_shared/pipeline-stages.ts'
 import { buildAiNoteEntry, type AiNoteEntry, nowSaoPauloIso } from '../_shared/ai-notes.ts'
-import { type ActiveStage, type AiEditableLeadField, isAiEditableLeadField } from './ai-tools-schema.ts'
+import {
+  type ActiveStage,
+  type AiEditableLeadField,
+  MOVE_STAGE_MIN_CONFIDENCE,
+  isAiEditableLeadField,
+  isAiOriginTag,
+} from './ai-tools-schema.ts'
 import { AiToolLogicalError, runWithToolRetry, throwIfDbError, type ToolRetryOptions } from './ai-tools-retry.ts'
 
 // Subconjunto de Lead (trigger-processor/index.ts) que as tools leem/escrevem.
@@ -69,6 +75,19 @@ export async function execMoverEstagio(
 ): Promise<ActiveStage | null> {
   const status = requireStringArg(args, 'status', { maxLen: MAX_STATUS_LENGTH, truncate: false })
   const motivo = optionalStringArg(args, 'motivo', MAX_MOTIVO_LENGTH)
+
+  // Gate de confiança em código (achado HIGH da review, Task 22, decisão do
+  // dono): o schema já EXIGE o argumento (required inclui 'confianca'), mas
+  // sem strict mode nada garante que o modelo respeitou o schema -- esta é
+  // a verificação que conta de verdade. Mesmo espírito do threshold do modo
+  // clássico (0.83-0.87): sem evidência suficiente, não move.
+  const confiancaRaw = args['confianca']
+  if (typeof confiancaRaw !== 'number' || Number.isNaN(confiancaRaw)) {
+    throw new AiToolLogicalError('argumento "confianca" ausente ou não é um número')
+  }
+  if (confiancaRaw < MOVE_STAGE_MIN_CONFIDENCE) {
+    throw new AiToolLogicalError(`confiança ${confiancaRaw} abaixo do mínimo exigido (${MOVE_STAGE_MIN_CONFIDENCE}) para mover de estágio`)
+  }
 
   // O enum do schema já restringe o modelo; isto é defesa em profundidade
   // (sem strict mode, nada garante que o tool_call respeitou o enum).
@@ -164,6 +183,13 @@ export async function execRemoverTag(
   ctx: AiToolExecutionContext,
 ): Promise<void> {
   const tag = requireStringArg(args, 'tag', { maxLen: MAX_TAG_LENGTH, truncate: false })
+  // Achado HIGH da review (Task 22, decisão do dono): só remove tag de
+  // origem da própria IA -- sem isso, nenhuma restrição estrutural impedia
+  // o modelo de remover uma tag humana (ex. "vip") se manipulado pela
+  // mensagem do lead.
+  if (!isAiOriginTag(tag)) {
+    throw new AiToolLogicalError(`tag "${tag}" não é de origem da IA -- só é permitido remover tags aplicadas pela própria IA`)
+  }
   const result = await runWithToolRetry(async () => {
     const { data, error } = await supabase.rpc('remove_lead_tag_atomic', {
       p_lead_id: lead.id, p_org_id: lead.org_id, p_tag: tag,

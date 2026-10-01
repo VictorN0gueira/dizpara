@@ -64,6 +64,27 @@ export function isAiEditableLeadField(value: string): value is AiEditableLeadFie
 // executa mais que isto numa única mensagem.
 export const MAX_TOOL_CALLS_PER_MESSAGE = 5
 
+// Tags que o modo CLÁSSICO já aplica sozinho (ai-tools-prompt.ts,
+// buildDefaultStageInstruction, e o motor clássico em index.ts) -- único
+// vocabulário que não seria coberto só pelo sufixo "-ia".
+const AI_ORIGIN_TAG_SUFFIX = '-ia'
+const AI_ORIGIN_TAG_EXACT = new Set(['bot-detectado'])
+
+// Achado HIGH da review (Task 22, decisão do dono): remover_tag só pode
+// mirar tag de origem da própria IA -- sem isso, uma mensagem manipuladora
+// do lead poderia fazer o modelo remover uma tag humana (ex. "vip") sem
+// nenhuma restrição estrutural, só a instrução em texto do prompt.
+export function isAiOriginTag(tag: string): boolean {
+  return tag.endsWith(AI_ORIGIN_TAG_SUFFIX) || AI_ORIGIN_TAG_EXACT.has(tag)
+}
+
+// Threshold do gate de confiança de mover_estagio_pipeline (achado HIGH da
+// review, Task 22, decisão do dono): mesma ordem de grandeza do piso mais
+// baixo usado pelo modo clássico pra "interesse" (0.83) -- não tão alto
+// quanto o piso de "negativo" (0.87) porque a tool serve pra mover em
+// QUALQUER direção, não só confirmar rejeição.
+export const MOVE_STAGE_MIN_CONFIDENCE = 0.85
+
 // Fallback quando a org não tem nenhuma linha ativa em pipeline_stages --
 // espelha DEFAULT_PIPELINE_STAGES do frontend (pipelineDefaults.ts).
 // 'vendido' fica de fora de propósito: não é semeado por padrão (migration
@@ -159,7 +180,16 @@ export function buildToolsForStage(rule: AiStageRule, activeStages: readonly Act
           type: 'string',
           description: 'Motivo curto (até 200 caracteres) citando um trecho concreto da conversa.',
         },
+        // Gate de confiança em código (achado HIGH da review, Task 22,
+        // decisão do dono): mesmo espírito do threshold do modo clássico --
+        // sem isso, nada verificava em código se a decisão de mover tinha
+        // evidência real, só a instrução em texto do prompt.
+        confianca: {
+          type: 'number',
+          description: `Sua confiança real (0.0 a 1.0) de que mover para este estágio é a ação certa, com base em evidência concreta da conversa. Abaixo de ${MOVE_STAGE_MIN_CONFIDENCE} a movimentação é rejeitada — nesse caso, não chame esta ferramenta.`,
+        },
       },
+      ['status', 'motivo', 'confianca'],
     ))
   }
 
@@ -167,9 +197,11 @@ export function buildToolsForStage(rule: AiStageRule, activeStages: readonly Act
     tools.push(makeTool('aplicar_tag', 'Adiciona uma tag ao lead (se ele ainda não tiver).', {
       tag: { type: 'string', description: 'Nome da tag, até 50 caracteres (ex.: "qualificado-ia").' },
     }))
-    tools.push(makeTool('remover_tag', 'Remove uma tag que o lead já possui.', {
-      tag: { type: 'string', description: 'Nome exato da tag a remover.' },
-    }))
+    tools.push(makeTool(
+      'remover_tag',
+      'Remove uma tag que o lead já possui. Só funciona para tags aplicadas pela própria IA (sufixo "-ia" ou tags do sistema como "bot-detectado") — tags aplicadas manualmente por uma pessoa nunca podem ser removidas por aqui.',
+      { tag: { type: 'string', description: 'Nome exato da tag a remover.' } },
+    ))
   }
 
   if (rule.can_add_note) {

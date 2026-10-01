@@ -7,7 +7,7 @@ Deno.test('execMoverEstagio - move pra estágio de sistema, notifica e cascateia
   const { client, calls } = makeFakeSupabase()
   const { ctx, statusEvents } = makeCtx()
   const lead = makeLead()
-  const moved = await execMoverEstagio(client, lead, { status: 'qualificado', motivo: 'Perguntou o preço' }, ctx)
+  const moved = await execMoverEstagio(client, lead, { status: 'qualificado', motivo: 'Perguntou o preço', confianca: 0.9 }, ctx)
   assertEquals(moved?.status, 'qualificado')
   assertEquals(calls.updates, [{ status: 'qualificado' }])
   assertEquals(lead.status, 'qualificado')
@@ -22,7 +22,7 @@ Deno.test('execMoverEstagio - move pra estágio de sistema, notifica e cascateia
 Deno.test('execMoverEstagio - estágio customizado ativo passa pelo isAllowedLeadStatus', async () => {
   const { client, calls } = makeFakeSupabase({ customStageActive: true })
   const { ctx } = makeCtx()
-  const moved = await execMoverEstagio(client, makeLead(), { status: 'custom_ab12cd34', motivo: 'Pediu proposta' }, ctx)
+  const moved = await execMoverEstagio(client, makeLead(), { status: 'custom_ab12cd34', motivo: 'Pediu proposta', confianca: 0.9 }, ctx)
   assertEquals(moved?.label, 'Proposta enviada')
   assertEquals(calls.updates, [{ status: 'custom_ab12cd34' }])
 })
@@ -31,7 +31,7 @@ Deno.test('execMoverEstagio - estágio fora dos oferecidos é erro lógico, sem 
   const { client, calls } = makeFakeSupabase()
   const { ctx } = makeCtx()
   await assertRejects(
-    () => execMoverEstagio(client, makeLead(), { status: 'vendido', motivo: 'x' }, ctx),
+    () => execMoverEstagio(client, makeLead(), { status: 'vendido', motivo: 'x', confianca: 0.9 }, ctx),
     AiToolLogicalError,
   )
   assertEquals(calls.updates.length, 0)
@@ -41,7 +41,7 @@ Deno.test('execMoverEstagio - estágio customizado excluído depois do prompt é
   const { client, calls } = makeFakeSupabase({ customStageActive: false })
   const { ctx } = makeCtx()
   await assertRejects(
-    () => execMoverEstagio(client, makeLead(), { status: 'custom_ab12cd34', motivo: 'x' }, ctx),
+    () => execMoverEstagio(client, makeLead(), { status: 'custom_ab12cd34', motivo: 'x', confianca: 0.9 }, ctx),
     AiToolLogicalError,
   )
   assertEquals(calls.updates.length, 0)
@@ -50,14 +50,38 @@ Deno.test('execMoverEstagio - estágio customizado excluído depois do prompt é
 Deno.test('execMoverEstagio - status ausente é erro lógico', async () => {
   const { client } = makeFakeSupabase()
   const { ctx } = makeCtx()
-  await assertRejects(() => execMoverEstagio(client, makeLead(), { motivo: 'x' }, ctx), AiToolLogicalError)
+  await assertRejects(() => execMoverEstagio(client, makeLead(), { motivo: 'x', confianca: 0.9 }, ctx), AiToolLogicalError)
+})
+
+Deno.test('execMoverEstagio - confianca ausente é erro lógico, sem UPDATE (achado HIGH da review Task 22, decisão do dono: gate de confiança)', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await assertRejects(() => execMoverEstagio(client, makeLead(), { status: 'qualificado', motivo: 'x' }, ctx), AiToolLogicalError)
+  assertEquals(calls.updates.length, 0)
+})
+
+Deno.test('execMoverEstagio - confianca abaixo do threshold (0.85) é erro lógico, sem UPDATE', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await assertRejects(
+    () => execMoverEstagio(client, makeLead(), { status: 'qualificado', motivo: 'x', confianca: 0.84 }, ctx),
+    AiToolLogicalError,
+  )
+  assertEquals(calls.updates.length, 0)
+})
+
+Deno.test('execMoverEstagio - confianca exatamente no threshold (0.85) é aceita', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await execMoverEstagio(client, makeLead(), { status: 'qualificado', motivo: 'x', confianca: 0.85 }, ctx)
+  assertEquals(calls.updates.length, 1)
 })
 
 Deno.test('execMoverEstagio - lead já no estágio (UPDATE no-op) não notifica nem cascateia', async () => {
   const { client, calls } = makeFakeSupabase({ leadUpdates: [{ data: null, error: null }] })
   const { ctx, statusEvents } = makeCtx()
   const lead = makeLead()
-  const moved = await execMoverEstagio(client, lead, { status: 'qualificado', motivo: 'x' }, ctx)
+  const moved = await execMoverEstagio(client, lead, { status: 'qualificado', motivo: 'x', confianca: 0.9 }, ctx)
   assertEquals(moved, null)
   assertEquals(lead.status, 'em_contato')
   assertEquals(statusEvents.length, 0)
@@ -70,7 +94,7 @@ Deno.test('execMoverEstagio - check_violation do banco é lógico: 1 tentativa s
   })
   const { ctx, sleeps } = makeCtx()
   await assertRejects(
-    () => execMoverEstagio(client, makeLead(), { status: 'qualificado', motivo: 'x' }, ctx),
+    () => execMoverEstagio(client, makeLead(), { status: 'qualificado', motivo: 'x', confianca: 0.9 }, ctx),
     AiToolDbError,
   )
   assertEquals(calls.updates.length, 1)
@@ -83,7 +107,7 @@ Deno.test('execMoverEstagio - erro transitório ao reverificar estágio customiz
     pipelineStageChecks: [transient, transient, { data: { status: 'custom_ab12cd34' }, error: null }],
   })
   const { ctx, sleeps } = makeCtx()
-  const moved = await execMoverEstagio(client, makeLead(), { status: 'custom_ab12cd34', motivo: 'x' }, ctx)
+  const moved = await execMoverEstagio(client, makeLead(), { status: 'custom_ab12cd34', motivo: 'x', confianca: 0.9 }, ctx)
   assertEquals(moved?.status, 'custom_ab12cd34')
   assertEquals(sleeps, [300, 800])
   assertEquals(calls.updates.length, 1)
@@ -95,7 +119,7 @@ Deno.test('execMoverEstagio - erro transitório é retentado e cascateia uma vez
     leadUpdates: [transient, transient, { data: { id: 'lead-1' }, error: null }],
   })
   const { ctx, statusEvents, sleeps } = makeCtx()
-  const moved = await execMoverEstagio(client, makeLead(), { status: 'qualificado', motivo: 'x' }, ctx)
+  const moved = await execMoverEstagio(client, makeLead(), { status: 'qualificado', motivo: 'x', confianca: 0.9 }, ctx)
   assertEquals(moved?.status, 'qualificado')
   assertEquals(calls.updates.length, 3)
   assertEquals(sleeps, [300, 800])
@@ -105,7 +129,7 @@ Deno.test('execMoverEstagio - erro transitório é retentado e cascateia uma vez
 Deno.test('execMoverEstagio - sem motivo usa texto padrão na notificação', async () => {
   const { client, calls } = makeFakeSupabase()
   const { ctx } = makeCtx()
-  await execMoverEstagio(client, makeLead(), { status: 'descartado' }, ctx)
+  await execMoverEstagio(client, makeLead(), { status: 'descartado', confianca: 0.9 }, ctx)
   const notif = calls.inserts.find(i => i.table === 'notifications')
   assert(notif)
   assertEquals(notif.row.body, 'Movido pela IA qualificadora a partir da conversa no WhatsApp.')
@@ -138,16 +162,23 @@ Deno.test('execAplicarTag - tag vazia é erro lógico', async () => {
   await assertRejects(() => execAplicarTag(client, makeLead(), { tag: '   ' }, ctx), AiToolLogicalError)
 })
 
-Deno.test('execRemoverTag - chama remove_lead_tag_atomic e sincroniza lead.tags', async () => {
+Deno.test('execRemoverTag - chama remove_lead_tag_atomic e sincroniza lead.tags (tag de origem-IA)', async () => {
   const { client, calls } = makeFakeSupabase({
     rpc: { remove_lead_tag_atomic: [{ data: { tags: [], changed: true }, error: null }] },
   })
   const { ctx } = makeCtx()
-  const lead = makeLead({ tags: ['frio'] })
-  await execRemoverTag(client, lead, { tag: 'frio' }, ctx)
+  const lead = makeLead({ tags: ['bot-detectado'] })
+  await execRemoverTag(client, lead, { tag: 'bot-detectado' }, ctx)
   assertEquals(calls.rpcs[0].fn, 'remove_lead_tag_atomic')
-  assertEquals(calls.rpcs[0].args.p_tag, 'frio')
+  assertEquals(calls.rpcs[0].args.p_tag, 'bot-detectado')
   assertEquals(lead.tags, [])
+})
+
+Deno.test('execRemoverTag - tag que não é de origem-IA é erro lógico, sem RPC (achado HIGH da review Task 22, decisão do dono: restringir escopo)', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await assertRejects(() => execRemoverTag(client, makeLead({ tags: ['vip'] }), { tag: 'vip' }, ctx), AiToolLogicalError)
+  assertEquals(calls.rpcs.length, 0)
 })
 
 Deno.test('execRegistrarNota - sem confianca grava nota simples (sem pontos_fortes/atencao)', async () => {

@@ -7,7 +7,7 @@ Deno.test('executeAiToolCalls - registrar_nota roda sempre por último e enxerga
   const { ctx } = makeCtx()
   const result = await executeAiToolCalls(client, makeLead(), [
     { id: '1', name: 'registrar_nota', args: { nota: 'Perguntou o preço' } },
-    { id: '2', name: 'mover_estagio_pipeline', args: { status: 'qualificado', motivo: 'Perguntou o preço' } },
+    { id: '2', name: 'mover_estagio_pipeline', args: { status: 'qualificado', motivo: 'Perguntou o preço', confianca: 0.9 } },
     { id: '3', name: 'aplicar_tag', args: { tag: 'qualificado-ia' } },
   ], ctx)
   assertEquals(result.toolsCalled, ['mover_estagio_pipeline', 'aplicar_tag', 'registrar_nota'])

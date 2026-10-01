@@ -5,6 +5,7 @@ import {
   DEFAULT_STAGE_RULE,
   buildToolsForStage,
   isAiEditableLeadField,
+  isAiOriginTag,
   isStageKind,
   sanitizeStageLabel,
 } from './ai-tools-schema.ts'
@@ -46,13 +47,14 @@ Deno.test('buildToolsForStage - sem nenhum estágio ativo o mover não é oferec
   assertEquals(names({ ...DEFAULT_STAGE_RULE }, []), ['aplicar_tag', 'remover_tag', 'registrar_nota', 'editar_lead'])
 })
 
-Deno.test('buildToolsForStage - enum de status do mover lista exatamente os slugs ativos, com label na descrição', () => {
+Deno.test('buildToolsForStage - enum de status do mover lista exatamente os slugs ativos, com label na descrição, e exige confianca (achado HIGH da review Task 22)', () => {
   const mover = buildToolsForStage({ ...DEFAULT_STAGE_RULE }, STAGES)[0]
   assertEquals(mover.function.parameters.properties.status.enum, [
     'novo', 'em_contato', 'qualificado', 'descartado', 'custom_ab12cd34',
   ])
   assertStringIncludes(mover.function.description, '"custom_ab12cd34" = Proposta enviada (em andamento)')
-  assertEquals(mover.function.parameters.required, ['status', 'motivo'])
+  assertEquals(mover.function.parameters.required, ['status', 'motivo', 'confianca'])
+  assertEquals(mover.function.parameters.properties.confianca.type, 'number')
   assertEquals(mover.function.parameters.additionalProperties, false)
 })
 
@@ -69,6 +71,21 @@ Deno.test('buildToolsForStage - registrar_nota só exige "nota"; confianca/ponto
   assertEquals(nota.function.parameters.properties.confianca.type, 'number')
   assertEquals(nota.function.parameters.properties.pontos_fortes.type, 'array')
   assertEquals(nota.function.parameters.properties.pontos_fortes.items, { type: 'string' })
+})
+
+Deno.test('isAiOriginTag - reconhece sufixo -ia e as exceções fixas do modo clássico (achado HIGH da review Task 22 -- decisão do dono: restringir remover_tag)', () => {
+  assert(isAiOriginTag('qualificado-ia'))
+  assert(isAiOriginTag('descartado-ia'))
+  assert(isAiOriginTag('bot-detectado'))
+  assert(isAiOriginTag('lead-suspeito-ia'))
+  assert(!isAiOriginTag('vip'))
+  assert(!isAiOriginTag('não-contatar'))
+})
+
+Deno.test('buildToolsForStage - remover_tag menciona a restrição de origem na descrição', () => {
+  const remover = buildToolsForStage({ ...DEFAULT_STAGE_RULE }, STAGES).find(t => t.function.name === 'remover_tag')
+  assert(remover)
+  assertStringIncludes(remover.function.description, 'aplicadas pela própria IA')
 })
 
 Deno.test('isAiEditableLeadField - aceita só a allowlist', () => {
