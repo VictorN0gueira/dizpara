@@ -25,6 +25,10 @@ import { recordOutbound } from '../_shared/whatsapp/record-outbound.ts'
 import { resolveMessageMode } from '../_shared/whatsapp/message-mode.ts'
 import type { TemplateBindings } from '../_shared/whatsapp/template-bindings.ts'
 import { isAllowedLeadStatus } from '../_shared/pipeline-stages.ts'
+// IA qualificadora por ferramentas (Plano 2/3, migrations 550/551).
+import { prepareAiToolMode } from './ai-tools-context.ts'
+import { buildToolModePromptTail } from './ai-tools-prompt.ts'
+import { runToolModeResponse } from './ai-tools-execute.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -1462,6 +1466,17 @@ async function actionAiQualifyLead(
     return
   }
 
+  // IA qualificadora por ferramentas (migration 550): decidido ANTES de
+  // reservar cota -- estágio com as 4 capacidades desligadas (ou falha ao
+  // ler toggle/regra, fail-closed) não pode drenar a cota semanal da org a
+  // cada mensagem recebida sem nem chamar a OpenAI. Toggle desligado
+  // (default) devolve mode='classic' e o resto desta função roda como antes.
+  const toolMode = await prepareAiToolMode(supabase, lead)
+  if (toolMode.mode === 'skip') {
+    console.log(`[ai_qualify_lead] lead=${lead.id} modo ferramentas sem ação possível — ${toolMode.reason} (sem custo de cota)`)
+    return
+  }
+
   // Cota reservada ANTES de qualquer chamada paga (Fase 7.3) — nunca depois.
   // Notificações de 80%/100% (e o e-mail de esgotamento) são disparadas
   // dentro do helper — nunca duplicar essa lógica aqui de novo.
@@ -1604,7 +1619,7 @@ async function actionAiQualifyLead(
       }).join('\n')
     : `[LEAD → EMPRESA]: <MSG>${sanitizeMsg(message_body ?? '')}</MSG>${botaoSuffix}`
 
-  const prompt = `Você é um especialista sênior em análise de intenção comercial via WhatsApp para o mercado brasileiro. Sua missão é classificar respostas de leads com MÁXIMA PRECISÃO — errar custará dinheiro real (qualificar errado desperdiça tempo de vendedor; descartar errado perde cliente).
+  const promptBody = `Você é um especialista sênior em análise de intenção comercial via WhatsApp para o mercado brasileiro. Sua missão é classificar respostas de leads com MÁXIMA PRECISÃO — errar custará dinheiro real (qualificar errado desperdiça tempo de vendedor; descartar errado perde cliente).
 
 Você é cético por padrão — não existe pressão pra encontrar interesse em toda conversa. Muitas conversas são genuinamente mornas ou negativas, e dizer isso claramente (classificação "negativo", com confiança alta se a evidência apoiar) é tão valioso quanto identificar interesse real. Só classifique como "interesse" se houver evidência REAL e clara na conversa. Não arredonde pra cima: silêncio, respostas monossilábicas ou educação genérica não viram "interesse" só por não serem hostis.
 
@@ -1821,7 +1836,12 @@ LEMBRE-SE DO PRINCÍPIO: quando em dúvida → "neutro". Sempre.
 
 ${businessContext}<CONVERSA>
 ${history}
-</CONVERSA>
+</CONVERSA>`
+
+  // Cauda do modo clássico -- texto byte-idêntico ao que o prompt tinha
+  // antes da migration 550 (só foi separado do corpo pra o modo ferramentas
+  // poder trocar SÓ esta parte). Toggle desligado = mesmo prompt de sempre.
+  const classicJsonTail = `
 
 IMPORTANTE — cada item de "pontos_fortes" e "pontos_atencao" precisa citar um TRECHO
 ou sinal concreto da conversa. Nunca escreva uma frase genérica que serviria pra
@@ -1829,6 +1849,10 @@ qualquer lead.
 
 Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentários):
 {"classification":"interesse|negativo|bot|neutro|suspeito","confidence":0.0,"pontos_fortes":["até 4 itens"],"pontos_atencao":["0 a 3 itens"],"recomendacao":"1 frase prática de próximo passo"}`
+
+  const prompt = toolMode.mode === 'tools'
+    ? promptBody + buildToolModePromptTail({ rule: toolMode.rule, activeStages: toolMode.activeStages, currentStatus: lead.status })
+    : promptBody + classicJsonTail
 
   let classification: string
   let confidence: number
@@ -1850,8 +1874,12 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
         body: JSON.stringify({
           model: 'gpt-4o',
           messages: [{ role: 'user', content: prompt }],
-          max_tokens: 500,
+          // Modo ferramentas: até 5 tool_calls com motivo/nota cabem com
+          // folga em 800 tokens; 500 truncaria o JSON de argumentos da última
+          // chamada (arguments inválido = tool descartada em parseToolCalls).
+          max_tokens: toolMode.mode === 'tools' ? 800 : 500,
           temperature: 0,
+          ...(toolMode.mode === 'tools' ? { tools: toolMode.tools, tool_choice: 'auto' } : {}),
         }),
         signal: AbortSignal.timeout(15_000),
       })
@@ -1877,6 +1905,27 @@ Retorne APENAS este JSON válido (sem markdown, sem texto extra, sem comentário
     if (!res?.ok) return
 
     const data = await res.json()
+
+    // Modo ferramentas: o modelo já decidiu via tool_calls -- executa e
+    // encerra aqui. O caminho clássico abaixo (thresholds fixos, tags fixas,
+    // ai_notes estruturado) não roda. logAiUsage acontece dentro de
+    // runToolModeResponse (com tools_called), num finally.
+    if (toolMode.mode === 'tools') {
+      await runToolModeResponse(
+        supabase, lead, data,
+        { offeredToolNames: toolMode.offeredToolNames, activeStages: toolMode.activeStages },
+        (oldStatus, newStatus) => fireEventAsync({
+          event: 'lead_status_changed',
+          lead_id: lead.id,
+          org_id: lead.org_id,
+          old_status: oldStatus,
+          new_status: newStatus,
+          instance_id,
+        }, depth),
+      )
+      return
+    }
+
     await logAiUsage(supabase, {
       orgId: lead.org_id,
       usageSite: 'trigger_processor_ai_qualify',
