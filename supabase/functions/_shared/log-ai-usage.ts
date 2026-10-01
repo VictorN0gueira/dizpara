@@ -24,6 +24,10 @@ export interface LogAiUsageParams {
   inputTokens?: number
   outputTokens?: number
   audioSeconds?: number
+  // IA qualificadora por ferramentas (migration 551): nomes das tools
+  // executadas nesta chamada. undefined = chamada fora do modo ferramentas
+  // (coluna fica NULL); [] = modo ferramentas sem nenhuma tool chamada.
+  toolsCalled?: string[]
 }
 
 // deno-lint-ignore no-explicit-any
@@ -40,6 +44,10 @@ export async function logAiUsage(supabase: any, params: LogAiUsageParams): Promi
       audio_seconds: params.audioSeconds ?? null,
       cost_usd: costUsd,
       cost_known: costKnown,
+      // Só envia a coluna quando definida: os outros 7 usage_sites seguem
+      // gravando exatamente a mesma linha de antes, e um deploy deste
+      // arquivo antes da migration 551 não quebra o log de custo deles.
+      ...(params.toolsCalled !== undefined ? { tools_called: params.toolsCalled } : {}),
     })
     if (error) console.warn('[logAiUsage] insert retornou erro:', error.message ?? error)
   } catch (e) {

@@ -65,3 +65,39 @@ Deno.test('logAiUsage - nunca lanca mesmo se o insert falhar', async () => {
   })
   // se chegou aqui sem throw, passou
 })
+
+Deno.test('logAiUsage - grava tools_called quando informado (inclusive lista vazia)', async () => {
+  const { client, calls } = fakeSupabase({ error: null })
+  await logAiUsage(client, {
+    orgId: 'org-1',
+    usageSite: 'trigger_processor_ai_qualify',
+    provider: 'openai',
+    model: 'gpt-4o',
+    inputTokens: 100,
+    outputTokens: 20,
+    toolsCalled: ['mover_estagio_pipeline', 'registrar_nota'],
+  })
+  await logAiUsage(client, {
+    orgId: 'org-1',
+    usageSite: 'trigger_processor_ai_qualify',
+    provider: 'openai',
+    model: 'gpt-4o',
+    inputTokens: 100,
+    outputTokens: 5,
+    toolsCalled: [],
+  })
+  assertEquals((calls[0] as Record<string, unknown>).tools_called, ['mover_estagio_pipeline', 'registrar_nota'])
+  assertEquals((calls[1] as Record<string, unknown>).tools_called, [])
+})
+
+Deno.test('logAiUsage - sem toolsCalled nem envia a coluna tools_called', async () => {
+  const { client, calls } = fakeSupabase({ error: null })
+  await logAiUsage(client, {
+    orgId: 'org-1',
+    usageSite: 'qualify_leads_manual',
+    provider: 'openai',
+    model: 'gpt-4o-mini',
+    inputTokens: 100,
+  })
+  assertEquals('tools_called' in (calls[0] as Record<string, unknown>), false)
+})
