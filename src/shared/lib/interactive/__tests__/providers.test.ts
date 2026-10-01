@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { INTERACTIVE_KINDS_BY_PROVIDER, coerceForProvider } from '../providers'
+import { INTERACTIVE_KINDS_BY_PROVIDER, coerceForProvider, getPickerKindsForProvider } from '../providers'
 import type { InteractiveMessage } from '../types'
 
 // Mesma tabela de casos de supabase/functions/_shared/whatsapp/
@@ -39,5 +39,31 @@ describe('coerceForProvider', () => {
   it('evolution aceita qualquer kind, inclusive pix/poll', () => {
     const msg: InteractiveMessage = { v: 1, kind: 'poll', poll: { question: 'Q', options: [{ id: '1', text: 'a' }, { id: '2', text: 'b' }], selectableCount: 1 } }
     expect(coerceForProvider(msg, 'evolution').message).toBe(msg)
+  })
+})
+
+// getPickerKindsForProvider é UI-ONLY, sem espelho no backend -- diferente
+// de INTERACTIVE_KINDS_BY_PROVIDER/coerceForProvider acima (que são o
+// espelho de meta-interactive-providers.ts), esta função só existe aqui
+// porque é uma decisão de ROLLOUT da UI (esconder location/contact do
+// seletor até um spike real confirmar), não uma limitação técnica da Meta
+// -- a Meta aceita os dois estruturalmente (ver meta-interactive-build.ts/
+// meta.ts), só nunca foram testados ao vivo.
+describe('getPickerKindsForProvider', () => {
+  it('evolution mostra os 8 tipos (igual INTERACTIVE_KINDS_BY_PROVIDER)', () => {
+    expect(getPickerKindsForProvider('evolution').length).toBe(8)
+  })
+
+  it('meta_official mostra só reply/list/cta/carousel (4 tipos) -- confirmados ao vivo nos spikes F1-F5', () => {
+    const kinds = getPickerKindsForProvider('meta_official')
+    expect(kinds.sort()).toEqual(['carousel', 'cta', 'list', 'reply'].sort())
+  })
+
+  it('meta_official nunca inclui pix/poll (genuinamente impossíveis) nem location/contact (nunca testados ao vivo)', () => {
+    const kinds = getPickerKindsForProvider('meta_official')
+    expect(kinds.includes('pix')).toBe(false)
+    expect(kinds.includes('poll')).toBe(false)
+    expect(kinds.includes('location')).toBe(false)
+    expect(kinds.includes('contact')).toBe(false)
   })
 })

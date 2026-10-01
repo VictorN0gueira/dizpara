@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import * as React from 'react'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { toast } from 'sonner'
 import { InteractiveComposer } from './InteractiveComposer'
 import type { InteractiveMessage } from '@/shared/lib/interactive/types'
 
@@ -145,6 +146,20 @@ describe('InteractiveComposer', () => {
     expect(container.textContent).toContain('dia 5 de 10')
   })
 
+  it('gateReason="outside_24h_window" renderiza o aviso específico da janela de 24h da Meta', () => {
+    const { container } = renderIntoDom(
+      React.createElement(InteractiveComposer, {
+        value: null,
+        onChange: () => {},
+        disabled: true,
+        gateReason: 'outside_24h_window',
+        provider: 'meta_official',
+        onUploadCarouselImage: noopUpload,
+      }),
+    )
+    expect(container.textContent).toContain('janela de 24h')
+  })
+
   it('gateReason="no_connection" renderiza o aviso de conexão', () => {
     const { container } = renderIntoDom(
       React.createElement(InteractiveComposer, {
@@ -168,5 +183,64 @@ describe('InteractiveComposer', () => {
     )
     expect(container.textContent).not.toContain('aquecimento')
     expect(container.textContent).not.toContain('Selecione uma conexão WhatsApp conectada')
+  })
+
+  // Reabertura pro canal Meta (Frente 2 desta task) -- provider filtra o
+  // seletor via getPickerKindsForProvider (src/shared/lib/interactive/providers.ts).
+  it('provider omitido (ou "evolution") mostra os 8 tipos -- comportamento de sempre preservado', () => {
+    const { container } = renderIntoDom(
+      React.createElement(InteractiveComposer, { value: null, onChange: () => {}, onUploadCarouselImage: noopUpload }),
+    )
+    expect(container.querySelectorAll('button[role="tab"]').length).toBe(8)
+  })
+
+  it('provider="meta_official" mostra só 4 tipos (reply/list/cta/carousel) e esconde PIX/Enquete/Localização/Contato', () => {
+    const { container } = renderIntoDom(
+      React.createElement(InteractiveComposer, {
+        value: null, onChange: () => {}, onUploadCarouselImage: noopUpload, provider: 'meta_official',
+      }),
+    )
+    const labels = Array.from(container.querySelectorAll('button[role="tab"]')).map(b => b.textContent ?? '')
+    expect(labels.length).toBe(4)
+    expect(labels.some(l => l.includes('Botões de resposta'))).toBe(true)
+    expect(labels.some(l => l.includes('Lista de opções'))).toBe(true)
+    expect(labels.some(l => l.includes('Botões CTA'))).toBe(true)
+    expect(labels.some(l => l.includes('Carrossel'))).toBe(true)
+    expect(labels.some(l => l.includes('Pagamento PIX'))).toBe(false)
+    expect(labels.some(l => l.includes('Enquete'))).toBe(false)
+    expect(labels.some(l => l.includes('Localização'))).toBe(false)
+    expect(labels.some(l => l.includes('Contato'))).toBe(false)
+  })
+
+  it('value com kind incompatível (pix) + provider="meta_official" limpa o valor e avisa via toast (nunca some calado)', () => {
+    const onChange = vi.fn()
+    const warnSpy = vi.spyOn(toast, 'warning').mockImplementation(() => '' as unknown as string)
+    const pixValue: InteractiveMessage = {
+      v: 1, kind: 'pix',
+      buttons: [{ kind: 'pix', label: 'Pagar', currency: 'BRL', merchantName: 'X', keyType: 'cpf', key: '12345678901' }],
+    }
+    renderIntoDom(
+      React.createElement(InteractiveComposer, {
+        value: pixValue, onChange, onUploadCarouselImage: noopUpload, provider: 'meta_official',
+      }),
+    )
+    expect(onChange).toHaveBeenCalledWith(null)
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(String(warnSpy.mock.calls[0][0])).toContain('Pagamento PIX')
+    warnSpy.mockRestore()
+  })
+
+  it('value com kind compatível (reply) + provider="meta_official" NÃO dispara onChange nem toast', () => {
+    const onChange = vi.fn()
+    const warnSpy = vi.spyOn(toast, 'warning').mockImplementation(() => '' as unknown as string)
+    const replyValue: InteractiveMessage = { v: 1, kind: 'reply', buttons: [{ kind: 'reply', label: 'Sim', id: 'a' }] }
+    renderIntoDom(
+      React.createElement(InteractiveComposer, {
+        value: replyValue, onChange, onUploadCarouselImage: noopUpload, provider: 'meta_official',
+      }),
+    )
+    expect(onChange).not.toHaveBeenCalled()
+    expect(warnSpy).not.toHaveBeenCalled()
+    warnSpy.mockRestore()
   })
 })

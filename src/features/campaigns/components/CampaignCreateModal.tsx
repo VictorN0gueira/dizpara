@@ -968,17 +968,17 @@ export function CampaignCreateModal({
   // enquete/localização/contato) é exclusivo do WhatsApp, mas o gate só
   // olhava campaignType, deixando a seção aparecer também em campanhas de
   // e-mail (marketing/sequência não-WhatsApp).
-  // Fase 2, Bloco 4: mesmo raciocínio de waProvider !== 'meta_official' de
-  // groupModeAvailable acima -- esta variável também é usada em modo
-  // sequência (gate do composer geral, não por-step), onde waProvider é
-  // sempre null, então a checagem não afeta sequência. O gate por-step real
-  // pra sequência usa stepInstance?.provider (ver o IIFE do
-  // InteractiveKindPicker por passo, mais abaixo), não esta variável.
-  const interactiveAllowedForCampaignType = channel === 'whatsapp' && waProvider !== 'meta_official' && campaignTypeAllowsInteractive(campaignType) && org?.interactive_messages_enabled === true
-  const interactiveGate = (channel === 'whatsapp' && selectedInstance?.connected_at)
-    ? evaluateInteractiveGate(selectedInstance.connected_at, new Date(), isUnrestricted(selectedInstance.risk_profile))
-    : null
-  const interactivePickerDisabled = !interactiveAllowedForCampaignType || interactiveGate?.allowed === false
+  // Fase 2, Bloco 4 (revertido nesta task -- mensagens interativas LIVRES
+  // liberadas pro canal Meta, ver interactiveGate/interactivePickerDisabled
+  // mais abaixo, depois de within24hSetWizard): esta variável também é
+  // usada em modo sequência (gate do composer geral, não por-step), onde
+  // waProvider é sempre null, então não precisa de checagem de provider
+  // aqui -- o gate por-step real pra sequência usa stepInstance?.provider
+  // (ver o IIFE do InteractiveComposer por passo, mais abaixo).
+  const interactiveAllowedForCampaignType = channel === 'whatsapp' && campaignTypeAllowsInteractive(campaignType) && org?.interactive_messages_enabled === true
+  // interactiveGate/interactivePickerDisabled (gate de MATURIDADE de chip +
+  // janela de 24h pra Meta) precisam de within24hSetWizard, calculado mais
+  // abaixo -- ver a declaração completa logo depois dele.
 
   // Sincroniza whatsapp_instance_id e instanceSplitEntries com a lista carregada via useQuery.
   // O CustomSelect exibe o primeiro item visualmente mas nunca chama onValueChange automaticamente,
@@ -1258,6 +1258,32 @@ export function CampaignCreateModal({
         .map(r => r.lead_id),
     )
   }, [within24hDataWizard])
+
+  // Gate de interativa, parte 2 (ver interactiveAllowedForCampaignType mais
+  // acima) -- precisa ficar DEPOIS de within24hSetWizard porque o caso Meta
+  // usa esse cálculo em vez de evaluateInteractiveGate.
+  //
+  // Reabertura pro canal Meta (mensagens interativas LIVRES: reply/list/cta/
+  // carousel, confirmadas ao vivo nos spikes F1-F5 -- ver
+  // docs/superpowers/specs/2026-09-23-meta-fase3-spikes.md): evaluateInteractiveGate
+  // é 100% um conceito Evolution (maturidade/aquecimento do chip via
+  // connected_at) -- a Meta não tem aquecimento, o bloqueio real dela é de
+  // TIER (já tratado em eligibility.ts/meta_quality_red etc., em outro
+  // lugar) e a restrição real de mensagem LIVRE é a janela de 24h (CSW).
+  // Reusa within24hSetWizard (já calculado acima pro mesmo
+  // selectedMetaInstanceId usado pelos badges "dentro de 24h" da lista de
+  // leads, Step 2) como sinal de UI -- autoridade final continua sendo a
+  // checagem em tempo de ENVIO (isWithin24hWindow/dispatchMetaMessage no
+  // backend, resolveMetaInteractive), isto aqui é só pra não deixar o
+  // usuário configurar uma interativa que vai falhar pra 100% dos
+  // selecionados.
+  const isMetaInteractiveInstance = channel === 'whatsapp' && selectedInstance?.provider === 'meta_official'
+  const interactiveGate = (channel === 'whatsapp' && selectedInstance?.connected_at && !isMetaInteractiveInstance)
+    ? evaluateInteractiveGate(selectedInstance.connected_at, new Date(), isUnrestricted(selectedInstance.risk_profile))
+    : null
+  const interactivePickerDisabled = !interactiveAllowedForCampaignType || (
+    isMetaInteractiveInstance ? within24hSetWizard.size === 0 : interactiveGate?.allowed === false
+  )
 
   // ── Aviso de variáveis sem dados ─────────────────────────────────────────────
   // Detecta quais variáveis ({empresa}, {cidade}, etc.) o template usa e verifica
@@ -3268,27 +3294,36 @@ export function CampaignCreateModal({
                                quando "Disparar para grupos" estava ligado. ── */}
                           {seqStep.channel === 'whatsapp' && org?.interactive_messages_enabled === true && recipientMode !== 'whatsapp_groups' && (() => {
                             const stepInstance = whatsappInstances?.find(i => i.id === seqStep.whatsapp_instance_id) ?? null
-                            // Fase 2, Bloco 4: instância meta_official não suporta mensagem
-                            // interativa (Cloud API só envia template/texto/mídia aprovados
-                            // pela Meta) -- diferente de groupModeAvailable/
-                            // interactiveAllowedForCampaignType acima (que usam waProvider,
-                            // sempre null em sequência), aqui cada passo pode ter uma
-                            // instância diferente, então a checagem certa é o provider DESTE
-                            // passo específico, não o card global da Etapa 0.
-                            if (stepInstance?.provider === 'meta_official') return null
-                            const stepGate = stepInstance?.connected_at
+                            // Fase 2, Bloco 4 (reabertura nesta task): a checagem certa pra
+                            // sequência é o provider DESTE passo específico (cada step pode ter
+                            // uma instância diferente), não o card global da Etapa 0 -- igual
+                            // já era antes, só que agora libera em vez de `return null`.
+                            const stepIsMeta = stepInstance?.provider === 'meta_official'
+                            // Meta não tem aquecimento (evaluateInteractiveGate não se aplica,
+                            // é 100% Evolution) -- a restrição real é a janela de 24h.
+                            // ATENÇÃO -- aproximação conhecida: within24hSetWizard é calculado
+                            // pro instance GLOBAL da Etapa 0 (selectedMetaInstanceId), não por
+                            // STEP -- um cálculo exato por-step exigiria uma query useQuery NOVA
+                            // dentro deste .map() de steps, o que violaria Rules of Hooks (hooks
+                            // não podem rodar dentro de loop/condicional). Serve como sinal
+                            // direcional (há leads selecionados dentro de ALGUMA janela de 24h?),
+                            // não uma garantia precisa pro número específico deste step -- a
+                            // autoridade real continua sendo a checagem em tempo de ENVIO
+                            // (isWithin24hWindow/resolveMetaInteractive no backend).
+                            const stepGate = (!stepIsMeta && stepInstance?.connected_at)
                               ? evaluateInteractiveGate(stepInstance.connected_at, new Date(), isUnrestricted(stepInstance.risk_profile))
                               : null
-                            const stepPickerDisabled = stepGate?.allowed === false
+                            const stepPickerDisabled = stepIsMeta ? within24hSetWizard.size === 0 : stepGate?.allowed === false
                             return (
                               <div className="pt-2 border-t">
                                 <InteractiveComposer
                                   value={seqStep.interactive ?? null}
                                   onChange={next => setSequenceSteps(prev => prev.map((s, i) => i === idx ? { ...s, interactive: next } : s))}
                                   disabled={stepPickerDisabled}
-                                  gateReason={stepGate?.reason}
+                                  gateReason={stepIsMeta ? 'outside_24h_window' : stepGate?.reason}
                                   gateDayNumber={stepGate?.dayNumber}
                                   onUploadCarouselImage={uploadCarouselImage}
+                                  provider={stepInstance?.provider === 'meta_official' ? 'meta_official' : 'evolution'}
                                 />
                               </div>
                             )
@@ -3756,9 +3791,10 @@ export function CampaignCreateModal({
                       value={interactiveMsg}
                       onChange={setInteractiveMsg}
                       disabled={interactivePickerDisabled}
-                      gateReason={interactiveGate?.reason}
+                      gateReason={isMetaInteractiveInstance ? 'outside_24h_window' : interactiveGate?.reason}
                       gateDayNumber={interactiveGate?.dayNumber}
                       onUploadCarouselImage={uploadCarouselImage}
+                      provider={waProvider ?? 'evolution'}
                     />
                   )}
                   </>

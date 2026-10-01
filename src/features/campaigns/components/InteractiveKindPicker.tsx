@@ -1,5 +1,6 @@
 import { Lock } from '@phosphor-icons/react'
 import { INTERACTIVE_KINDS, INTERACTIVE_KIND_ORDER } from '@/shared/lib/interactive/kinds'
+import { getPickerKindsForProvider, type WhatsAppProvider } from '@/shared/lib/interactive/providers'
 import type { InteractiveKind } from '@/shared/lib/interactive/types'
 
 const ACCENT_CLASSES: Record<string, string> = {
@@ -23,19 +24,28 @@ const ACCENT_CLASSES: Record<string, string> = {
  * `disabled` (ex.: chip em warm-up, ou campaignType='prospecting') desativa
  * o rail inteiro — usado pelo chamador quando NENHUM tipo pode ser escolhido
  * agora, não só os 'soon'.
+ *
+ * `provider` (default 'evolution', preserva o comportamento de sempre pra
+ * quem não passa a prop) filtra quais chips aparecem via
+ * getPickerKindsForProvider (providers.ts) -- a Meta nunca aparece com
+ * pix/poll (impossíveis) nem location/contact (nunca testados ao vivo,
+ * decisão de rollout cauteloso).
  */
 export function InteractiveKindPicker({
   selected,
   onSelect,
   disabled,
+  provider = 'evolution',
 }: {
   selected: InteractiveKind | null
   onSelect: (kind: InteractiveKind | null) => void
   disabled?: boolean
+  provider?: WhatsAppProvider
 }) {
+  const visibleKinds = getPickerKindsForProvider(provider)
   return (
     <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Tipo de mensagem interativa">
-      {INTERACTIVE_KIND_ORDER.map(kind => {
+      {INTERACTIVE_KIND_ORDER.filter(kind => visibleKinds.includes(kind)).map(kind => {
         const spec = INTERACTIVE_KINDS[kind]
         const isSoon = spec.availability === 'soon'
         const isActive = selected === kind
