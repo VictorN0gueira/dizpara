@@ -6,7 +6,7 @@
 // ficam FORA do retry pra nunca duplicarem.
 import { isAllowedLeadStatus } from '../_shared/pipeline-stages.ts'
 import { buildAiNoteEntry, type AiNoteEntry, nowSaoPauloIso } from '../_shared/ai-notes.ts'
-import type { ActiveStage } from './ai-tools-schema.ts'
+import { type ActiveStage, type AiEditableLeadField, isAiEditableLeadField } from './ai-tools-schema.ts'
 import { AiToolLogicalError, runWithToolRetry, throwIfDbError, type ToolRetryOptions } from './ai-tools-retry.ts'
 
 // Subconjunto de Lead (trigger-processor/index.ts) que as tools leem/escrevem.
@@ -215,4 +215,50 @@ export async function execRegistrarNota(
     })
     throwIfDbError(error)
   }, ctx.retry)
+}
+
+const MAX_LEAD_FIELD_LENGTH = 200
+const MIN_PHONE_DIGITS = 8
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+// Validação leve de formato na borda (dado vindo do modelo nunca é
+// confiável). Mensagens SEM o valor: o erro vai pro platform_error_log,
+// e o valor pode ser dado pessoal do lead.
+function validateLeadFieldValue(campo: AiEditableLeadField, valor: string): void {
+  if (campo === 'email' && !EMAIL_RE.test(valor)) {
+    throw new AiToolLogicalError('valor de e-mail em formato inválido')
+  }
+  if (campo === 'phone' && valor.replace(/\D/g, '').length < MIN_PHONE_DIGITS) {
+    throw new AiToolLogicalError(`telefone com menos de ${MIN_PHONE_DIGITS} dígitos`)
+  }
+}
+
+// Mesmo padrão de flow-processor/index.ts:1723-1726 (allowlist + UPDATE
+// escopado por id E org_id), agora também em trigger-processor -- e com o
+// `error` checado, que lá não é.
+export async function execEditarLead(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  lead: AiToolLead,
+  args: Record<string, unknown>,
+  ctx: AiToolExecutionContext,
+): Promise<void> {
+  const campo = requireStringArg(args, 'campo', { maxLen: MAX_STATUS_LENGTH, truncate: false })
+  if (!isAiEditableLeadField(campo)) {
+    throw new AiToolLogicalError(`Campo não permitido para atualização direta: "${campo}"`)
+  }
+  const valor = requireStringArg(args, 'valor', { maxLen: MAX_LEAD_FIELD_LENGTH, truncate: false })
+  validateLeadFieldValue(campo, valor)
+
+  const updated = await runWithToolRetry(async () => {
+    const { data, error } = await supabase.from('leads').update({ [campo]: valor })
+      .eq('id', lead.id).eq('org_id', lead.org_id)
+      .select('id').maybeSingle()
+    throwIfDbError(error)
+    return !!data
+  }, ctx.retry)
+  if (!updated) {
+    throw new AiToolLogicalError(`lead não encontrado na org ao editar "${campo}"`)
+  }
+  lead[campo] = valor
 }

@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertRejects } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { execAplicarTag, execMoverEstagio, execRegistrarNota, execRemoverTag } from './ai-tools-executors.ts'
+import { execAplicarTag, execEditarLead, execMoverEstagio, execRegistrarNota, execRemoverTag } from './ai-tools-executors.ts'
 import { AiToolDbError, AiToolLogicalError } from './ai-tools-retry.ts'
 import { makeCtx, makeFakeSupabase, makeLead } from './ai-tools-test-fakes.ts'
 
@@ -212,4 +212,61 @@ Deno.test('execRegistrarNota - nota acima de 500 caracteres é truncada, não re
   const { ctx } = makeCtx()
   await execRegistrarNota(client, makeLead(), { nota: 'y'.repeat(700) }, ctx, null)
   assertEquals(((calls.rpcs[0].args.p_entry as Record<string, unknown>).recomendacao as string).length, 500)
+})
+
+Deno.test('execEditarLead - campo da allowlist faz UPDATE escopado e sincroniza o lead', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  const lead = makeLead()
+  await execEditarLead(client, lead, { campo: 'city', valor: ' Campinas ' }, ctx)
+  assertEquals(calls.updates, [{ city: 'Campinas' }])
+  assertEquals(lead.city, 'Campinas')
+})
+
+Deno.test('execEditarLead - campo fora da allowlist (status) é rejeitado sem UPDATE', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await assertRejects(
+    () => execEditarLead(client, makeLead(), { campo: 'status', valor: 'vendido' }, ctx),
+    AiToolLogicalError,
+    'Campo não permitido para atualização direta',
+  )
+  assertEquals(calls.updates.length, 0)
+})
+
+Deno.test('execEditarLead - campo fora da allowlist (org_id) é rejeitado sem UPDATE', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await assertRejects(
+    () => execEditarLead(client, makeLead(), { campo: 'org_id', valor: 'outra-org' }, ctx),
+    AiToolLogicalError,
+  )
+  assertEquals(calls.updates.length, 0)
+})
+
+Deno.test('execEditarLead - e-mail em formato inválido é erro lógico', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await assertRejects(() => execEditarLead(client, makeLead(), { campo: 'email', valor: 'sem-arroba' }, ctx), AiToolLogicalError)
+  assertEquals(calls.updates.length, 0)
+})
+
+Deno.test('execEditarLead - telefone com menos de 8 dígitos é erro lógico', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await assertRejects(() => execEditarLead(client, makeLead(), { campo: 'phone', valor: '1234-56' }, ctx), AiToolLogicalError)
+  assertEquals(calls.updates.length, 0)
+})
+
+Deno.test('execEditarLead - valor acima do teto é rejeitado, não truncado', async () => {
+  const { client, calls } = makeFakeSupabase()
+  const { ctx } = makeCtx()
+  await assertRejects(() => execEditarLead(client, makeLead(), { campo: 'name', valor: 'n'.repeat(201) }, ctx), AiToolLogicalError)
+  assertEquals(calls.updates.length, 0)
+})
+
+Deno.test('execEditarLead - lead não encontrado na org (UPDATE sem linha) é erro lógico', async () => {
+  const { client } = makeFakeSupabase({ leadUpdates: [{ data: null, error: null }] })
+  const { ctx } = makeCtx()
+  await assertRejects(() => execEditarLead(client, makeLead(), { campo: 'city', valor: 'Campinas' }, ctx), AiToolLogicalError)
 })
