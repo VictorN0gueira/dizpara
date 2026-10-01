@@ -166,6 +166,60 @@ Deno.test('logOfficialWhatsAppUsage - grava cost_usd=0 quando nao ha preco de re
   assertEquals(state.inserted[0].cost_usd, 0)
 })
 
+// Achado silent-failure-hunter 2026-09-30 (Achado B): sem preço cadastrado
+// pra uma categoria/país, a função silenciosamente gravava custo 0 sem
+// NENHUM rastro de que uma mensagem genuinamente faturável (billable=true,
+// confirmado pela Meta) pode estar sub-relatando consumo real nos painéis de
+// custo. Este teste confirma que agora um console.warn explícito é emitido
+// -- sem mudar o comportamento de gravar cost_usd=0 (não há preço real pra
+// usar em vez disso, só diagnosticabilidade).
+Deno.test('logOfficialWhatsAppUsage - loga warning explícito quando nao ha preco cadastrado (diagnosticabilidade)', async () => {
+  const state = makeFakeState(null)
+  const supabase = makeFakeSupabase(state)
+
+  const originalWarn = console.warn
+  const loggedCalls: unknown[][] = []
+  console.warn = (...args: unknown[]) => { loggedCalls.push(args) }
+  try {
+    await logOfficialWhatsAppUsage({
+      supabase,
+      orgId: 'org-1',
+      instanceId: 'inst-1',
+      wamid: 'wamid-1',
+      pricing: { billable: true, pricing_model: 'PMP', category: 'service' },
+    })
+  } finally {
+    console.warn = originalWarn
+  }
+
+  const loggedMissingPrice = loggedCalls.some((call) =>
+    String(call[0] ?? '').includes('sem preço cadastrado') && String(call[0] ?? '').includes('categoria=SERVICE') && String(call[0] ?? '').includes('país=BR')
+  )
+  assertEquals(loggedMissingPrice, true)
+})
+
+Deno.test('logOfficialWhatsAppUsage - NAO loga warning de preco ausente quando ha preco cadastrado', async () => {
+  const state = makeFakeState(0.0625)
+  const supabase = makeFakeSupabase(state)
+
+  const originalWarn = console.warn
+  const loggedCalls: unknown[][] = []
+  console.warn = (...args: unknown[]) => { loggedCalls.push(args) }
+  try {
+    await logOfficialWhatsAppUsage({
+      supabase,
+      orgId: 'org-1',
+      instanceId: 'inst-1',
+      wamid: 'wamid-1',
+      pricing: { billable: true, pricing_model: 'PMP', category: 'marketing' },
+    })
+  } finally {
+    console.warn = originalWarn
+  }
+
+  assertEquals(loggedCalls.length, 0)
+})
+
 Deno.test('logOfficialWhatsAppUsage - duplicate key (reentrega de webhook) nao loga como erro fatal', async () => {
   const state = makeFakeState(0.0625)
   // deno-lint-ignore no-explicit-any

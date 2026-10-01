@@ -87,14 +87,31 @@ export async function handleStatuses(supabase: any, statuses: MetaStatus[], orgI
         // (status='falhou' comum, sem pausa nem aviso) em vez de proteger o
         // resto da campanha no primeiro sinal, como o Bloco 9 pretendia.
         if (kind === 'billing_not_configured') {
-          const { data: recipient } = await supabase
+          // Achado silent-failure-hunter 2026-09-30: os 2 selects abaixo não
+          // destructuravam `error` -- se qualquer um falhasse (erro
+          // transitório de rede/DB), recipient/campaign ficavam `undefined`,
+          // o `if` seguinte simplesmente não entrava, e
+          // pauseCampaignForMetaBilling nunca era chamado, SEM NENHUM log
+          // indicando que o sinal de billing foi perdido. A campanha
+          // continuaria batendo no mesmo erro de billing recipient por
+          // recipient, sem proteção nem aviso. Logar explicitamente aqui é o
+          // que torna essa falha diagnosticável -- distinto de "recipient
+          // não encontrado" (não é erro, é esperado quando o envio não veio
+          // de campanha) vs. "erro real ao consultar" (merece alarme).
+          const { data: recipient, error: recipientError } = await supabase
             .from('campaign_recipients')
             .select('id, campaign_id')
             .eq('wa_message_id', st.id).eq('org_id', orgId).eq('status', 'enviado')
             .maybeSingle()
+          if (recipientError) {
+            console.error(`[meta-whatsapp-webhook] falha ao buscar recipient pra avaliar pausa de billing (wamid=${st.id}): ${recipientError.message} -- pausa pode não ter sido aplicada`)
+          }
           if (recipient) {
-            const { data: campaign } = await supabase
+            const { data: campaign, error: campaignError } = await supabase
               .from('campaigns').select('id, name, status').eq('id', recipient.campaign_id).maybeSingle()
+            if (campaignError) {
+              console.error(`[meta-whatsapp-webhook] falha ao buscar campaign ${recipient.campaign_id} pra avaliar pausa de billing: ${campaignError.message} -- pausa pode não ter sido aplicada`)
+            }
             // campaign.status !== 'pausada': evita pausar/notificar de novo
             // se outro item do mesmo batch (ou uma reentrega da Meta) já
             // pausou esta campanha por este mesmo motivo.

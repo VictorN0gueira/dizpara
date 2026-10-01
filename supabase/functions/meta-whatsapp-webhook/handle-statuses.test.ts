@@ -29,10 +29,16 @@ interface FakeState {
   notifications: Record<string, any>[]
   // deno-lint-ignore no-explicit-any
   errorLogs: Record<string, any>[]
+  // Simula uma falha de rede/DB num select específico (achado
+  // silent-failure-hunter 2026-09-30) -- quando preenchido, qualquer
+  // select/maybeSingle nessa tabela devolve {data: null, error} em vez do
+  // resultado normal, pra testar o caminho de erro dos 2 selects do branch
+  // billing_not_configured.
+  forceSelectError: { table: string; message: string } | null
 }
 
 function makeFakeState(): FakeState {
-  return { recipients: [], campaigns: [], instances: [], campaignEvents: [], notifications: [], errorLogs: [] }
+  return { recipients: [], campaigns: [], instances: [], campaignEvents: [], notifications: [], errorLogs: [], forceSelectError: null }
 }
 
 // deno-lint-ignore no-explicit-any
@@ -76,6 +82,10 @@ function makeFakeSupabase(state: FakeState): any {
           if (pendingPatch) {
             applyPatchIfAny()
             return Promise.resolve({ error: null }).then(resolve, reject)
+          }
+          if (state.forceSelectError && state.forceSelectError.table === table) {
+            const result = { data: null, error: { message: state.forceSelectError.message } }
+            return Promise.resolve(result).then(resolve, reject)
           }
           let rows: unknown[] = []
           if (table === 'campaign_recipients') rows = state.recipients.filter((r) => matches(r, filters))
@@ -178,4 +188,76 @@ Deno.test('handleStatuses - failed com billing_not_configured NÃO pausa/notific
   assertEquals(state.recipients[0].status, 'enviado')
   assertEquals(state.notifications.length, 0)
   assertEquals(state.campaignEvents.length, 0)
+})
+
+// Achado silent-failure-hunter 2026-09-30 (Achado A): os 2 selects do branch
+// billing_not_configured não destructuravam `error` -- uma falha transitória
+// de rede/DB ficava completamente muda (recipient/campaign undefined, pausa
+// nunca acontecia, nenhum log). Os 2 testes abaixo cobrem cada select
+// falhando isoladamente, confirmando que agora loga explicitamente via
+// console.error (sem lançar -- o resto do batch de statuses[] não pode ser
+// derrubado por isso).
+Deno.test('handleStatuses - billing_not_configured com falha ao buscar recipient: loga erro explícito, não lança, não pausa', async () => {
+  const state = makeFakeState()
+  state.recipients.push({
+    id: 'r1', wa_message_id: 'wamid.1', org_id: 'o1', campaign_id: 'c1', status: 'enviado',
+    delivered_at: null, read_at: null, error_kind: null, error_msg: null, claimed_at: null,
+  })
+  state.campaigns.push({ id: 'c1', org_id: 'o1', name: 'Campanha X', status: 'enviando' })
+  state.instances.push({ id: 'i1', name: 'WhatsApp Oficial Teste' })
+  state.forceSelectError = { table: 'campaign_recipients', message: 'conexão recusada (simulado)' }
+  const supabase = makeFakeSupabase(state)
+
+  const originalError = console.error
+  const loggedCalls: unknown[][] = []
+  console.error = (...args: unknown[]) => { loggedCalls.push(args) }
+  try {
+    await handleStatuses(supabase, [makeStatus({
+      status: 'failed', errors: [{ code: 131042, message: 'Business eligibility payment issue' }],
+    })], 'o1', 'i1')
+  } finally {
+    console.error = originalError
+  }
+
+  // Nenhuma pausa deveria ter acontecido -- a falha de busca impede saber se
+  // precisava pausar, então o comportamento seguro é não agir.
+  assertEquals(state.campaigns[0].status, 'enviando')
+  assertEquals(state.notifications.length, 0)
+  assertEquals(state.campaignEvents.length, 0)
+  // Mas a falha precisa ter deixado rastro -- esse é o ponto do achado.
+  const loggedRecipientFailure = loggedCalls.some((call) =>
+    String(call[0] ?? '').includes('falha ao buscar recipient') && String(call[0] ?? '').includes('conexão recusada (simulado)')
+  )
+  assertEquals(loggedRecipientFailure, true)
+})
+
+Deno.test('handleStatuses - billing_not_configured com falha ao buscar campaign: loga erro explícito, não lança, não pausa', async () => {
+  const state = makeFakeState()
+  state.recipients.push({
+    id: 'r1', wa_message_id: 'wamid.1', org_id: 'o1', campaign_id: 'c1', status: 'enviado',
+    delivered_at: null, read_at: null, error_kind: null, error_msg: null, claimed_at: null,
+  })
+  state.campaigns.push({ id: 'c1', org_id: 'o1', name: 'Campanha X', status: 'enviando' })
+  state.instances.push({ id: 'i1', name: 'WhatsApp Oficial Teste' })
+  state.forceSelectError = { table: 'campaigns', message: 'timeout (simulado)' }
+  const supabase = makeFakeSupabase(state)
+
+  const originalError = console.error
+  const loggedCalls: unknown[][] = []
+  console.error = (...args: unknown[]) => { loggedCalls.push(args) }
+  try {
+    await handleStatuses(supabase, [makeStatus({
+      status: 'failed', errors: [{ code: 131042, message: 'Business eligibility payment issue' }],
+    })], 'o1', 'i1')
+  } finally {
+    console.error = originalError
+  }
+
+  assertEquals(state.campaigns[0].status, 'enviando')
+  assertEquals(state.notifications.length, 0)
+  assertEquals(state.campaignEvents.length, 0)
+  const loggedCampaignFailure = loggedCalls.some((call) =>
+    String(call[0] ?? '').includes('falha ao buscar campaign') && String(call[0] ?? '').includes('timeout (simulado)')
+  )
+  assertEquals(loggedCampaignFailure, true)
 })

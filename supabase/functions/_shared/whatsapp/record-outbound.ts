@@ -68,5 +68,11 @@ export async function recordOutbound(params: RecordOutboundParams): Promise<void
     payload.interactive_sent = params.interactive
   }
   const { error } = await params.supabase.from('whatsapp_messages').insert(payload)
-  if (error) console.error('[record-outbound] falha ao gravar outbound em whatsapp_messages:', error)
+  // Achado silent-failure-hunter 2026-09-30: continua sem lançar de propósito
+  // (o envio já aconteceu, não desfazer por falha de histórico -- comentário
+  // original no topo do arquivo) mas o texto do log agora deixa explícito
+  // que `variant` é fonte de verdade da estimativa de cota grátis mensal
+  // exibida ao cliente -- uma falha aqui também sub-conta esse consumo, não
+  // é só "perder uma linha de histórico".
+  if (error) console.error(`[record-outbound] falha ao gravar outbound em whatsapp_messages (variant=${params.variant}) -- além do histórico, isso também sub-conta a cota grátis mensal exibida ao cliente:`, error)
 }

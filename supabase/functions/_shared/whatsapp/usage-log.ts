@@ -82,5 +82,18 @@ async function resolvePriceUsd(supabase: any, country: string, category: string)
     console.error('[usage-log] falha ao resolver preço de referência:', error.message)
     return null
   }
+
+  // Achado silent-failure-hunter 2026-09-30: maybeSingle() sem erro mas
+  // sem linha (data: null) significa "não existe preço cadastrado pra essa
+  // categoria/país" -- diferente de uma falha real de consulta (tratada
+  // acima). Sem este log, uma mensagem GENUINAMENTE faturável (billable:true
+  // confirmado pela Meta) é gravada com cost_usd=0 silenciosamente, sem
+  // nenhum jeito de distinguir "categoria sem preço cadastrado" de "é
+  // realmente grátis" -- sub-relata o consumo real nos painéis de custo
+  // (admin_waba_health / consumo por WABA) sem deixar rastro.
+  if (data?.price_usd === undefined || data?.price_usd === null) {
+    console.warn(`[usage-log] sem preço cadastrado pra categoria=${category} país=${country} -- gravando custo 0, pode estar sub-relatando consumo real`)
+  }
+
   return data?.price_usd ?? null
 }
