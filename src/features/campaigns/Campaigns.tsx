@@ -245,6 +245,12 @@ export default function CampaignsPage() {
     if (c.pause_reason === 'quality_degraded') return { label: 'Qualidade baixa', className: 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400' }
     if (c.pause_reason === 'wa_disconnected') return { label: 'Desconectado', className: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400' }
     if (c.pause_reason === 'org_suspended') return { label: 'Org. suspensa', className: 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400' }
+    // 3 motivos novos do WhatsApp oficial (Fase 3) -- mesmo texto/tom já usado
+    // nos banners de CampaignDetail.tsx (achado real: caíam no fallback genérico
+    // 'Pausada' abaixo, indistinguível de pausa manual/limite diário).
+    if (c.pause_reason === 'template_pending') return { label: 'Aguardando aprovação', className: 'bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400' }
+    if (c.pause_reason === 'template_unavailable') return { label: 'Template indisponível', className: 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400' }
+    if (c.pause_reason === 'meta_billing') return { label: 'Pagamento pendente', className: 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400' }
     return { label: c.pause_reason === 'rate_limit' ? 'Limite' : 'Pausada', className: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400' }
   }
 
