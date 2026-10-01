@@ -1419,9 +1419,14 @@ export interface Database {
       >
       // Sem registro aqui, .from('ai_pipeline_stage_rules') cairia no
       // fallback genérico do supabase-js (Update resolve pra `never`).
+      // Achado MEDIUM da review (Task 22): as 4 flags + instructions têm
+      // DEFAULT real no banco (migration 550) -- só as colunas cirúrgicas
+      // ficam opcionais no Insert, mesmo padrão já usado acima em
+      // pipeline_stages (comentário "Achado do review de TypeScript").
       ai_pipeline_stage_rules: TableDef<
         DbAiPipelineStageRule,
-        Omit<DbAiPipelineStageRule, 'created_at' | 'updated_at'>,
+        Omit<DbAiPipelineStageRule, 'created_at' | 'updated_at' | 'instructions' | 'can_move_stage' | 'can_tag' | 'can_edit_lead' | 'can_add_note'>
+          & Partial<Pick<DbAiPipelineStageRule, 'instructions' | 'can_move_stage' | 'can_tag' | 'can_edit_lead' | 'can_add_note'>>,
         Partial<Omit<DbAiPipelineStageRule, 'org_id' | 'status' | 'created_at'>>
       >
       radar_monitors: TableDef<

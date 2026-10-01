@@ -5,6 +5,16 @@
 -- das tools executadas. Custo em si continua automático (cost_usd, migration 464).
 ALTER TABLE public.ai_usage_log ADD COLUMN IF NOT EXISTS tools_called text[];
 
+-- Achado MEDIUM da review (Task 22): admin_ai_tools_usage() filtra por
+-- usage_site em 2 varreduras independentes da mesma janela de tempo (query
+-- principal + subquery lateral de per_tool) -- os índices existentes
+-- (migration 464) cobrem created_at/org_id, nenhum cobre usage_site. A
+-- tabela loga TODA chamada de IA da plataforma (7 usage_site diferentes) e
+-- só cresce; sem este índice, o planner precisa de um Filter residual numa
+-- janela cada vez maior pra achar as linhas de trigger_processor_ai_qualify.
+CREATE INDEX IF NOT EXISTS idx_ai_usage_log_usage_site_created
+  ON public.ai_usage_log (usage_site, created_at DESC);
+
 -- RPC NOVA em vez de alterar admin_ai_usage(): mudar o RETURNS TABLE de uma
 -- função viva exige DROP FUNCTION + recriar (CREATE OR REPLACE não troca
 -- tipo de retorno) -- risco gratuito de "lógica perdida" (CLAUDE.md) numa
