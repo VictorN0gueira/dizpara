@@ -160,24 +160,38 @@ async function sendPipelineFollowupMessage(
 }
 
 // Fix 1 (CRITICAL, review final whole-branch, Task 16): teto de volume
-// mensal (recurso 'pipeline_followup_volume_monthly', migration 553) --
-// conta os envios reais JÁ REGISTRADOS (status='sent') no mês corrente, nos
+// mensal (recurso 'pipeline_followup_volume_monthly', migration 553) nos
 // 2 caminhos (immediate e inactivity) juntos. Extraído pra cá porque antes
 // só o caminho do cron (pipeline_followup_due) tinha essa checagem -- o
 // caminho immediate (onLeadStatusChanged) nunca checava volume nenhum.
 // Agora os 2 call sites abaixo usam a MESMA função, evitando duplicação (e
 // divergência futura) da mesma regra de negócio.
+//
+// Fix 4 (CRITICAL, achado do dono 2026-10-02 -- risco de cliente usar
+// follow-up como canal de disparo em massa disfarçado): esta função fazia
+// um SELECT COUNT solto (check-then-act) sem lock nenhum -- uma rajada de
+// eventos lead_status_changed quase simultâneos (import em lote, vários
+// leads respondendo numa janela curta) podia ler a MESMA contagem e todos
+// passarem, estourando o teto mensal pelo tamanho da rajada inteira.
+// Substituído por claim_pipeline_followup_volume_slot (migration 558),
+// RPC SECURITY DEFINER que reivindica o slot via upsert atômico (o UPSERT
+// em si é a seção crítica -- serializa concorrentes pelo lock de linha de
+// (org_id, month_start), sem precisar coordenar lock e leitura em dois
+// passos). Decisão de design: contador dedicado, não reaproveita a
+// contagem de pipeline_followup_schedule.status='sent' -- os 2 call sites
+// em pipeline-followup-handlers.ts continuam inserindo a linha de
+// auditoria 'sent' exatamente como antes, sem nenhuma mudança de
+// assinatura ali.
 async function checkPipelineFollowupVolumeLimit(
   supabase: ReturnType<typeof createClient>,
   orgId: string,
 ): Promise<boolean> {
-  const { data: org } = await supabase.from('organizations').select('plan').eq('id', orgId).maybeSingle()
-  const limit = await supabase.rpc('plan_resource_limit', { p_plan: org?.plan ?? '', p_resource: 'pipeline_followup_volume_monthly' })
-  const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0)
-  const { count } = await supabase.from('pipeline_followup_schedule')
-    .select('id', { count: 'exact', head: true })
-    .eq('org_id', orgId).eq('status', 'sent').gte('last_sent_at', monthStart.toISOString())
-  return (count ?? 0) < (limit.data ?? 0)
+  const { data, error } = await supabase.rpc('claim_pipeline_followup_volume_slot', { p_org_id: orgId })
+  if (error) {
+    console.error(`[pipeline-followup] falha ao reivindicar slot de volume mensal (org=${orgId}) -- fail-closed:`, error.message)
+    return false
+  }
+  return data === true
 }
 
 Deno.serve(async (req: Request) => {
