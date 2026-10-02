@@ -1009,7 +1009,7 @@ async function actionSendWhatsApp(
       await logTransactionalSend(supabase, {
         channel: 'whatsapp', sendType: 'trigger_action', orgId: trigger.org_id, recipient: payload.group_jid ?? null,
         status: 'failed', errorMessage: 'API oficial não suporta envio para grupos',
-        metadata: { trigger_id: trigger.id, trigger_name: trigger.name },
+        metadata: { trigger_id: trigger.id, trigger_name: trigger.name, instance_id: inst.id },
       })
       return
     }
@@ -1019,7 +1019,7 @@ async function actionSendWhatsApp(
       await logTransactionalSend(supabase, {
         channel: 'whatsapp', sendType: 'trigger_action', orgId: trigger.org_id, recipient: lead.phone ?? null,
         status: 'failed', errorMessage: `Telefone inválido após normalização: "${lead.phone}"`,
-        metadata: { trigger_id: trigger.id, trigger_name: trigger.name, error_kind: 'invalid_phone' },
+        metadata: { trigger_id: trigger.id, trigger_name: trigger.name, error_kind: 'invalid_phone', instance_id: inst.id },
       })
       return
     }
@@ -1070,7 +1070,7 @@ async function actionSendWhatsApp(
       await logTransactionalSend(supabase, {
         channel: 'whatsapp', sendType: 'trigger_action', orgId: trigger.org_id, recipient: number,
         status: 'failed', errorMessage: `Meta API error: ${dispatchResult.result.status}`,
-        metadata: { trigger_id: trigger.id, trigger_name: trigger.name, error_kind: kind },
+        metadata: { trigger_id: trigger.id, trigger_name: trigger.name, error_kind: kind, instance_id: inst.id },
       })
       if (kind === 'billing_not_configured') {
         await notifyOrgBillingFailure({ supabase, orgId: trigger.org_id, instanceName: inst.instance_name ?? inst.id }).catch((e: unknown) =>
@@ -1105,7 +1105,7 @@ async function actionSendWhatsApp(
     })
     await logTransactionalSend(supabase, {
       channel: 'whatsapp', sendType: 'trigger_action', orgId: trigger.org_id, recipient: number,
-      status: 'sent', metadata: { trigger_id: trigger.id, trigger_name: trigger.name, wa_message_id: dispatchResult.result.waMessageId },
+      status: 'sent', metadata: { trigger_id: trigger.id, trigger_name: trigger.name, wa_message_id: dispatchResult.result.waMessageId, instance_id: inst.id },
     })
     return
   }
@@ -1134,7 +1134,7 @@ async function actionSendWhatsApp(
       await logTransactionalSend(supabase, {
         channel: 'whatsapp', sendType: 'trigger_action', orgId: trigger.org_id, recipient: lead.phone ?? null,
         status: 'failed', errorMessage: `Telefone inválido após normalização: "${lead.phone}"`,
-        metadata: { trigger_id: trigger.id, trigger_name: trigger.name, error_kind: 'invalid_phone' },
+        metadata: { trigger_id: trigger.id, trigger_name: trigger.name, error_kind: 'invalid_phone', instance_id: inst.id },
       })
       return
     }
@@ -1220,7 +1220,7 @@ async function actionSendWhatsApp(
       recipient: finalNumber,
       status: 'failed',
       errorMessage: `Evolution API error: ${res.status}`,
-      metadata: { trigger_id: trigger.id, trigger_name: trigger.name },
+      metadata: { trigger_id: trigger.id, trigger_name: trigger.name, instance_id: inst.id },
     })
     throw new Error(`Evolution API error: ${res.status}`)
   }
@@ -1231,7 +1231,7 @@ async function actionSendWhatsApp(
     orgId: trigger.org_id,
     recipient: finalNumber,
     status: 'sent',
-    metadata: { trigger_id: trigger.id, trigger_name: trigger.name },
+    metadata: { trigger_id: trigger.id, trigger_name: trigger.name, instance_id: inst.id },
   })
 }
 
