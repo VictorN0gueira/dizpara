@@ -44,8 +44,21 @@ export async function onLeadStatusChanged(
     console.error(`[pipeline-followup] falha ao cancelar agendamento pendente (lead=${leadId}):`, cancelError?.message)
   }
 
-  // 2. Estágio terminal nunca recebe follow-up novo, mesmo que exista regra configurada.
-  if (!isStageEligibleForFollowup(newStatus)) return
+  // 2. Estágio terminal nunca recebe follow-up novo, mesmo que exista regra
+  // configurada -- inclui estágio CUSTOMIZADO com kind='ganho'/'perda', não
+  // só os 2 slugs de sistema (achado HIGH da auditoria 2026-10-02).
+  const { data: stageRow, error: stageError } = await supabase
+    .from('pipeline_stages')
+    .select('kind')
+    .eq('org_id', orgId)
+    .eq('status', newStatus)
+    .is('deleted_at', null)
+    .maybeSingle()
+  if (stageError) {
+    console.error(`[pipeline-followup] falha ao ler kind do estágio (org=${orgId}, status=${newStatus}) -- fail-closed:`, stageError.message)
+    return
+  }
+  if (!isStageEligibleForFollowup(newStatus, stageRow?.kind ?? null)) return
 
   // 3. Busca regras ativas pro estágio de ENTRADA.
   const { data: rules, error } = await supabase

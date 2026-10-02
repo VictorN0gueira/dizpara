@@ -36,6 +36,13 @@ export interface PipelineFollowupSchedule {
 // dono na sessão de brainstorm.
 export const INELIGIBLE_FOLLOWUP_STATUSES: ReadonlySet<string> = new Set(['descartado', 'vendido'])
 
-export function isStageEligibleForFollowup(status: string): boolean {
-  return !INELIGIBLE_FOLLOWUP_STATUSES.has(status)
+// Achado HIGH da auditoria 2026-10-02: só excluir os 2 slugs de sistema
+// deixava um estágio CUSTOMIZADO terminal (kind='ganho'/'perda', ex. um
+// admin cria "Perdido p/ Concorrente") elegível a follow-up -- mesma classe
+// de bug já corrigida em delete_pipeline_stage() (migration 555, que já
+// olha a coluna `kind`, não só o slug) mas nunca replicada aqui. `kind` é
+// nullable porque estágios de sistema não-terminais (ex. 'novo') têm kind
+// null/'entrada'/'em_andamento' -- só 'ganho'/'perda' bloqueiam.
+export function isStageEligibleForFollowup(status: string, kind: string | null): boolean {
+  return !INELIGIBLE_FOLLOWUP_STATUSES.has(status) && kind !== 'ganho' && kind !== 'perda'
 }

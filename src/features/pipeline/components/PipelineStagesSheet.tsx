@@ -145,7 +145,7 @@ function useApprovedWhatsappTemplates(orgId: string | undefined) {
 // aqui (diferente de AiStageRuleForm em AiPipelineToolsSection.tsx:172, que
 // precisa de `key={editingStage.status}` porque reusa o MESMO Dialog pra
 // estágios diferentes).
-function PipelineFollowupSection({ status }: { status: string }) {
+function PipelineFollowupSection({ status, kind }: { status: string; kind: string | null }) {
   const { org } = useOrg()
   const orgId = org?.id
   // Fix 9 (IMPORTANT, review final): antes só `data: rules = []` era
@@ -166,7 +166,10 @@ function PipelineFollowupSection({ status }: { status: string }) {
   // própria (uma regra por vez), independente de `deletingStatus`.
   const [deletingRuleId, setDeletingRuleId] = useState<string | null>(null)
 
-  if (FOLLOWUP_LOCKED_STAGES.has(status)) return null
+  // Achado HIGH da auditoria 2026-10-02: além dos 2 slugs de sistema, um
+  // estágio CUSTOMIZADO terminal (kind='ganho'/'perda') também nunca recebe
+  // follow-up -- mesmo recorte agora aplicado no backend (isStageEligibleForFollowup).
+  if (FOLLOWUP_LOCKED_STAGES.has(status) || kind === 'ganho' || kind === 'perda') return null
 
   return (
     <div className="space-y-2 border-t pt-3 mt-3">
@@ -349,7 +352,7 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
       qc.invalidateQueries({ queryKey: ['pipeline-stages', orgId] })
       toast.success('Coluna "Vendido" ativada!')
     },
-    onError: (err: Error) => toast.error(err.message || 'Erro ao ativar coluna Vendido'),
+    onError: (err: Error) => toast.error(stageErrorMessage(err) ?? 'Erro ao ativar coluna Vendido'),
   })
 
   const deleteStageMutation = useMutation({
@@ -543,7 +546,7 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
                   ))}
                 </div>
 
-                <PipelineFollowupSection status={stage.status} />
+                <PipelineFollowupSection status={stage.status} kind={stage.kind} />
 
                 {isDeleting && (
                   <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 space-y-2">

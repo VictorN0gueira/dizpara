@@ -127,9 +127,20 @@ export async function execMoverEstagio(
   // clássico): lead já no estágio = no-op, sem recascatear. Limitação
   // aceita do retry: se a 1ª tentativa gravou mas a resposta se perdeu, a
   // seguinte vira no-op e a cascata não dispara -- preferível a cascatear 2x.
+  //
+  // Achado MEDIUM da auditoria 2026-10-02: faltava compare-and-swap contra o
+  // status lido no INÍCIO desta chamada (`.eq('status', oldStatus)`, mesmo
+  // padrão já usado em KanbanBoard.tsx/Pipeline.tsx pro drag-and-drop manual).
+  // Sem isso, o round-trip da OpenAI (1-3s) dava uma janela onde outra
+  // transação (ex. delete_pipeline_stage reatribuindo o lead pra outro
+  // estágio) podia mudar o status ENQUANTO a IA decidia -- a decisão da IA
+  // (baseada numa leitura já desatualizada) sobrescrevia silenciosamente a
+  // reatribuição concorrente. Com o CAS, se o status mudou nesse meio tempo,
+  // o UPDATE afeta 0 linhas e isto vira um no-op seguro (mesmo retorno de
+  // "já estava no destino"), em vez de aplicar uma decisão stale por cima.
   const changed = await runWithToolRetry(async () => {
     const { data, error } = await supabase.from('leads').update({ status })
-      .eq('id', lead.id).eq('org_id', lead.org_id).neq('status', status)
+      .eq('id', lead.id).eq('org_id', lead.org_id).eq('status', oldStatus).neq('status', status)
       .select('id').maybeSingle()
     throwIfDbError(error)
     return !!data

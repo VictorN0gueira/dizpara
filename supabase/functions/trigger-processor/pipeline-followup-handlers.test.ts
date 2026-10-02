@@ -41,6 +41,16 @@ Deno.test('onLeadStatusChanged - estágio terminal (descartado) nunca cria regra
   assertEquals(calls.inserts.filter(i => i.table === 'pipeline_followup_schedule').length, 0)
 })
 
+Deno.test('onLeadStatusChanged - achado HIGH 2026-10-02: estágio CUSTOMIZADO com kind=perda nunca cria regra nem agenda', async () => {
+  const rule = makeRule({ status: 'custom_perdido_concorrente' })
+  const { client, calls } = makeFakeSupabase({
+    pipeline_followup_rules: { data: [rule], error: null },
+    pipeline_stages: { data: { kind: 'perda' }, error: null },
+  })
+  await onLeadStatusChanged(client, { orgId: 'org-1', leadId: 'lead-1', oldStatus: 'em_contato', newStatus: 'custom_perdido_concorrente' }, () => Promise.resolve(true))
+  assertEquals(calls.inserts.filter(i => i.table === 'pipeline_followup_schedule').length, 0)
+})
+
 Deno.test('onLeadStatusChanged - cancela agendamento pendente do ESTÁGIO ANTIGO ao sair dele', async () => {
   const { client, calls } = makeFakeSupabase({ pipeline_followup_rules: { data: [], error: null } })
   await onLeadStatusChanged(client, { orgId: 'org-1', leadId: 'lead-1', oldStatus: 'em_contato', newStatus: 'qualificado' }, () => Promise.resolve(true))
