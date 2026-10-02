@@ -135,6 +135,24 @@ Deno.test('validateInteractive - list com mais de 10 linhas na mesma seção é 
   assertEquals(hasErrors(validateInteractive(msg)), true)
 })
 
+Deno.test('validateInteractive - rejeita list com buttonText vazio (achado MEDIUM 2026-10-02)', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'list', title: 'Opções',
+    list: { buttonText: '', sections: [{ title: 'Tudo', rows: [{ title: 'Item', rowId: 'r1' }] }] },
+  }
+  const issues = validateInteractive(msg)
+  assertEquals(issues.some(i => i.path === 'list.buttonText' && i.message.includes('obrigatório')), true)
+})
+
+Deno.test('validateInteractive - rejeita list com buttonText só espaços', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'list', title: 'Opções',
+    list: { buttonText: '   ', sections: [{ title: 'Tudo', rows: [{ title: 'Item', rowId: 'r1' }] }] },
+  }
+  const issues = validateInteractive(msg)
+  assertEquals(issues.some(i => i.path === 'list.buttonText' && i.message.includes('obrigatório')), true)
+})
+
 Deno.test('validateInteractive - list com rowId duplicado entre seções é rejeitada', () => {
   const msg: InteractiveMessage = {
     v: 1, kind: 'list',

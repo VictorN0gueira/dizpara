@@ -118,6 +118,24 @@ describe('validateInteractive', () => {
     expect(hasErrors(validateInteractive(msg))).toBe(true)
   })
 
+  it('rejeita list com buttonText vazio (achado MEDIUM 2026-10-02)', () => {
+    const msg: InteractiveMessage = {
+      v: 1, kind: 'list', title: 'Opções',
+      list: { buttonText: '', sections: [{ title: 'Tudo', rows: [{ title: 'Item', rowId: 'r1' }] }] },
+    }
+    const issues = validateInteractive(msg)
+    expect(issues.some(i => i.path === 'list.buttonText' && i.message.includes('obrigatório'))).toBe(true)
+  })
+
+  it('rejeita list com buttonText só espaços', () => {
+    const msg: InteractiveMessage = {
+      v: 1, kind: 'list', title: 'Opções',
+      list: { buttonText: '   ', sections: [{ title: 'Tudo', rows: [{ title: 'Item', rowId: 'r1' }] }] },
+    }
+    const issues = validateInteractive(msg)
+    expect(issues.some(i => i.path === 'list.buttonText' && i.message.includes('obrigatório'))).toBe(true)
+  })
+
   it('carousel com 11 cards é rejeitado (máx. 10)', () => {
     const cards = Array.from({ length: 11 }, (_, i) => ({
       body: `Card ${i}`, imageUrl: 'https://x.com/img.jpg', buttons: [],

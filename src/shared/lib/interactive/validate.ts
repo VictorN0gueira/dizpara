@@ -187,6 +187,12 @@ export function validateInteractive(msg: InteractiveMessage, opts?: { provider?:
         break
       }
       checkMaxChars(issues, 'list.buttonText', list.buttonText, lim.buttonTextChars, 'Texto do botão')
+      // Achado MEDIUM da auditoria 2026-10-02: mesma classe do bug do título
+      // (checkMaxChars não rejeita string vazia) -- a Evolution usa isso como
+      // label do botão que abre a lista; vazio renderiza um botão sem texto.
+      if (!list.buttonText?.trim()) {
+        pushError(issues, 'list.buttonText', 'Texto do botão é obrigatório.')
+      }
       if (list.sections.length < lim.minSections || list.sections.length > lim.maxSections) {
         pushError(issues, 'list.sections', `Lista exige entre ${lim.minSections} e ${lim.maxSections} seções (tem ${list.sections.length}).`)
       }
