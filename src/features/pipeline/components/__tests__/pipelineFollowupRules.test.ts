@@ -102,6 +102,49 @@ describe('validateFollowupRuleInput', () => {
       message_body: 'Teste',
     }))).toBeNull()
   })
+
+  it('whatsapp + Meta + inactivity sem template é inválido (janela de 24h sempre fechada por definição)', () => {
+    expect(validateFollowupRuleInput(input({
+      trigger_type: 'inactivity',
+      delay_hours: 24,
+      channel_type: 'whatsapp',
+      instance_id: 'inst-meta',
+      whatsapp_template_id: null,
+      message_body: 'Teste',
+    }), true)).toBe('Para a API oficial (Meta), um follow-up por inatividade exige um template aprovado (a janela de 24h já estará fechada).')
+  })
+
+  it('whatsapp + Meta + inactivity com template é válido', () => {
+    expect(validateFollowupRuleInput(input({
+      trigger_type: 'inactivity',
+      delay_hours: 24,
+      channel_type: 'whatsapp',
+      instance_id: 'inst-meta',
+      whatsapp_template_id: 'tpl-1',
+      message_body: 'Teste',
+    }), true)).toBeNull()
+  })
+
+  it('whatsapp + Meta + immediate SEM template é válido (template opcional -- o sistema checa a janela de 24h no envio)', () => {
+    expect(validateFollowupRuleInput(input({
+      trigger_type: 'immediate',
+      channel_type: 'whatsapp',
+      instance_id: 'inst-meta',
+      whatsapp_template_id: null,
+      message_body: 'Teste',
+    }), true)).toBeNull()
+  })
+
+  it('whatsapp + instância não-oficial sem template é válido (template nunca exigido fora da Meta)', () => {
+    expect(validateFollowupRuleInput(input({
+      trigger_type: 'inactivity',
+      delay_hours: 24,
+      channel_type: 'whatsapp',
+      instance_id: 'inst-evo',
+      whatsapp_template_id: null,
+      message_body: 'Teste',
+    }), false)).toBeNull()
+  })
 })
 
 describe('summarizeFollowupRule', () => {
@@ -184,5 +227,23 @@ describe('toFollowupRuleUpsertRow', () => {
   it('is_active sempre sai true no resultado', () => {
     const result = toFollowupRuleUpsertRow(orgId, status, input())
     expect(result.is_active).toBe(true)
+  })
+
+  it('channel_type=whatsapp mantém whatsapp_template_id', () => {
+    const result = toFollowupRuleUpsertRow(orgId, status, input({
+      channel_type: 'whatsapp',
+      instance_id: 'inst-1',
+      whatsapp_template_id: 'tpl-1',
+    }))
+    expect(result.whatsapp_template_id).toBe('tpl-1')
+  })
+
+  it('channel_type=email zera whatsapp_template_id mesmo se preenchido', () => {
+    const result = toFollowupRuleUpsertRow(orgId, status, input({
+      channel_type: 'email',
+      email_config_id: 'cfg-1',
+      whatsapp_template_id: 'tpl-1',
+    }))
+    expect(result.whatsapp_template_id).toBeNull()
   })
 })

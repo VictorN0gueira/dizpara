@@ -78,19 +78,36 @@ function useEmailConfigOptions(orgId: string | undefined) {
 // silenciosamente -- mesmo filtro já usado no seletor equivalente de
 // CampaignCreateModal.tsx:641.
 //
-// Fix 6 (IMPORTANT, review final): instâncias Meta (provider='meta_official')
-// excluídas da lista -- nenhuma regra de follow-up tem como escolher um
-// template ainda, e qualquer regra 'inactivity' (padrão da UI é delay=24h)
-// conectada a uma instância Meta SEMPRE falharia (fora da janela de 24h,
-// texto livre é rejeitado pela Graph API). Removido temporariamente até
-// suporte a template ser implementado numa iniciativa futura.
+// Instâncias Meta (provider='meta_official') voltaram a aparecer na lista
+// (o Fix 6 da review final as excluía temporariamente) -- agora que o
+// formulário tem um seletor de template aprovado + validação exigindo
+// template pra API oficial (achado real do dono testando ao vivo), não há
+// mais motivo pra escondê-las.
 function useWhatsappInstanceOptions(orgId: string | undefined) {
   return useQuery({
     queryKey: ['whatsapp-instances-options', orgId],
     queryFn: async () => {
-      const { data, error } = await supabase.from('whatsapp_instances').select('id, instance_name, phone_number').eq('org_id', orgId as string).eq('status', 'connected').neq('provider', 'meta_official')
+      const { data, error } = await supabase.from('whatsapp_instances').select('id, instance_name, phone_number, provider').eq('org_id', orgId as string).eq('status', 'connected')
       if (error) throw error
-      return (data ?? []).map(i => ({ id: i.id, label: i.instance_name || i.phone_number || i.id }))
+      return (data ?? []).map(i => ({ id: i.id, label: i.instance_name || i.phone_number || i.id, provider: i.provider }))
+    },
+    enabled: !!orgId,
+  })
+}
+
+// Templates aprovados/em análise da org inteira (mesmo padrão de
+// Automations.tsx:260 e CampaignCreateModal.tsx:836 -- 'pending' incluído
+// porque o usuário pode vincular um template ainda em análise, o backend
+// pausa o envio até aprovar). Filtrado por instância no próprio formulário
+// (templatesForInstance), não na query -- a instância escolhida muda
+// dentro do form, sem round-trip novo ao banco a cada troca.
+function useApprovedWhatsappTemplates(orgId: string | undefined) {
+  return useQuery({
+    queryKey: ['whatsapp-templates-options', orgId],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('whatsapp_templates').select('id, name, instance_id, status').eq('org_id', orgId as string).in('status', ['approved', 'pending'])
+      if (error) throw error
+      return (data ?? []).map(t => ({ id: t.id, label: t.name, instance_id: t.instance_id, status: t.status }))
     },
     enabled: !!orgId,
   })
@@ -125,6 +142,7 @@ function PipelineFollowupSection({ status }: { status: string }) {
   const { data: rules = [], isError, error } = usePipelineFollowupRules(orgId, status)
   const { data: emailConfigs = [] } = useEmailConfigOptions(orgId)
   const { data: whatsappInstances = [] } = useWhatsappInstanceOptions(orgId)
+  const { data: templates = [] } = useApprovedWhatsappTemplates(orgId)
   const saveRule = useSaveFollowupRule(orgId, status)
   const deleteRule = useDeleteFollowupRule(orgId, status)
   const toggleRule = useToggleFollowupRule(orgId, status)
@@ -186,6 +204,7 @@ function PipelineFollowupSection({ status }: { status: string }) {
           isSaving={saveRule.isPending}
           emailConfigs={emailConfigs}
           whatsappInstances={whatsappInstances}
+          templates={templates}
           onSave={(input) => saveRule.mutate({ input }, {
             onSuccess: () => { toast.success('Regra de follow-up salva.'); setEditingRuleId(null) },
             onError: (e: Error) => toast.error(e.message),

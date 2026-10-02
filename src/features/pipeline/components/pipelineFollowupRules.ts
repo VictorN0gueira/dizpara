@@ -10,6 +10,10 @@ export interface FollowupRuleInput {
   channel_type: 'email' | 'whatsapp'
   email_config_id: string | null
   instance_id: string | null
+  // Só relevante quando channel_type='whatsapp' e a instância escolhida é
+  // provider='meta_official' -- fora da janela de 24h de resposta do lead,
+  // a Graph API rejeita texto livre, exigindo um template aprovado.
+  whatsapp_template_id: string | null
   message_body: string
 }
 
@@ -21,6 +25,7 @@ export const DEFAULT_FOLLOWUP_RULE_INPUT: Readonly<FollowupRuleInput> = {
   channel_type: 'email',
   email_config_id: null,
   instance_id: null,
+  whatsapp_template_id: null,
   message_body: '',
 }
 
@@ -31,7 +36,11 @@ export const DEFAULT_FOLLOWUP_RULE_INPUT: Readonly<FollowupRuleInput> = {
 // por engano (ex. 500 tentativas).
 export const FOLLOWUP_MAX_ATTEMPTS_CAP = 10
 
-export function validateFollowupRuleInput(input: FollowupRuleInput): string | null {
+// `isMetaOfficialInstance`: passado pelo chamador (que tem acesso à lista de
+// instâncias com `provider`) -- esta função fica pura e não precisa
+// conhecer a tabela whatsapp_instances. Default `false` preserva o
+// comportamento pra quem ainda não migrou a chamada (ex. teste antigo).
+export function validateFollowupRuleInput(input: FollowupRuleInput, isMetaOfficialInstance = false): string | null {
   if (input.trigger_type === 'inactivity') {
     if (input.delay_hours === null) return 'Informe depois de quantas horas sem resposta o follow-up deve ser enviado.'
     if (input.delay_hours <= 0) return 'O prazo precisa ser maior que zero.'
@@ -39,6 +48,16 @@ export function validateFollowupRuleInput(input: FollowupRuleInput): string | nu
   }
   if (input.channel_type === 'email' && !input.email_config_id) return 'Escolha uma configuração de e-mail.'
   if (input.channel_type === 'whatsapp' && !input.instance_id) return 'Escolha uma conexão de WhatsApp.'
+  // API oficial (Meta): o sistema verifica a janela de 24h de resposta do
+  // lead no MOMENTO do envio (window-check.ts) -- texto livre funciona
+  // normalmente se o lead respondeu recentemente. Só exigimos template aqui
+  // pra 'inactivity', que por definição só dispara depois de um período SEM
+  // resposta -- ou seja, a janela JÁ estará fechada sempre, sem exceção.
+  // Pra 'immediate' o template fica opcional (mesmo padrão "opcional" já
+  // usado em CampaignCreateModal.tsx) -- a UI mostra um aviso, não bloqueia.
+  if (input.channel_type === 'whatsapp' && isMetaOfficialInstance && input.trigger_type === 'inactivity' && !input.whatsapp_template_id) {
+    return 'Para a API oficial (Meta), um follow-up por inatividade exige um template aprovado (a janela de 24h já estará fechada).'
+  }
   if (input.message_body.trim() === '') return 'Escreva o texto da mensagem.'
   if (input.message_body.length > FOLLOWUP_MESSAGE_MAX) return `A mensagem pode ter no máximo ${FOLLOWUP_MESSAGE_MAX} caracteres.`
   return null
@@ -83,7 +102,7 @@ export function toFollowupRuleUpsertRow(
     email_config_id: input.channel_type === 'email' ? input.email_config_id : null,
     instance_id: input.channel_type === 'whatsapp' ? input.instance_id : null,
     message_body: input.message_body.trim(),
-    whatsapp_template_id: null,
+    whatsapp_template_id: input.channel_type === 'whatsapp' ? input.whatsapp_template_id : null,
     is_active: true,
   }
 }
