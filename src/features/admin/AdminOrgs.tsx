@@ -9,6 +9,7 @@ import { supabase } from '@/shared/lib/supabase'
 import { Input } from '@/shared/ui/input'
 import { CustomSelect } from '@/shared/ui/custom-select'
 import type { Plan } from '@/shared/types/database'
+import { PLAN_DISPLAY_NAMES } from '@/shared/lib/planFeatures'
 
 interface AdminOrgRow {
   id: string
@@ -194,8 +195,8 @@ export default function AdminOrgs() {
                         Sem plano
                       </span>
                     ) : (
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border capitalize ${planBadgeClasses[o.plan]}`}>
-                        {o.plan}
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${planBadgeClasses[o.plan]}`}>
+                        {PLAN_DISPLAY_NAMES[o.plan]}
                       </span>
                     )}
                   </div>

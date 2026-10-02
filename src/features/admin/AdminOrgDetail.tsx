@@ -19,6 +19,7 @@ import { useAlertDialog } from '@/shared/ui/alert-dialog'
 import { TransferMemberDialog } from '@/features/admin/components/TransferMemberDialog'
 import { OrgResourceLimitsCard } from '@/features/admin/components/OrgResourceLimitsCard'
 import type { Plan } from '@/shared/types/database'
+import { PLAN_DISPLAY_NAMES } from '@/shared/lib/planFeatures'
 import { getWarmupState } from '@/shared/lib/warmup'
 
 const ROLE_LABELS: Record<string, string> = { owner: 'Dono', admin: 'Admin', member: 'Vendedor' }
@@ -142,7 +143,7 @@ interface AuditLogEntry {
 }
 
 const PLAN_OPTIONS: Plan[] = ['basico', 'inicial', 'pro', 'business']
-const PLAN_LABELS: Record<Plan, string> = { basico: 'Básico', inicial: 'Starter', pro: 'Pro', business: 'Business' }
+const PLAN_LABELS: Record<Plan, string> = PLAN_DISPLAY_NAMES
 
 export default function AdminOrgDetail() {
   const { id: orgId = '' } = useParams()

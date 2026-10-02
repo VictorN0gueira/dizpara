@@ -18,6 +18,20 @@ import type { Plan } from '@/shared/types/database'
 // específica vs. texto+included simples) e consolidá-las exigiria um
 // redesenho maior, fora do escopo de "parar de divergir no que já existe".
 
+// Achado real do dono (2026-10-02): o slug interno do banco ('inicial')
+// não é o nome que o sistema mostra pro cliente ('Starter') -- CLAUDE.md já
+// documenta essa armadilha ("Não confundir inicial com Starter"). AdminOrgs.tsx
+// renderizava `{o.plan}` cru com CSS capitalize, mostrando "Inicial" em vez
+// de "Starter" -- único ponto achado fazendo isso (o filtro de plano da
+// MESMA tela já usava o label certo, só o badge por linha não). Fonte única
+// aqui pra qualquer tela que precise do nome de EXIBIÇÃO a partir do slug.
+export const PLAN_DISPLAY_NAMES: Record<Plan, string> = {
+  basico: 'Básico',
+  inicial: 'Starter',
+  pro: 'Pro',
+  business: 'Business',
+}
+
 export type PlanFeatureValue = string | boolean
 
 export interface PlanFeatureRow {
