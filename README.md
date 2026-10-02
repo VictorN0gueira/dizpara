@@ -28,6 +28,7 @@ O DizPara é um SaaS B2B de prospecção. O usuário captura leads via Google Ma
 - Campanhas avulsas, sequências multicanal e **campanhas recorrentes**
 - Automações por gatilho (novo lead, mudança de status, agendado) e um editor visual de fluxos (Fluxos PLUS)
 - Qualificação de leads por IA a partir das respostas do WhatsApp — com modo opcional em que a IA organiza o funil sozinha (move estágio, aplica tag, anota, corrige dados) seguindo regras por estágio configuradas em Configurações
+- Follow-up automático por estágio do pipeline (e-mail ou WhatsApp oficial/não-oficial), imediato ou por inatividade com recorrência configurável
 - Pipeline Kanban, formulários de captura, Radar de oportunidades
 - Isolamento total entre organizações via Row Level Security (RLS) — cada tabela sensível é filtrada por `my_org_id()`/`my_org_role()`
 - Cobrança via Stripe, com planos, add-ons e limites de uso por tier
