@@ -20,7 +20,15 @@
 import { accepted, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
 import { unwrap } from '../db-errors.ts'
 import { s } from '../validate.ts'
-import { ApiError, defineRoute, errors, type ApiContext, type ApiResult, type RouteDef } from '../types.ts'
+import {
+  ApiError,
+  assertCanExportLeads,
+  defineRoute,
+  errors,
+  type ApiContext,
+  type ApiResult,
+  type RouteDef,
+} from '../types.ts'
 
 const CAMPAIGN_STATUSES = ['rascunho', 'agendada', 'enviando', 'concluida', 'pausada', 'erro'] as const
 const CAMPAIGN_CHANNELS = ['email', 'whatsapp'] as const
@@ -362,6 +370,10 @@ async function getCampaign(ctx: ApiContext): Promise<ApiResult> {
 }
 
 async function listRecipients(ctx: ApiContext): Promise<ApiResult> {
+  // `lead_id` em massa + GET /leads/:id (liberado) reconstruiriam a base inteira, e
+  // `error_msg` pode carregar o telefone cru de lead com número inválido: mesma
+  // trava das listagens de leads (migration 579, achado da revisão adversarial).
+  assertCanExportLeads(ctx)
   const id = requireUuid(ctx.params.id, 'ID da campanha')
   const page = parsePage(ctx.query)
   const filters = recipientFilterSchema.parse(pickParams(ctx.query, ['status', 'step_id']))
@@ -540,7 +552,7 @@ export const campaignRoutes: RouteDef[] = [
     scope: 'campaigns:read',
     rateClass: 'read',
     idempotency: 'none',
-    summary: 'Destinatários de uma campanha, paginados (filtros: status, step_id)',
+    summary: 'Destinatários de uma campanha, paginados (filtros: status, step_id). Exige que o dono do token possa exportar leads',
     handler: listRecipients,
   }),
 

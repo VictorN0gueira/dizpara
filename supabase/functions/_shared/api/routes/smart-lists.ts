@@ -42,7 +42,15 @@
 import { isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
 import { mapRpcError, unwrap } from '../db-errors.ts'
 import { LEAD_SELECT } from '../lead-fields.ts'
-import { ApiError, defineRoute, errors, type ApiContext, type RouteDef, type SupabaseLike } from '../types.ts'
+import {
+  ApiError,
+  assertCanExportLeads,
+  defineRoute,
+  errors,
+  type ApiContext,
+  type RouteDef,
+  type SupabaseLike,
+} from '../types.ts'
 
 const SMART_LIST_COLUMNS = 'id,name,color,filters,created_by,created_at,updated_at'
 const RADAR_GUARD = 'radar_status.is.null,radar_status.eq.aceito'
@@ -268,6 +276,7 @@ async function handleDetail(ctx: ApiContext) {
 }
 
 async function handleLeads(ctx: ApiContext) {
+  assertCanExportLeads(ctx)
   const page = parsePage(ctx.query)
   const smartList = await loadSmartList(ctx, ctx.params.id)
   const rules = parseSmartListRules(smartList.filters)
@@ -313,7 +322,7 @@ export const smartListRoutes: RouteDef[] = [
     scope: 'smartlists:read',
     rateClass: 'read',
     idempotency: 'none',
-    summary: 'Leads que casam com as regras da smart list (mais recentes primeiro, paginado)',
+    summary: 'Leads que casam com as regras da smart list (mais recentes primeiro, paginado). Exige que o dono do token possa exportar leads',
     handler: handleLeads,
   }),
 ]

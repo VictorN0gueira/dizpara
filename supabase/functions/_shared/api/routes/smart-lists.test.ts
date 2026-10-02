@@ -214,6 +214,15 @@ Deno.test('GET /smart-lists/:id e /leads: id de outra org/inexistente -> 404; id
 
 // ─── GET /smart-lists/:id/leads ──────────────────────────────────────────────
 
+Deno.test('GET /smart-lists/:id/leads: dono do token SEM can_export_leads -> 403 forbidden e NENHUMA consulta', async () => {
+  const fake = makeFakeSb()
+  const { ctx } = makeTestContext({ fake, params: { id: LIST_ID }, canExportLeads: false })
+  const error = await assertRejects(() => findRoute('/smart-lists/:id/leads').handler(ctx), ApiError)
+  assertEquals([error.status, error.code], [403, 'forbidden'])
+  assertEquals((error.details as { required_permission: string }).required_permission, 'can_export_leads')
+  assertEquals(fake.calls.length, 0)
+})
+
 Deno.test('GET /smart-lists/:id/leads: aplica recorte da UI + regras, colunas de LEAD_SELECT e paginação keyset', async () => {
   const filters = rulesOf(
     { field: 'status', op: 'eq', value: 'novo' },

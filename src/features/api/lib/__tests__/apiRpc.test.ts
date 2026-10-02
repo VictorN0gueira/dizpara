@@ -30,6 +30,17 @@ describe('toApiRpcError', () => {
     expect(toApiRpcError({ message: 'Muitas tentativas. Aguarde um minuto.', code: '54000' }).message).toContain('Aguarde')
   })
 
+  it('webhook com evento de leads SEM a permissão de exportar (trigger da migration 579) mostra a mensagem em português, não a genérica', () => {
+    // Texto exato do RAISE EXCEPTION de enforce_api_webhook_events_export_permission: se o prefixo
+    // deixar de casar com OUR_MESSAGE_PREFIX a tela mostraria "Não foi possível concluir a operação".
+    const message =
+      'Você não tem permissão para assinar eventos de leads, mensagens ou formulários: isso exige a permissão de exportar leads. ' +
+      'Use só "campaign.completed" ou peça a permissão ao proprietário da conta.'
+    const shown = toApiRpcError({ message, code: '42501' }).message
+    expect(shown).toBe(message)
+    expect(shown).not.toContain('Não foi possível')
+  })
+
   it('erro técnico (SQL, rede, PostgREST) vira mensagem genérica, sem vazar o detalhe interno', () => {
     const error = toApiRpcError({ message: 'relation "api_tokens" does not exist', code: '42P01' })
     expect(error.message).not.toContain('api_tokens')

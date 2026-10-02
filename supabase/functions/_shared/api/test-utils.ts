@@ -121,6 +121,8 @@ export interface TestContextOptions {
   scopes?: string[]
   plan?: string
   idempotencyKey?: string | null
+  /** Default true (dono pode exportar); passe false pra testar a trava de listagem em massa. */
+  canExportLeads?: boolean
 }
 
 /** Monta um ApiContext pra chamar `route.handler(ctx)` direto, sem passar pelo gateway. */
@@ -135,6 +137,7 @@ export function makeTestContext(opts: TestContextOptions = {}): { ctx: ApiContex
     tokenId: TEST_TOKEN,
     plan: opts.plan ?? 'pro',
     scopes: new Set(opts.scopes ?? []),
+    canExportLeads: opts.canExportLeads ?? true,
     sb: fake.sb,
     req: new Request(url, { method: opts.method ?? 'GET' }),
     url,

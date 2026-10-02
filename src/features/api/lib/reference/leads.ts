@@ -1,4 +1,5 @@
 import type { ApiEndpointDoc, ApiErrorDoc, ApiParamDoc, ApiResourceDoc } from '../apiReference.types'
+import { EXPORT_DESCRIPTION_NOTE, EXPORT_PERMISSION_ERROR, EXPORT_SUMMARY_SUFFIX } from './exportPermission'
 
 // Referência dos leads (CRUD + ações por lead). A verdade é o código:
 // supabase/functions/_shared/api/routes/leads*.ts (schemas em leads-input.ts) e o
@@ -213,9 +214,10 @@ const listLeads: ApiEndpointDoc = {
   scope: 'leads:read',
   rateClass: 'read',
   idempotency: 'none',
-  summary: 'Lista os leads da organização (paginação por cursor, com filtros)',
+  summary: `Lista os leads da organização (paginação por cursor, com filtros)${EXPORT_SUMMARY_SUFFIX}`,
   description:
-    'Devolve os leads do mais recente para o mais antigo, em páginas: ajuste `limit` e envie `meta.next_cursor` no parâmetro `cursor` até `meta.has_more` ser `false`. Os filtros se combinam (todos precisam valer ao mesmo tempo). Parâmetro que não existe na lista abaixo é recusado com 400, para você achar um erro de digitação em vez de ele ser ignorado em silêncio. Leads anonimizados por LGPD e oportunidades do Radar ainda em triagem ou recusadas não aparecem, igual à tela de Leads; `is_favorite` em cada lead é o do dono do token.',
+    'Devolve os leads do mais recente para o mais antigo, em páginas: ajuste `limit` e envie `meta.next_cursor` no parâmetro `cursor` até `meta.has_more` ser `false`. Os filtros se combinam (todos precisam valer ao mesmo tempo). Parâmetro que não existe na lista abaixo é recusado com 400, para você achar um erro de digitação em vez de ele ser ignorado em silêncio. Leads anonimizados por LGPD e oportunidades do Radar ainda em triagem ou recusadas não aparecem, igual à tela de Leads; `is_favorite` em cada lead é o do dono do token.' +
+    EXPORT_DESCRIPTION_NOTE,
   successStatus: 200,
   params: [
     queryParam('limit', 'integer', 'Itens por página, de 1 a 200 (padrão 50).'),
@@ -261,6 +263,7 @@ const listLeads: ApiEndpointDoc = {
       code: 'invalid_request',
       when: 'Parâmetro desconhecido ou inválido: etapa fora do formato, `assigned_to` que não é UUID, booleano diferente de `true`/`false`, data malformada, `limit` fora de 1 a 200, `cursor` inválido ou `q` sem nenhum caractere de busca.',
     },
+    EXPORT_PERMISSION_ERROR,
     {
       status: 422,
       code: 'unprocessable',

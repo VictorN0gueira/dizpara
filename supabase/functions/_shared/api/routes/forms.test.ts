@@ -63,7 +63,7 @@ function ctxFor(
   method: string,
   path: string,
   script: Parameters<typeof makeFakeSb>[0],
-  opts: { params?: Record<string, string>; body?: Record<string, unknown>; query?: string } = {},
+  opts: { params?: Record<string, string>; body?: Record<string, unknown>; query?: string; canExportLeads?: boolean } = {},
 ) {
   const fake = makeFakeSb(script)
   const scopes = method === 'GET' ? ['forms:read'] : ['forms:write', 'forms:submit']
@@ -406,6 +406,13 @@ const leadRow = {
   consent_at: '2026-10-01T10:00:00.000Z',
   created_at: '2026-10-01T10:00:00.000Z',
 }
+
+Deno.test('GET /forms/:id/submissions: dono do token SEM can_export_leads -> 403 forbidden e NENHUMA consulta', async () => {
+  const { ctx, fake } = ctxFor('GET', '/forms/x/submissions', {}, { params: { id: FORM_ID }, canExportLeads: false })
+  const err = await rejectsWith(findRoute('GET', '/forms/:id/submissions').handler(ctx), 403, 'forbidden')
+  assertEquals((err.details as { required_permission: string }).required_permission, 'can_export_leads')
+  assertEquals(fake.calls.length, 0)
+})
 
 Deno.test('GET /forms/:id/submissions: leads do formulário na org, sem evidência LGPD', async () => {
   const { ctx, fake } = ctxFor(

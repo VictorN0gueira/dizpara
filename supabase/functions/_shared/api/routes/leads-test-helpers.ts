@@ -39,6 +39,8 @@ export interface RunOptions {
   setup?: (fake: FakeSb) => void
   /** Escopos do token do teste. Padrão: os dois que as rotas de lead usam (leads:write + pipeline:write). */
   scopes?: string[]
+  /** O dono do token pode exportar leads? Padrão true; false testa a trava das listagens em massa. */
+  canExportLeads?: boolean
 }
 
 export interface Outcome {
@@ -62,6 +64,7 @@ export async function exec(method: string, path: string, opts: RunOptions = {}):
   const { ctx, audits } = makeTestContext({
     fake, method, path, params: opts.params, query: opts.query, body: opts.body,
     scopes: opts.scopes ?? ['leads:write', 'pipeline:write'],
+    canExportLeads: opts.canExportLeads,
   })
   const events: AutomationBody[] = []
   const original = globalThis.fetch

@@ -4,7 +4,20 @@
 import { assert, assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
 import { allRoutes } from './index.ts'
 import { compileRoutes, matchRoute } from '../router.ts'
-import { API_SCOPES } from '../types.ts'
+import { API_SCOPES, ApiError } from '../types.ts'
+import { makeFakeSb, makeTestContext } from '../test-utils.ts'
+
+// Listagens que devolvem leads (ou IDs de lead) EM MASSA: exigem `can_export_leads` do dono
+// do token (migration 579). Lista FIXA de propósito: rota nova que devolva leads em massa
+// precisa entrar aqui E chamar `assertCanExportLeads` -- senão este teste pega a omissão.
+const BULK_LEAD_ROUTES = [
+  'GET /campaigns/:id/recipients',
+  'GET /forms/:id/submissions',
+  'GET /groups/:id/members',
+  'GET /leads',
+  'GET /smart-lists/:id/leads',
+]
+const EXPORT_SUMMARY_SUFFIX = 'Exige que o dono do token possa exportar leads'
 
 Deno.test('registro: compila sem rota duplicada nem path malformado', () => {
   const compiled = compileRoutes(allRoutes)
@@ -74,4 +87,39 @@ Deno.test('registro: rotas literais não são engolidas por rotas com parâmetro
   // a rota com parâmetro continua funcionando para ids
   const lead = matchRoute(routes, 'GET', '/leads/11111111-1111-4111-8111-111111111111')
   assert(lead.kind === 'match' && lead.route.def.path === '/leads/:id')
+})
+
+Deno.test('registro: toda listagem de leads em massa exige can_export_leads (403 antes de QUALQUER consulta ou RPC)', async () => {
+  const marked = allRoutes
+    .filter((r) => r.summary.endsWith(EXPORT_SUMMARY_SUFFIX))
+    .map((r) => `${r.method} ${r.path}`)
+    .sort()
+  assertEquals(marked, BULK_LEAD_ROUTES, 'o conjunto de rotas com a trava mudou: atualize BULK_LEAD_ROUTES e a documentação')
+
+  for (const route of allRoutes.filter((r) => r.summary.endsWith(EXPORT_SUMMARY_SUFFIX))) {
+    const id = `${route.method} ${route.path}`
+    const fake = makeFakeSb()
+    const { ctx } = makeTestContext({
+      fake,
+      canExportLeads: false,
+      scopes: route.scope ? [route.scope] : [],
+      params: { id: '11111111-1111-4111-8111-111111111111' },
+    })
+    let error: unknown = null
+    try {
+      await route.handler(ctx)
+    } catch (e) {
+      error = e
+    }
+    assert(error instanceof ApiError, `${id}: sem can_export_leads deveria lançar ApiError`)
+    assertEquals([error.status, error.code], [403, 'forbidden'], id)
+    assertEquals(fake.calls.length, 0, `${id}: consultou o banco antes de checar a permissão`)
+    assertEquals(fake.rpcCalls.length, 0, `${id}: chamou RPC antes de checar a permissão`)
+  }
+})
+
+Deno.test('registro: GET /leads/:id (um lead que o integrador já conhece) NÃO exige can_export_leads', () => {
+  const route = allRoutes.find((r) => r.method === 'GET' && r.path === '/leads/:id')
+  assert(route, 'GET /leads/:id existe')
+  assert(!route.summary.endsWith(EXPORT_SUMMARY_SUFFIX))
 })

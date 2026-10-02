@@ -18,7 +18,7 @@
 import { created, deleted, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
 import { unwrap } from '../db-errors.ts'
 import { LEAD_SELECT } from '../lead-fields.ts'
-import { ApiError, defineRoute, errors, type RouteDef } from '../types.ts'
+import { ApiError, assertCanExportLeads, defineRoute, errors, type RouteDef } from '../types.ts'
 import { fireAutomationEvent } from '../effects.ts'
 import {
   assertCanAssign,
@@ -99,8 +99,9 @@ export const leadRoutes: RouteDef[] = [
     scope: 'leads:read',
     rateClass: 'read',
     idempotency: 'none',
-    summary: 'Lista os leads da organização (paginação por cursor, com filtros)',
+    summary: 'Lista os leads da organização (paginação por cursor, com filtros). Exige que o dono do token possa exportar leads',
     handler: async (ctx) => {
+      assertCanExportLeads(ctx)
       const filters = listQuerySchema.parse(Object.fromEntries(ctx.query))
       const page = parsePage(ctx.query)
 

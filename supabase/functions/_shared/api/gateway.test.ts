@@ -5,7 +5,7 @@ import { assert, assertEquals, assertStringIncludes } from 'https://deno.land/st
 import { createGateway } from './gateway.ts'
 import { compileRoutes } from './router.ts'
 import { created, ok } from './http.ts'
-import { defineRoute } from './types.ts'
+import { assertCanExportLeads, defineRoute } from './types.ts'
 
 const APP_KEY = 'edge-secret-test'
 const TOKEN = 'dzp_live_' + 'a'.repeat(64)
@@ -317,4 +317,46 @@ Deno.test('JSON inválido -> 400; corpo acima do teto -> 413', async () => {
     method: 'POST', body: JSON.stringify({ name: 'x'.repeat(1_100_000) }), headers: { 'idempotency-key': 'k-2' },
   }))
   assertEquals(grande.status, 413)
+})
+
+// ─── can_export_leads (migration 579) ────────────────────────────────────────
+// O gateway repassa a permissão de exportar leads do dono do token (validate_api_token)
+// pro handler, FAIL-CLOSED: só `true` literal libera a listagem em massa.
+
+const exportRoutes = compileRoutes([
+  defineRoute({
+    method: 'GET', path: '/bulk', scope: 'leads:read', rateClass: 'read', idempotency: 'none', summary: 'bulk',
+    handler: (ctx) => {
+      assertCanExportLeads(ctx)
+      return Promise.resolve(ok({ rows: 1 }))
+    },
+  }),
+])
+
+const validWith = (extra: Record<string, unknown>) => ({
+  valid: true, token_id: TOKEN_ID, org_id: ORG, user_id: USER, scopes: ['leads:read'], plan: 'pro', ...extra,
+})
+
+Deno.test('can_export_leads=true -> a listagem em massa passa', async () => {
+  const { sb } = fakeSb({ validate: validWith({ can_export_leads: true }) })
+  const res = await createGateway({ sb, routes: exportRoutes, appSecret: APP_KEY })(req('/bulk'))
+  assertEquals(res.status, 200)
+})
+
+Deno.test('can_export_leads=false -> 403 forbidden com required_permission, e a resposta não leva dado nenhum', async () => {
+  const { sb } = fakeSb({ validate: validWith({ can_export_leads: false }) })
+  const res = await createGateway({ sb, routes: exportRoutes, appSecret: APP_KEY })(req('/bulk'))
+  assertEquals(res.status, 403)
+  const body = await json(res)
+  assertEquals(body.error?.code, 'forbidden')
+  assertEquals((body.error?.details as { required_permission: string }).required_permission, 'can_export_leads')
+  assertEquals(body.data, null)
+})
+
+Deno.test('can_export_leads ausente (banco sem a 579) ou com valor estranho -> nega (fail-closed)', async () => {
+  for (const extra of [{}, { can_export_leads: null }, { can_export_leads: 'true' }, { can_export_leads: 1 }]) {
+    const { sb } = fakeSb({ validate: validWith(extra) })
+    const res = await createGateway({ sb, routes: exportRoutes, appSecret: APP_KEY })(req('/bulk'))
+    assertEquals(res.status, 403, JSON.stringify(extra))
+  }
 })

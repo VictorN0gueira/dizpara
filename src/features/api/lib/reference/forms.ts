@@ -1,4 +1,5 @@
 import type { ApiParamDoc, ApiResourceDoc } from '../apiReference.types'
+import { EXPORT_DESCRIPTION_NOTE, EXPORT_PERMISSION_ERROR, EXPORT_SUMMARY_SUFFIX } from './exportPermission'
 
 // Referência dos formulários de captura. Fonte da verdade: o código em
 // supabase/functions/_shared/api/routes/forms.ts (regras de campo e rotas) e em
@@ -422,9 +423,10 @@ export const formsDoc: ApiResourceDoc = {
       scope: 'forms:read',
       rateClass: 'read',
       idempotency: 'none',
-      summary: 'Respostas recebidas por um formulário (os leads gerados), mais recentes primeiro',
+      summary: `Respostas recebidas por um formulário (os leads gerados), mais recentes primeiro${EXPORT_SUMMARY_SUFFIX}`,
       description:
-        'Lista as respostas do formulário. Cada item é o lead que a resposta gerou: nome, e-mail, telefone, status, o aceite de consentimento e as demais respostas em `custom_fields`. Quem envia de novo o mesmo e-mail (ou telefone) ao mesmo formulário não ganha uma nova linha, então a lista pode ter menos itens que `submit_count`. `custom_fields` mostra o lead como ele está hoje, inclusive com edições feitas depois. IP e navegador do aceite (evidência do titular) não são expostos.',
+        'Lista as respostas do formulário. Cada item é o lead que a resposta gerou: nome, e-mail, telefone, status, o aceite de consentimento e as demais respostas em `custom_fields`. Quem envia de novo o mesmo e-mail (ou telefone) ao mesmo formulário não ganha uma nova linha, então a lista pode ter menos itens que `submit_count`. `custom_fields` mostra o lead como ele está hoje, inclusive com edições feitas depois. IP e navegador do aceite (evidência do titular) não são expostos.' +
+        EXPORT_DESCRIPTION_NOTE,
       successStatus: 200,
       params: [idParam, limitParam, cursorParam],
       responseExample: [
@@ -447,6 +449,7 @@ export const formsDoc: ApiResourceDoc = {
           code: 'invalid_request',
           when: 'O `id` não é um UUID válido, `limit` está fora de 1 a 200 ou o `cursor` é inválido.',
         },
+        EXPORT_PERMISSION_ERROR,
         formNotFound,
       ],
     },

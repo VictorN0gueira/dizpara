@@ -17,7 +17,7 @@ export const accountDoc: ApiResourceDoc = {
       description:
         'Se esta rota responder 200, a autenticação está certa — não precisa informar o ID da organização, o token já pertence a uma. ' +
         'Em `organization` vêm o `id`, o `name` e o `plan` (nome interno: `basico`, `inicial` — exibido como Starter no app —, `pro` ou `business`); ' +
-        '`user` é o dono do token e `token.scopes` são os escopos que ele tem **agora**, já cruzados com as permissões atuais do dono. ' +
+        '`user` é o dono do token e `token.scopes` são os escopos que ele tem **agora**, já cruzados com as permissões atuais do dono, e `token.can_export_leads` diz se ele pode exportar leads (sem isso as listagens em massa respondem 403). ' +
         'Em `quotas`, `lead_captures` e `whatsapp_campaigns` trazem `used`, `limit`, `extra` (pacotes avulsos comprados) e `remaining` (limite menos usado, nunca abaixo de zero, mais os extras), com `cycle_started_at` marcando o início do ciclo mensal atual (pode vir `null`); ' +
         '`leads_storage` mostra quantos leads estão guardados (`stored`) contra o teto do plano (`cap`; `null` significa sem teto, e então `remaining` também é `null`). ' +
         '`rate_limits_per_minute` informa quantas requisições por minuto o seu plano permite por token em cada classe (`read`, `write`, `send`) e o teto somado de toda a organização (`organization`) — use para se auto-regular e evitar o erro 429.',
@@ -37,6 +37,7 @@ export const accountDoc: ApiResourceDoc = {
         token: {
           id: '3f6b8e52-7c1d-4a90-b2e8-5d4c9a1f0e37',
           scopes: ['campaigns:read', 'leads:read', 'leads:write', 'pipeline:read', 'tags:read', 'webhooks:manage'],
+          can_export_leads: true,
         },
         quotas: {
           lead_captures: {

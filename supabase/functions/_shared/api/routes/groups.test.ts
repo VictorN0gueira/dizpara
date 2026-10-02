@@ -395,6 +395,13 @@ function memberRow(n: number, addedAt = ADDED_AT) {
   return { id: leadId(100 + n), lead_id: leadId(n), added_at: addedAt, leads: { id: leadId(n), name: `Lead ${n}` } }
 }
 
+Deno.test('GET /groups/:id/members: dono do token SEM can_export_leads -> 403 forbidden e NENHUMA consulta', async () => {
+  const { def, ctx, fake } = run('GET', '/groups/:id/members', { params: { id: GROUP_ID }, canExportLeads: false })
+  const error = await expectApiError(def.handler(ctx), 403, 'forbidden')
+  assertEquals((error.details as { required_permission: string }).required_permission, 'can_export_leads')
+  assertEquals(fake.calls.length, 0)
+})
+
 Deno.test('GET /groups/:id/members: devolve leads (LEAD_SELECT) filtrando vínculo e lead pela org', async () => {
   const { def, ctx, fake } = run('GET', '/groups/:id/members', {
     params: { id: GROUP_ID },

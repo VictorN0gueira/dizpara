@@ -46,7 +46,7 @@ import {
 import { unwrap } from '../db-errors.ts'
 import { LEAD_SELECT } from '../lead-fields.ts'
 import { s } from '../validate.ts'
-import { ApiError, defineRoute, errors, type ApiContext, type RouteDef } from '../types.ts'
+import { ApiError, assertCanExportLeads, defineRoute, errors, type ApiContext, type RouteDef } from '../types.ts'
 
 /** Deve bater com GROUP_ICONS de LeadGroups.tsx (a UI cai em 'UsersThree' para ícone desconhecido). */
 export const GROUP_ICONS = [
@@ -389,8 +389,9 @@ export const groupRoutes: RouteDef[] = [
     scope: 'groups:read',
     rateClass: 'read',
     idempotency: 'none',
-    summary: 'Leads de um grupo (mais recentemente adicionados primeiro), paginado por cursor',
+    summary: 'Leads de um grupo (mais recentemente adicionados primeiro), paginado por cursor. Exige que o dono do token possa exportar leads',
     handler: async (ctx) => {
+      assertCanExportLeads(ctx)
       const id = requireUuid(ctx.params.id, 'ID do grupo')
       const page = parsePage(ctx.query)
       await requireGroup(ctx, id)

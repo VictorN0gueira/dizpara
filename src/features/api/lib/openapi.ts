@@ -119,6 +119,8 @@ function buildRequestBody(endpoint: ApiEndpointDoc): Record<string, unknown> | u
   }
 }
 
+const FORBIDDEN_DESCRIPTION = '`insufficient_scope` — o token não tem o escopo necessário para esta rota.'
+
 function envelopeContent(schemaRef: string, example: unknown): Record<string, unknown> {
   return { 'application/json': { schema: { $ref: schemaRef }, example } }
 }
@@ -144,8 +146,10 @@ function buildResponses(endpoint: ApiEndpointDoc): Record<string, unknown> {
   }
   for (const [status, lines] of byStatus) {
     const existing = responses[String(status)]
-    // 403 já tem a resposta padrão (escopo): os motivos específicos da rota entram como complemento.
-    const base = existing && typeof existing === 'object' && '$ref' in existing ? 'Erro padrão. ' : ''
+    // 403 já tem a resposta padrão (escopo): os motivos específicos da rota entram como complemento,
+    // sem apagar o texto padrão (senão a rota "perde" o `insufficient_scope` na documentação).
+    const hasStandard = existing && typeof existing === 'object' && '$ref' in existing
+    const base = hasStandard ? (status === 403 ? `${FORBIDDEN_DESCRIPTION}\n` : 'Erro padrão. ') : ''
     responses[String(status)] = {
       description: `${base}${lines.join('\n')}`,
       content: envelopeContent('#/components/schemas/ErrorEnvelope', {
@@ -236,7 +240,7 @@ const COMPONENTS = {
       }),
     },
     Forbidden: {
-      description: '`insufficient_scope` — o token não tem o escopo necessário para esta rota.',
+      description: FORBIDDEN_DESCRIPTION,
       content: envelopeContent('#/components/schemas/ErrorEnvelope', {
         data: null,
         error: { code: 'insufficient_scope', message: 'Este token não tem o escopo necessário.' },

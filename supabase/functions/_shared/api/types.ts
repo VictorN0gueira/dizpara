@@ -58,6 +58,12 @@ export interface ApiContext {
   readonly plan: string
   /** Escopos EFETIVOS (token ∩ permissões atuais do dono). */
   readonly scopes: ReadonlySet<string>
+  /**
+   * O dono do token pode EXPORTAR leads AGORA (`can_export_leads`, a mesma regra da
+   * tela, avaliada a cada requisição). Rotas que devolvem leads em massa chamam
+   * `assertCanExportLeads(ctx)`; sem isso a API seria um caminho mais largo que a UI.
+   */
+  readonly canExportLeads: boolean
   /** Cliente service_role. SEMPRE filtre por org_id. */
   readonly sb: SupabaseLike
   readonly req: Request
@@ -140,6 +146,22 @@ export class ApiError extends Error {
     this.code = code
     this.details = opts.details
     this.headers = opts.headers
+  }
+}
+
+/**
+ * Trava das rotas que devolvem leads EM MASSA (listagens paginadas): na tela, quem
+ * tem a exportação negada não baixa a base; pela API vale a mesma regra (migration
+ * 579). Consulta de UM lead que o integrador já conhece não passa por aqui.
+ */
+export function assertCanExportLeads(ctx: Pick<ApiContext, 'canExportLeads'>): void {
+  if (!ctx.canExportLeads) {
+    throw new ApiError(
+      403,
+      'forbidden',
+      'O dono deste token não tem a permissão de exportar leads. Peça ao proprietário da conta para liberá-la em Configurações → Equipe.',
+      { details: { required_permission: 'can_export_leads' } },
+    )
   }
 }
 

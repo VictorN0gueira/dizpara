@@ -1,4 +1,5 @@
 import type { ApiParamDoc, ApiResourceDoc } from '../apiReference.types'
+import { EXPORT_DESCRIPTION_NOTE, EXPORT_PERMISSION_ERROR, EXPORT_SUMMARY_SUFFIX } from './exportPermission'
 
 // Referência dos grupos de LEADS (listas manuais do app). Fonte da verdade:
 // supabase/functions/_shared/api/routes/groups.ts. Não confundir com os grupos
@@ -310,9 +311,10 @@ export const groupsDoc: ApiResourceDoc = {
       scope: 'groups:read',
       rateClass: 'read',
       idempotency: 'none',
-      summary: 'Leads de um grupo (mais recentemente adicionados primeiro), paginado por cursor',
+      summary: `Leads de um grupo (mais recentemente adicionados primeiro), paginado por cursor${EXPORT_SUMMARY_SUFFIX}`,
       description:
-        'Lista os leads do grupo, do que entrou há menos tempo para o mais antigo. Cada item traz `lead_id`, o instante em que entrou no grupo (`added_at`) e o lead completo em `lead`, com os mesmos campos de `GET /leads`.',
+        'Lista os leads do grupo, do que entrou há menos tempo para o mais antigo. Cada item traz `lead_id`, o instante em que entrou no grupo (`added_at`) e o lead completo em `lead`, com os mesmos campos de `GET /leads`.' +
+        EXPORT_DESCRIPTION_NOTE,
       successStatus: 200,
       params: [groupIdParam, limitParam, cursorParam],
       responseExample: [
@@ -353,6 +355,7 @@ export const groupsDoc: ApiResourceDoc = {
           code: 'invalid_request',
           when: 'O `id` não é um UUID válido, `limit` está fora de 1 a 200 ou o `cursor` é inválido.',
         },
+        EXPORT_PERMISSION_ERROR,
         groupNotFound,
       ],
     },

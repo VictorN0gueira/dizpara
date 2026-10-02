@@ -37,7 +37,7 @@
     "scope": "campaigns:read",
     "rateClass": "read",
     "idempotency": "none",
-    "summary": "Destinatários de uma campanha, paginados (filtros: status, step_id)"
+    "summary": "Destinatários de uma campanha, paginados (filtros: status, step_id). Exige que o dono do token possa exportar leads"
   },
   {
     "method": "POST",
@@ -101,7 +101,7 @@
     "scope": "forms:read",
     "rateClass": "read",
     "idempotency": "none",
-    "summary": "Respostas recebidas por um formulário (os leads gerados), mais recentes primeiro"
+    "summary": "Respostas recebidas por um formulário (os leads gerados), mais recentes primeiro. Exige que o dono do token possa exportar leads"
   },
   {
     "method": "POST",
@@ -157,7 +157,7 @@
     "scope": "groups:read",
     "rateClass": "read",
     "idempotency": "none",
-    "summary": "Leads de um grupo (mais recentemente adicionados primeiro), paginado por cursor"
+    "summary": "Leads de um grupo (mais recentemente adicionados primeiro), paginado por cursor. Exige que o dono do token possa exportar leads"
   },
   {
     "method": "POST",
@@ -181,7 +181,7 @@
     "scope": "leads:read",
     "rateClass": "read",
     "idempotency": "none",
-    "summary": "Lista os leads da organização (paginação por cursor, com filtros)"
+    "summary": "Lista os leads da organização (paginação por cursor, com filtros). Exige que o dono do token possa exportar leads"
   },
   {
     "method": "POST",
@@ -317,7 +317,7 @@
     "scope": "smartlists:read",
     "rateClass": "read",
     "idempotency": "none",
-    "summary": "Leads que casam com as regras da smart list (mais recentes primeiro, paginado)"
+    "summary": "Leads que casam com as regras da smart list (mais recentes primeiro, paginado). Exige que o dono do token possa exportar leads"
   },
   {
     "method": "GET",

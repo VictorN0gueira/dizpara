@@ -23,7 +23,15 @@
 import { accepted, created, deleted, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
 import { mapRpcError, type PgError, unwrap } from '../db-errors.ts'
 import { type Infer, s } from '../validate.ts'
-import { ApiError, type ApiContext, type ApiResult, defineRoute, errors, type RouteDef } from '../types.ts'
+import {
+  ApiError,
+  type ApiContext,
+  type ApiResult,
+  assertCanExportLeads,
+  defineRoute,
+  errors,
+  type RouteDef,
+} from '../types.ts'
 
 // ─── constantes ──────────────────────────────────────────────────────────────
 
@@ -438,6 +446,7 @@ async function deleteForm(ctx: ApiContext): Promise<ApiResult> {
 }
 
 async function listSubmissions(ctx: ApiContext): Promise<ApiResult> {
+  assertCanExportLeads(ctx)
   const id = requireUuid(ctx.params.id, 'ID do formulário')
   const page = parsePage(ctx.query)
   await findForm(ctx, id, 'id') // a org dona do formulário é a do token, ou 404
@@ -705,7 +714,7 @@ export const formRoutes: RouteDef[] = [
     scope: 'forms:read',
     rateClass: 'read',
     idempotency: 'none',
-    summary: 'Respostas recebidas por um formulário (os leads gerados), mais recentes primeiro',
+    summary: 'Respostas recebidas por um formulário (os leads gerados), mais recentes primeiro. Exige que o dono do token possa exportar leads',
     handler: listSubmissions,
   }),
 

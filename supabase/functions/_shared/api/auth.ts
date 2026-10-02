@@ -57,6 +57,8 @@ export interface AuthenticatedToken {
   userId: string
   scopes: ReadonlySet<string>
   plan: string
+  /** `can_export_leads` do dono HOJE (migration 579). Fail-closed: ausente = false. */
+  canExportLeads: boolean
 }
 
 /**
@@ -79,6 +81,7 @@ export async function authenticateToken(sb: SupabaseLike, token: string): Promis
     user_id?: string
     scopes?: string[]
     plan?: string
+    can_export_leads?: boolean
   } | null
   // Downgrade de plano: o segredo é de um token real (o hash bateu), só excede o
   // limite de tokens ativos do plano atual -- vale dizer o motivo em vez de um 401
@@ -101,6 +104,8 @@ export async function authenticateToken(sb: SupabaseLike, token: string): Promis
     userId: result.user_id,
     scopes: new Set(result.scopes),
     plan: result.plan ?? 'basico',
+    // Só `true` literal libera: banco antigo (sem a chave) ou valor estranho nega.
+    canExportLeads: result.can_export_leads === true,
   }
 }
 

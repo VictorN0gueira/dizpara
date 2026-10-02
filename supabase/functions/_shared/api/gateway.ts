@@ -131,6 +131,7 @@ export function createGateway(deps: GatewayDeps): (req: Request) => Promise<Resp
         tokenId: auth.tokenId,
         plan: auth.plan,
         scopes: auth.scopes,
+        canExportLeads: auth.canExportLeads,
         sb,
         req,
         url,

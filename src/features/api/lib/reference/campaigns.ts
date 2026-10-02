@@ -1,4 +1,5 @@
 import type { ApiErrorDoc, ApiParamDoc, ApiResourceDoc } from '../apiReference.types'
+import { EXPORT_DESCRIPTION_NOTE, EXPORT_PERMISSION_ERROR, EXPORT_SUMMARY_SUFFIX } from './exportPermission'
 
 // Referência das rotas de campanhas. A VERDADE é o código em
 // supabase/functions/_shared/api/routes/campaigns.ts (+ migration 573); a suíte
@@ -278,9 +279,13 @@ export const campaignsDoc: ApiResourceDoc = {
       scope: 'campaigns:read',
       rateClass: 'read',
       idempotency: 'none',
-      summary: 'Destinatários de uma campanha, paginados (filtros: status, step_id)',
+      summary: `Destinatários de uma campanha, paginados (filtros: status, step_id)${EXPORT_SUMMARY_SUFFIX}`,
       description:
-        'Lista os destinatários da campanha, do mais recente para o mais antigo, com a situação de cada envio (`status`, `sent_at`, `delivered_at`, `read_at`, `replied_at`) e o motivo da falha (`error_kind` e `error_msg`, este cortado em 300 caracteres). `recipient_type` é `lead` ou `wa_group` (grupo de WhatsApp, que traz `group_jid` e `group_name` e não tem `lead_id`). `step_id` só vem preenchido em campanhas de sequência.',
+        'Lista os destinatários da campanha, do mais recente para o mais antigo, com a situação de cada envio (`status`, `sent_at`, `delivered_at`, `read_at`, `replied_at`) e o motivo da falha (`error_kind` e `error_msg`, este cortado em 300 caracteres). `recipient_type` é `lead` ou `wa_group` (grupo de WhatsApp, que traz `group_jid` e `group_name` e não tem `lead_id`). `step_id` só vem preenchido em campanhas de sequência.' +
+        EXPORT_DESCRIPTION_NOTE.replace(
+          'Consultar UM lead pelo ID (`GET /leads/:id`) continua liberado.',
+          'Aqui vem o `lead_id` de cada destinatário, e com ele o detalhe de qualquer lead seria consultável, por isso a mesma trava vale. O resumo da campanha (`GET /campaigns/:id`) com os contadores continua liberado.',
+        ),
       successStatus: 200,
       params: [
         idParam,
@@ -309,6 +314,7 @@ export const campaignsDoc: ApiResourceDoc = {
           code: 'invalid_request',
           when: '`id` ou `step_id` que não são UUID, `status` com valor que não existe, `limit` fora de 1 a 200 ou `cursor` inválido.',
         },
+        EXPORT_PERMISSION_ERROR,
         notFoundError,
       ],
     },

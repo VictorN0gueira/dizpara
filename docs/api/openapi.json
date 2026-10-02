@@ -74,7 +74,7 @@
           "Conta e limites"
         ],
         "summary": "Dados do token, da organização, cotas restantes e limites de uso",
-        "description": "Se esta rota responder 200, a autenticação está certa — não precisa informar o ID da organização, o token já pertence a uma. Em `organization` vêm o `id`, o `name` e o `plan` (nome interno: `basico`, `inicial` — exibido como Starter no app —, `pro` ou `business`); `user` é o dono do token e `token.scopes` são os escopos que ele tem **agora**, já cruzados com as permissões atuais do dono. Em `quotas`, `lead_captures` e `whatsapp_campaigns` trazem `used`, `limit`, `extra` (pacotes avulsos comprados) e `remaining` (limite menos usado, nunca abaixo de zero, mais os extras), com `cycle_started_at` marcando o início do ciclo mensal atual (pode vir `null`); `leads_storage` mostra quantos leads estão guardados (`stored`) contra o teto do plano (`cap`; `null` significa sem teto, e então `remaining` também é `null`). `rate_limits_per_minute` informa quantas requisições por minuto o seu plano permite por token em cada classe (`read`, `write`, `send`) e o teto somado de toda a organização (`organization`) — use para se auto-regular e evitar o erro 429.\n\nQualquer token válido.",
+        "description": "Se esta rota responder 200, a autenticação está certa — não precisa informar o ID da organização, o token já pertence a uma. Em `organization` vêm o `id`, o `name` e o `plan` (nome interno: `basico`, `inicial` — exibido como Starter no app —, `pro` ou `business`); `user` é o dono do token e `token.scopes` são os escopos que ele tem **agora**, já cruzados com as permissões atuais do dono, e `token.can_export_leads` diz se ele pode exportar leads (sem isso as listagens em massa respondem 403). Em `quotas`, `lead_captures` e `whatsapp_campaigns` trazem `used`, `limit`, `extra` (pacotes avulsos comprados) e `remaining` (limite menos usado, nunca abaixo de zero, mais os extras), com `cycle_started_at` marcando o início do ciclo mensal atual (pode vir `null`); `leads_storage` mostra quantos leads estão guardados (`stored`) contra o teto do plano (`cap`; `null` significa sem teto, e então `remaining` também é `null`). `rate_limits_per_minute` informa quantas requisições por minuto o seu plano permite por token em cada classe (`read`, `write`, `send`) e o teto somado de toda a organização (`organization`) — use para se auto-regular e evitar o erro 429.\n\nQualquer token válido.",
         "responses": {
           "200": {
             "description": "Sucesso.",
@@ -104,7 +104,8 @@
                         "pipeline:read",
                         "tags:read",
                         "webhooks:manage"
-                      ]
+                      ],
+                      "can_export_leads": true
                     },
                     "quotas": {
                       "lead_captures": {
@@ -160,8 +161,8 @@
         "tags": [
           "Leads"
         ],
-        "summary": "Lista os leads da organização (paginação por cursor, com filtros)",
-        "description": "Devolve os leads do mais recente para o mais antigo, em páginas: ajuste `limit` e envie `meta.next_cursor` no parâmetro `cursor` até `meta.has_more` ser `false`. Os filtros se combinam (todos precisam valer ao mesmo tempo). Parâmetro que não existe na lista abaixo é recusado com 400, para você achar um erro de digitação em vez de ele ser ignorado em silêncio. Leads anonimizados por LGPD e oportunidades do Radar ainda em triagem ou recusadas não aparecem, igual à tela de Leads; `is_favorite` em cada lead é o do dono do token.\n\nEscopo necessário: `leads:read`.",
+        "summary": "Lista os leads da organização (paginação por cursor, com filtros). Exige que o dono do token possa exportar leads",
+        "description": "Devolve os leads do mais recente para o mais antigo, em páginas: ajuste `limit` e envie `meta.next_cursor` no parâmetro `cursor` até `meta.has_more` ser `false`. Os filtros se combinam (todos precisam valer ao mesmo tempo). Parâmetro que não existe na lista abaixo é recusado com 400, para você achar um erro de digitação em vez de ele ser ignorado em silêncio. Leads anonimizados por LGPD e oportunidades do Radar ainda em triagem ou recusadas não aparecem, igual à tela de Leads; `is_favorite` em cada lead é o do dono do token. Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. Consultar UM lead pelo ID (`GET /leads/:id`) continua liberado.\n\nEscopo necessário: `leads:read`.",
         "parameters": [
           {
             "name": "limit",
@@ -406,7 +407,24 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`forbidden` — O dono do token não tem a permissão **Exportar leads** (`error.details.required_permission` = `can_export_leads`). Libere em Configurações → Equipe; owner e admin já têm por padrão, membros não.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "forbidden",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
           },
           "422": {
             "description": "`unprocessable` — Filtro `is_favorite` usado por um usuário com mais de 150 favoritos.",
@@ -693,7 +711,7 @@
             }
           },
           "403": {
-            "description": "Erro padrão. `forbidden` — O dono do token é vendedor e tentou atribuir o lead a outra pessoa (vendedores só pegam, para si mesmos, leads sem responsável).",
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`forbidden` — O dono do token é vendedor e tentou atribuir o lead a outra pessoa (vendedores só pegam, para si mesmos, leads sem responsável).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1110,7 +1128,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Erro padrão. `insufficient_scope` — O corpo traz `status` mas o token não tem o escopo `pipeline:write`.\n`forbidden` — O dono do token é vendedor e tentou atribuir o lead a outra pessoa (vendedores só pegam, para si mesmos, leads sem responsável).",
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`insufficient_scope` — O corpo traz `status` mas o token não tem o escopo `pipeline:write`.\n`forbidden` — O dono do token é vendedor e tentou atribuir o lead a outra pessoa (vendedores só pegam, para si mesmos, leads sem responsável).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2790,8 +2808,8 @@
         "tags": [
           "Campanhas"
         ],
-        "summary": "Destinatários de uma campanha, paginados (filtros: status, step_id)",
-        "description": "Lista os destinatários da campanha, do mais recente para o mais antigo, com a situação de cada envio (`status`, `sent_at`, `delivered_at`, `read_at`, `replied_at`) e o motivo da falha (`error_kind` e `error_msg`, este cortado em 300 caracteres). `recipient_type` é `lead` ou `wa_group` (grupo de WhatsApp, que traz `group_jid` e `group_name` e não tem `lead_id`). `step_id` só vem preenchido em campanhas de sequência.\n\nEscopo necessário: `campaigns:read`.",
+        "summary": "Destinatários de uma campanha, paginados (filtros: status, step_id). Exige que o dono do token possa exportar leads",
+        "description": "Lista os destinatários da campanha, do mais recente para o mais antigo, com a situação de cada envio (`status`, `sent_at`, `delivered_at`, `read_at`, `replied_at`) e o motivo da falha (`error_kind` e `error_msg`, este cortado em 300 caracteres). `recipient_type` é `lead` ou `wa_group` (grupo de WhatsApp, que traz `group_jid` e `group_name` e não tem `lead_id`). `step_id` só vem preenchido em campanhas de sequência. Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. Aqui vem o `lead_id` de cada destinatário, e com ele o detalhe de qualquer lead seria consultável, por isso a mesma trava vale. O resumo da campanha (`GET /campaigns/:id`) com os contadores continua liberado.\n\nEscopo necessário: `campaigns:read`.",
         "parameters": [
           {
             "name": "id",
@@ -2924,7 +2942,24 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`forbidden` — O dono do token não tem a permissão **Exportar leads** (`error.details.required_permission` = `can_export_leads`). Libere em Configurações → Equipe; owner e admin já têm por padrão, membros não.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "forbidden",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
           },
           "404": {
             "description": "`not_found` — A campanha não existe ou pertence a outra organização.",
@@ -3061,7 +3096,7 @@
             }
           },
           "403": {
-            "description": "Erro padrão. `forbidden` — O dono do token não tem o papel owner nem admin na organização. Esta regra vale mesmo que o token tenha o escopo `campaigns:send`.\n`subscription_inactive` — A assinatura da organização está inativa (detectado no momento do envio). Regularize o plano no app.",
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`forbidden` — O dono do token não tem o papel owner nem admin na organização. Esta regra vale mesmo que o token tenha o escopo `campaigns:send`.\n`subscription_inactive` — A assinatura da organização está inativa (detectado no momento do envio). Regularize o plano no app.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3244,7 +3279,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Erro padrão. `forbidden` — O dono do token não tem o papel owner nem admin na organização. Esta regra vale mesmo que o token tenha o escopo `campaigns:send`.",
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`forbidden` — O dono do token não tem o papel owner nem admin na organização. Esta regra vale mesmo que o token tenha o escopo `campaigns:send`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3390,7 +3425,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Erro padrão. `forbidden` — O dono do token não tem o papel owner nem admin na organização. Esta regra vale mesmo que o token tenha o escopo `campaigns:send`.",
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`forbidden` — O dono do token não tem o papel owner nem admin na organização. Esta regra vale mesmo que o token tenha o escopo `campaigns:send`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3553,7 +3588,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Erro padrão. `forbidden` — O dono do token não tem o papel owner nem admin na organização. Esta regra vale mesmo que o token tenha o escopo `campaigns:send`.",
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`forbidden` — O dono do token não tem o papel owner nem admin na organização. Esta regra vale mesmo que o token tenha o escopo `campaigns:send`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4531,7 +4566,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Erro padrão. `forbidden` — O usuário dono do token não é owner nem admin da organização.",
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`forbidden` — O usuário dono do token não é owner nem admin da organização.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4585,8 +4620,8 @@
         "tags": [
           "Formulários de captura"
         ],
-        "summary": "Respostas recebidas por um formulário (os leads gerados), mais recentes primeiro",
-        "description": "Lista as respostas do formulário. Cada item é o lead que a resposta gerou: nome, e-mail, telefone, status, o aceite de consentimento e as demais respostas em `custom_fields`. Quem envia de novo o mesmo e-mail (ou telefone) ao mesmo formulário não ganha uma nova linha, então a lista pode ter menos itens que `submit_count`. `custom_fields` mostra o lead como ele está hoje, inclusive com edições feitas depois. IP e navegador do aceite (evidência do titular) não são expostos.\n\nEscopo necessário: `forms:read`.",
+        "summary": "Respostas recebidas por um formulário (os leads gerados), mais recentes primeiro. Exige que o dono do token possa exportar leads",
+        "description": "Lista as respostas do formulário. Cada item é o lead que a resposta gerou: nome, e-mail, telefone, status, o aceite de consentimento e as demais respostas em `custom_fields`. Quem envia de novo o mesmo e-mail (ou telefone) ao mesmo formulário não ganha uma nova linha, então a lista pode ter menos itens que `submit_count`. `custom_fields` mostra o lead como ele está hoje, inclusive com edições feitas depois. IP e navegador do aceite (evidência do titular) não são expostos. Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. Consultar UM lead pelo ID (`GET /leads/:id`) continua liberado.\n\nEscopo necessário: `forms:read`.",
         "parameters": [
           {
             "name": "id",
@@ -4687,7 +4722,24 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`forbidden` — O dono do token não tem a permissão **Exportar leads** (`error.details.required_permission` = `can_export_leads`). Libere em Configurações → Equipe; owner e admin já têm por padrão, membros não.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "forbidden",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
           },
           "404": {
             "description": "`not_found` — O formulário não existe ou pertence a outra organização.",
@@ -5666,7 +5718,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Erro padrão. `forbidden` — O usuário dono do token não é owner nem admin da organização.",
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`forbidden` — O usuário dono do token não é owner nem admin da organização.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5740,8 +5792,8 @@
         "tags": [
           "Grupos de leads"
         ],
-        "summary": "Leads de um grupo (mais recentemente adicionados primeiro), paginado por cursor",
-        "description": "Lista os leads do grupo, do que entrou há menos tempo para o mais antigo. Cada item traz `lead_id`, o instante em que entrou no grupo (`added_at`) e o lead completo em `lead`, com os mesmos campos de `GET /leads`.\n\nEscopo necessário: `groups:read`.",
+        "summary": "Leads de um grupo (mais recentemente adicionados primeiro), paginado por cursor. Exige que o dono do token possa exportar leads",
+        "description": "Lista os leads do grupo, do que entrou há menos tempo para o mais antigo. Cada item traz `lead_id`, o instante em que entrou no grupo (`added_at`) e o lead completo em `lead`, com os mesmos campos de `GET /leads`. Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. Consultar UM lead pelo ID (`GET /leads/:id`) continua liberado.\n\nEscopo necessário: `groups:read`.",
         "parameters": [
           {
             "name": "id",
@@ -5912,7 +5964,24 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`forbidden` — O dono do token não tem a permissão **Exportar leads** (`error.details.required_permission` = `can_export_leads`). Libere em Configurações → Equipe; owner e admin já têm por padrão, membros não.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "forbidden",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
           },
           "404": {
             "description": "`not_found` — O grupo não existe ou pertence a outra organização.",
@@ -6446,8 +6515,8 @@
         "tags": [
           "Listas inteligentes"
         ],
-        "summary": "Leads que casam com as regras da smart list (mais recentes primeiro, paginado)",
-        "description": "Devolve os leads que casam com **todas** as regras da lista, do mais recente para o mais antigo. Cada lead tem os mesmos campos de `GET /leads`, exceto `is_favorite`, que não vem nesta rota. Leads com status `descartado` e oportunidades do Radar ainda pendentes ou recusadas nunca entram, mesmo que uma regra os peça. Campos e operadores aceitos nas regras: `status` e `source` (`eq`, `neq`); `lead_score` (`gte`, `lte`, com valor numérico); `tags` (`contains`, `not_contains`); `city` e `state` (`contains`, `eq`, sem diferenciar maiúsculas de minúsculas); `has_email`, `has_phone`, `is_favorite`, `unsubscribed_email` e `unsubscribed_whatsapp` (`eq`, com valor `true` ou `false`; `is_favorite` usa os favoritos do dono do token). Uma lista sem regras devolve resultado vazio (nunca a base inteira). A API é mais rigorosa que o app: regra que ela não sabe avaliar (campo ou operador desconhecido, valor vazio ou com mais de 200 caracteres, mais de 20 regras, operador de combinação diferente de E) gera 422 em vez de ser ignorada, porque ignorar alargaria o resultado.\n\nEscopo necessário: `smartlists:read`.",
+        "summary": "Leads que casam com as regras da smart list (mais recentes primeiro, paginado). Exige que o dono do token possa exportar leads",
+        "description": "Devolve os leads que casam com **todas** as regras da lista, do mais recente para o mais antigo. Cada lead tem os mesmos campos de `GET /leads`, exceto `is_favorite`, que não vem nesta rota. Leads com status `descartado` e oportunidades do Radar ainda pendentes ou recusadas nunca entram, mesmo que uma regra os peça. Campos e operadores aceitos nas regras: `status` e `source` (`eq`, `neq`); `lead_score` (`gte`, `lte`, com valor numérico); `tags` (`contains`, `not_contains`); `city` e `state` (`contains`, `eq`, sem diferenciar maiúsculas de minúsculas); `has_email`, `has_phone`, `is_favorite`, `unsubscribed_email` e `unsubscribed_whatsapp` (`eq`, com valor `true` ou `false`; `is_favorite` usa os favoritos do dono do token). Uma lista sem regras devolve resultado vazio (nunca a base inteira). A API é mais rigorosa que o app: regra que ela não sabe avaliar (campo ou operador desconhecido, valor vazio ou com mais de 200 caracteres, mais de 20 regras, operador de combinação diferente de E) gera 422 em vez de ser ignorada, porque ignorar alargaria o resultado. Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. Consultar UM lead pelo ID (`GET /leads/:id`) continua liberado.\n\nEscopo necessário: `smartlists:read`.",
         "parameters": [
           {
             "name": "id",
@@ -6566,7 +6635,24 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`forbidden` — O dono do token não tem a permissão **Exportar leads** (`error.details.required_permission` = `can_export_leads`). Libere em Configurações → Equipe; owner e admin já têm por padrão, membros não.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "forbidden",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
           },
           "404": {
             "description": "`not_found` — Não existe uma lista com esse `id` na sua organização.",

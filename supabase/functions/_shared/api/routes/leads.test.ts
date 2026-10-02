@@ -108,6 +108,22 @@ Deno.test('GET /leads: lista a página, sobrepõe o favorito do dono do token e 
   assertIsolated(o)
 })
 
+Deno.test('GET /leads: dono do token SEM can_export_leads -> 403 forbidden e NENHUMA consulta (a API não é mais larga que a tela)', async () => {
+  const o = await exec('GET', '/leads', { canExportLeads: false })
+  const error = failure(o, 403, 'forbidden')
+  assertEquals((error.details as { required_permission: string }).required_permission, 'can_export_leads')
+  assertEquals(o.fake.calls.length, 0)
+})
+
+Deno.test('GET /leads/:id: consulta de UM lead segue liberada mesmo sem can_export_leads (não é exportação em massa)', async () => {
+  const o = await exec('GET', '/leads/:id', {
+    params: { id: ID_A },
+    canExportLeads: false,
+    script: { tables: { leads: [{ data: row(ID_A) }], lead_favorites: [{ data: [] }] } },
+  })
+  assertEquals((success(o).data as { id: string }).id, ID_A)
+})
+
 Deno.test('GET /leads: paginação por cursor -- devolve `limit` itens + next_cursor e aplica o filtro keyset', async () => {
   const rows = [
     row(ID_A, { created_at: '2026-10-03T10:00:00.000000+00:00' }),

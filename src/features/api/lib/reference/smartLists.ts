@@ -1,4 +1,5 @@
 import type { ApiParamDoc, ApiResourceDoc } from '../apiReference.types'
+import { EXPORT_DESCRIPTION_NOTE, EXPORT_PERMISSION_ERROR, EXPORT_SUMMARY_SUFFIX } from './exportPermission'
 
 const SMART_LIST_ID = '6b0f3c1e-8a52-4d7b-9e41-2f5a7c90d3b8'
 
@@ -137,16 +138,18 @@ export const smartListsDoc: ApiResourceDoc = {
       scope: 'smartlists:read',
       rateClass: 'read',
       idempotency: 'none',
-      summary: 'Leads que casam com as regras da smart list (mais recentes primeiro, paginado)',
+      summary: `Leads que casam com as regras da smart list (mais recentes primeiro, paginado)${EXPORT_SUMMARY_SUFFIX}`,
       description:
         'Devolve os leads que casam com **todas** as regras da lista, do mais recente para o mais antigo. Cada lead tem os mesmos campos de `GET /leads`, exceto `is_favorite`, que não vem nesta rota. Leads com status `descartado` e oportunidades do Radar ainda pendentes ou recusadas nunca entram, mesmo que uma regra os peça. ' +
         'Campos e operadores aceitos nas regras: `status` e `source` (`eq`, `neq`); `lead_score` (`gte`, `lte`, com valor numérico); `tags` (`contains`, `not_contains`); `city` e `state` (`contains`, `eq`, sem diferenciar maiúsculas de minúsculas); `has_email`, `has_phone`, `is_favorite`, `unsubscribed_email` e `unsubscribed_whatsapp` (`eq`, com valor `true` ou `false`; `is_favorite` usa os favoritos do dono do token). ' +
-        'Uma lista sem regras devolve resultado vazio (nunca a base inteira). A API é mais rigorosa que o app: regra que ela não sabe avaliar (campo ou operador desconhecido, valor vazio ou com mais de 200 caracteres, mais de 20 regras, operador de combinação diferente de E) gera 422 em vez de ser ignorada, porque ignorar alargaria o resultado.',
+        'Uma lista sem regras devolve resultado vazio (nunca a base inteira). A API é mais rigorosa que o app: regra que ela não sabe avaliar (campo ou operador desconhecido, valor vazio ou com mais de 200 caracteres, mais de 20 regras, operador de combinação diferente de E) gera 422 em vez de ser ignorada, porque ignorar alargaria o resultado.' +
+        EXPORT_DESCRIPTION_NOTE,
       successStatus: 200,
       params: [idParam, limitParam, cursorParam],
       responseExample: [leadExample],
       errors: [
         { status: 400, code: 'invalid_request', when: 'O `id` não é um UUID válido, ou `limit`/`cursor` são inválidos.' },
+        EXPORT_PERMISSION_ERROR,
         { status: 404, code: 'not_found', when: 'Não existe uma lista com esse `id` na sua organização.' },
         {
           status: 422,

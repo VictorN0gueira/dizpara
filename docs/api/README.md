@@ -76,22 +76,34 @@ Cada token recebe só os escopos que você marcar (menor privilégio). Um escopo
 
 | Escopo | Permite | Exige do usuário |
 |---|---|---|
-| `leads:read` | Listar e ler leads | — |
+| `leads:read` | Listar e ler leads | listar em massa (`GET /leads`) exige "Exportar leads" — veja abaixo |
 | `leads:write` | Criar/editar leads, notas, score, tags | — |
 | `leads:delete` | Excluir leads | permissão "Excluir leads" |
 | `leads:capture` | Buscar leads no Google Maps (**gasta cota de captura**) | — |
-| `campaigns:read` | Listar campanhas e destinatários | permissão "Campanhas" |
+| `campaigns:read` | Listar campanhas e destinatários | permissão "Campanhas" (listar destinatários também exige "Exportar leads") |
 | `campaigns:send` | Disparar, pausar, retomar, reiniciar campanhas (**gasta cota**) | permissão "Campanhas" + owner/admin |
-| `forms:read` / `forms:write` | Ler / criar, editar e excluir formulários | permissão "Formulários" |
+| `forms:read` / `forms:write` | Ler / criar, editar e excluir formulários | permissão "Formulários" (listar as respostas também exige "Exportar leads") |
 | `forms:submit` | Enviar uma resposta a um formulário | — |
 | `pipeline:read` / `pipeline:write` | Ler etapas do funil / mover leads de etapa | permissão "Pipeline" |
-| `groups:read` / `groups:write` | Ler / gerir grupos de leads e seus membros | — |
-| `smartlists:read` | Ler Listas Inteligentes e seus leads | permissão "Listas Inteligentes" |
+| `groups:read` / `groups:write` | Ler / gerir grupos de leads e seus membros | listar os leads de um grupo exige "Exportar leads" |
+| `smartlists:read` | Ler Listas Inteligentes e seus leads | permissão "Listas Inteligentes" (listar os leads também exige "Exportar leads") |
 | `tags:read` / `tags:write` | Ler / criar e excluir tags da organização | `write`: owner/admin |
 | `whatsapp:read` | Ler conexões WhatsApp (sem credenciais) | permissão "Conexões" |
 | `templates:read` | Ler templates do WhatsApp Oficial | permissão "Campanhas" |
 | `org:read` | Dados da organização | — |
 | `webhooks:manage` | Registrar e gerir webhooks | owner/admin |
+
+### Exportação em massa de leads
+
+Regra de produto: a API não oferece um caminho de exportação mais fácil que a tela. Quem **não pode exportar leads** no app (permissão "Exportar leads" negada) também não lista a base pela API: as 5 rotas que devolvem leads (ou IDs de lead) em massa respondem **403 `forbidden`** (`error.details.required_permission = "can_export_leads"`). É uma regra de permissão do produto, não uma barreira criptográfica de dados: um membro continua enxergando os leads da própria organização na tela, conforme as permissões de cada tela.
+
+- `GET /v1/leads`
+- `GET /v1/campaigns/:id/recipients` (traz o `lead_id` de cada destinatário, e com `GET /v1/leads/:id` isso reconstruiria a base)
+- `GET /v1/groups/:id/members`
+- `GET /v1/smart-lists/:id/leads`
+- `GET /v1/forms/:id/submissions`
+
+A permissão é a do **dono do token**, conferida a cada requisição (retirá-la bloqueia na hora, sem trocar o token). `GET /v1/me` mostra o valor em `token.can_export_leads`. Consultar **um** lead pelo ID (`GET /v1/leads/:id`) continua liberado, e os webhooks com dados de pessoas seguem a mesma regra (veja [webhooks.md](webhooks.md)). Owner e admin têm a permissão por padrão; membros não.
 
 ---
 

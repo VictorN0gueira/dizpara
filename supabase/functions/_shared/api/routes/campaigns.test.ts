@@ -266,6 +266,15 @@ Deno.test('GET /campaigns/:id: inexistente/outra org -> 404 sem consultar estat�
 
 // ─── GET /campaigns/:id/recipients ───────────────────────────────────────────
 
+Deno.test('GET /campaigns/:id/recipients: dono do token SEM can_export_leads -> 403 forbidden e NENHUMA consulta (lead_id em massa + GET /leads/:id reconstruiria a base)', async () => {
+  const fake = makeFakeSb()
+  const { ctx } = makeTestContext({ fake, params: { id: CID }, canExportLeads: false })
+  const error = await apiError(() => route('GET', '/campaigns/:id/recipients').handler(ctx))
+  assertEquals([error.status, error.code], [403, 'forbidden'])
+  assertEquals((error.details as { required_permission: string }).required_permission, 'can_export_leads')
+  assertEquals(fake.calls.length, 0)
+})
+
 Deno.test('GET /campaigns/:id/recipients: campanha de outra org -> 404 e a tabela filha nem é consultada', async () => {
   const fake = makeFakeSb({ tables: { campaigns: [{ data: null }] } })
   const { ctx } = makeTestContext({ fake, params: { id: CID } })

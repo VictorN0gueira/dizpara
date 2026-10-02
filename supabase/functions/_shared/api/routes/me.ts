@@ -45,7 +45,7 @@ export const meRoutes: RouteDef[] = [
       return ok({
         organization: { id: org.id, name: org.name, plan: org.plan },
         user: profile ? { id: profile.id, name: profile.name, role: profile.role } : { id: ctx.userId },
-        token: { id: ctx.tokenId, scopes: Array.from(ctx.scopes).sort() },
+        token: { id: ctx.tokenId, scopes: Array.from(ctx.scopes).sort(), can_export_leads: ctx.canExportLeads },
         quotas: {
           lead_captures: {
             used: leadsUsed,
