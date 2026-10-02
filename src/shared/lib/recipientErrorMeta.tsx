@@ -206,10 +206,17 @@ const META: Record<RecipientErrorKind, ErrorMeta> = {
   },
   recipient_blocked: {
     label: 'Bloqueado',
-    fullLabel: 'E-mail rejeitado por anti-spam/lista negra',
+    // Achado real do dono (2026-10-02, campanha de WhatsApp mostrando texto
+    // de e-mail): recipient_blocked é um error_kind COMPARTILHADO entre os
+    // 2 canais (send-whatsapp/index.ts e send-email/index.ts gravam o
+    // mesmo kind -- confirmado por grep) -- rejeição de anti-spam no e-mail
+    // e opt-out "PARE" no WhatsApp caem na MESMA categoria aqui. Texto
+    // neutro entre os 2 canais; o `error_msg` real (mostrado por recipient,
+    // não aqui) já é específico e correto pros dois casos.
+    fullLabel: 'Destinatário bloqueou o contato ou se descadastrou',
     Icon: ShieldWarning,
     tone: ORANGE,
-    actionHint: 'Reveja o conteúdo da mensagem ou troque de remetente.',
+    actionHint: 'E-mail: reveja o conteúdo/remetente (pode ter caído em anti-spam). WhatsApp: o lead pediu para parar — não reenvie para ele.',
   },
   auth_failure: {
     label: 'SMTP recusou login',
