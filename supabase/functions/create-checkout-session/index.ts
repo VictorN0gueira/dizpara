@@ -1,12 +1,14 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { SUBSCRIPTION_PRICES } from '../_shared/stripe-prices.ts'
+import { CURRENT_SELLABLE_PRICES } from '../_shared/stripe-prices.ts'
 import { corsApp } from '../_shared/cors.ts'
 import { hasPermission } from '../_shared/permissions.ts'
 import { logError } from '../_shared/log-error.ts'
 
-// SUBSCRIPTION_PRICES é a allowlist ÚNICA compartilhada com change-plan (_shared/
-// stripe-prices.ts). Defesa em profundidade contra:
+// CURRENT_SELLABLE_PRICES é a allowlist de preços vendáveis HOJE, compartilhada
+// com change-plan (_shared/stripe-prices.ts) -- distinta de SUBSCRIPTION_PRICES/
+// PRICE_TO_PLAN (histórico completo, usado só pelo webhook pra resolver
+// assinaturas já existentes). Defesa em profundidade contra:
 // - User mandando price arbitrario via DevTools (ex: price R$0.01 de outro produto Stripe)
 // - User trocando mode/price em combinacoes invalidas (price recurring com mode=payment)
 // - User cobrando topup de price diferente do que escolheu na UI
@@ -77,7 +79,7 @@ Deno.serve(async (req) => {
   // ── Validacao server-side estrita ────────────────────────────────────────────
   // priceId DEVE estar no allowlist correto para o mode + purpose.
   // Sem essa checagem, atacante poderia usar price de IA no fluxo de leads, etc.
-  if (mode === 'subscription' && !SUBSCRIPTION_PRICES.has(priceId)) {
+  if (mode === 'subscription' && !CURRENT_SELLABLE_PRICES.has(priceId)) {
     return json({ error: 'priceId inválido para assinatura' }, 400)
   }
   if (mode === 'payment' && purpose === 'ai_topup' && !AI_TOPUP_PRICES.has(priceId)) {

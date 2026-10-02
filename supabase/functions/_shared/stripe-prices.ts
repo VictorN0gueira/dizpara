@@ -58,6 +58,31 @@ export const SUBSCRIPTION_PRICES = new Set<string>([
 ])
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Achado HIGH H1 (auditoria 2026-10-02): SUBSCRIPTION_PRICES acima serve dois
+// propósitos ao mesmo tempo -- allowlist de COMPRA (o que um cliente pode
+// escolher hoje) e espelho de leitura histórica (pro webhook resolver o plano
+// de uma assinatura antiga já existente, com price legado). Um priceId legado
+// mais barato, mandado direto via curl/DevTools (nunca pela UI -- Billing.tsx
+// só constrói os 6 abaixo), passava os dois sem ser rejeitado -- permitia
+// assinar ou trocar pro "mesmo plano" só que cobrando o preço antigo pra
+// sempre (inclusive o Business antigo, furando a regra atual de "Business é
+// só sob consulta", migration 536).
+//
+// CURRENT_SELLABLE_PRICES é a allowlist de ENTRADA de verdade pra
+// create-checkout-session (compra nova) e change-plan (troca de plano) --
+// SUBSCRIPTION_PRICES/PRICE_TO_PLAN continuam intactos pra uso exclusivo do
+// stripe-webhook (resolver o plano de uma assinatura já existente, seja qual
+// for o price nela) e do admin-stripe-mrr (métricas).
+export const CURRENT_SELLABLE_PRICES = new Set<string>([
+  'price_1UCkVBDEIM6JilOthtlaQWvW', // Básico mensal R$87
+  'price_1UCkVCDEIM6JilOtXkEUJ60m', // Básico anual R$936
+  'price_1UCkVDDEIM6JilOt2RaOn8EN', // Starter mensal R$187
+  'price_1UCkVDDEIM6JilOtzPUtTmNr', // Starter anual R$2016
+  'price_1UCkVEDEIM6JilOtBYJqWgcM', // Pro mensal R$547
+  'price_1UCkVFDEIM6JilOtAq5VhKmL', // Pro anual R$5904
+])
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Mapa Price ID → plano efetivo. Fonte única — antes duplicado byte a byte em
 // stripe-webhook/index.ts e change-plan/index.ts (achado na spec do painel de
 // financeiro do superadmin, 2026-09-16). Todo Price ID aqui TEM que também

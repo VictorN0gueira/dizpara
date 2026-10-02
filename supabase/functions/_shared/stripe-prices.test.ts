@@ -1,5 +1,5 @@
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { SUBSCRIPTION_PRICES, PRICE_TO_PLAN } from './stripe-prices.ts'
+import { SUBSCRIPTION_PRICES, PRICE_TO_PLAN, CURRENT_SELLABLE_PRICES } from './stripe-prices.ts'
 
 Deno.test('PRICE_TO_PLAN - todo Price ID tem que estar na allowlist SUBSCRIPTION_PRICES', () => {
   const faltando = Object.keys(PRICE_TO_PLAN).filter((id) => !SUBSCRIPTION_PRICES.has(id))
@@ -15,6 +15,16 @@ Deno.test('PRICE_TO_PLAN - todo valor é um plano válido', () => {
 Deno.test('PRICE_TO_PLAN - todo Price ID da allowlist tem plano mapeado', () => {
   const semPlano = [...SUBSCRIPTION_PRICES].filter((id) => !(id in PRICE_TO_PLAN))
   assertEquals(semPlano, [], `Price IDs em SUBSCRIPTION_PRICES mas sem entrada em PRICE_TO_PLAN: ${semPlano.join(', ')}`)
+})
+
+Deno.test('CURRENT_SELLABLE_PRICES - achado HIGH H1 2026-10-02: todo price vendável é subconjunto de SUBSCRIPTION_PRICES', () => {
+  const foraDoHistorico = [...CURRENT_SELLABLE_PRICES].filter((id) => !SUBSCRIPTION_PRICES.has(id))
+  assertEquals(foraDoHistorico, [], `Price IDs em CURRENT_SELLABLE_PRICES mas fora de SUBSCRIPTION_PRICES: ${foraDoHistorico.join(', ')}`)
+})
+
+Deno.test('CURRENT_SELLABLE_PRICES - nenhum price vendável resolve pro plano business (self-service não vende Business)', () => {
+  const businessVendavel = [...CURRENT_SELLABLE_PRICES].filter((id) => PRICE_TO_PLAN[id] === 'business')
+  assertEquals(businessVendavel, [], `Price(s) de plano Business vendáveis via self-service: ${businessVendavel.join(', ')}`)
 })
 
 Deno.test('PRICE_TO_PLAN - nenhuma chave Price ID duplicada no arquivo-fonte', async () => {
