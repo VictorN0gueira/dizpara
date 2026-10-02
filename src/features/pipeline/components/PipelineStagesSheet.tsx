@@ -57,11 +57,15 @@ const FOLLOWUP_LOCKED_STAGES = new Set(['descartado', 'vendido'])
 // supabase.from(...) inline, sem abstração. Segue o mesmo padrão aqui,
 // mas via useQuery (convenção já usada pelos hooks da Task 11, mais
 // idiomático que Promise.allSettled cru pra uma feature nova).
+// Achado real da review da Task 13: sem o filtro de verificação, uma regra
+// podia ser salva apontando pra um e-mail não verificado, que nunca entrega
+// de verdade -- mesmo filtro já usado no seletor equivalente de
+// CampaignCreateModal.tsx:626.
 function useEmailConfigOptions(orgId: string | undefined) {
   return useQuery({
     queryKey: ['email-configs-options', orgId],
     queryFn: async () => {
-      const { data, error } = await supabase.from('email_configs').select('id, name, from_email').eq('org_id', orgId as string)
+      const { data, error } = await supabase.from('email_configs').select('id, name, from_email').eq('org_id', orgId as string).eq('is_verified', true)
       if (error) throw error
       return (data ?? []).map(c => ({ id: c.id, label: c.name || c.from_email }))
     },
@@ -69,11 +73,15 @@ function useEmailConfigOptions(orgId: string | undefined) {
   })
 }
 
+// Achado real da review da Task 13: sem o filtro de status, uma regra podia
+// ficar apontando pra uma instância desconectada/com erro, falhando o envio
+// silenciosamente -- mesmo filtro já usado no seletor equivalente de
+// CampaignCreateModal.tsx:641.
 function useWhatsappInstanceOptions(orgId: string | undefined) {
   return useQuery({
     queryKey: ['whatsapp-instances-options', orgId],
     queryFn: async () => {
-      const { data, error } = await supabase.from('whatsapp_instances').select('id, instance_name, phone_number').eq('org_id', orgId as string)
+      const { data, error } = await supabase.from('whatsapp_instances').select('id, instance_name, phone_number').eq('org_id', orgId as string).eq('status', 'connected')
       if (error) throw error
       return (data ?? []).map(i => ({ id: i.id, label: i.instance_name || i.phone_number || i.id }))
     },
@@ -110,6 +118,11 @@ function PipelineFollowupSection({ status }: { status: string }) {
   const deleteRule = useDeleteFollowupRule(orgId, status)
   const toggleRule = useToggleFollowupRule(orgId, status)
   const [editingRuleId, setEditingRuleId] = useState<string | null | 'new'>(null)
+  // Achado real da review da Task 13: excluir ESTÁGIO já pede confirmação
+  // inline (isDeleting/deletingStatus, acima) -- excluir uma REGRA de
+  // follow-up não pedia nada, clique único e irreversível. Granularidade
+  // própria (uma regra por vez), independente de `deletingStatus`.
+  const [deletingRuleId, setDeletingRuleId] = useState<string | null>(null)
 
   if (FOLLOWUP_LOCKED_STAGES.has(status)) return null
 
@@ -117,12 +130,38 @@ function PipelineFollowupSection({ status }: { status: string }) {
     <div className="space-y-2 border-t pt-3 mt-3">
       <p className="text-xs font-medium text-muted-foreground">Follow-up automático</p>
       {rules.map(rule => (
-        <div key={rule.id} className="flex items-center gap-2 text-xs rounded-lg border px-2 py-1.5">
-          <span className="flex-1 truncate">{rule.channel_type === 'email' ? 'E-mail' : 'WhatsApp'} — {rule.trigger_type === 'immediate' ? 'imediato' : `${rule.delay_hours}h`}</span>
-          <button type="button" onClick={() => toggleRule.mutate({ ruleId: rule.id, isActive: !rule.is_active })} className="underline">
-            {rule.is_active ? 'Pausar' : 'Ativar'}
-          </button>
-          <button type="button" onClick={() => deleteRule.mutate(rule.id)} className="underline text-destructive">Excluir</button>
+        <div key={rule.id} className="space-y-1.5">
+          <div className="flex items-center gap-2 text-xs rounded-lg border px-2 py-1.5">
+            <span className="flex-1 truncate">{rule.channel_type === 'email' ? 'E-mail' : 'WhatsApp'} — {rule.trigger_type === 'immediate' ? 'imediato' : `${rule.delay_hours}h`}</span>
+            <button
+              type="button"
+              onClick={() => toggleRule.mutate({ ruleId: rule.id, isActive: !rule.is_active }, {
+                onError: (e: Error) => toast.error(e.message),
+              })}
+              className="underline"
+            >
+              {rule.is_active ? 'Pausar' : 'Ativar'}
+            </button>
+            <button type="button" onClick={() => setDeletingRuleId(rule.id)} className="underline text-destructive">Excluir</button>
+          </div>
+          {deletingRuleId === rule.id && (
+            <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 space-y-1.5">
+              <p className="text-xs text-muted-foreground">Excluir esta regra de follow-up?</p>
+              <div className="flex gap-2 justify-end">
+                <Button variant="ghost" size="sm" onClick={() => setDeletingRuleId(null)}>Cancelar</Button>
+                <Button
+                  size="sm" variant="destructive"
+                  disabled={deleteRule.isPending}
+                  onClick={() => deleteRule.mutate(rule.id, {
+                    onSuccess: () => setDeletingRuleId(null),
+                    onError: (e: Error) => toast.error(e.message),
+                  })}
+                >
+                  {deleteRule.isPending ? 'Excluindo…' : 'Confirmar exclusão'}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       ))}
       {editingRuleId === 'new' ? (
