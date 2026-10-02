@@ -36,7 +36,7 @@ export function useSaveFollowupRule(orgId: string | undefined, status: string | 
       if (validationError) throw new Error(validationError)
       const { error } = await supabase
         .from('pipeline_followup_rules')
-        .upsert(toFollowupRuleUpsertRow(orgId, status, params.input, params.ruleId) as any)
+        .upsert(toFollowupRuleUpsertRow(orgId, status, params.input, params.ruleId) as any) // incompatibilidade de tipo do Supabase upsert com Record<string, ...>, runtime já validado pelos testes da Task 10
       if (error) throw new Error(error.message)
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: followupRulesQueryKey(orgId, status) }),
