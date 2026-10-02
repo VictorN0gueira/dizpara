@@ -161,9 +161,17 @@ async function creditAiTopup(
     p_stripe_session_id: session.id,
   })
   if (rpcErr) {
+    // Achado HIGH H4 (auditoria 2026-10-02): devolver null aqui fazia o
+    // evento ser marcado como processado mesmo com a RPC tendo falhado --
+    // cliente pagou e nunca recebeu o crédito, sem o Stripe reentregar
+    // (nunca houve erro HTTP) e sem alerta real (reportToSentry é no-op,
+    // SENTRY_DSN vazio em produção). Devolver 500 faz o Stripe reentregar o
+    // evento (seguro: add_extra_ai_qualifications dedupe por
+    // stripe_session_id dentro da própria transação), e logError grava em
+    // platform_error_log (visível em /admin/sistema) de verdade.
     console.error('[stripe-webhook] add_extra_ai_qualifications falhou:', rpcErr)
-    await reportToSentry(rpcErr, { functionName: 'stripe-webhook', orgId, extra: { price_id: priceId, qualifications: qualificationsToAdd } })
-    return null
+    await logError(supabase, { functionName: 'stripe-webhook', error: rpcErr, orgId, context: { price_id: priceId, qualifications: qualificationsToAdd } })
+    return new Response('Database error', { status: 500 })
   }
   const newTotal = (rpcResult as { extra_ai_qualifications?: number })?.extra_ai_qualifications ?? 0
   console.log(`[stripe-webhook] ai_topup ${qualificationsToAdd} qualificações creditadas em ${orgId} (total extra: ${newTotal})`)
@@ -226,9 +234,12 @@ async function creditWhatsappCampaignTopup(
     p_stripe_session_id: session.id,
   })
   if (rpcErr) {
+    // Achado HIGH H4 (auditoria 2026-10-02): mesmo raciocínio de
+    // creditAiTopup acima -- 500 faz o Stripe reentregar (dedupe seguro por
+    // stripe_session_id), logError grava alerta real.
     console.error('[stripe-webhook] add_extra_whatsapp_campaigns falhou:', rpcErr)
-    await reportToSentry(rpcErr, { functionName: 'stripe-webhook', orgId, extra: { price_id: priceId, campaigns: campaignsToAdd } })
-    return null
+    await logError(supabase, { functionName: 'stripe-webhook', error: rpcErr, orgId, context: { price_id: priceId, campaigns: campaignsToAdd } })
+    return new Response('Database error', { status: 500 })
   }
   console.log(`[stripe-webhook] whatsapp_campaign_topup ${campaignsToAdd} disparos creditados em ${orgId} (total extra: ${newTotal})`)
 
@@ -295,9 +306,12 @@ async function creditLeadTopup(
     p_stripe_session_id: session.id,
   })
   if (rpcErr) {
+    // Achado HIGH H4 (auditoria 2026-10-02): mesmo raciocínio de
+    // creditAiTopup acima -- 500 faz o Stripe reentregar (dedupe seguro por
+    // stripe_session_id), logError grava alerta real.
     console.error('[stripe-webhook] add_extra_leads falhou:', rpcErr)
-    await reportToSentry(rpcErr, { functionName: 'stripe-webhook', orgId, extra: { price_id: priceId, leads: leadsToAdd } })
-    return null
+    await logError(supabase, { functionName: 'stripe-webhook', error: rpcErr, orgId, context: { price_id: priceId, leads: leadsToAdd } })
+    return new Response('Database error', { status: 500 })
   }
   console.log(`[stripe-webhook] topup ${leadsToAdd} leads creditados em ${orgId} (total extra: ${newTotal})`)
 
