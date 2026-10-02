@@ -861,11 +861,26 @@ async function executeSingleAction(
   try {
     switch (action.action_type) {
       case 'send_whatsapp':
-        await actionSendWhatsApp(supabase, triggerWithAction, lead, message_body)
+      case 'send_email': {
+        // Achado HIGH da auditoria 2026-10-02: automação clássica nunca
+        // teve NENHUM teto de volume mensal -- o follow-up por estágio
+        // (migration 558) ficou mais protegido que este caminho legado
+        // equivalente. claim_automation_send_volume_slot (migration 560)
+        // reivindica atomicamente 1 slot antes do envio real -- se estourar,
+        // pula SÓ esta ação (sem lançar), deixando o resto do trigger seguir.
+        const { data: underCap, error: capErr } = await supabase.rpc('claim_automation_send_volume_slot', { p_org_id: trigger.org_id })
+        if (capErr) {
+          console.error(`[executeSingleAction] falha ao reivindicar teto de volume de automação (org=${trigger.org_id}) -- fail-closed:`, capErr.message)
+          break
+        }
+        if (underCap !== true) {
+          console.warn(`[executeSingleAction] envio de automação pulado -- teto de volume mensal atingido (org=${trigger.org_id}, trigger=${trigger.id})`)
+          break
+        }
+        if (action.action_type === 'send_whatsapp') await actionSendWhatsApp(supabase, triggerWithAction, lead, message_body)
+        else await actionSendEmail(supabase, triggerWithAction, lead)
         break
-      case 'send_email':
-        await actionSendEmail(supabase, triggerWithAction, lead)
-        break
+      }
       case 'add_tag':
         await actionAddTag(supabase, triggerWithAction, lead, depth)
         break
