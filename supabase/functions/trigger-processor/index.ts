@@ -25,6 +25,9 @@ import { recordOutbound } from '../_shared/whatsapp/record-outbound.ts'
 import { resolveMessageMode } from '../_shared/whatsapp/message-mode.ts'
 import type { TemplateBindings } from '../_shared/whatsapp/template-bindings.ts'
 import { isAllowedLeadStatus } from '../_shared/pipeline-stages.ts'
+// Follow-up configurável por estágio (Plano 3/3, migrations 552-554).
+import { onLeadStatusChanged, processFollowupDue } from './pipeline-followup-handlers.ts'
+import type { PipelineFollowupRule } from './pipeline-followup-schema.ts'
 // IA qualificadora por ferramentas (Plano 2/3, migrations 550/551).
 import { prepareAiToolMode } from './ai-tools-context.ts'
 import { buildToolModePromptTail } from './ai-tools-prompt.ts'
@@ -138,7 +141,13 @@ Deno.serve(async (req: Request) => {
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 
     let body: {
-      event?: TriggerEventType
+      // Follow-up por estágio (Plano 3/3): 'pipeline_followup_due' é um
+      // evento interno disparado só pelo cron (migration 554), nunca uma
+      // linha de `triggers.event_type` de verdade — por isso fica fora do
+      // union TriggerEventType (que mapeia 1:1 pra automações configuráveis)
+      // e é tratado num branch dedicado antes do dispatch normal.
+      event?: TriggerEventType | 'pipeline_followup_due'
+      schedule_id?: string
       lead_id?: string
       org_id?: string
       old_status?: string
@@ -170,7 +179,7 @@ Deno.serve(async (req: Request) => {
     try { body = await req.json() } catch { /* cron call with no body */ }
 
     const {
-      event: eventType, lead_id, org_id, old_status, new_status, message_body, message_history,
+      event: eventType, schedule_id, lead_id, org_id, old_status, new_status, message_body, message_history,
       added_tag, form_id, source, _depth, instance_id, group_id, campaign_id,
       interactive_reply, interactive_options, declared_intent,
       test_trigger, trigger_id, test_lead_id,
@@ -267,7 +276,103 @@ Deno.serve(async (req: Request) => {
       })
     }
 
+    // Follow-up por estágio (Plano 3/3): evento interno disparado só pelo
+    // cron (migration 554, dispatch_due_pipeline_followups), nunca por um
+    // usuário/webhook real -- por isso fica fora do bloco de automações
+    // (`triggers`) abaixo e é tratado/retornado aqui, antes de qualquer
+    // outro dispatch. `eventType`/`schedule_id` já desestruturados do body
+    // (não `payload` -- nome usado só no brief, não existe nesta função).
+    // Ajuste vs. brief: o `if` precisa SEMPRE retornar quando
+    // eventType==='pipeline_followup_due' (não só quando schedule_id também
+    // está presente) -- senão o TypeScript não consegue provar, mais abaixo,
+    // que `eventType` passado pra processEventTriggersSafe (tipado como
+    // TriggerEventType, sem o literal extra) exclui 'pipeline_followup_due',
+    // e o deno check acusa erro novo nessa linha (achado ao vivo nesta task).
+    if (eventType === 'pipeline_followup_due') {
+      if (!schedule_id) {
+        return new Response(JSON.stringify({ error: 'schedule_id obrigatório' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+      const outcome = await processFollowupDue(supabase, schedule_id, {
+        send: async (rule: PipelineFollowupRule) => {
+          const { data: schedule } = await supabase.from('pipeline_followup_schedule').select('lead_id').eq('id', schedule_id).maybeSingle()
+          if (!schedule) return false
+          const { data: lead } = await supabase.from('leads').select('*').eq('id', schedule.lead_id).maybeSingle()
+          if (!lead) return false
+          const syntheticTrigger = {
+            org_id: lead.org_id,
+            action_payload: rule.channel_type === 'email'
+              ? { email_config_id: rule.email_config_id, subject: 'Follow-up', message: rule.message_body }
+              : { instance_id: rule.instance_id, message: rule.message_body, whatsapp_template_id: rule.whatsapp_template_id },
+            // deno-lint-ignore no-explicit-any
+          } as any
+          try {
+            // Cast local, sem efeito em runtime: evita o mesmo mismatch
+            // estrutural de generics do SupabaseClient (esm.sh@2) que já
+            // afeta processEventTriggersSafe/processScheduledTriggers mais
+            // abaixo (pré-existente, fora de escopo desta task) -- aqui dá
+            // pra fechar porque é só este call site novo, sem tocar na
+            // declaração compartilhada de `supabase`.
+            const typedSupabase = supabase as ReturnType<typeof createClient>
+            if (rule.channel_type === 'email') await actionSendEmail(typedSupabase, syntheticTrigger, lead)
+            else await actionSendWhatsApp(typedSupabase, syntheticTrigger, lead)
+            return true
+          } catch (e) {
+            console.error(`[pipeline-followup] envio inactivity falhou (rule=${rule.id}):`, e)
+            return false
+          }
+        },
+        volumeLimitCheck: async (orgId: string) => {
+          const { data: org } = await supabase.from('organizations').select('plan').eq('id', orgId).maybeSingle()
+          const limit = await supabase.rpc('plan_resource_limit', { p_plan: org?.plan ?? '', p_resource: 'pipeline_followup_volume_monthly' })
+          const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0)
+          const { count } = await supabase.from('pipeline_followup_schedule')
+            .select('id', { count: 'exact', head: true })
+            .eq('org_id', orgId).eq('status', 'sent').gte('last_sent_at', monthStart.toISOString())
+          return (count ?? 0) < (limit.data ?? 0)
+        },
+      })
+      console.log(`[pipeline-followup] schedule_id=${schedule_id} outcome=${outcome}`)
+      return new Response(JSON.stringify({ ok: true, outcome }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    }
+
     if (eventType && lead_id && org_id) {
+      // Follow-up por estágio (Plano 3/3): roda SEMPRE que o evento chega,
+      // independente de qualquer automação configurada em `triggers` --
+      // diferente do resto deste dispatch, que só age se existir uma linha
+      // casando em processEventTriggersSafe. Ver "Fatos verificados ao vivo"
+      // no plano sobre por que este é o ponto de injeção certo.
+      if (eventType === 'lead_status_changed' && old_status && new_status) {
+        await onLeadStatusChanged(supabase, { orgId: org_id, leadId: lead_id, oldStatus: old_status, newStatus: new_status }, async (rule: PipelineFollowupRule) => {
+          const { data: lead } = await supabase.from('leads').select('*').eq('id', lead_id).maybeSingle()
+          if (!lead) return false
+          const syntheticTrigger = {
+            org_id,
+            action_payload: rule.channel_type === 'email'
+              ? { email_config_id: rule.email_config_id, subject: 'Follow-up', message: rule.message_body }
+              : { instance_id: rule.instance_id, message: rule.message_body, whatsapp_template_id: rule.whatsapp_template_id },
+            // deno-lint-ignore no-explicit-any
+          } as any
+          try {
+            // Cast local, sem efeito em runtime: evita o mesmo mismatch
+            // estrutural de generics do SupabaseClient (esm.sh@2) que já
+            // afeta processEventTriggersSafe/processScheduledTriggers mais
+            // abaixo (pré-existente, fora de escopo desta task) -- aqui dá
+            // pra fechar porque é só este call site novo, sem tocar na
+            // declaração compartilhada de `supabase`.
+            const typedSupabase = supabase as ReturnType<typeof createClient>
+            if (rule.channel_type === 'email') await actionSendEmail(typedSupabase, syntheticTrigger, lead)
+            else await actionSendWhatsApp(typedSupabase, syntheticTrigger, lead)
+            return true
+          } catch (e) {
+            console.error(`[pipeline-followup] envio immediate falhou (rule=${rule.id}, lead=${lead_id}):`, e)
+            return false
+          }
+        }).catch(e => console.error('[pipeline-followup] onLeadStatusChanged falhou:', e))
+      }
+
       const didProcess = await processEventTriggersSafe(supabase, {
         eventType, lead_id, org_id, old_status, new_status, message_body, message_history,
         added_tag, form_id, source, depth: _depth ?? 0, instance_id,
