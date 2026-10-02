@@ -1,15 +1,24 @@
 import { useState, useEffect, useRef } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ArrowCounterClockwise, FloppyDisk, X, ArrowUp, ArrowDown, Plus, Trash, Lock } from '@phosphor-icons/react'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
 import { CustomSelect } from '@/shared/ui/custom-select'
+import { useOrg } from '@/app/providers/OrgContext'
 import { supabase } from '@/shared/lib/supabase'
 import type { PipelineStage } from './KanbanBoard'
 import { DEFAULT_PIPELINE_STAGES } from './pipelineDefaults'
 import { usePipelineStages } from '../hooks/usePipelineStages'
+import { PipelineFollowupRuleForm } from './PipelineFollowupRuleForm'
+import { DEFAULT_FOLLOWUP_RULE_INPUT } from './pipelineFollowupRules'
+import {
+  usePipelineFollowupRules,
+  useSaveFollowupRule,
+  useDeleteFollowupRule,
+  useToggleFollowupRule,
+} from '../hooks/usePipelineFollowupRules'
 
 const PALETTE = [
   { color: '#09C0E0', label: 'Cyan' },
@@ -37,6 +46,102 @@ function isLocked(stage: Pick<PipelineStage, 'kind'>): boolean {
 
 function reindexPositions(stages: PipelineStage[]): PipelineStage[] {
   return stages.map((s, i) => ({ ...s, position: i }))
+}
+
+// Mesmo recorte de terminal do backend (ai_pipeline_stage_rules/AI_LOCKED_STAGES
+// no Plano 2 já duplicam a mesma constante do lado frontend -- consistente).
+const FOLLOWUP_LOCKED_STAGES = new Set(['descartado', 'vendido'])
+
+// Este projeto não tem um hook compartilhado pra email_configs/
+// whatsapp_instances -- Automations.tsx:302-303 busca direto via
+// supabase.from(...) inline, sem abstração. Segue o mesmo padrão aqui,
+// mas via useQuery (convenção já usada pelos hooks da Task 11, mais
+// idiomático que Promise.allSettled cru pra uma feature nova).
+function useEmailConfigOptions(orgId: string | undefined) {
+  return useQuery({
+    queryKey: ['email-configs-options', orgId],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('email_configs').select('id, name, from_email').eq('org_id', orgId as string)
+      if (error) throw error
+      return (data ?? []).map(c => ({ id: c.id, label: c.name || c.from_email }))
+    },
+    enabled: !!orgId,
+  })
+}
+
+function useWhatsappInstanceOptions(orgId: string | undefined) {
+  return useQuery({
+    queryKey: ['whatsapp-instances-options', orgId],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('whatsapp_instances').select('id, instance_name, phone_number').eq('org_id', orgId as string)
+      if (error) throw error
+      return (data ?? []).map(i => ({ id: i.id, label: i.instance_name || i.phone_number || i.id }))
+    },
+    enabled: !!orgId,
+  })
+}
+
+// Container (dados + toasts) da seção de follow-up automático dentro do
+// editor de UM estágio específico. Só visível pra estágios não-terminais
+// (FOLLOWUP_LOCKED_STAGES) -- não faz sentido agendar follow-up pra um lead
+// que já saiu do funil (descartado/vendido).
+//
+// Nota de revisão (Task 12 -> Task 13): PipelineFollowupRuleForm usa
+// `useState<FollowupRuleInput>(initial)` que só semeia o estado no mount.
+// Aqui isso não é um problema real porque o form só é renderizado quando
+// `editingRuleId === 'new'` -- não existe fluxo de "editar regra existente"
+// nesta seção (as linhas da lista só têm Ativar/Pausar/Excluir). O ternário
+// alterna entre <PipelineFollowupRuleForm> e <button>, tipos de elemento
+// diferentes na mesma posição -- toda vez que a seção fecha (onSave/onCancel
+// chamam setEditingRuleId(null)) o form é desmontado de verdade, e reabrir
+// monta uma instância NOVA. Mesmo sem isso, `initial` é sempre o mesmo
+// `DEFAULT_FOLLOWUP_RULE_INPUT` estático -- nunca há estado "antigo" de uma
+// regra diferente pra vazar. Por isso nenhum `key` adicional é necessário
+// aqui (diferente de AiStageRuleForm em AiPipelineToolsSection.tsx:172, que
+// precisa de `key={editingStage.status}` porque reusa o MESMO Dialog pra
+// estágios diferentes).
+function PipelineFollowupSection({ status }: { status: string }) {
+  const { org } = useOrg()
+  const orgId = org?.id
+  const { data: rules = [] } = usePipelineFollowupRules(orgId, status)
+  const { data: emailConfigs = [] } = useEmailConfigOptions(orgId)
+  const { data: whatsappInstances = [] } = useWhatsappInstanceOptions(orgId)
+  const saveRule = useSaveFollowupRule(orgId, status)
+  const deleteRule = useDeleteFollowupRule(orgId, status)
+  const toggleRule = useToggleFollowupRule(orgId, status)
+  const [editingRuleId, setEditingRuleId] = useState<string | null | 'new'>(null)
+
+  if (FOLLOWUP_LOCKED_STAGES.has(status)) return null
+
+  return (
+    <div className="space-y-2 border-t pt-3 mt-3">
+      <p className="text-xs font-medium text-muted-foreground">Follow-up automático</p>
+      {rules.map(rule => (
+        <div key={rule.id} className="flex items-center gap-2 text-xs rounded-lg border px-2 py-1.5">
+          <span className="flex-1 truncate">{rule.channel_type === 'email' ? 'E-mail' : 'WhatsApp'} — {rule.trigger_type === 'immediate' ? 'imediato' : `${rule.delay_hours}h`}</span>
+          <button type="button" onClick={() => toggleRule.mutate({ ruleId: rule.id, isActive: !rule.is_active })} className="underline">
+            {rule.is_active ? 'Pausar' : 'Ativar'}
+          </button>
+          <button type="button" onClick={() => deleteRule.mutate(rule.id)} className="underline text-destructive">Excluir</button>
+        </div>
+      ))}
+      {editingRuleId === 'new' ? (
+        <PipelineFollowupRuleForm
+          initial={{ ...DEFAULT_FOLLOWUP_RULE_INPUT }}
+          isSaving={saveRule.isPending}
+          emailConfigs={emailConfigs}
+          whatsappInstances={whatsappInstances}
+          onSave={(input) => saveRule.mutate({ input }, {
+            onSuccess: () => { toast.success('Regra de follow-up salva.'); setEditingRuleId(null) },
+            onError: (e: Error) => toast.error(e.message),
+          })}
+          onCancel={() => setEditingRuleId(null)}
+        />
+      ) : (
+        <button type="button" className="text-xs underline" onClick={() => setEditingRuleId('new')}>+ Adicionar follow-up</button>
+      )}
+    </div>
+  )
 }
 
 interface PipelineStagesSheetProps {
@@ -344,6 +449,8 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
                     />
                   ))}
                 </div>
+
+                <PipelineFollowupSection status={stage.status} />
 
                 {isDeleting && (
                   <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 space-y-2">
