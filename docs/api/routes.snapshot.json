@@ -1,0 +1,450 @@
+[
+  {
+    "method": "GET",
+    "path": "/campaigns",
+    "scope": "campaigns:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Lista as campanhas da organização (filtros: status, channel, campaign_type)"
+  },
+  {
+    "method": "GET",
+    "path": "/campaigns/:id",
+    "scope": "campaigns:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Detalhe de uma campanha, com conteúdo da mensagem e estatísticas de destinatários"
+  },
+  {
+    "method": "POST",
+    "path": "/campaigns/:id/dispatch",
+    "scope": "campaigns:send",
+    "rateClass": "send",
+    "idempotency": "required",
+    "summary": "Dispara uma campanha em rascunho (consome a cota de campanhas do plano, como no app)"
+  },
+  {
+    "method": "POST",
+    "path": "/campaigns/:id/pause",
+    "scope": "campaigns:send",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "summary": "Pausa uma campanha em envio ou agendada"
+  },
+  {
+    "method": "GET",
+    "path": "/campaigns/:id/recipients",
+    "scope": "campaigns:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Destinatários de uma campanha, paginados (filtros: status, step_id)"
+  },
+  {
+    "method": "POST",
+    "path": "/campaigns/:id/restart",
+    "scope": "campaigns:send",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "summary": "Reinicia do zero uma campanha concluída, pausada ou com erro (volta a rascunho; irreversível)"
+  },
+  {
+    "method": "POST",
+    "path": "/campaigns/:id/resume",
+    "scope": "campaigns:send",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "summary": "Retoma uma campanha pausada de onde parou"
+  },
+  {
+    "method": "GET",
+    "path": "/forms",
+    "scope": "forms:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Lista os formulários de captura da organização (filtro opcional active)"
+  },
+  {
+    "method": "POST",
+    "path": "/forms",
+    "scope": "forms:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "summary": "Cria um formulário de captura (respeita o limite de formulários do plano)"
+  },
+  {
+    "method": "DELETE",
+    "path": "/forms/:id",
+    "scope": "forms:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Exclui um formulário (owner/admin); os leads já capturados são mantidos"
+  },
+  {
+    "method": "GET",
+    "path": "/forms/:id",
+    "scope": "forms:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Detalhe de um formulário, com campos e contador de envios"
+  },
+  {
+    "method": "PATCH",
+    "path": "/forms/:id",
+    "scope": "forms:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Altera um formulário (título, slug, campos, aparência, ativo)"
+  },
+  {
+    "method": "GET",
+    "path": "/forms/:id/submissions",
+    "scope": "forms:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Respostas recebidas por um formulário (os leads gerados), mais recentes primeiro"
+  },
+  {
+    "method": "POST",
+    "path": "/forms/:slug/submissions",
+    "scope": "forms:submit",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "summary": "Envia uma resposta ao formulário como se fosse o visitante (pelo mesmo caminho do formulário público)"
+  },
+  {
+    "method": "GET",
+    "path": "/groups",
+    "scope": "groups:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Lista os grupos de leads da organização, com a contagem de membros"
+  },
+  {
+    "method": "POST",
+    "path": "/groups",
+    "scope": "groups:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "summary": "Cria um grupo de leads (nome único por organização)"
+  },
+  {
+    "method": "DELETE",
+    "path": "/groups/:id",
+    "scope": "groups:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Exclui um grupo de leads (os leads não são apagados, só saem do grupo)"
+  },
+  {
+    "method": "GET",
+    "path": "/groups/:id",
+    "scope": "groups:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Detalhe de um grupo de leads (inclui a contagem de membros)"
+  },
+  {
+    "method": "PATCH",
+    "path": "/groups/:id",
+    "scope": "groups:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Altera nome, descrição, cor ou ícone de um grupo de leads"
+  },
+  {
+    "method": "GET",
+    "path": "/groups/:id/members",
+    "scope": "groups:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Leads de um grupo (mais recentemente adicionados primeiro), paginado por cursor"
+  },
+  {
+    "method": "POST",
+    "path": "/groups/:id/members",
+    "scope": "groups:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "summary": "Adiciona leads a um grupo (até 200 por chamada; quem já está no grupo é ignorado)"
+  },
+  {
+    "method": "DELETE",
+    "path": "/groups/:id/members/:lead_id",
+    "scope": "groups:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Remove um lead de um grupo (o lead continua existindo)"
+  },
+  {
+    "method": "GET",
+    "path": "/leads",
+    "scope": "leads:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Lista os leads da organização (paginação por cursor, com filtros)"
+  },
+  {
+    "method": "POST",
+    "path": "/leads",
+    "scope": "leads:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "summary": "Cria um lead manualmente (conta na base de leads do plano; bloqueia duplicata por telefone/site)"
+  },
+  {
+    "method": "DELETE",
+    "path": "/leads/:id",
+    "scope": "leads:delete",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Exclui definitivamente um lead (devolve a vaga na base do plano)"
+  },
+  {
+    "method": "GET",
+    "path": "/leads/:id",
+    "scope": "leads:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Detalhe de um lead"
+  },
+  {
+    "method": "PATCH",
+    "path": "/leads/:id",
+    "scope": "leads:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Atualiza parcialmente um lead (só os campos enviados; custom_fields faz merge)"
+  },
+  {
+    "method": "POST",
+    "path": "/leads/:id/notes",
+    "scope": "leads:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "summary": "Acrescenta uma nota (com data e hora) ao lead, sem apagar as anteriores"
+  },
+  {
+    "method": "POST",
+    "path": "/leads/:id/score",
+    "scope": "leads:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "summary": "Ajusta o score do lead: define um valor, aumenta ou diminui (sempre entre 0 e 100)"
+  },
+  {
+    "method": "PUT",
+    "path": "/leads/:id/stage",
+    "scope": "pipeline:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Move o lead para outra etapa do funil ({ \"status\": \"...\" }), como arrastar no Kanban"
+  },
+  {
+    "method": "POST",
+    "path": "/leads/:id/tags",
+    "scope": "leads:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Adiciona uma tag ({ \"tag\": \"...\" }) ou várias ({ \"tags\": [...] }) ao lead"
+  },
+  {
+    "method": "PUT",
+    "path": "/leads/:id/tags",
+    "scope": "leads:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Substitui TODAS as tags do lead pela lista enviada ({ \"tags\": [...] })"
+  },
+  {
+    "method": "DELETE",
+    "path": "/leads/:id/tags/:tag",
+    "scope": "leads:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Remove uma tag do lead"
+  },
+  {
+    "method": "POST",
+    "path": "/leads/search",
+    "scope": "leads:capture",
+    "rateClass": "send",
+    "idempotency": "required",
+    "summary": "Busca leads no Google Maps e os salva na base (consome a cota mensal de captura, igual à tela de Busca)"
+  },
+  {
+    "method": "GET",
+    "path": "/me",
+    "scope": null,
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Dados do token, da organização, cotas restantes e limites de uso"
+  },
+  {
+    "method": "GET",
+    "path": "/pipeline/stages",
+    "scope": "pipeline:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Etapas do funil da organização (sistema + customizadas), na ordem do Kanban"
+  },
+  {
+    "method": "GET",
+    "path": "/pipeline/summary",
+    "scope": "pipeline:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Quantidade de leads em cada etapa do funil (mesma contagem das colunas do Kanban)"
+  },
+  {
+    "method": "GET",
+    "path": "/smart-lists",
+    "scope": "smartlists:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Lista as smart lists da organização (mais recentes primeiro)"
+  },
+  {
+    "method": "GET",
+    "path": "/smart-lists/:id",
+    "scope": "smartlists:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Detalhe de uma smart list: regras e quantidade de leads que casam hoje"
+  },
+  {
+    "method": "GET",
+    "path": "/smart-lists/:id/leads",
+    "scope": "smartlists:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Leads que casam com as regras da smart list (mais recentes primeiro, paginado)"
+  },
+  {
+    "method": "GET",
+    "path": "/tags",
+    "scope": "tags:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Lista as tags da organização (registry + tags em uso nos leads) com a contagem de leads"
+  },
+  {
+    "method": "POST",
+    "path": "/tags",
+    "scope": "tags:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "summary": "Cadastra uma tag na organização (nome de 1 a 50 caracteres, sem duplicar maiúsculas/minúsculas)"
+  },
+  {
+    "method": "DELETE",
+    "path": "/tags/:id",
+    "scope": "tags:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Remove a tag da organização inteira (leads, automações e smart lists); aceita o UUID do cadastro ou o nome exato"
+  },
+  {
+    "method": "GET",
+    "path": "/templates",
+    "scope": "templates:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Lista os templates de WhatsApp oficial (filtros: status, category, instance_id)"
+  },
+  {
+    "method": "GET",
+    "path": "/templates/:id",
+    "scope": "templates:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Detalhe de um template de WhatsApp oficial, com componentes e variáveis"
+  },
+  {
+    "method": "GET",
+    "path": "/webhooks/deliveries/:id",
+    "scope": "webhooks:manage",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Detalhe de uma entrega, incluindo o payload enviado"
+  },
+  {
+    "method": "POST",
+    "path": "/webhooks/deliveries/:id/redeliver",
+    "scope": "webhooks:manage",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Reenvia uma entrega já concluída ou esgotada (mesmo evento, nova tentativa)"
+  },
+  {
+    "method": "GET",
+    "path": "/webhooks/endpoints",
+    "scope": "webhooks:manage",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Lista os endpoints de webhook da organização"
+  },
+  {
+    "method": "POST",
+    "path": "/webhooks/endpoints",
+    "scope": "webhooks:manage",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "summary": "Registra um endpoint de webhook (o segredo de assinatura é mostrado UMA vez)"
+  },
+  {
+    "method": "DELETE",
+    "path": "/webhooks/endpoints/:id",
+    "scope": "webhooks:manage",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Remove um endpoint (e apaga o segredo e o histórico de entregas)"
+  },
+  {
+    "method": "PATCH",
+    "path": "/webhooks/endpoints/:id",
+    "scope": "webhooks:manage",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Altera nome, URL, eventos ou pausa/reativa um endpoint"
+  },
+  {
+    "method": "GET",
+    "path": "/webhooks/endpoints/:id/deliveries",
+    "scope": "webhooks:manage",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Histórico de entregas de um endpoint (mais recentes primeiro)"
+  },
+  {
+    "method": "POST",
+    "path": "/webhooks/endpoints/:id/ping",
+    "scope": "webhooks:manage",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Envia um evento de teste (webhook.ping) para o endpoint"
+  },
+  {
+    "method": "POST",
+    "path": "/webhooks/endpoints/:id/rotate-secret",
+    "scope": "webhooks:manage",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Gera um novo segredo de assinatura (o anterior deixa de valer; o novo aparece UMA vez)"
+  },
+  {
+    "method": "GET",
+    "path": "/whatsapp/instances",
+    "scope": "whatsapp:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Lista as conexões de WhatsApp da organização (filtros: provider, status), sem credenciais"
+  },
+  {
+    "method": "GET",
+    "path": "/whatsapp/instances/:id",
+    "scope": "whatsapp:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Detalhe de uma conexão de WhatsApp (status, qualidade, limites), sem credenciais"
+  }
+]

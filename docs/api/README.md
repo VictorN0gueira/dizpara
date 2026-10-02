@@ -1,0 +1,227 @@
+# API pública do DizPara
+
+API REST para integrar o DizPara a outros sistemas (Postman, N8N, Make, Zapier, scripts próprios): ler e criar leads, buscar leads no Google Maps, disparar campanhas, gerir formulários, grupos, tags e o funil — e receber **webhooks** quando algo acontece.
+
+- **Base URL:** `https://api.dizpara.com/v1`
+- **Formato:** JSON (UTF-8) em requisições e respostas
+- **Autenticação:** token Bearer (um por usuário)
+- **Disponível em todos os planos** (a diferença entre planos está nos limites e nas cotas — ver [Cotas e custos](#cotas-e-custos))
+- **Referência interativa:** no app, menu **API e Integrações → Referência** (com exemplos cURL/Postman/N8N copiáveis)
+- **Contrato máquina-legível:** [`openapi.json`](./openapi.json) (OpenAPI 3.1 — importe direto no Postman/Insomnia/N8N)
+
+> **Princípio de projeto:** toda ação feita pela API consome **a mesma cota e passa pelo mesmo limite** que a tela equivalente do app. Buscar leads gasta a cota mensal de captura; disparar campanha gasta a cota de campanhas WhatsApp; criar lead ocupa espaço na base do plano. Não existe atalho que contorne as regras do plano.
+
+---
+
+## Início rápido (3 passos)
+
+1. No app: **API e Integrações → Tokens → Criar token**. Dê um nome, escolha a validade e os escopos. **Copie o token na hora** — ele nunca mais é mostrado.
+2. Teste:
+   ```bash
+   curl https://api.dizpara.com/v1/me \
+     -H "Authorization: Bearer dzp_live_SEU_TOKEN"
+   ```
+   Se voltar `200` com os dados da sua organização, a autenticação está certa.
+3. Use as rotas da [Referência](#referência-de-rotas).
+
+---
+
+## Autenticação
+
+Todas as requisições levam o header:
+
+```
+Authorization: Bearer dzp_live_<64 caracteres>
+```
+
+**Não é preciso informar o ID da organização** — o token já pertence a uma organização. O ID aparece na tela "API e Integrações" e em `GET /v1/me` só como referência.
+
+### Postman
+Aba **Authorization** → Type **Bearer Token** → cole o token. Dica: guarde-o numa variável de ambiente (`{{dizpara_token}}`) e use `Bearer {{dizpara_token}}`.
+
+### N8N
+Nó **HTTP Request** → **Authentication: Generic Credential Type** → **Header Auth** → *Name:* `Authorization`, *Value:* `Bearer dzp_live_SEU_TOKEN`. (Crie a credencial uma vez e reutilize em todos os nós.)
+
+### Make / Zapier
+Módulo **HTTP → Make a request** → adicione o header `Authorization` com o valor `Bearer dzp_live_SEU_TOKEN`.
+
+### cURL / código
+```bash
+curl "https://api.dizpara.com/v1/leads?limit=10" -H "Authorization: Bearer $DIZPARA_TOKEN"
+```
+
+### Como o token funciona (segurança)
+- Cada token pertence a **um usuário**. Tudo que ele faz é registrado no log de atividades da organização como feito por esse usuário (e por qual token).
+- O token **nunca excede o que o usuário pode fazer na tela**. Se o dono do token for rebaixado ou perder a permissão "API e Integrações", o token perde o acesso na hora (os escopos são reavaliados a **cada requisição**).
+- O DizPara guarda apenas o *hash* do token. Perdeu? Revogue e crie outro.
+- Validade: 7 dias, 30 dias, 1 ano ou sem expiração (recomendamos sempre ter validade).
+- **Revogar** vale imediatamente. O registro (quem criou, quando, quem revogou) é mantido para auditoria.
+- Quantidade de tokens ativos por plano: Básico **1** · Starter **2** · Pro **5** · Business **20**.
+- Quem pode criar tokens: owner, admin e quem o owner liberar com a permissão **API e Integrações**. Membros veem apenas os próprios tokens.
+
+### Respostas de autenticação
+| Situação | HTTP | `error.code` |
+|---|---|---|
+| Header ausente/mal formado, token inexistente, revogado ou expirado | 401 | `unauthorized` (mesma mensagem para todos os casos — de propósito) |
+| Assinatura da organização inativa/suspensa/em atraso | 403 | `subscription_inactive` |
+| Token sem o escopo da rota | 403 | `insufficient_scope` |
+
+---
+
+## Escopos
+
+Cada token recebe só os escopos que você marcar (menor privilégio). Um escopo só pode ser concedido se o **usuário dono** já tem essa permissão no app.
+
+| Escopo | Permite | Exige do usuário |
+|---|---|---|
+| `leads:read` | Listar e ler leads | — |
+| `leads:write` | Criar/editar leads, notas, score, tags | — |
+| `leads:delete` | Excluir leads | permissão "Excluir leads" |
+| `leads:capture` | Buscar leads no Google Maps (**gasta cota de captura**) | — |
+| `campaigns:read` | Listar campanhas e destinatários | permissão "Campanhas" |
+| `campaigns:send` | Disparar, pausar, retomar, reiniciar campanhas (**gasta cota**) | permissão "Campanhas" + owner/admin |
+| `forms:read` / `forms:write` | Ler / criar, editar e excluir formulários | permissão "Formulários" |
+| `forms:submit` | Enviar uma resposta a um formulário | — |
+| `pipeline:read` / `pipeline:write` | Ler etapas do funil / mover leads de etapa | permissão "Pipeline" |
+| `groups:read` / `groups:write` | Ler / gerir grupos de leads e seus membros | — |
+| `smartlists:read` | Ler Listas Inteligentes e seus leads | permissão "Listas Inteligentes" |
+| `tags:read` / `tags:write` | Ler / criar e excluir tags da organização | `write`: owner/admin |
+| `whatsapp:read` | Ler conexões WhatsApp (sem credenciais) | permissão "Conexões" |
+| `templates:read` | Ler templates do WhatsApp Oficial | permissão "Campanhas" |
+| `org:read` | Dados da organização | — |
+| `webhooks:manage` | Registrar e gerir webhooks | owner/admin |
+
+---
+
+## Limites de uso (rate limit)
+
+Janela de 1 minuto, por token **e** um teto agregado por organização.
+
+| Classe de rota | Básico | Starter | Pro | Business |
+|---|---|---|---|---|
+| **Leitura** (`GET`) | 30/min | 60/min | 300/min | 1000/min |
+| **Escrita** (`POST/PUT/PATCH/DELETE`) | 15/min | 30/min | 120/min | 400/min |
+| **Envio/custo** (disparar campanha, buscar leads) | 5/min | 10/min | 30/min | 100/min |
+| **Teto da organização** (todas as classes somadas) | 60/min | 120/min | 600/min | 2000/min |
+
+Toda resposta traz `X-RateLimit-Limit`, `X-RateLimit-Remaining` e `X-RateLimit-Reset` (segundos até a janela reiniciar). Ao estourar: **HTTP 429** + `Retry-After` (segundos) e `error.code = "rate_limited"`. `GET /v1/me` mostra os limites do seu plano.
+
+---
+
+## Cotas e custos
+
+Os limites do **plano** valem para a API como valem para o app. O que cada ação consome:
+
+| Rota | O que consome | Se estourar |
+|---|---|---|
+| `POST /leads/search` | Cota mensal de **captura de leads** (`leads_used` + pacotes extras). Resultados duplicados também contam. | `402 quota_exceeded` (cota) ou `402 plan_limit_reached` (base cheia) |
+| `POST /campaigns/:id/dispatch` (e `resume`/`restart` → disparo) | **1 vaga** da cota mensal de **campanhas WhatsApp** (por campanha, não por mensagem) + limites diários e aquecimento do número | `402 quota_exceeded` |
+| `POST /leads`, `POST /forms/:slug/submissions` | Espaço na **base de leads** do plano (`leads_storage_cap`) | `402 plan_limit_reached` |
+| `POST /forms` | Limite de formulários do plano | `402 plan_limit_reached` |
+| `POST /webhooks/endpoints` | Limite de endpoints do plano (Básico 1 · Starter 3 · Pro 10 · Business 25) | `402 plan_limit_reached` |
+
+`GET /v1/me` devolve, a qualquer momento, as cotas restantes (`quotas.lead_captures`, `quotas.leads_storage`, `quotas.whatsapp_campaigns`).
+
+---
+
+## Idempotência
+
+Rotas que gastam cota ou enviam mensagens **exigem** o header `Idempotency-Key` (`POST /leads/search`, `POST /campaigns/:id/dispatch`); as demais criações aceitam de forma opcional. Use um valor único por operação (ex.: um UUID).
+
+- Repetir a **mesma** requisição (mesma chave, mesma rota e corpo) devolve **a resposta original** com o header `Idempotent-Replay: true` — **sem executar nada de novo e sem cobrar cota de novo**. É a proteção contra o "timeout + retry automático" do N8N/Make.
+- Mesma chave com corpo/rota diferente → `422 idempotency_key_reused`.
+- Mesma chave ainda em processamento → `409 idempotency_in_progress`.
+- Só respostas de sucesso (2xx) ficam guardadas (por 24 h, por organização). Erros liberam a chave para nova tentativa.
+- Operações longas podem devolver `202 Accepted` (ex.: busca que excedeu o tempo de espera, disparo de campanha): o trabalho continua em segundo plano e a chave fica gravada — **não repita**; consulte `GET /me` e a listagem correspondente.
+
+---
+
+## Formato de resposta
+
+Toda resposta (sucesso ou erro) tem o mesmo envelope:
+
+```json
+{ "data": { "...": "..." }, "error": null, "meta": { "request_id": "req_9f2c..." } }
+```
+```json
+{ "data": null, "error": { "code": "invalid_request", "message": "Um ou mais campos são inválidos.", "details": [ { "field": "email", "message": "e-mail inválido." } ] }, "meta": { "request_id": "req_9f2c..." } }
+```
+
+- `meta.request_id` também vem no header `X-Request-Id` — **informe-o ao suporte** se algo falhar.
+- Campos desconhecidos no corpo são **rejeitados** (`400`), para você descobrir um erro de digitação em vez de ele ser ignorado.
+- Datas em ISO 8601 UTC.
+
+### Códigos de erro
+
+| HTTP | `error.code` | Quando |
+|---|---|---|
+| 400 | `invalid_request` | Corpo/parâmetros inválidos (veja `details`) |
+| 400 | `idempotency_key_required` | Rota exige `Idempotency-Key` |
+| 401 | `unauthorized` | Token ausente/ inválido/ revogado/ expirado |
+| 402 | `quota_exceeded` / `plan_limit_reached` | Cota mensal esgotada / limite do plano atingido |
+| 403 | `insufficient_scope` / `forbidden` / `subscription_inactive` | Escopo/permissão/assinatura |
+| 404 | `not_found` | Recurso inexistente (ou de outra organização) |
+| 405 | `method_not_allowed` | Método não permitido (veja `Allow`) |
+| 409 | `conflict` / `duplicate_lead` / `idempotency_in_progress` | Conflito de estado ou duplicidade |
+| 413 | `payload_too_large` | Corpo acima de 1 MB |
+| 422 | `unprocessable` / `idempotency_key_reused` | Regra de negócio não satisfeita |
+| 429 | `rate_limited` | Limite de uso (veja `Retry-After`) |
+| 500/502/503/504 | `internal_error` / `upstream_error` | Falha nossa — tente de novo; informe o `request_id` |
+
+---
+
+## Paginação
+
+Listas usam **cursor** (estável mesmo com dados mudando):
+
+```
+GET /v1/leads?limit=50&cursor=<next_cursor>
+```
+- `limit`: 1 a 200 (padrão 50).
+- A resposta traz `meta.has_more` e `meta.next_cursor`. Envie `next_cursor` no próximo pedido até `has_more = false`.
+- Cursor inválido → `400`.
+
+---
+
+## Webhooks de saída
+
+Receba eventos (lead criado, mensagem recebida, campanha concluída…) por HTTPS, assinados com HMAC-SHA256, com reenvio automático. Guia completo: **[webhooks.md](./webhooks.md)**.
+
+---
+
+## Referência de rotas
+
+A lista completa, com parâmetros, exemplos e erros de cada rota, está em **API e Integrações → Referência** (no app) e em [`openapi.json`](./openapi.json). Visão geral:
+
+| Recurso | Rotas |
+|---|---|
+| Conta | `GET /me` |
+| Leads | `GET/POST /leads`, `GET/PATCH/DELETE /leads/:id`, `POST /leads/:id/notes`, `POST /leads/:id/score`, `POST/PUT /leads/:id/tags`, `DELETE /leads/:id/tags/:tag`, `PUT /leads/:id/stage` |
+| Busca (Google Maps) | `POST /leads/search` |
+| Campanhas | `GET /campaigns`, `GET /campaigns/:id`, `GET /campaigns/:id/recipients`, `POST /campaigns/:id/dispatch\|pause\|resume\|restart` |
+| Formulários | `GET/POST /forms`, `GET/PATCH/DELETE /forms/:id`, `GET /forms/:id/submissions`, `POST /forms/:slug/submissions` |
+| Funil | `GET /pipeline/stages`, `GET /pipeline/summary` |
+| Grupos de leads | `GET/POST /groups`, `GET/PATCH/DELETE /groups/:id`, `GET/POST /groups/:id/members`, `DELETE /groups/:id/members/:lead_id` |
+| Listas inteligentes | `GET /smart-lists`, `GET /smart-lists/:id`, `GET /smart-lists/:id/leads` |
+| Tags | `GET/POST /tags`, `DELETE /tags/:id` |
+| WhatsApp | `GET /whatsapp/instances[/:id]`, `GET /templates[/:id]` |
+| Webhooks | `GET/POST /webhooks/endpoints`, `PATCH/DELETE /webhooks/endpoints/:id`, `POST …/rotate-secret`, `POST …/ping`, `GET …/deliveries`, `GET /webhooks/deliveries/:id`, `POST …/redeliver` |
+
+---
+
+## Boas práticas
+
+- **Um token por integração**, com só os escopos necessários — e validade.
+- **Nunca** coloque o token em código-fonte, repositório, frontend/navegador ou URL. Use variáveis de ambiente/cofre de segredos.
+- Trate `429` respeitando `Retry-After` (backoff), e `5xx` com retry **usando a mesma `Idempotency-Key`**.
+- Valide a **assinatura** de todo webhook recebido.
+- **Vazou um token?** Revogue-o em API e Integrações → Tokens (vale na hora) e crie outro. Toda ação feita com ele fica no log de atividades.
+
+---
+
+## Operação (equipe DizPara)
+
+- Publicação do domínio `api.dizpara.com/v1` no Cloudflare: [`cloudflare-setup.md`](./cloudflare-setup.md).
+- Código: gateway `supabase/functions/api-v1/` + `supabase/functions/_shared/api/`; webhooks `supabase/functions/api-webhook-dispatcher/`; banco: migrations 565–576.
+- Deploy: ver [`docs/runbooks/deploy-backend-vps.md`](../runbooks/deploy-backend-vps.md) — suba **todo** o `_shared/api/` antes dos `index.ts`.
+- Limite do runtime: cada requisição tem **60 s** de relógio (`workerTimeoutMs`); por isso operações longas (busca de leads) respondem `202 processing` em vez de esperar indefinidamente.
