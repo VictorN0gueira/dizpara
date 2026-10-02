@@ -18,6 +18,13 @@ export function makeFakeSupabase(tables: Record<string, TableResult> = {}): any 
       chain.select = () => chain
       chain.eq = (col: string, val: unknown) => { chain._match = { ...(chain._match ?? {}), [col]: val }; return chain }
       chain.is = (col: string, val: unknown) => { chain._match = { ...(chain._match ?? {}), [col]: val }; return chain }
+      // Ajuste sobre o brief original (Task 6): processFollowupDue encadeia
+      // `.gte('sent_at', ...)` na query de whatsapp_messages, e o chain não
+      // tinha esse método -- achado rodando o teste RED/GREEN desta task
+      // ("TypeError: ... .gte is not a function"). Mesmo padrão de `.eq`/`.is`:
+      // só acumula o match, não filtra de fato (a resolução é sempre pelo
+      // `result` fixo da tabela).
+      chain.gte = (col: string, val: unknown) => { chain._match = { ...(chain._match ?? {}), [col]: val }; return chain }
       chain.insert = (row: Record<string, unknown>) => { calls.inserts.push({ table, row }); return Promise.resolve({ error: null }) }
       chain.update = (values: Record<string, unknown>) => {
         // Ajuste sobre o brief original: o `.eq` de 1 chamada só devolvia uma
@@ -61,4 +68,17 @@ export function makeRule(overrides: Partial<Record<string, unknown>> = {}) {
     is_active: true,
     ...overrides,
   }
+}
+
+export function makeSchedule(overrides: Partial<Record<string, unknown>> = {}) {
+  return {
+    id: 'sched-1', org_id: 'org-1', lead_id: 'lead-1', rule_id: 'rule-1',
+    scheduled_for: new Date(Date.now() - 1000).toISOString(),
+    attempts_sent: 0, status: 'pending', last_sent_at: null,
+    ...overrides,
+  }
+}
+
+export function makeLead(overrides: Partial<Record<string, unknown>> = {}) {
+  return { id: 'lead-1', org_id: 'org-1', status: 'em_contato', ...overrides }
 }

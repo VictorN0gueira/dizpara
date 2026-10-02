@@ -1,6 +1,6 @@
 import { assert, assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { onLeadStatusChanged } from './pipeline-followup-handlers.ts'
-import { makeFakeSupabase, makeRule } from './pipeline-followup-test-fakes.ts'
+import { onLeadStatusChanged, processFollowupDue } from './pipeline-followup-handlers.ts'
+import { makeFakeSupabase, makeLead, makeRule, makeSchedule } from './pipeline-followup-test-fakes.ts'
 
 Deno.test('onLeadStatusChanged - regra immediate pro novo estágio chama sendImmediate e registra sent pra contar no volume', async () => {
   const rule = makeRule({ trigger_type: 'immediate' })
@@ -68,4 +68,75 @@ Deno.test('onLeadStatusChanged - 2 regras ativas no MESMO estágio disparam inde
   const sentInserts = calls.inserts.filter(i => i.table === 'pipeline_followup_schedule' && i.row.status === 'sent')
   assertEquals(sentInserts.length, 2)
   assertEquals(sentInserts.map(i => i.row.rule_id).sort(), ['rule-a', 'rule-b'])
+})
+
+function makeFakeSupabaseForProcessing(opts: {
+  schedule?: ReturnType<typeof makeSchedule>
+  rule?: ReturnType<typeof makeRule>
+  lead?: ReturnType<typeof makeLead>
+  inboundSince?: unknown[]
+  volumeCount?: number
+} = {}) {
+  const schedule = opts.schedule ?? makeSchedule()
+  const rule = opts.rule ?? makeRule({ trigger_type: 'inactivity', delay_hours: 24, repeat_interval_hours: null, max_attempts: 1 })
+  const lead = opts.lead ?? makeLead()
+  const { client, calls } = makeFakeSupabase({
+    pipeline_followup_schedule: { data: schedule, error: null },
+    pipeline_followup_rules: { data: rule, error: null },
+    leads: { data: lead, error: null },
+    whatsapp_messages: { data: opts.inboundSince ?? [], error: null },
+  })
+  return { client, calls, schedule, rule, lead }
+}
+
+Deno.test('processFollowupDue - envia, sem repeat_interval_hours vira exhausted', async () => {
+  const { client, calls } = makeFakeSupabaseForProcessing()
+  const result = await processFollowupDue(client, 'sched-1', { send: () => Promise.resolve(true) })
+  assertEquals(result, 'exhausted')
+  const update = calls.updates.find(u => u.table === 'pipeline_followup_schedule')
+  assert(update)
+  assertEquals(update.values.status, 'exhausted')
+})
+
+Deno.test('processFollowupDue - envia e reagenda quando repeat_interval_hours permite mais tentativas', async () => {
+  const rule = makeRule({ trigger_type: 'inactivity', delay_hours: 24, repeat_interval_hours: 48, max_attempts: 3 })
+  const { client, calls } = makeFakeSupabaseForProcessing({ rule, schedule: makeSchedule({ attempts_sent: 0 }) })
+  const result = await processFollowupDue(client, 'sched-1', { send: () => Promise.resolve(true) })
+  assertEquals(result, 'rescheduled')
+  const update = calls.updates.find(u => u.table === 'pipeline_followup_schedule')
+  assert(update)
+  assertEquals(update.values.status, 'pending')
+  assertEquals(update.values.attempts_sent, 1)
+})
+
+Deno.test('processFollowupDue - lead mudou de estágio desde o agendamento: cancela, não envia', async () => {
+  const { client, calls } = makeFakeSupabaseForProcessing({ lead: makeLead({ status: 'qualificado' }) })
+  let sendCalled = false
+  const result = await processFollowupDue(client, 'sched-1', { send: () => { sendCalled = true; return Promise.resolve(true) } })
+  assertEquals(result, 'cancelled')
+  assertEquals(sendCalled, false)
+  const update = calls.updates.find(u => u.table === 'pipeline_followup_schedule')
+  assertEquals(update?.values.status, 'cancelled')
+})
+
+Deno.test('processFollowupDue - lead não encontrado (excluído): cancela silenciosamente, não é erro (achado do Review Focus)', async () => {
+  const { client } = makeFakeSupabaseForProcessing({ lead: undefined as unknown as ReturnType<typeof makeLead> })
+  const client2 = client // reaproveita o client, mas sobrescreve a resposta de 'leads' pra simular "não encontrado"
+  const originalFrom = client2.from.bind(client2)
+  // deno-lint-ignore no-explicit-any
+  client2.from = (table: string) => table === 'leads' ? { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) } : originalFrom(table)
+  const result = await processFollowupDue(client2, 'sched-1', { send: () => Promise.resolve(true) })
+  assertEquals(result, 'cancelled')
+})
+
+Deno.test('processFollowupDue - teto de volume mensal estourado: pula o envio, mantém pending', async () => {
+  const { client, calls } = makeFakeSupabaseForProcessing({ volumeCount: 999999 })
+  let sendCalled = false
+  const result = await processFollowupDue(client, 'sched-1', {
+    send: () => { sendCalled = true; return Promise.resolve(true) },
+    volumeLimitCheck: () => Promise.resolve(false), // já no teto
+  } as never)
+  assertEquals(result, 'skipped_volume_limit')
+  assertEquals(sendCalled, false)
+  assertEquals(calls.updates.filter(u => u.table === 'pipeline_followup_schedule').length, 0)
 })
