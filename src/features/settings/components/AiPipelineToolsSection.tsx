@@ -69,6 +69,14 @@ export function AiPipelineToolsSection() {
     })
   }
 
+  // Achado real do dono (2026-10-02): a seção aparecia pro plano Básico
+  // (desabilitada, com mensagem de upsell) -- pedido explícito pra NÃO
+  // aparecer nesse plano, só em Starter/Pro/Business. Depois de todos os
+  // hooks (Rules of Hooks) -- planAllowsAi pode mudar entre renders (ex.
+  // org fazendo upgrade com a tela aberta), então o early return precisa
+  // vir depois de toda chamada de hook, nunca antes.
+  if (!planAllowsAi) return null
+
   return (
     <div className="bg-card border rounded-2xl overflow-hidden">
       <div className="px-6 py-4 border-b flex items-center gap-3">
@@ -88,7 +96,7 @@ export function AiPipelineToolsSection() {
           aria-checked={enabled}
           aria-label="Permitir que a IA organize o funil"
           onClick={handleToggle}
-          disabled={toggleMutation.isPending || !org || !planAllowsAi}
+          disabled={toggleMutation.isPending || !org}
           className={cn(
             'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue focus-visible:ring-offset-2',
@@ -107,12 +115,9 @@ export function AiPipelineToolsSection() {
       </div>
 
       <div className="px-6 py-4 space-y-2">
-        {!planAllowsAi && (
-          <p className="text-xs text-amber-700 dark:text-amber-400">
-            A qualificação por IA não está incluída no seu plano atual.
-          </p>
-        )}
-        {planAllowsAi && !enabled && (
+        {/* planAllowsAi sempre true aqui -- early return acima já barrou o
+            plano Básico antes de chegar neste JSX. */}
+        {!enabled && (
           <p className="text-xs text-muted-foreground">
             Desligado: a IA continua qualificando do jeito clássico (só “Qualificado”/“Descartado” e tags fixas).
             As regras abaixo só valem com a chave ligada.
