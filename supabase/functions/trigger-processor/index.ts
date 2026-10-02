@@ -25,6 +25,7 @@ import { recordOutbound } from '../_shared/whatsapp/record-outbound.ts'
 import { resolveMessageMode } from '../_shared/whatsapp/message-mode.ts'
 import type { TemplateBindings } from '../_shared/whatsapp/template-bindings.ts'
 import { isAllowedLeadStatus } from '../_shared/pipeline-stages.ts'
+import { appendUnsubscribeFooter, unsubscribeUrlFor } from '../_shared/email-unsubscribe-footer.ts'
 // Follow-up configurável por estágio (Plano 3/3, migrations 552-554).
 import { onLeadStatusChanged, processFollowupDue } from './pipeline-followup-handlers.ts'
 import type { PipelineFollowupRule } from './pipeline-followup-schema.ts'
@@ -49,6 +50,10 @@ const EVO_URL_HOSTNAME = (() => {
 })()
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+// Domínio branded pro link de descadastro em e-mails de automação/follow-up
+// (achado HIGH da auditoria 2026-10-02) -- mesma variável já usada por
+// send-email/index.ts, evita expor o domínio de infra self-hosted.
+const PUBLIC_API_URL = Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.com'
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') ?? ''
 const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
 
@@ -1299,12 +1304,26 @@ async function actionSendEmail(
   const subject = interpolateVars(payload.subject ?? '', lead, true)
   const text    = interpolateVars(payload.message ?? payload.body ?? '', lead, true)
 
+  // Achado HIGH da auditoria 2026-10-02: e-mail de Automações clássicas E do
+  // Follow-up por estágio (os 2 usam actionSendEmail) nunca incluía NENHUM
+  // link de descadastro -- diferente do motor de campanhas (send-email/
+  // index.ts), que trata isso como obrigatório e incondicional (LGPD Art.
+  // 7º I). Sem campaign_recipients.id disponível neste caminho, usa o
+  // próprio lead.id como identificador do link (track/index.ts:/u/ agora
+  // aceita os dois formatos -- ver fallback lá).
+  const unsubscribeUrl = unsubscribeUrlFor(lead.id, PUBLIC_API_URL)
+  const html = appendUnsubscribeFooter(`<p>${text.replace(/\n/g, '<br/>')}</p>`, lead.id, PUBLIC_API_URL)
+
   await transporter.sendMail({
     from: `"${config.from_name}" <${config.from_email}>`,
     to: lead.email,
     subject,
     text,
-    html: `<p>${text.replace(/\n/g, '<br/>')}</p>`,
+    html,
+    headers: {
+      'List-Unsubscribe': `<${unsubscribeUrl}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
   })
 }
 

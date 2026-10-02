@@ -264,7 +264,24 @@ Deno.serve(async (req) => {
 
       if (recipientErr) console.error('[track/unsub] recipient fetch error:', recipientErr)
 
-      const leadId = recipient?.lead_id as string | null
+      // Achado HIGH da auditoria 2026-10-02: e-mail de Automações/Follow-up
+      // (actionSendEmail, trigger-processor) não passa por campaign_recipients
+      // -- usa lead.id diretamente como identificador do link (ver
+      // trigger-processor/index.ts). Fallback: se o id não bateu com nenhum
+      // campaign_recipients, trata o mesmo valor como lead_id direto. Risco
+      // aceito: conhecer um lead_id permite descadastrar aquele lead -- mesma
+      // superfície de exposição que campaign_recipients.id já tem hoje (ambos
+      // são só um UUID que o PRÓPRIO destinatário recebeu no link do e-mail).
+      let leadId = recipient?.lead_id as string | null
+      if (!leadId) {
+        const { data: directLead, error: directLeadErr } = await sb
+          .from('leads')
+          .select('id')
+          .eq('id', recipientId)
+          .maybeSingle()
+        if (directLeadErr) console.error('[track/unsub] direct lead fetch error:', directLeadErr)
+        leadId = (directLead?.id as string | undefined) ?? null
+      }
       if (leadId) {
         const { data: lead, error: leadErr } = await sb
           .from('leads')
