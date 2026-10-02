@@ -54,3 +54,18 @@ Deno.test('onLeadStatusChanged - nenhuma regra pro novo estágio não insere nad
   await onLeadStatusChanged(client, { orgId: 'org-1', leadId: 'lead-1', oldStatus: 'novo', newStatus: 'qualificado' }, () => Promise.resolve(true))
   assertEquals(calls.inserts.filter(i => i.table === 'pipeline_followup_schedule').length, 0)
 })
+
+Deno.test('onLeadStatusChanged - 2 regras ativas no MESMO estágio disparam independentemente (immediate + immediate)', async () => {
+  const ruleA = makeRule({ id: 'rule-a', trigger_type: 'immediate' })
+  const ruleB = makeRule({ id: 'rule-b', trigger_type: 'immediate' })
+  const { client, calls } = makeFakeSupabase({ pipeline_followup_rules: { data: [ruleA, ruleB], error: null } })
+  const sentTo: string[] = []
+  const sendImmediate = (r: { id: string }) => { sentTo.push(r.id); return Promise.resolve(true) }
+
+  await onLeadStatusChanged(client, { orgId: 'org-1', leadId: 'lead-1', oldStatus: 'novo', newStatus: 'em_contato' }, sendImmediate)
+
+  assertEquals(sentTo.sort(), ['rule-a', 'rule-b'])
+  const sentInserts = calls.inserts.filter(i => i.table === 'pipeline_followup_schedule' && i.row.status === 'sent')
+  assertEquals(sentInserts.length, 2)
+  assertEquals(sentInserts.map(i => i.row.rule_id).sort(), ['rule-a', 'rule-b'])
+})

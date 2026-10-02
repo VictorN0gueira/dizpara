@@ -27,11 +27,14 @@ export async function onLeadStatusChanged(
   const { orgId, leadId, oldStatus, newStatus } = params
 
   // 1. Cancela qualquer agendamento pendente do estágio que o lead está DEIXANDO.
-  await supabase
+  const { error: cancelError } = await supabase
     .from('pipeline_followup_schedule')
     .update({ status: 'cancelled' })
     .eq('lead_id', leadId)
     .eq('status', 'pending')
+  if (cancelError) {
+    console.error(`[pipeline-followup] falha ao cancelar agendamento pendente (lead=${leadId}):`, cancelError?.message)
+  }
 
   // 2. Estágio terminal nunca recebe follow-up novo, mesmo que exista regra configurada.
   if (!isStageEligibleForFollowup(newStatus)) return
@@ -54,18 +57,24 @@ export async function onLeadStatusChanged(
       // Registro de AUDITORIA, não agendamento -- conta pro teto de volume
       // mensal (mesma tabela, mesma query de contagem que o caminho
       // inactivity usa, ver Task 6/Task 8).
-      await supabase.from('pipeline_followup_schedule').insert({
+      const { error: sentError } = await supabase.from('pipeline_followup_schedule').insert({
         org_id: orgId, lead_id: leadId, rule_id: rule.id,
         scheduled_for: new Date().toISOString(),
         attempts_sent: 1, status: 'sent', last_sent_at: new Date().toISOString(),
       })
+      if (sentError) {
+        console.error(`[pipeline-followup] falha ao registrar envio immediate (lead=${leadId}, rule=${rule.id}):`, sentError?.message)
+      }
     } else {
       const delayMs = (rule.delay_hours ?? 0) * 60 * 60 * 1000
-      await supabase.from('pipeline_followup_schedule').insert({
+      const { error: pendingError } = await supabase.from('pipeline_followup_schedule').insert({
         org_id: orgId, lead_id: leadId, rule_id: rule.id,
         scheduled_for: new Date(Date.now() + delayMs),
         attempts_sent: 0, status: 'pending',
       })
+      if (pendingError) {
+        console.error(`[pipeline-followup] falha ao agendar follow-up inactivity (lead=${leadId}, rule=${rule.id}):`, pendingError?.message)
+      }
     }
   }
 }
