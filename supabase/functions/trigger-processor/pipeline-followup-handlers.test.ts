@@ -114,6 +114,8 @@ function makeFakeSupabaseForProcessing(opts: {
   lead?: ReturnType<typeof makeLead>
   inboundSince?: unknown[]
   volumeCount?: number
+  // deno-lint-ignore no-explicit-any
+  rpcs?: Record<string, { data: unknown; error: any }>
 } = {}) {
   const schedule = opts.schedule ?? makeSchedule()
   const rule = opts.rule ?? makeRule({ trigger_type: 'inactivity', delay_hours: 24, repeat_interval_hours: null, max_attempts: 1 })
@@ -123,7 +125,7 @@ function makeFakeSupabaseForProcessing(opts: {
     pipeline_followup_rules: { data: rule, error: null },
     leads: { data: lead, error: null },
     whatsapp_messages: { data: opts.inboundSince ?? [], error: null },
-  })
+  }, opts.rpcs ?? {})
   return { client, calls, schedule, rule, lead }
 }
 
@@ -192,6 +194,23 @@ Deno.test('processFollowupDue - lead não encontrado (excluído): cancela silenc
   client2.from = (table: string) => table === 'leads' ? { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) } : originalFrom(table)
   const result = await processFollowupDue(client2, 'sched-1', { send: () => Promise.resolve(true) })
   assertEquals(result, 'cancelled')
+})
+
+Deno.test('processFollowupDue - achado HIGH H3 2026-10-02: org sem assinatura ativa pula o envio sem consumir tentativa', async () => {
+  const { client, calls } = makeFakeSupabaseForProcessing({
+    rpcs: { check_subscription_active: { data: 'org_suspended', error: null } },
+  })
+  let sendCalled = false
+  const result = await processFollowupDue(client, 'sched-1', {
+    send: () => { sendCalled = true; return Promise.resolve(true) },
+  })
+  assertEquals(result, 'skipped_no_subscription')
+  assertEquals(sendCalled, false)
+  // Só a reivindicação (lease) deve ter escrito -- sem auditoria 'sent',
+  // sem reagendamento/esgotamento (a linha mantém o lease, reavaliada
+  // naturalmente pelo próximo tick do cron).
+  const scheduleUpdates = calls.updates.filter(u => u.table === 'pipeline_followup_schedule')
+  assertEquals(scheduleUpdates.length, 1)
 })
 
 Deno.test('processFollowupDue - teto de volume mensal estourado: pula o envio, empurra scheduled_for pro próximo mês (Fix 2)', async () => {

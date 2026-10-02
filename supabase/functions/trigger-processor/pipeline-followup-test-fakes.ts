@@ -8,9 +8,17 @@ export interface FakeCalls {
 type TableResult = { data: unknown; error: { message: string } | null }
 
 // deno-lint-ignore no-explicit-any
-export function makeFakeSupabase(tables: Record<string, TableResult> = {}): any {
+export function makeFakeSupabase(tables: Record<string, TableResult> = {}, rpcs: Record<string, TableResult> = {}): any {
   const calls: FakeCalls = { inserts: [], updates: [] }
   const client = {
+    // Achado HIGH H3 (auditoria paridade 2026-10-02): processFollowupDue
+    // passou a chamar check_subscription_active -- default 'ok' (assinatura
+    // ativa) preserva o comportamento dos testes existentes, que não testam
+    // esse gate especificamente. Override via segundo parâmetro quando um
+    // teste precisar simular org suspensa.
+    rpc(name: string, _args?: Record<string, unknown>) {
+      return Promise.resolve(rpcs[name] ?? { data: 'ok', error: null })
+    },
     from(table: string) {
       const result = tables[table] ?? { data: null, error: null }
       // deno-lint-ignore no-explicit-any

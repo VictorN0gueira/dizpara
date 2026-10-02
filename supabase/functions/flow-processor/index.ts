@@ -1266,7 +1266,11 @@ async function executeActionNode(
                 // Fase 23.2 (ALTO): sem checar res.ok e sem timeout, um chip caído
                 // fazia o nó terminar 'success' com a mensagem nunca enviada, e uma
                 // Evolution pendurada travava o run em 'running' para sempre.
-                const fallbackMedia = await sendEvolutionWithDigitFallback(number, (n) => fetch(`${evoUrl}/message/sendMedia/${instanceName}`, {
+                // Achado HIGH H1 (auditoria paridade 2026-10-02): único call
+                // site da Evolution no repo sem encodeURIComponent --
+                // instance_name é texto livre sem validação de caractere no
+                // servidor (ver "Fase 2.3 CRÍTICO" em trigger-processor).
+                const fallbackMedia = await sendEvolutionWithDigitFallback(number, (n) => fetch(`${evoUrl}/message/sendMedia/${encodeURIComponent(instanceName)}`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
                   body: JSON.stringify(buildMediaPayload(n)),
@@ -1275,7 +1279,7 @@ async function executeActionNode(
                 if (!fallbackMedia.res.ok) throw new Error(`Evolution API error: ${fallbackMedia.res.status}`)
                 finalNumber = fallbackMedia.number
               } else {
-                const fallbackText = await sendEvolutionWithDigitFallback(number, (n) => fetch(`${evoUrl}/message/sendText/${instanceName}`, {
+                const fallbackText = await sendEvolutionWithDigitFallback(number, (n) => fetch(`${evoUrl}/message/sendText/${encodeURIComponent(instanceName)}`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json', 'apikey': apiKey },
                   body: JSON.stringify({
@@ -1306,7 +1310,8 @@ async function executeActionNode(
     } else if (resource === 'email') {
       const emailConfigId = String(payload.email_config_id ?? '')
       const subject = resolveTokens(String(payload.subject ?? ''), lead, nodes, nodesLog)
-      const html = resolveTokens(String(payload.body ?? payload.message ?? ''), lead, nodes, nodesLog)
+      // escapeHtml=true: corpo é renderizado como HTML de verdade (assunto não é).
+      const html = resolveTokens(String(payload.body ?? payload.message ?? ''), lead, nodes, nodesLog, true)
 
       if (!emailConfigId || !lead.email) {
         nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'email_config ou endereço ausente' } })
@@ -2066,12 +2071,28 @@ async function resumeDelayedRun(
 ) {
   const { data: flow } = await supabase
     .from('flow_automations')
+    // Achado HIGH H3 (auditoria paridade 2026-10-02): sem enabled=true, um
+    // fluxo desativado (ex.: disableExcessFlows no downgrade) continuava
+    // executando ações reais quando o delay agendado antes do downgrade
+    // vencia -- trigger-processor já revalida enabled no caminho agendado
+    // análogo.
     .select('*')
     .eq('id', pendingRun.flow_id)
     .eq('org_id', pendingRun.org_id)
+    .eq('enabled', true)
     .single()
 
   if (!flow || !pendingRun.lead_id || !pendingRun.resume_node_id) return
+
+  // Achado HIGH H3: mesma checagem já feita nos caminhos imediatos
+  // (processEventTriggers/trigger-processor) -- faltava aqui, no caminho
+  // DIFERIDO (run retomada depois do delay), deixando uma org suspensa
+  // continuar executando ações reais de Fluxos PLUS.
+  const { data: subStatus, error: subErr } = await supabase.rpc('check_subscription_active', { p_org_id: pendingRun.org_id })
+  if (subErr || subStatus !== 'ok') {
+    console.warn(`[resumeDelayedRun] execução bloqueada — org=${pendingRun.org_id} sem assinatura ativa (run=${pendingRun.id}, ${subErr ? 'erro na checagem: ' + subErr.message : subStatus})`)
+    return
+  }
 
   const { data: lead } = await supabase
     .from('leads')

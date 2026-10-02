@@ -20,19 +20,36 @@ export interface NodeLogLike {
   output?: unknown
 }
 
-function interpolateLeadTokens(text: string, lead: LeadLike): string {
+// Achado HIGH H4 (auditoria paridade 2026-10-02): valores do lead injetados
+// em HTML de e-mail sem escape -- trigger-processor já escapa (htmlEscape/
+// interpolateVars) com comentário explícito sobre injeção. Clientes de
+// e-mail costumam bloquear <script>, então o risco real é injeção de
+// HTML/conteúdo (ex.: um nome de lead como '<img src=x onerror=...>' ou
+// que quebra o layout), não execução garantida -- mas o mesmo padrão já
+// documentado aqui no repo pede o mesmo tratamento nos dois motores.
+function htmlEscape(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function interpolateLeadTokens(text: string, lead: LeadLike, escapeHtml = false): string {
+  const esc = escapeHtml ? htmlEscape : (s: string) => s
   return text
-    .replace(/\{nome\}/g, lead.name)
-    .replace(/\{email\}/g, lead.email ?? '')
-    .replace(/\{telefone\}/g, lead.phone ?? '')
-    .replace(/\{status\}/g, lead.status)
+    .replace(/\{nome\}/g, esc(lead.name))
+    .replace(/\{email\}/g, esc(lead.email ?? ''))
+    .replace(/\{telefone\}/g, esc(lead.phone ?? ''))
+    .replace(/\{status\}/g, esc(lead.status))
     .replace(/\{score\}/g, String(lead.lead_score ?? 0))
-    .replace(/\{tags\}/g, (lead.tags ?? []).join(', '))
+    .replace(/\{tags\}/g, esc((lead.tags ?? []).join(', ')))
     .replace(/\{criado_em\}/g, lead.created_at
       ? new Date(lead.created_at).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
       : '')
-    .replace(/\{ai_response\}/g, (lead.ai_response as string) ?? '')
-    .replace(/\{ai_model\}/g, (lead.ai_model as string) ?? '')
+    .replace(/\{ai_response\}/g, esc((lead.ai_response as string) ?? ''))
+    .replace(/\{ai_model\}/g, esc((lead.ai_model as string) ?? ''))
 }
 
 function resolveValueAtPath(value: unknown, pathParts: string[]): unknown {
@@ -70,6 +87,6 @@ export function interpolateNodeTokens(text: string, nodes: NodeLike[], nodesLog:
   })
 }
 
-export function resolveTokens(text: string, lead: LeadLike, nodes: NodeLike[], nodesLog: NodeLogLike[]): string {
-  return interpolateNodeTokens(interpolateLeadTokens(text, lead), nodes, nodesLog)
+export function resolveTokens(text: string, lead: LeadLike, nodes: NodeLike[], nodesLog: NodeLogLike[], escapeHtml = false): string {
+  return interpolateNodeTokens(interpolateLeadTokens(text, lead, escapeHtml), nodes, nodesLog)
 }

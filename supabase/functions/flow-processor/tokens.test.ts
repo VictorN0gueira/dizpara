@@ -19,6 +19,17 @@ Deno.test('resolveTokens - {criado_em} vira string vazia quando lead não tem cr
   assertEquals(resolveTokens('{criado_em}', leadSemData, [], []), '')
 })
 
+Deno.test('resolveTokens - achado HIGH H4 2026-10-02: escapeHtml=true escapa valores do lead em HTML de e-mail', () => {
+  const leadMalicioso = { ...lead, name: '<img src=x onerror=alert(1)>', tags: ['<b>vip</b>'] }
+  const result = resolveTokens('Olá {nome}, tags: {tags}', leadMalicioso, [], [], true)
+  assertEquals(result, 'Olá &lt;img src=x onerror=alert(1)&gt;, tags: &lt;b&gt;vip&lt;/b&gt;')
+})
+
+Deno.test('resolveTokens - escapeHtml=false (padrão) preserva comportamento antigo (WhatsApp/texto puro)', () => {
+  const leadComAspas = { ...lead, name: "O'Brien & Cia" }
+  assertEquals(resolveTokens('{nome}', leadComAspas, [], []), "O'Brien & Cia")
+})
+
 Deno.test('resolveTokens - resolve {no:alias.campo} simples via nodesLog', () => {
   const nodes = [{ id: 'n1', data: { alias: 'http1' } }]
   const nodesLog = [{ node_id: 'n1', output: { status: 200, body: 'ok' } }]

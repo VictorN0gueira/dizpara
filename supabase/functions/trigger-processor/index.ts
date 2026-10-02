@@ -3,7 +3,7 @@ import nodemailer from 'npm:nodemailer'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
-import { assertEvoHost } from '../_shared/evolution.ts'
+import { assertEvoHost, isPublicHttpUrlResolved } from '../_shared/evolution.ts'
 import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
 import { logError } from '../_shared/log-error.ts'
 import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
@@ -487,7 +487,14 @@ async function processEventTriggers(
     interactive_options?: string[]
     declared_intent?: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano' | 'parar' | null
   },
-) {
+  // Achado HIGH H3 (auditoria paridade 2026-10-02): retorno booleano novo --
+  // antes a função não sinalizava se de fato RODOU (checagem de assinatura/
+  // segurança passou) ou abortou cedo. processEventTriggersSafe (abaixo)
+  // devolvia `true` (didProcess) incondicionalmente depois de chamar esta
+  // função, mesmo quando ela abortou por org suspensa -- fazendo o caller
+  // disparar follow-up por estágio e flows PLUS pra uma org sem assinatura
+  // ativa.
+): Promise<boolean> {
   console.log(`[processEventTriggers] event=${ctx.eventType} org=${ctx.org_id} lead=${ctx.lead_id} depth=${ctx.depth}`)
 
   // Fase 10.2 (ALTO): trigger-processor nunca checava assinatura ativa —
@@ -497,7 +504,7 @@ async function processEventTriggers(
   const { data: subStatus, error: subErr } = await supabase.rpc('check_subscription_active', { p_org_id: ctx.org_id })
   if (subErr || subStatus !== 'ok') {
     console.warn(`[processEventTriggers] execução bloqueada — org=${ctx.org_id} sem assinatura ativa (${subErr ? 'erro na checagem: ' + subErr.message : subStatus})`)
-    return
+    return false
   }
 
   // Lock é gerenciado pelo wrapper processEventTriggersSafe (depth=0).
@@ -514,7 +521,7 @@ async function processEventTriggers(
       .maybeSingle()
     if (!instCheck || instCheck.org_id !== ctx.org_id) {
       console.error(`[processEventTriggers] SECURITY: instance_id=${ctx.instance_id} não pertence à org=${ctx.org_id} — abortando`)
-      return
+      return false
     }
   }
 
@@ -530,7 +537,12 @@ async function processEventTriggers(
     .or('enabled.eq.true,is_system.eq.true')
 
   console.log(`[processEventTriggers] ${triggers?.length ?? 0} triggers encontrados para event=${ctx.eventType}`)
-  if (!triggers?.length) return
+  // true (não false): ausência de triggers CLÁSSICOS não deve bloquear o
+  // dispatch de Flows PLUS (sistema de trigger inteiramente separado) --
+  // só os 2 returns acima (assinatura/segurança) devem contar como "não
+  // processado" pro achado H3. Preserva o comportamento pré-existente
+  // (didProcess sempre true aqui, só false por lock ocupado).
+  if (!triggers?.length) return true
 
   const { data: lead } = await supabase
     .from('leads')
@@ -539,7 +551,7 @@ async function processEventTriggers(
     .eq('org_id', ctx.org_id)
     .single()
 
-  if (!lead) return
+  if (!lead) return true
 
   for (const trigger of triggers as Trigger[]) {
     if (!matchesConditions(trigger.conditions, lead, ctx)) continue
@@ -583,6 +595,7 @@ async function processEventTriggers(
     }
   }
   // Lock é liberado pelo wrapper processEventTriggersSafe via finally.
+  return true
 }
 
 // Wrapper que garante release do lock mesmo em caso de exceção.
@@ -598,8 +611,7 @@ async function processEventTriggersSafe(
   // (lock adquirido) — o chamador usa isso pra decidir se dispara os flows
   // PLUS (ver comentário completo no call site no handler principal).
   if (ctx.depth !== 0) {
-    await processEventTriggers(supabase, ctx)
-    return true
+    return await processEventTriggers(supabase, ctx)
   }
 
   const MAX_REPROCESS = 3
@@ -619,16 +631,23 @@ async function processEventTriggersSafe(
       return false
     }
 
+    let proceeded = false
     try {
       // Primeiro ciclo: usa histórico injetado pelo webhook (sem query extra ao banco).
       // Ciclos seguintes: força leitura do banco para capturar mensagens que chegaram
       // durante o processamento anterior.
       const ctxForCycle = cycle === 0 ? ctx : { ...ctx, message_history: undefined }
-      await processEventTriggers(supabase, ctxForCycle)
+      proceeded = await processEventTriggers(supabase, ctxForCycle)
     } finally {
       const { error: lockErr } = await supabase.rpc('release_lead_processing_lock', { p_lead_id: ctx.lead_id })
       if (lockErr) console.warn('[trigger-processor] release_lock falhou:', lockErr.message)
     }
+
+    // Achado HIGH H3: processEventTriggers abortou (assinatura inativa ou
+    // checagem de segurança de instance_id) -- não é "processado", mesmo com
+    // o lock tendo sido adquirido/liberado normalmente. Propaga false pro
+    // caller não disparar follow-up por estágio nem flows PLUS.
+    if (!proceeded) return false
 
     // Reprocessamento só é relevante para eventos de mensagem recebida
     if (ctx.eventType !== 'message_received') break
@@ -1506,31 +1525,13 @@ async function actionSendWebhook(
   try { urlObj = new URL(payload.url.trim()) } catch { return }
   if (!['http:', 'https:'].includes(urlObj.protocol)) return
 
-  // Bloqueia alvos internos (SSRF) — cobre IPv4, IPv6 e mapped addresses
-  const h = urlObj.hostname.toLowerCase().replace(/^\[|\]$/g, '') // remove colchetes de IPv6 literal
-  if (
-    // IPv4 privados e loopback
-    h === 'localhost' || h === '0.0.0.0' ||
-    /^127\./.test(h) || /^10\./.test(h) ||
-    /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
-    h === '169.254.169.254' ||   // AWS/GCP metadata service
-    /^169\.254\./.test(h) ||     // link-local IPv4 completo
-    // IPv6 loopback e link-local
-    h === '::1' ||
-    h === '::' ||
-    /^fe80:/i.test(h) ||         // IPv6 link-local (fe80::/10)
-    /^fc00:/i.test(h) ||         // IPv6 unique local (fc00::/7)
-    /^fd/i.test(h) ||            // IPv6 unique local (fd00::/8)
-    // IPv4-mapped IPv6 (::ffff:127.0.0.1)
-    /^::ffff:127\./i.test(h) ||
-    /^::ffff:10\./i.test(h) ||
-    /^::ffff:192\.168\./i.test(h) ||
-    /^::ffff:172\.(1[6-9]|2\d|3[01])\./i.test(h) ||
-    /^::ffff:169\.254\./i.test(h) ||
-    // Decimal/octal/hex encoding de IPs internos (bypass clássico)
-    /^0x7f/i.test(h) ||          // 0x7f000001 = 127.0.0.1
-    /^017[0-7]/.test(h)           // octal 0177... = 127...
-  ) {
+  // Achado HIGH H2 (auditoria paridade 2026-10-02): o guard antigo (regex
+  // sobre o hostname literal) não resolve DNS -- cego a DNS rebinding (um
+  // domínio controlado pelo atacante resolve pra IP público no cadastro e
+  // pra IP interno na hora real do fetch). O nó http do flow-processor já
+  // usa isPublicHttpUrlResolved (resolve de verdade, _shared/evolution.ts)
+  // pro mesmo problema -- reusa aqui em vez de manter 2 guards divergentes.
+  if (!(await isPublicHttpUrlResolved(urlObj.toString()))) {
     console.warn(`trigger ${trigger.id}: webhook SSRF bloqueado — ${payload.url}`)
     return
   }
@@ -1551,12 +1552,22 @@ async function actionSendWebhook(
     timestamp: new Date().toISOString(),
   }
 
+  // redirect:'manual' + rejeitar opaqueredirect: a resolução de DNS acima
+  // valida a URL de destino, mas sem isso um 3xx levaria o fetch a seguir
+  // pra um destino NUNCA validado (mesma proteção já usada pelo nó http do
+  // flow-processor).
   const res = await fetch(urlObj.toString(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
+    redirect: 'manual',
   })
+
+  if (res.type === 'opaqueredirect') {
+    console.warn(`trigger ${trigger.id}: webhook SSRF bloqueado (redirect) — ${payload.url}`)
+    return
+  }
 
   if (!res.ok) {
     console.error(`trigger ${trigger.id}: webhook retornou ${res.status} para ${payload.url}`)

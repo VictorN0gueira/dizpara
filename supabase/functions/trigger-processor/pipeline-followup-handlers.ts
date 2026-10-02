@@ -142,7 +142,7 @@ export async function processFollowupDue(
   supabase: any,
   scheduleId: string,
   deps: ProcessFollowupDueDeps,
-): Promise<'sent' | 'rescheduled' | 'exhausted' | 'cancelled' | 'skipped_volume_limit'> {
+): Promise<'sent' | 'rescheduled' | 'exhausted' | 'cancelled' | 'skipped_volume_limit' | 'skipped_no_subscription'> {
   const now = deps.now ?? new Date()
   const nowIso = now.toISOString()
 
@@ -198,6 +198,19 @@ export async function processFollowupDue(
       console.error(`[pipeline-followup] falha ao cancelar agendamento de lead sumido/mudado de estágio (schedule=${scheduleId}, lead=${schedule.lead_id}):`, cancelError?.message)
     }
     return 'cancelled'
+  }
+
+  // Achado HIGH H3 (auditoria paridade 2026-10-02): este caminho (cron,
+  // migration 554) rodava fora de processEventTriggers/processScheduledTriggers
+  // -- os 2 únicos pontos do motor que checam check_subscription_active --
+  // então uma org suspensa continuava recebendo follow-up por inatividade
+  // indefinidamente. Não altera scheduled_for: a reivindicação atômica no
+  // topo já empurrou pra +15min (lease), então a próxima rodada do cron
+  // reavalia naturalmente sem precisar de lógica de reagendamento própria.
+  const { data: subStatus, error: subErr } = await supabase.rpc('check_subscription_active', { p_org_id: lead.org_id })
+  if (subErr || subStatus !== 'ok') {
+    console.warn(`[pipeline-followup] follow-up pulado — org=${lead.org_id} sem assinatura ativa (schedule=${scheduleId}, ${subErr ? 'erro na checagem: ' + subErr.message : subStatus})`)
+    return 'skipped_no_subscription'
   }
 
   const { data: inboundSince, error: inboundError } = await supabase
