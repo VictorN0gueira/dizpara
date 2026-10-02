@@ -85,6 +85,16 @@ CREATE INDEX IF NOT EXISTS idx_pipeline_followup_schedule_due
   ON public.pipeline_followup_schedule (scheduled_for) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS idx_pipeline_followup_schedule_lead
   ON public.pipeline_followup_schedule (lead_id) WHERE status = 'pending';
+-- Fix 10 (IMPORTANT, review final whole-branch): o índice acima é PARCIAL
+-- (só status='pending') -- útil pra "agendamentos pendentes de um lead
+-- específico" (query mais seletiva, mantido), mas o FK
+-- `lead_id REFERENCES leads(id) ON DELETE CASCADE` precisa achar linhas em
+-- QUALQUER status quando um lead é excluído (inclusive sent/cancelled/
+-- exhausted, que o parcial não cobre) -- sem um índice completo, excluir um
+-- lead força table scan nesta tabela, que cresce por design (1 linha por
+-- envio/tentativa, nunca purgada).
+CREATE INDEX IF NOT EXISTS idx_pipeline_followup_schedule_lead_all
+  ON public.pipeline_followup_schedule (lead_id);
 CREATE INDEX IF NOT EXISTS idx_pipeline_followup_schedule_volume
   ON public.pipeline_followup_schedule (org_id, last_sent_at) WHERE status = 'sent';
 -- Fix da review Task 1: rule_id tem ON DELETE CASCADE e a tabela cresce por
