@@ -53,10 +53,17 @@ BEGIN
     ORDER BY scheduled_for
     LIMIT 200
   LOOP
+    -- Fix 3 (CRITICAL, review final whole-branch): sem timeout_milliseconds
+    -- explícito, o default do pg_net é ~5000ms -- baixo demais pra um envio
+    -- de SMTP/WhatsApp que rotineiramente passa de 5s (todos os outros ~12
+    -- crons deste projeto que chamam net.http_post setam entre 10000 e
+    -- 30000ms, ver ex. migrations 212/284/327). 30000ms alinhado com o maior
+    -- precedente existente.
     PERFORM net.http_post(
       url     := v_url || '/functions/v1/trigger-processor',
       body    := jsonb_build_object('event', 'pipeline_followup_due', 'schedule_id', v_row.id::text),
-      headers := jsonb_build_object('Content-Type', 'application/json', 'X-Internal-Token', v_token)
+      headers := jsonb_build_object('Content-Type', 'application/json', 'X-Internal-Token', v_token),
+      timeout_milliseconds := 30000
     );
   END LOOP;
 END;

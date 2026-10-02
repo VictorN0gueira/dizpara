@@ -19,11 +19,18 @@ export interface LeadStatusChangedParams {
 // volume do mês; não é um reagendamento, é o caminho immediate, que nunca
 // repete). Falha de envio em si já é logada por actionSendEmail/
 // actionSendWhatsApp (index.ts), este módulo não duplica esse log.
+//
+// Fix 1 (CRITICAL, review final whole-branch, Task 16): volumeLimitCheck é
+// opcional (só pra teste, mesmo padrão de ProcessFollowupDueDeps abaixo) --
+// em produção index.ts sempre passa a checagem real. Antes desta fix, o
+// caminho immediate nunca checava volume nenhum -- só o caminho inactivity
+// (processFollowupDue) respeitava o teto, desde a Task 6/8.
 export async function onLeadStatusChanged(
   // deno-lint-ignore no-explicit-any
   supabase: any,
   params: LeadStatusChangedParams,
   sendImmediate: (rule: PipelineFollowupRule) => Promise<boolean>,
+  volumeLimitCheck?: (orgId: string) => Promise<boolean>,
 ): Promise<void> {
   const { orgId, leadId, oldStatus, newStatus } = params
 
@@ -54,6 +61,17 @@ export async function onLeadStatusChanged(
 
   for (const rule of rules as PipelineFollowupRule[]) {
     if (rule.trigger_type === 'immediate') {
+      // Fix 1 (CRITICAL, review final): o caminho immediate nunca checava o
+      // teto de volume mensal -- enviava sem limite nenhum. Mesmo teto,
+      // mesma regra do caminho inactivity: estourou, pula SÓ esta regra (sem
+      // chamar sendImmediate, sem inserir auditoria) e continua processando
+      // as outras regras do loop -- nunca aborta o loop inteiro por causa de
+      // 1 regra no teto.
+      const underVolumeLimit = volumeLimitCheck ? await volumeLimitCheck(orgId) : true
+      if (!underVolumeLimit) {
+        console.warn(`[pipeline-followup] envio immediate pulado -- teto de volume mensal atingido (org=${orgId}, rule=${rule.id})`)
+        continue
+      }
       await sendImmediate(rule)
       // Registro de AUDITORIA, não agendamento -- conta pro teto de volume
       // mensal (mesma tabela, mesma query de contagem que o caminho
@@ -88,6 +106,20 @@ export interface ProcessFollowupDueDeps {
   volumeLimitCheck?: (orgId: string) => Promise<boolean>
 }
 
+// Fix 2 (CRITICAL, review final whole-branch, Task 16): "1º dia do PRÓXIMO
+// mês, meia-noite horário de São Paulo" -- usado só pra empurrar o
+// scheduled_for de uma linha que estourou o teto de volume (ver uso abaixo),
+// pra ela parar de ser reselecionada pelo cron a cada 5min pelo resto do
+// mês. São Paulo é UTC-3 o ano inteiro (sem horário de verão desde 2019) --
+// subtrai 3h do instante UTC pra achar o dia/mês CIVIL correto em SP antes
+// de calcular "mês seguinte" (evita off-by-one perto da virada de mês nas
+// 3 primeiras horas UTC do dia, que ainda são o dia anterior em SP).
+export function nextMonthStartSaoPauloIso(now: Date): string {
+  const spNow = new Date(now.getTime() - 3 * 60 * 60 * 1000)
+  const nextMonthUtcMidnightSp = Date.UTC(spNow.getUTCFullYear(), spNow.getUTCMonth() + 1, 1, 3, 0, 0, 0)
+  return new Date(nextMonthUtcMidnightSp).toISOString()
+}
+
 // Processa UM agendamento vencido (chamado pelo handler do evento interno
 // pipeline_followup_due, disparado só pelo cron -- Task 8). Revalida tudo
 // de novo no momento do envio (lead ainda no mesmo estágio? sem resposta
@@ -99,12 +131,33 @@ export async function processFollowupDue(
   deps: ProcessFollowupDueDeps,
 ): Promise<'sent' | 'rescheduled' | 'exhausted' | 'cancelled' | 'skipped_volume_limit'> {
   const now = deps.now ?? new Date()
+  const nowIso = now.toISOString()
 
-  const { data: schedule, error: scheduleError } = await supabase.from('pipeline_followup_schedule').select('*').eq('id', scheduleId).maybeSingle()
-  if (scheduleError) {
-    console.error(`[pipeline-followup] falha ao buscar agendamento vencido (schedule=${scheduleId}):`, scheduleError?.message)
+  // Fix 3 (CRITICAL, review final whole-branch, Task 16): reivindicação
+  // atômica ANTES de qualquer revalidação -- substitui o SELECT simples que
+  // havia aqui. Sem isso, se o round-trip (pg_net + chamada real de e-mail/
+  // WhatsApp) passar dos 5min do intervalo do cron (migration 554), a MESMA
+  // schedule_id podia ser despachada de novo por uma segunda invocação
+  // concorrente antes da primeira terminar de processar -- duplicando o
+  // envio. Lease de 15min (3x o intervalo do cron) -- sobrescrito pelo
+  // scheduled_for real (próximo agendamento, ou deixado como está se virou
+  // sent/exhausted/cancelled) assim que o processamento normal abaixo
+  // terminar. 0 linhas reivindicadas = outra invocação já pegou esta
+  // schedule_id, ou ela deixou de ser pending/vencida entre o cron
+  // selecionar e este processamento rodar -- aborta sem reprocessar.
+  const leaseExpiry = new Date(now.getTime() + 15 * 60 * 1000).toISOString()
+  const { data: claimedRows, error: claimError } = await supabase
+    .from('pipeline_followup_schedule')
+    .update({ scheduled_for: leaseExpiry })
+    .eq('id', scheduleId)
+    .eq('status', 'pending')
+    .lte('scheduled_for', nowIso)
+    .select('*')
+  if (claimError) {
+    console.error(`[pipeline-followup] falha ao reivindicar agendamento vencido (schedule=${scheduleId}):`, claimError?.message)
   }
-  if (!schedule || schedule.status !== 'pending') return 'cancelled'
+  const schedule = Array.isArray(claimedRows) ? claimedRows[0] : null
+  if (!schedule) return 'cancelled'
 
   const { data: rule, error: ruleError } = await supabase.from('pipeline_followup_rules').select('*').eq('id', schedule.rule_id).maybeSingle()
   if (ruleError) {
@@ -152,7 +205,23 @@ export async function processFollowupDue(
   }
 
   const underVolumeLimit = deps.volumeLimitCheck ? await deps.volumeLimitCheck(schedule.org_id) : true
-  if (!underVolumeLimit) return 'skipped_volume_limit' // fica pending, tenta de novo na próxima rodada do cron
+  if (!underVolumeLimit) {
+    // Fix 2 (CRITICAL, review final): sem isto, a linha ficava pending (com
+    // scheduled_for no passado, ou no lease de 15min do Fix 3 acima) -- o
+    // cron (migration 554) reselecionava a MESMA linha a cada 5min pelo
+    // resto do mês inteiro. Com até 200 linhas por rodada, uma única org
+    // estourando o volume entupia a fila pra TODAS as orgs. Empurra pro 1º
+    // dia do PRÓXIMO mês (meia-noite horário de São Paulo) -- só volta a ser
+    // candidata quando o teto resetar no mês seguinte. status continua
+    // 'pending' (não é cancelamento, é só adiamento).
+    const { error: pushError } = await supabase.from('pipeline_followup_schedule')
+      .update({ scheduled_for: nextMonthStartSaoPauloIso(now) })
+      .eq('id', scheduleId)
+    if (pushError) {
+      console.error(`[pipeline-followup] falha ao empurrar agendamento pro próximo mês (teto de volume, schedule=${scheduleId}):`, pushError?.message)
+    }
+    return 'skipped_volume_limit'
+  }
 
   try {
     await deps.send(rule)
@@ -164,6 +233,25 @@ export async function processFollowupDue(
     // computeNextSchedule, nunca deixa a exceção derrubar o cron inteiro.
     const message = sendError instanceof Error ? sendError.message : String(sendError)
     console.error(`[pipeline-followup] falha ao enviar follow-up (schedule=${scheduleId}, rule=${rule.id}):`, message)
+  }
+
+  // Fix 1 (CRITICAL, review final): processFollowupDue nunca escrevia
+  // status='sent' -- a contagem do teto de volume (checagem acima,
+  // volumeLimitCheck) filtra por status='sent' e por isso NUNCA enxergava
+  // envios do caminho inactivity, só do caminho immediate (que já insere
+  // esta linha companion desde a Task 5/8, ver onLeadStatusChanged acima).
+  // Linha de AUDITORIA separada da linha de agendamento original (que segue
+  // seu ciclo normal de pending/exhausted logo abaixo) -- inserida
+  // incondicionalmente após a tentativa de envio (sucesso ou falha
+  // capturada acima), mesmo padrão já documentado no topo do arquivo pro
+  // caminho immediate: o custo real já ocorreu ou a tentativa já contou pro
+  // volume do mês, independente do envio ter "funcionado" de verdade.
+  const { error: auditSentError } = await supabase.from('pipeline_followup_schedule').insert({
+    org_id: schedule.org_id, lead_id: schedule.lead_id, rule_id: schedule.rule_id,
+    scheduled_for: nowIso, attempts_sent: 1, status: 'sent', last_sent_at: nowIso,
+  })
+  if (auditSentError) {
+    console.error(`[pipeline-followup] falha ao registrar envio inactivity para auditoria de volume (schedule=${scheduleId}, rule=${rule.id}):`, auditSentError?.message)
   }
 
   const next = computeNextSchedule(rule, schedule.attempts_sent + 1, now)

@@ -25,6 +25,10 @@ export function makeFakeSupabase(tables: Record<string, TableResult> = {}): any 
       // só acumula o match, não filtra de fato (a resolução é sempre pelo
       // `result` fixo da tabela).
       chain.gte = (col: string, val: unknown) => { chain._match = { ...(chain._match ?? {}), [col]: val }; return chain }
+      // Fix 3 (review final whole-branch, Task 16): processFollowupDue passou
+      // a encadear `.lte('scheduled_for', ...)` na reivindicação atômica do
+      // lease -- mesmo padrão de `.eq`/`.gte`, só acumula o match.
+      chain.lte = (col: string, val: unknown) => { chain._match = { ...(chain._match ?? {}), [col]: val }; return chain }
       chain.insert = (row: Record<string, unknown>) => { calls.inserts.push({ table, row }); return Promise.resolve({ error: null }) }
       chain.update = (values: Record<string, unknown>) => {
         // Ajuste sobre o brief original: o `.eq` de 1 chamada só devolvia uma
@@ -37,6 +41,22 @@ export function makeFakeSupabase(tables: Record<string, TableResult> = {}): any 
         // deno-lint-ignore no-explicit-any
         const updateChain: any = {}
         updateChain.eq = (col: string, val: unknown) => { match = { ...match, [col]: val }; return updateChain }
+        updateChain.lte = (col: string, val: unknown) => { match = { ...match, [col]: val }; return updateChain }
+        // Fix 3: processFollowupDue agora encadeia
+        // `.update(...).eq(...).eq(...).lte(...).select('*')` pra reivindicar
+        // atomicamente o agendamento vencido (lease), em vez do SELECT simples
+        // que havia antes -- diferente do `.update(...).eq(...)` "solto" (sem
+        // select, suportado por `.then` abaixo), que só precisa de
+        // `{error: null}`. Resolve com o MESMO `result` fixo configurado pra
+        // tabela, mas em formato de array (o `.select()` real do supabase-js
+        // sempre devolve array) -- `data` null/ausente vira `[]` (simula "0
+        // linhas reivindicadas", cenário de corrida/já processada por outra
+        // invocação, ou agendamento que deixou de ser pending/vencido).
+        updateChain.select = (_cols?: string) => {
+          calls.updates.push({ table, values, match })
+          const rows = result.data == null ? [] : Array.isArray(result.data) ? result.data : [result.data]
+          return Promise.resolve({ data: rows, error: result.error })
+        }
         updateChain.then = (resolve: (r: { error: null }) => void) => {
           calls.updates.push({ table, values, match })
           resolve({ error: null })

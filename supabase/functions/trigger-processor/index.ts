@@ -136,6 +136,13 @@ async function sendPipelineFollowupMessage(
   logLabel: 'immediate' | 'inactivity',
 ): Promise<boolean> {
   const syntheticTrigger = {
+    // Fix 8 (IMPORTANT, review final): sem id/name, actionSendWhatsApp lê
+    // trigger.id/trigger.name pra logTransactionalSend (trigger_id,
+    // trigger_name) e eles saíam `undefined` -- perdendo a rastreabilidade
+    // de qual regra de follow-up gerou o envio. `name` usa o status da regra
+    // (não existe "nome" de verdade pra regra de follow-up na UI).
+    id: rule.id,
+    name: `pipeline_followup:${rule.status}`,
     org_id: orgId,
     action_payload: rule.channel_type === 'email'
       ? { email_config_id: rule.email_config_id, subject: 'Follow-up', message: rule.message_body }
@@ -150,6 +157,27 @@ async function sendPipelineFollowupMessage(
     console.error(`[pipeline-followup] envio ${logLabel} falhou (rule=${rule.id}, lead=${lead.id}):`, e)
     return false
   }
+}
+
+// Fix 1 (CRITICAL, review final whole-branch, Task 16): teto de volume
+// mensal (recurso 'pipeline_followup_volume_monthly', migration 553) --
+// conta os envios reais JÁ REGISTRADOS (status='sent') no mês corrente, nos
+// 2 caminhos (immediate e inactivity) juntos. Extraído pra cá porque antes
+// só o caminho do cron (pipeline_followup_due) tinha essa checagem -- o
+// caminho immediate (onLeadStatusChanged) nunca checava volume nenhum.
+// Agora os 2 call sites abaixo usam a MESMA função, evitando duplicação (e
+// divergência futura) da mesma regra de negócio.
+async function checkPipelineFollowupVolumeLimit(
+  supabase: ReturnType<typeof createClient>,
+  orgId: string,
+): Promise<boolean> {
+  const { data: org } = await supabase.from('organizations').select('plan').eq('id', orgId).maybeSingle()
+  const limit = await supabase.rpc('plan_resource_limit', { p_plan: org?.plan ?? '', p_resource: 'pipeline_followup_volume_monthly' })
+  const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0)
+  const { count } = await supabase.from('pipeline_followup_schedule')
+    .select('id', { count: 'exact', head: true })
+    .eq('org_id', orgId).eq('status', 'sent').gte('last_sent_at', monthStart.toISOString())
+  return (count ?? 0) < (limit.data ?? 0)
 }
 
 Deno.serve(async (req: Request) => {
@@ -343,15 +371,10 @@ Deno.serve(async (req: Request) => {
           const typedSupabase = supabase as ReturnType<typeof createClient>
           return sendPipelineFollowupMessage(typedSupabase, rule, lead.org_id, lead, 'inactivity')
         },
-        volumeLimitCheck: async (orgId: string) => {
-          const { data: org } = await supabase.from('organizations').select('plan').eq('id', orgId).maybeSingle()
-          const limit = await supabase.rpc('plan_resource_limit', { p_plan: org?.plan ?? '', p_resource: 'pipeline_followup_volume_monthly' })
-          const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0)
-          const { count } = await supabase.from('pipeline_followup_schedule')
-            .select('id', { count: 'exact', head: true })
-            .eq('org_id', orgId).eq('status', 'sent').gte('last_sent_at', monthStart.toISOString())
-          return (count ?? 0) < (limit.data ?? 0)
-        },
+        // Fix 1 (item 3): extraído pra checkPipelineFollowupVolumeLimit,
+        // agora compartilhada com o caminho immediate logo abaixo (gate
+        // didProcess) -- antes só este caminho (cron) tinha a checagem.
+        volumeLimitCheck: (orgId: string) => checkPipelineFollowupVolumeLimit(supabase as ReturnType<typeof createClient>, orgId),
       })
       console.log(`[pipeline-followup] schedule_id=${schedule_id} outcome=${outcome}`)
       return new Response(JSON.stringify({ ok: true, outcome }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
@@ -380,7 +403,8 @@ Deno.serve(async (req: Request) => {
           // Cast local, sem efeito em runtime -- ver sendPipelineFollowupMessage.
           const typedSupabase = supabase as ReturnType<typeof createClient>
           return sendPipelineFollowupMessage(typedSupabase, rule, org_id, lead, 'immediate')
-        }).catch(e => console.error('[pipeline-followup] onLeadStatusChanged falhou:', e))
+        }, (orgId: string) => checkPipelineFollowupVolumeLimit(supabase as ReturnType<typeof createClient>, orgId))
+          .catch(e => console.error('[pipeline-followup] onLeadStatusChanged falhou:', e))
       }
 
       // Fase 10.7 (ALTO): só dispara os flows PLUS quando esta invocação de

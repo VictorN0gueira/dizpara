@@ -1,5 +1,5 @@
 import { assert, assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { onLeadStatusChanged, processFollowupDue } from './pipeline-followup-handlers.ts'
+import { nextMonthStartSaoPauloIso, onLeadStatusChanged, processFollowupDue } from './pipeline-followup-handlers.ts'
 import { makeFakeSupabase, makeLead, makeRule, makeSchedule } from './pipeline-followup-test-fakes.ts'
 
 Deno.test('onLeadStatusChanged - regra immediate pro novo estágio chama sendImmediate e registra sent pra contar no volume', async () => {
@@ -70,6 +70,34 @@ Deno.test('onLeadStatusChanged - 2 regras ativas no MESMO estágio disparam inde
   assertEquals(sentInserts.map(i => i.row.rule_id).sort(), ['rule-a', 'rule-b'])
 })
 
+Deno.test('onLeadStatusChanged - Fix 1: volumeLimitCheck=false pula o envio immediate de 1 regra mas continua processando as outras regras do loop', async () => {
+  const ruleA = makeRule({ id: 'rule-a', trigger_type: 'immediate' })
+  const ruleB = makeRule({ id: 'rule-b', trigger_type: 'inactivity', delay_hours: 24 })
+  const { client, calls } = makeFakeSupabase({ pipeline_followup_rules: { data: [ruleA, ruleB], error: null } })
+  const sentTo: string[] = []
+  const sendImmediate = (r: { id: string }) => { sentTo.push(r.id); return Promise.resolve(true) }
+  const volumeLimitCheck = () => Promise.resolve(false) // teto já estourado
+
+  await onLeadStatusChanged(client, { orgId: 'org-1', leadId: 'lead-1', oldStatus: 'novo', newStatus: 'em_contato' }, sendImmediate, volumeLimitCheck)
+
+  assertEquals(sentTo, []) // rule-a (immediate) pulada pelo teto -- sendImmediate nunca chamado
+  const sentInserts = calls.inserts.filter(i => i.table === 'pipeline_followup_schedule' && i.row.status === 'sent')
+  assertEquals(sentInserts.length, 0) // nenhuma auditoria 'sent' pra regra pulada
+  const pendingInsert = calls.inserts.find(i => i.table === 'pipeline_followup_schedule' && i.row.status === 'pending')
+  assert(pendingInsert) // rule-b (inactivity) continua processada normalmente -- loop não abortou
+  assertEquals(pendingInsert.row.rule_id, 'rule-b')
+})
+
+Deno.test('nextMonthStartSaoPauloIso - 1º dia do mês seguinte, meia-noite SP (03:00 UTC)', () => {
+  const result = nextMonthStartSaoPauloIso(new Date('2026-10-01T14:00:00.000Z'))
+  assertEquals(result, '2026-11-01T03:00:00.000Z')
+})
+
+Deno.test('nextMonthStartSaoPauloIso - vira o ano corretamente (dezembro -> janeiro)', () => {
+  const result = nextMonthStartSaoPauloIso(new Date('2026-12-15T10:00:00.000Z'))
+  assertEquals(result, '2027-01-01T03:00:00.000Z')
+})
+
 function makeFakeSupabaseForProcessing(opts: {
   schedule?: ReturnType<typeof makeSchedule>
   rule?: ReturnType<typeof makeRule>
@@ -93,9 +121,19 @@ Deno.test('processFollowupDue - envia, sem repeat_interval_hours vira exhausted'
   const { client, calls } = makeFakeSupabaseForProcessing()
   const result = await processFollowupDue(client, 'sched-1', { send: () => Promise.resolve(true) })
   assertEquals(result, 'exhausted')
-  const update = calls.updates.find(u => u.table === 'pipeline_followup_schedule')
-  assert(update)
-  assertEquals(update.values.status, 'exhausted')
+  // Fix 3: a reivindicação atômica (lease) é o 1º update registrado -- o
+  // resultado final (exhausted/rescheduled/cancelled) é sempre o ÚLTIMO.
+  const scheduleUpdates = calls.updates.filter(u => u.table === 'pipeline_followup_schedule')
+  const claimUpdate = scheduleUpdates[0]
+  assert(new Date(claimUpdate.values.scheduled_for as string).getTime() > Date.now()) // lease no futuro
+  const finalUpdate = scheduleUpdates.at(-1)
+  assert(finalUpdate)
+  assertEquals(finalUpdate.values.status, 'exhausted')
+  // Fix 1: auditoria 'sent' inserida mesmo no caminho exhausted -- é o que
+  // faz o teto de volume mensal enxergar envios do caminho inactivity.
+  const auditInsert = calls.inserts.find(i => i.table === 'pipeline_followup_schedule' && i.row.status === 'sent')
+  assert(auditInsert)
+  assertEquals(auditInsert.row.rule_id, 'rule-1')
 })
 
 Deno.test('processFollowupDue - envia e reagenda quando repeat_interval_hours permite mais tentativas', async () => {
@@ -103,10 +141,13 @@ Deno.test('processFollowupDue - envia e reagenda quando repeat_interval_hours pe
   const { client, calls } = makeFakeSupabaseForProcessing({ rule, schedule: makeSchedule({ attempts_sent: 0 }) })
   const result = await processFollowupDue(client, 'sched-1', { send: () => Promise.resolve(true) })
   assertEquals(result, 'rescheduled')
-  const update = calls.updates.find(u => u.table === 'pipeline_followup_schedule')
-  assert(update)
-  assertEquals(update.values.status, 'pending')
-  assertEquals(update.values.attempts_sent, 1)
+  const finalUpdate = calls.updates.filter(u => u.table === 'pipeline_followup_schedule').at(-1)
+  assert(finalUpdate)
+  assertEquals(finalUpdate.values.status, 'pending')
+  assertEquals(finalUpdate.values.attempts_sent, 1)
+  // Fix 1: auditoria 'sent' inserida mesmo no caminho rescheduled.
+  const auditInsert = calls.inserts.find(i => i.table === 'pipeline_followup_schedule' && i.row.status === 'sent')
+  assert(auditInsert)
 })
 
 Deno.test('processFollowupDue - lead mudou de estágio desde o agendamento: cancela, não envia', async () => {
@@ -115,8 +156,22 @@ Deno.test('processFollowupDue - lead mudou de estágio desde o agendamento: canc
   const result = await processFollowupDue(client, 'sched-1', { send: () => { sendCalled = true; return Promise.resolve(true) } })
   assertEquals(result, 'cancelled')
   assertEquals(sendCalled, false)
-  const update = calls.updates.find(u => u.table === 'pipeline_followup_schedule')
-  assertEquals(update?.values.status, 'cancelled')
+  const finalUpdate = calls.updates.filter(u => u.table === 'pipeline_followup_schedule').at(-1)
+  assertEquals(finalUpdate?.values.status, 'cancelled')
+  // sem envio real, não deve haver auditoria 'sent'.
+  assertEquals(calls.inserts.filter(i => i.table === 'pipeline_followup_schedule' && i.row.status === 'sent').length, 0)
+})
+
+Deno.test('processFollowupDue - Fix 3: schedule já reivindicado por outra invocação concorrente (lease): retorna cancelled sem reprocessar', async () => {
+  // Simula "0 linhas reivindicadas" -- outra invocação já pegou esta
+  // schedule_id (ou ela deixou de ser pending/vencida) entre o cron
+  // selecionar e este processamento rodar.
+  const { client, calls } = makeFakeSupabase({ pipeline_followup_schedule: { data: null, error: null } })
+  let sendCalled = false
+  const result = await processFollowupDue(client, 'sched-1', { send: () => { sendCalled = true; return Promise.resolve(true) } })
+  assertEquals(result, 'cancelled')
+  assertEquals(sendCalled, false)
+  assertEquals(calls.inserts.length, 0)
 })
 
 Deno.test('processFollowupDue - lead não encontrado (excluído): cancela silenciosamente, não é erro (achado do Review Focus)', async () => {
@@ -129,7 +184,7 @@ Deno.test('processFollowupDue - lead não encontrado (excluído): cancela silenc
   assertEquals(result, 'cancelled')
 })
 
-Deno.test('processFollowupDue - teto de volume mensal estourado: pula o envio, mantém pending', async () => {
+Deno.test('processFollowupDue - teto de volume mensal estourado: pula o envio, empurra scheduled_for pro próximo mês (Fix 2)', async () => {
   const { client, calls } = makeFakeSupabaseForProcessing({ volumeCount: 999999 })
   let sendCalled = false
   const result = await processFollowupDue(client, 'sched-1', {
@@ -138,5 +193,16 @@ Deno.test('processFollowupDue - teto de volume mensal estourado: pula o envio, m
   } as never)
   assertEquals(result, 'skipped_volume_limit')
   assertEquals(sendCalled, false)
-  assertEquals(calls.updates.filter(u => u.table === 'pipeline_followup_schedule').length, 0)
+  // Fix 3: a reivindicação (lease) é a 1ª escrita; Fix 2: o empurrão pro
+  // próximo mês é a 2ª -- nenhuma outra escrita deve acontecer (nem envio,
+  // nem auditoria 'sent', nem cancelamento).
+  const scheduleUpdates = calls.updates.filter(u => u.table === 'pipeline_followup_schedule')
+  assertEquals(scheduleUpdates.length, 2)
+  const pushUpdate = scheduleUpdates[1]
+  assert(pushUpdate.values.scheduled_for)
+  const pushedDate = new Date(pushUpdate.values.scheduled_for as string)
+  // Empurrado bem além do lease de 15min do Fix 3 -- confirma que é o
+  // empurrão de "próximo mês", não só o lease sobrando.
+  assert(pushedDate.getTime() > Date.now() + 24 * 60 * 60 * 1000)
+  assertEquals(calls.inserts.filter(i => i.table === 'pipeline_followup_schedule').length, 0)
 })
