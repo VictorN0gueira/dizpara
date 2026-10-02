@@ -82,6 +82,26 @@ describe('validateFollowupRuleInput', () => {
       message_body: 'Teste válido',
     }))).toBeNull()
   })
+
+  it('Fix 7: regra inactivity com max_attempts acima do teto (10) é inválida', () => {
+    expect(validateFollowupRuleInput(input({
+      trigger_type: 'inactivity',
+      delay_hours: 24,
+      max_attempts: 11,
+      email_config_id: 'cfg-1',
+      message_body: 'Teste',
+    }))).toBe('O número máximo de tentativas não pode passar de 10.')
+  })
+
+  it('Fix 7: regra inactivity com max_attempts exatamente 10 é válida (teto inclusivo)', () => {
+    expect(validateFollowupRuleInput(input({
+      trigger_type: 'inactivity',
+      delay_hours: 24,
+      max_attempts: 10,
+      email_config_id: 'cfg-1',
+      message_body: 'Teste',
+    }))).toBeNull()
+  })
 })
 
 describe('summarizeFollowupRule', () => {

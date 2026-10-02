@@ -33,10 +33,12 @@ export function PipelineFollowupRuleForm({ initial, isSaving, emailConfigs, what
         <span className="text-xs font-medium text-muted-foreground">Quando enviar</span>
         <div className="flex gap-2">
           <Button type="button" variant={input.trigger_type === 'immediate' ? 'default' : 'outline'} size="sm"
+            aria-pressed={input.trigger_type === 'immediate'}
             onClick={() => setInput(prev => ({ ...prev, trigger_type: 'immediate', delay_hours: null, repeat_interval_hours: null }))}>
             Ao entrar no estágio
           </Button>
           <Button type="button" variant={input.trigger_type === 'inactivity' ? 'default' : 'outline'} size="sm"
+            aria-pressed={input.trigger_type === 'inactivity'}
             onClick={() => setInput(prev => ({ ...prev, trigger_type: 'inactivity', delay_hours: prev.delay_hours ?? 24 }))}>
             Depois de X sem resposta
           </Button>
@@ -76,10 +78,12 @@ export function PipelineFollowupRuleForm({ initial, isSaving, emailConfigs, what
         <span className="text-xs font-medium text-muted-foreground">Canal</span>
         <div className="flex gap-2">
           <Button type="button" variant={input.channel_type === 'email' ? 'default' : 'outline'} size="sm"
+            aria-pressed={input.channel_type === 'email'}
             onClick={() => setInput(prev => ({ ...prev, channel_type: 'email', instance_id: null }))}>
             E-mail
           </Button>
           <Button type="button" variant={input.channel_type === 'whatsapp' ? 'default' : 'outline'} size="sm"
+            aria-pressed={input.channel_type === 'whatsapp'}
             onClick={() => setInput(prev => ({ ...prev, channel_type: 'whatsapp', email_config_id: null }))}>
             WhatsApp
           </Button>

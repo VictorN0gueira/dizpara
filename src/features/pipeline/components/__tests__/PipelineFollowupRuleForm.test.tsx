@@ -55,6 +55,22 @@ describe('PipelineFollowupRuleForm', () => {
     expect(buttonByText(container, 'Salvar').disabled).toBe(true)
   })
 
+  it('Fix 11: grupo "Quando enviar" expõe aria-pressed pra opção selecionada', () => {
+    const { container } = renderForm()
+    const immediateBtn = buttonByText(container, 'Ao entrar no estágio')
+    const inactivityBtn = buttonByText(container, 'Depois de X sem resposta')
+    expect(immediateBtn.getAttribute('aria-pressed')).toBe('true') // default é immediate
+    expect(inactivityBtn.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('Fix 11: grupo "Canal" expõe aria-pressed pra opção selecionada', () => {
+    const { container } = renderForm()
+    const emailBtn = buttonByText(container, 'E-mail')
+    const whatsappBtn = buttonByText(container, 'WhatsApp')
+    expect(emailBtn.getAttribute('aria-pressed')).toBe('true') // default é email
+    expect(whatsappBtn.getAttribute('aria-pressed')).toBe('false')
+  })
+
   it('preencher mensagem e salvar chama onSave com o input válido', () => {
     const { container, onSave } = renderForm({
       initial: { ...DEFAULT_FOLLOWUP_RULE_INPUT, email_config_id: 'cfg-1', message_body: 'Olá {nome}' },

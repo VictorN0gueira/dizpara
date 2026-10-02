@@ -34,9 +34,12 @@ export function useSaveFollowupRule(orgId: string | undefined, status: string | 
       if (!orgId || !status) throw new Error('Organização ou estágio não encontrado')
       const validationError = validateFollowupRuleInput(params.input)
       if (validationError) throw new Error(validationError)
+      // Fix 5 (review final, Task 16): toFollowupRuleUpsertRow agora devolve o
+      // tipo Insert real da tabela (pipelineFollowupRules.ts) -- o `as any`
+      // daqui, único erro de lint em todo `src/`, não é mais necessário.
       const { error } = await supabase
         .from('pipeline_followup_rules')
-        .upsert(toFollowupRuleUpsertRow(orgId, status, params.input, params.ruleId) as any) // incompatibilidade de tipo do Supabase upsert com Record<string, ...>, runtime já validado pelos testes da Task 10
+        .upsert(toFollowupRuleUpsertRow(orgId, status, params.input, params.ruleId))
       if (error) throw new Error(error.message)
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: followupRulesQueryKey(orgId, status) }),

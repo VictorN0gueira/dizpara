@@ -1,4 +1,4 @@
-import type { DbPipelineFollowupRule } from '@/shared/types/database'
+import type { Database, DbPipelineFollowupRule } from '@/shared/types/database'
 
 export const FOLLOWUP_MESSAGE_MAX = 2000
 
@@ -24,10 +24,18 @@ export const DEFAULT_FOLLOWUP_RULE_INPUT: Readonly<FollowupRuleInput> = {
   message_body: '',
 }
 
+// Fix 7 (IMPORTANT, review final): teto de bom senso em max_attempts -- o
+// banco só tinha CHECK >= 1 (migration 552), sem teto superior, combinado
+// com o Fix 1 (cap de volume mensal agora funcionando de verdade) ainda
+// faltava uma trava na própria regra contra um valor absurdo configurado
+// por engano (ex. 500 tentativas).
+export const FOLLOWUP_MAX_ATTEMPTS_CAP = 10
+
 export function validateFollowupRuleInput(input: FollowupRuleInput): string | null {
   if (input.trigger_type === 'inactivity') {
     if (input.delay_hours === null) return 'Informe depois de quantas horas sem resposta o follow-up deve ser enviado.'
     if (input.delay_hours <= 0) return 'O prazo precisa ser maior que zero.'
+    if (input.max_attempts > FOLLOWUP_MAX_ATTEMPTS_CAP) return `O número máximo de tentativas não pode passar de ${FOLLOWUP_MAX_ATTEMPTS_CAP}.`
   }
   if (input.channel_type === 'email' && !input.email_config_id) return 'Escolha uma configuração de e-mail.'
   if (input.channel_type === 'whatsapp' && !input.instance_id) return 'Escolha uma conexão de WhatsApp.'
@@ -48,12 +56,21 @@ export function summarizeFollowupRule(input: FollowupRuleInput): string {
 
 export type FollowupRuleRow = Omit<DbPipelineFollowupRule, 'created_at' | 'updated_at'>
 
+// Fix 5 (IMPORTANT, review final whole-branch): tipo de retorno real da
+// tabela (via `Database`) em vez de `Record<string, string | number |
+// boolean | null>` -- a causa raiz do `as any` em `.upsert(...)`
+// (usePipelineFollowupRules.ts) era esse tipo genérico demais, incompatível
+// com o `Insert` que o supabase-js espera. `Insert` não inclui `id` (regra
+// nova nunca tem id ainda) -- `& { id?: string }` cobre o caso de upsert
+// (edição de regra existente, quando `ruleId` é passado).
+type PipelineFollowupRuleInsert = Database['public']['Tables']['pipeline_followup_rules']['Insert'] & { id?: string }
+
 export function toFollowupRuleUpsertRow(
   orgId: string,
   status: string,
   input: FollowupRuleInput,
   ruleId?: string,
-): Record<string, string | number | boolean | null> {
+): PipelineFollowupRuleInsert {
   return {
     ...(ruleId ? { id: ruleId } : {}),
     org_id: orgId,

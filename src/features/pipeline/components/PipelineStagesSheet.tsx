@@ -77,11 +77,18 @@ function useEmailConfigOptions(orgId: string | undefined) {
 // ficar apontando pra uma instância desconectada/com erro, falhando o envio
 // silenciosamente -- mesmo filtro já usado no seletor equivalente de
 // CampaignCreateModal.tsx:641.
+//
+// Fix 6 (IMPORTANT, review final): instâncias Meta (provider='meta_official')
+// excluídas da lista -- nenhuma regra de follow-up tem como escolher um
+// template ainda, e qualquer regra 'inactivity' (padrão da UI é delay=24h)
+// conectada a uma instância Meta SEMPRE falharia (fora da janela de 24h,
+// texto livre é rejeitado pela Graph API). Removido temporariamente até
+// suporte a template ser implementado numa iniciativa futura.
 function useWhatsappInstanceOptions(orgId: string | undefined) {
   return useQuery({
     queryKey: ['whatsapp-instances-options', orgId],
     queryFn: async () => {
-      const { data, error } = await supabase.from('whatsapp_instances').select('id, instance_name, phone_number').eq('org_id', orgId as string).eq('status', 'connected')
+      const { data, error } = await supabase.from('whatsapp_instances').select('id, instance_name, phone_number').eq('org_id', orgId as string).eq('status', 'connected').neq('provider', 'meta_official')
       if (error) throw error
       return (data ?? []).map(i => ({ id: i.id, label: i.instance_name || i.phone_number || i.id }))
     },
@@ -111,7 +118,11 @@ function useWhatsappInstanceOptions(orgId: string | undefined) {
 function PipelineFollowupSection({ status }: { status: string }) {
   const { org } = useOrg()
   const orgId = org?.id
-  const { data: rules = [] } = usePipelineFollowupRules(orgId, status)
+  // Fix 9 (IMPORTANT, review final): antes só `data: rules = []` era
+  // desestruturado -- se a query falhasse, a seção parecia "sem regras" (fácil
+  // de confundir com "nenhuma configurada ainda"), e o usuário podia criar
+  // uma regra duplicada pensando que não existia nenhuma.
+  const { data: rules = [], isError, error } = usePipelineFollowupRules(orgId, status)
   const { data: emailConfigs = [] } = useEmailConfigOptions(orgId)
   const { data: whatsappInstances = [] } = useWhatsappInstanceOptions(orgId)
   const saveRule = useSaveFollowupRule(orgId, status)
@@ -129,6 +140,11 @@ function PipelineFollowupSection({ status }: { status: string }) {
   return (
     <div className="space-y-2 border-t pt-3 mt-3">
       <p className="text-xs font-medium text-muted-foreground">Follow-up automático</p>
+      {isError && (
+        <p className="text-xs text-destructive">
+          Erro ao carregar regras de follow-up{error instanceof Error && error.message ? `: ${error.message}` : ''} — tente recarregar a página
+        </p>
+      )}
       {rules.map(rule => (
         <div key={rule.id} className="space-y-1.5">
           <div className="flex items-center gap-2 text-xs rounded-lg border px-2 py-1.5">
@@ -322,6 +338,12 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
       await persistStagePositions(reindexed)
       qc.invalidateQueries({ queryKey: ['pipeline-stages', orgId] })
       qc.invalidateQueries({ queryKey: ['pipeline', orgId] })
+      // Fix 4 (review final): delete_pipeline_stage (migration 555) agora
+      // desativa no banco qualquer regra de follow-up órfã do estágio
+      // excluído -- invalida por prefixo (a chave completa inclui orgId/
+      // status variáveis, ver followupRulesQueryKey) pra UI refletir isso se
+      // o usuário reabrir a lista de regras de outro estágio.
+      qc.invalidateQueries({ queryKey: ['pipeline-followup-rules'] })
       setDeletingStatus(null)
       toast.success('Estágio excluído — leads realocados')
     },
