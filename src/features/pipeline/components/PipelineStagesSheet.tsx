@@ -546,7 +546,7 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
                   ))}
                 </div>
 
-                <PipelineFollowupSection status={stage.status} kind={stage.kind} />
+                <PipelineFollowupSection status={stage.status} kind={stage.kind ?? null} />
 
                 {isDeleting && (
                   <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 space-y-2">
