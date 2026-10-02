@@ -151,6 +151,7 @@ const CampaignDetailPage = lazy(() => import('@/features/campaigns/CampaignDetai
 const CampaignScheduleDetailPage = lazy(() => import('@/features/campaigns/CampaignScheduleDetail'))
 const ConnectionsPage = lazy(() => import('@/features/settings/Connections'))
 const WhatsAppTemplatesPage = lazy(() => import('@/features/whatsapp/WhatsAppTemplates'))
+const ApiIntegrationsPage = lazy(() => import('@/features/api/ApiIntegrations'))
 const BillingPage = lazy(() => import('@/features/billing/Billing'))
 const SettingsPage = lazy(() => import('@/features/settings/Settings'))
 const NotificationsPage = lazy(() => import('@/features/notifications/Notifications'))
@@ -299,6 +300,9 @@ export default function App() {
               configuração da conexão meta_official. */}
           <Route path="/connections/templates" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_connections"><WhatsAppTemplatesPage /></PermissionRoute></Suspense>} />
           <Route path="/billing" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_billing"><BillingPage /></PermissionRoute></Suspense>} />
+          {/* API e Integrações (tokens, webhooks de saída e referência da API pública) --
+              permissão própria: owner/admin por padrão, membro só se liberada no painel de permissões. */}
+          <Route path="/api" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_manage_api_tokens"><ApiIntegrationsPage /></PermissionRoute></Suspense>} />
           <Route path="/settings" element={<Suspense fallback={<PageLoadingFallback />}><SettingsPage /></Suspense>} />
           <Route path="/notifications" element={<Suspense fallback={<PageLoadingFallback />}><NotificationsPage /></Suspense>} />
           <Route path="/automations" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_automations"><AutomationsPage /></PermissionRoute></Suspense>} />

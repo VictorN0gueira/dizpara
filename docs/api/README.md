@@ -56,7 +56,8 @@ curl "https://api.dizpara.com/v1/leads?limit=10" -H "Authorization: Bearer $DIZP
 - O DizPara guarda apenas o *hash* do token. Perdeu? Revogue e crie outro.
 - Validade: 7 dias, 30 dias, 1 ano ou sem expiração (recomendamos sempre ter validade).
 - **Revogar** vale imediatamente. O registro (quem criou, quando, quem revogou) é mantido para auditoria.
-- Quantidade de tokens ativos por plano: Básico **1** · Starter **2** · Pro **5** · Business **20**.
+- Quantidade de tokens ativos por plano: Básico **1** · Starter **2** · Pro **5** · Business **20**. Se a organização **voltar a um plano menor** (downgrade), valem apenas os tokens **mais antigos** até o limite do plano; os demais respondem `402 plan_limit_reached` até você revogar tokens que não usa ou fazer upgrade (nada é apagado).
+- Se o dono do token for **transferido para outra organização**, os tokens da organização antiga são revogados de vez (não voltam a valer se ele retornar).
 - Quem pode criar tokens: owner, admin e quem o owner liberar com a permissão **API e Integrações**. Membros veem apenas os próprios tokens.
 
 ### Respostas de autenticação
@@ -65,6 +66,7 @@ curl "https://api.dizpara.com/v1/leads?limit=10" -H "Authorization: Bearer $DIZP
 | Header ausente/mal formado, token inexistente, revogado ou expirado | 401 | `unauthorized` (mesma mensagem para todos os casos — de propósito) |
 | Assinatura da organização inativa/suspensa/em atraso | 403 | `subscription_inactive` |
 | Token sem o escopo da rota | 403 | `insufficient_scope` |
+| Token válido, mas acima do limite de tokens do plano (após downgrade) | 402 | `plan_limit_reached` (`details.reason: api_tokens_over_plan_limit`) |
 
 ---
 
@@ -115,7 +117,8 @@ Os limites do **plano** valem para a API como valem para o app. O que cada açã
 | Rota | O que consome | Se estourar |
 |---|---|---|
 | `POST /leads/search` | Cota mensal de **captura de leads** (`leads_used` + pacotes extras). Resultados duplicados também contam. | `402 quota_exceeded` (cota) ou `402 plan_limit_reached` (base cheia) |
-| `POST /campaigns/:id/dispatch` (e `resume`/`restart` → disparo) | **1 vaga** da cota mensal de **campanhas WhatsApp** (por campanha, não por mensagem) + limites diários e aquecimento do número | `402 quota_exceeded` |
+| `POST /campaigns/:id/dispatch` | **1 vaga** da cota mensal de **campanhas WhatsApp** (por campanha, não por mensagem; repetir o disparo da mesma campanha não cobra de novo) + limites diários e aquecimento do número | `402 quota_exceeded` |
+| `POST /campaigns/:id/restart` | Zera a campanha e a volta a rascunho: **uma nova vaga** é cobrada no próximo disparo. `resume` só retoma a campanha já cobrada | `402 quota_exceeded` (no disparo seguinte) |
 | `POST /leads`, `POST /forms/:slug/submissions` | Espaço na **base de leads** do plano (`leads_storage_cap`) | `402 plan_limit_reached` |
 | `POST /forms` | Limite de formulários do plano | `402 plan_limit_reached` |
 | `POST /webhooks/endpoints` | Limite de endpoints do plano (Básico 1 · Starter 3 · Pro 10 · Business 25) | `402 plan_limit_reached` |
@@ -222,6 +225,7 @@ A lista completa, com parâmetros, exemplos e erros de cada rota, está em **API
 ## Operação (equipe DizPara)
 
 - Publicação do domínio `api.dizpara.com/v1` no Cloudflare: [`cloudflare-setup.md`](./cloudflare-setup.md).
-- Código: gateway `supabase/functions/api-v1/` + `supabase/functions/_shared/api/`; webhooks `supabase/functions/api-webhook-dispatcher/`; banco: migrations 565–576.
+- Código: gateway `supabase/functions/api-v1/` + `supabase/functions/_shared/api/`; webhooks `supabase/functions/api-webhook-dispatcher/`; banco: migrations 565–577 (577 = endurecimento pós-revisão adversarial: fila de webhooks com rodízio entre organizações, teto por transação, limite de plano em tokens/endpoints, LGPD nos payloads, assinatura ativa).
+- Variável de ambiente nova: **`API_EDGE_SECRET`** (container de Edge Functions) — chave de borda injetada só pelo Cloudflare. Não confundir com `APP_AUTH_SECRET` (que vai no bundle do frontend). Ver [`cloudflare-setup.md`](./cloudflare-setup.md) e [`docs/ENV.md`](../ENV.md).
 - Deploy: ver [`docs/runbooks/deploy-backend-vps.md`](../runbooks/deploy-backend-vps.md) — suba **todo** o `_shared/api/` antes dos `index.ts`.
 - Limite do runtime: cada requisição tem **60 s** de relógio (`workerTimeoutMs`); por isso operações longas (busca de leads) respondem `202 processing` em vez de esperar indefinidamente.

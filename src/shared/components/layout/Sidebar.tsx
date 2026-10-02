@@ -28,6 +28,7 @@ import {
   Megaphone,
   Newspaper,
   ChartLineUp,
+  Code,
 } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/shared/lib/supabase'
@@ -86,6 +87,7 @@ const navGroups: NavGroup[] = [
     items: [
       { label: 'Conexões', href: '/connections', icon: PlugsConnected, permissionKey: 'can_access_connections' },
       { label: 'Planos', href: '/billing', icon: CreditCard, permissionKey: 'can_access_billing' },
+      { label: 'API e Integrações', href: '/api', icon: Code, permissionKey: 'can_manage_api_tokens' },
       { label: 'Configurações', href: '/settings', icon: Gear },
     ],
   },

@@ -75,6 +75,23 @@ Além desses, ~35 outros cron jobs cuidam de limpeza (dados antigos, cache, toke
 
 **Follow-up configurável por estágio (Plano 3/3, migrations 552-554)**: cada estágio do pipeline (exceto `descartado`/`vendido`) pode ter regras de follow-up automático — `immediate` (dispara ao entrar no estágio, reusa o evento `lead_status_changed` já existente desde a migration 060) ou `inactivity` (dispara depois de N horas sem o lead responder, com recorrência opcional até um teto de tentativas). Um canal por regra (e-mail ou uma conexão WhatsApp específica, oficial ou não-oficial) — reusa `actionSendEmail`/`actionSendWhatsApp` já existentes, nunca duplica guard de SMTP/janela Meta/template. O caminho `inactivity` usa uma tabela de agendamento (`pipeline_followup_schedule`) processada por um cron novo (`dispatch_due_pipeline_followups`, mesmo molde dos crons de auto-descarte 089/096) que dispara um evento interno (`pipeline_followup_due`) pro `trigger-processor`, que revalida tudo de novo no momento do envio (lead ainda no mesmo estágio? sem resposta nova?) antes de mandar. Limite de plano com 2 dimensões: quantidade de regras ativas (trigger de banco) e volume de envios por mês (enforçado no momento do envio).
 
+## API pública (v1) e webhooks de saída
+
+Integradores (Postman, N8N, Make, automações próprias) acessam a conta por `https://api.dizpara.com/v1/...` com um **token Bearer por usuário** (`dzp_live_…`, mostrado uma única vez; no banco só ficam o prefixo e o hash SHA-256). Referência completa, exemplos e passo a passo de autenticação: **[docs/api/README.md](./api/README.md)**; webhooks: [docs/api/webhooks.md](./api/webhooks.md); publicação no Cloudflare: [docs/api/cloudflare-setup.md](./api/cloudflare-setup.md).
+
+```
+Cliente → Cloudflare (Transform Rule: /v1/* → /functions/v1/api-v1/*, injeta apikey + x-app-key)
+        → Kong → Edge Function `api-v1` (gateway único, service_role)
+```
+
+Pipeline de cada requisição no gateway (`supabase/functions/_shared/api/gateway.ts`): OPTIONS → `x-app-key` de borda → rota 404/405 (sem tocar no banco) → Bearer → `validate_api_token` (hash; revalida que o dono ainda está na org, ainda tem `can_manage_api_tokens` e que os escopos do token ∩ permissões atuais do dono) → assinatura ativa → rate limit (por token e teto agregado por org, limites por plano) → escopo da rota → `Idempotency-Key` (só 2xx ficam guardados, 24h) → handler → auditoria (`log_org_event`, ator = dono do token, `via:'api'`) → envelope `{data, error, meta}`.
+
+**Princípio inegociável: toda ação via API consome a mesma cota/limite da ação equivalente na UI.** Nenhum handler escreve num caminho paralelo: buscar lead passa por `reserve_leads`, disparar campanha por `try_count_whatsapp_campaign_dispatch` + `send-whatsapp`, formulário por `submit-capture-form` (modo interno), criar token/webhook/formulário por triggers `enforce_*_limit` com `FOR UPDATE`. A API existe em todos os planos; o que diferencia é o limite que o plano já tinha + req/min (read/write/send) + nº de tokens (Básico 1 / Starter 2 / Pro 5 / Business 20).
+
+Como o gateway roda com `service_role` (RLS não vale), **todo handler filtra por `org_id`** explicitamente, e RPCs que dependem de `my_org_id()`/`auth.uid()` (NULL em `service_role`) ganharam variantes `api_*` com org/ator explícitos. O runtime do Edge Functions mata a requisição em **60 s** (`workerTimeoutMs`): a busca de leads passa a responder `202 processing` antes disso.
+
+**Webhooks de saída** (`api_webhook_endpoints` / `api_webhook_deliveries`): eventos `lead.created`, `lead.updated`, `lead.status_changed`, `message.received`, `campaign.completed` nascem de **triggers de banco** (migration 572) — nunca de código de aplicação, para pegarem todos os caminhos de escrita; `form.submitted` sai de `submit-capture-form`. Um cron de 30 s aciona `api-webhook-dispatcher` (claim `FOR UPDATE SKIP LOCKED`, assina `HMAC-SHA256(secret, "${t}.${body}")` no header `X-DizPara-Signature`, backoff exponencial até 6 h, desativação automática após falhas consecutivas). O segredo fica no Vault.
+
 ## Fluxo de dados de uma campanha (ponta a ponta)
 
 1. **Criação** — `CampaignCreateModal.tsx` monta a campanha (avulsa, agendada, recorrente ou sequência) e persiste em `campaigns` + `campaign_steps` + `campaign_recipients` (o público é resolvido e congelado em linhas nessa tabela no momento da criação — exceto pra Smart Lists/grupos dinâmicos, reavaliados a cada disparo).
@@ -99,5 +116,6 @@ Além desses, ~35 outros cron jobs cuidam de limpeza (dados antigos, cache, toke
 
 - **Subir isso do zero:** [docs/INSTALACAO.md](./INSTALACAO.md)
 - **Variável de ambiente específica:** [docs/ENV.md](./ENV.md)
+- **API pública, tokens e webhooks:** [docs/api/README.md](./api/README.md)
 - **Operar em produção (deploy, backup, incidente):** [docs/runbooks/](./runbooks/)
 - **Por que uma decisão foi tomada assim:** [docs/adr/](./adr/)

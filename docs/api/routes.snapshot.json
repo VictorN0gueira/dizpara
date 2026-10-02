@@ -388,7 +388,7 @@
     "path": "/webhooks/endpoints",
     "scope": "webhooks:manage",
     "rateClass": "write",
-    "idempotency": "optional",
+    "idempotency": "none",
     "summary": "Registra um endpoint de webhook (o segredo de assinatura é mostrado UMA vez)"
   },
   {

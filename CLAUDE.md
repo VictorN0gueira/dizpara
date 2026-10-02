@@ -75,6 +75,7 @@ Leia [docs/ARQUITETURA.md](docs/ARQUITETURA.md) antes de qualquer mudança que t
 | Arquitetura, motores de disparo, multi-tenant | [docs/ARQUITETURA.md](docs/ARQUITETURA.md) |
 | Subir uma instância do zero | [docs/INSTALACAO.md](docs/INSTALACAO.md) |
 | Uma variável de ambiente específica | [docs/ENV.md](docs/ENV.md) |
+| API pública (tokens, escopos, rotas, webhooks, Cloudflare) | [docs/api/README.md](docs/api/README.md) — gateway em `supabase/functions/api-v1` + `_shared/api/` |
 | Deploy, backup, diagnóstico de incidente | [docs/runbooks/](docs/runbooks/) |
 | Por que uma decisão foi tomada assim | [docs/adr/](docs/adr/) |
 | Credencial real (senha, token, IP) | `Acessos/` (local, gitignored — não está no repo) |

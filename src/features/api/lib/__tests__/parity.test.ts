@@ -1,0 +1,91 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { PLAN_FEATURE_MATRIX } from '@/shared/lib/planFeatures'
+import { API_RATE_LIMITS, API_TOKEN_LIMITS, API_WEBHOOK_ENDPOINT_LIMITS, PLAN_ORDER } from '../apiLimits'
+import { API_SCOPE_IDS } from '../apiScopes'
+import { API_WEBHOOK_EVENT_IDS } from '../apiWebhookEvents'
+
+// Paridade banco <-> frontend. Os escopos, os eventos de webhook e os limites por
+// plano existem DOS DOIS lados; como o CLAUDE.md documenta (error_kind, PermissionKey,
+// preço duplicado em 6 lugares), espelho manual sem teste vira divergência silenciosa.
+// Equivalente em Deno: supabase/functions/_shared/api/parity.test.ts.
+
+/** Raiz do repo: sobe a partir do cwd até achar supabase/migrations (o vitest roda da raiz, mas isto não depende disso). */
+function repoRoot(): string {
+  let dir = process.cwd()
+  for (let level = 0; level < 6; level++) {
+    if (existsSync(join(dir, 'supabase', 'migrations'))) return dir
+    dir = dirname(dir)
+  }
+  throw new Error('Raiz do repositório (supabase/migrations) não encontrada a partir de ' + process.cwd())
+}
+
+function readMigration(name: string): string {
+  return readFileSync(join(repoRoot(), 'supabase', 'migrations', name), 'utf8')
+}
+
+/** Itens string do primeiro `ARRAY[...]` depois do ÚLTIMO CREATE OR REPLACE da função (não do REVOKE). */
+function arrayLiteralItems(sql: string, fnName: string): string[] {
+  const start = sql.lastIndexOf(`CREATE OR REPLACE FUNCTION public.${fnName}`)
+  expect(start, `função ${fnName} não encontrada`).toBeGreaterThanOrEqual(0)
+  const rest = sql.slice(start)
+  const open = rest.indexOf('ARRAY[')
+  const close = rest.indexOf(']', open)
+  return Array.from(rest.slice(open + 'ARRAY['.length, close).matchAll(/'([^']+)'/g), (m) => m[1])
+}
+
+/** `WHEN 'basico' THEN 1 WHEN 'inicial' THEN 2 ...` (em qualquer quebra de linha) -> valores por plano. */
+function planValues(block: string): number[] {
+  return PLAN_ORDER.map((plan) => {
+    const match = new RegExp(`WHEN '${plan}'\\s+THEN\\s+(\\d+)`).exec(block)
+    expect(match, `plano ${plan} ausente no bloco`).not.toBeNull()
+    return Number(match![1])
+  })
+}
+
+describe('paridade com o banco', () => {
+  it('escopos: apiScopes.ts == api_token_allowed_scopes() (migration 571)', () => {
+    const sql = readMigration('571_api_gateway_support.sql')
+    expect([...API_SCOPE_IDS].sort()).toEqual(arrayLiteralItems(sql, 'api_token_allowed_scopes()').sort())
+  })
+
+  it('escopos: não há id repetido no catálogo', () => {
+    expect(new Set(API_SCOPE_IDS).size).toBe(API_SCOPE_IDS.length)
+  })
+
+  it('eventos: apiWebhookEvents.ts == api_webhook_event_types() (migration 568)', () => {
+    const sql = readMigration('568_api_webhook_schema.sql')
+    expect([...API_WEBHOOK_EVENT_IDS].sort()).toEqual(arrayLiteralItems(sql, 'api_webhook_event_types()').sort())
+  })
+
+  it('limites de plano: tokens e endpoints == plan_resource_limit (migration 566)', () => {
+    const sql = readMigration('566_api_tokens_plan_limit.sql')
+    const fn = sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION public.plan_resource_limit'))
+    const tokens = fn.slice(fn.indexOf("p_resource = 'api_tokens'"), fn.indexOf("p_resource = 'api_webhook_endpoints'"))
+    const endpoints = fn.slice(fn.indexOf("p_resource = 'api_webhook_endpoints'"), fn.indexOf('ELSE 0\n  END', fn.indexOf("p_resource = 'api_webhook_endpoints'")))
+    expect(PLAN_ORDER.map((p) => API_TOKEN_LIMITS[p])).toEqual(planValues(tokens))
+    expect(PLAN_ORDER.map((p) => API_WEBHOOK_ENDPOINT_LIMITS[p])).toEqual(planValues(endpoints))
+  })
+
+  it('rate limit por minuto: apiLimits.ts == api_rate_limit_per_minute (migration 567)', () => {
+    const sql = readMigration('567_api_token_rpcs.sql')
+    const fn = sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION public.api_rate_limit_per_minute'))
+    const classes = ['read', 'write', 'send', 'org'] as const
+    for (const cls of classes) {
+      const start = fn.indexOf(`WHEN '${cls}' THEN CASE p_plan`)
+      expect(start, `classe ${cls} ausente`).toBeGreaterThanOrEqual(0)
+      const block = fn.slice(start, fn.indexOf('END', start))
+      expect(PLAN_ORDER.map((p) => API_RATE_LIMITS[cls][p]), `classe ${cls}`).toEqual(planValues(block))
+    }
+  })
+
+  it('matriz de planos (planFeatures.ts) mostra os mesmos limites de token e webhook', () => {
+    const tokens = PLAN_FEATURE_MATRIX.find((row) => row.label.startsWith('Tokens de API'))
+    const endpoints = PLAN_FEATURE_MATRIX.find((row) => row.label.startsWith('Webhooks de saída'))
+    expect(tokens).toBeDefined()
+    expect(endpoints).toBeDefined()
+    expect(PLAN_ORDER.map((p) => tokens![p])).toEqual(PLAN_ORDER.map((p) => String(API_TOKEN_LIMITS[p])))
+    expect(PLAN_ORDER.map((p) => endpoints![p])).toEqual(PLAN_ORDER.map((p) => String(API_WEBHOOK_ENDPOINT_LIMITS[p])))
+  })
+})

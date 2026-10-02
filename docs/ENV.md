@@ -38,6 +38,7 @@ Nenhuma delas vai em `.env.example` — são configuradas direto no ambiente do 
 | `INTERNAL_FUNCTION_TOKEN` | ~23 functions (crons, `advance-sequence`, `stripe-webhook`, etc.) | Autenticação servidor-a-servidor entre cron/Edge Function chamadora e a função alvo |
 | `PUBLIC_API_URL` | `capture-landing-lead`, `send-email`, `weekly-report`, `connect-whatsapp`, etc. | Domínio branded (`api.dizpara.com`) usado em URLs geradas (webhook, links de e-mail) pra não expor o domínio de infra self-hosted |
 | `APP_AUTH_SECRET` | `auth-login`, `auth-signup`, `auth-forgot` | Ver `VITE_APP_AUTH_SECRET` acima — o par cliente/servidor do mesmo segredo |
+| `API_EDGE_SECRET` | `api-v1` | Chave de borda da API pública: o Cloudflare injeta no header `x-app-key` e o gateway nega tudo sem ela (fail-closed). **Segredo próprio, nunca o `APP_AUTH_SECRET`** (esse viaja no bundle do frontend). Ver [docs/api/cloudflare-setup.md](api/cloudflare-setup.md). Precisa estar em `docker-compose.dizpara-secrets.yml` (`API_EDGE_SECRET: ${API_EDGE_SECRET:-}`) e no `.env` do compose |
 | `CRON_SECRET` | `generate-blog-post`, `run-radar-scans`, `run-scheduled-searches` | Autentica a chamada HTTP feita pelo `pg_cron`/`pg_net` |
 | `SITE_URL` | `invite-member` | Base pra montar o link de convite |
 | `APP_URL` | `create-checkout-session`, `create-portal-session` | URLs de retorno do Stripe Checkout/Portal |

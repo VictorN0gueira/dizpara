@@ -100,6 +100,7 @@ Subir um Supabase local do zero (containers, migrations, buckets, Edge Functions
 | [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | Diagrama real, modelo multi-tenant/RLS, os motores de disparo, fluxo de dados de uma campanha ponta a ponta |
 | [docs/INSTALACAO.md](docs/INSTALACAO.md) | Supabase self-hosted do zero: containers, JWT keys, as migrations, os buckets de Storage, deploy de Edge Functions |
 | [docs/ENV.md](docs/ENV.md) | As variáveis de ambiente do frontend e das Edge Functions — quem consome cada uma e se é obrigatória |
+| [docs/api/](docs/api/README.md) | API pública REST (`https://api.dizpara.com/v1`): autenticação por token Bearer, escopos, rate limit por plano, como cada chamada consome a cota do plano, webhooks de saída (HMAC) e publicação no Cloudflare |
 | [docs/runbooks/](docs/runbooks/) | Operação do dia a dia em produção: deploy de frontend/backend, backup, rotação de chaves, diagnóstico de incidentes |
 | [supabase/migrations/README.md](supabase/migrations/README.md) | Convenção de numeração e como aplicar uma migration nova |
 | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) | Fluxo de branch/PR, Conventional Commits, checklist antes de abrir PR |

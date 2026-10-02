@@ -4,7 +4,7 @@ import {
   Robot, CalendarBlank, UsersThree, Funnel, FileText,
   PlugsConnected, CreditCard, Gear, SignOut, X, ChatsCircle,
   Broadcast, Bell, Crown, Buildings, ListChecks, Pulse, Megaphone,
-  Newspaper, ChartLineUp,
+  Newspaper, ChartLineUp, Code,
 } from '@phosphor-icons/react'
 import { useAuth } from '@/app/providers/AuthContext'
 import { useOrg } from '@/app/providers/OrgContext'
@@ -34,6 +34,7 @@ const allSecondaryItems: Array<{ label: string; href: string; icon: React.Elemen
   { label: 'Formulários', href: '/forms',        icon: FileText,       permissionKey: 'can_manage_forms' },
   { label: 'Conexões',    href: '/connections',  icon: PlugsConnected, permissionKey: 'can_access_connections' },
   { label: 'Planos',      href: '/billing',      icon: CreditCard,     permissionKey: 'can_access_billing' },
+  { label: 'API e Integrações', href: '/api',  icon: Code,           permissionKey: 'can_manage_api_tokens' },
   { label: 'Config.',     href: '/settings',     icon: Gear },
 ]
 

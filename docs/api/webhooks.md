@@ -113,7 +113,8 @@ function verifyDizParaSignature(string $rawBody, string $header, string $secret,
 
 - Responda **2xx em até 10 segundos**. Faça o trabalho pesado depois (fila) — responda rápido.
 - **Redirecionamentos (301/302/…) não são seguidos** e contam como falha definitiva: cadastre a URL final.
-- A URL precisa ser **HTTPS** e apontar para um endereço **público** (endereços internos, `localhost` e redes privadas são bloqueados a cada entrega).
+- A URL precisa ser **HTTPS** e apontar para um endereço **público**: `localhost`, nomes internos (`.local`, `.internal`, host sem ponto) e IPs de rede local/reservados (privados, CGNAT `100.64.0.0/10`, link-local, multicast, IPv6 ULA/6to4 etc.) são recusados **ao cadastrar** (erro 400) e de novo **a cada entrega**.
+- As mensagens de erro de conexão no histórico são **por categoria** (certificado inválido, DNS, conexão recusada) — o DizPara não repassa o texto cru do erro.
 
 ## Reenvio automático
 
@@ -134,6 +135,19 @@ Entregas esgotadas ficam no histórico por 30 dias (concluídas, por 7) e podem 
 Se um endpoint acumular **30 falhas seguidas e nenhum sucesso na última hora**, o DizPara o **desativa** (e registra no log de atividades) para não ficar insistindo num destino fora do ar. Corrija o destino e **reative** em *Webhooks → Reativar* (ou `PATCH /v1/webhooks/endpoints/:id` com `{"status":"active"}`) — o contador zera.
 
 Você também pode **pausar** um endpoint a qualquer momento sem apagá-lo.
+
+## Quando um evento é (ou não) gerado
+
+Os eventos nascem no banco, junto com a escrita que os causa. As regras abaixo valem para **todos** os caminhos (tela, API, formulário público, WhatsApp):
+
+- **Assinatura ativa:** organização suspensa, cancelada ou em atraso **não gera eventos** (a mesma regra que faz a API responder `403`).
+- **Quem criou o endpoint ainda precisa pertencer à organização.** Se o administrador que o cadastrou sair ou for transferido, o endpoint para de receber dados (outro administrador pode recriá-lo).
+- **Limite do plano:** se a organização voltar a um plano com menos endpoints (downgrade), só os **mais antigos** (até o limite do plano) continuam entregando. Os demais voltam a funcionar num upgrade — nada é apagado.
+- **`message.received` só para mensagens recentes** (últimas 24 h). A importação do histórico de uma conexão nova **não** dispara esse evento.
+- **Operações em massa:** para proteger a escrita do lead, uma única transação gera no máximo **1.500 entregas** por organização; acima disso os eventos individuais daquela operação são descartados (ex.: apagar uma tag usada em 10 mil leads). Se você depende de cada mudança, **reconcilie periodicamente** com `GET /v1/leads`.
+- **Evento muito grande** (acima de 256 KB, ex.: lead com anotações gigantes): o evento sai **reduzido** (`data.truncated: true`, `data.reason`, `data.lead_id`) — busque o detalhe com `GET /v1/leads/:id`.
+- **Exclusão LGPD:** ao apagar os dados de um lead, os eventos dele guardados no histórico (e as respostas idempotentes que o citam) também são apagados e **não podem mais ser reenviados**.
+- **Justiça entre organizações:** a fila de envio é dividida em rodízio entre as organizações; uma organização com milhares de eventos pendentes não atrasa as outras.
 
 ## Histórico de entregas
 
