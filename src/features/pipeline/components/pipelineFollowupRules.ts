@@ -48,7 +48,12 @@ export function summarizeFollowupRule(input: FollowupRuleInput): string {
 
 export type FollowupRuleRow = Omit<DbPipelineFollowupRule, 'created_at' | 'updated_at'>
 
-export function toFollowupRuleUpsertRow(orgId: string, status: string, input: FollowupRuleInput, ruleId?: string): Partial<FollowupRuleRow> {
+export function toFollowupRuleUpsertRow(
+  orgId: string,
+  status: string,
+  input: FollowupRuleInput,
+  ruleId?: string,
+): Record<string, string | number | boolean | null> {
   return {
     ...(ruleId ? { id: ruleId } : {}),
     org_id: orgId,
@@ -61,6 +66,7 @@ export function toFollowupRuleUpsertRow(orgId: string, status: string, input: Fo
     email_config_id: input.channel_type === 'email' ? input.email_config_id : null,
     instance_id: input.channel_type === 'whatsapp' ? input.instance_id : null,
     message_body: input.message_body.trim(),
+    whatsapp_template_id: null,
     is_active: true,
   }
 }
