@@ -37,6 +37,8 @@ export interface RunOptions {
   body?: Record<string, unknown>
   script?: FakeSbScript
   setup?: (fake: FakeSb) => void
+  /** Escopos do token do teste. Padrão: os dois que as rotas de lead usam (leads:write + pipeline:write). */
+  scopes?: string[]
 }
 
 export interface Outcome {
@@ -59,6 +61,7 @@ export async function exec(method: string, path: string, opts: RunOptions = {}):
   opts.setup?.(fake)
   const { ctx, audits } = makeTestContext({
     fake, method, path, params: opts.params, query: opts.query, body: opts.body,
+    scopes: opts.scopes ?? ['leads:write', 'pipeline:write'],
   })
   const events: AutomationBody[] = []
   const original = globalThis.fetch

@@ -159,6 +159,19 @@ Deno.test('token válido no formato mas rejeitado pelo banco -> 401 com a MESMA 
   assertEquals(rejeitado.error?.message, malformado.error?.message)
 })
 
+Deno.test('token acima do limite de tokens do plano (downgrade) -> 402 plan_limit_reached com orientação; a rota nem roda', async () => {
+  handlerRuns = 0
+  const { sb } = fakeSb({ validate: { valid: false, reason: 'plan_token_limit', limit: 2 } })
+  const res = await createGateway({ sb, routes, appSecret: APP_KEY })(req('/ping'))
+  assertEquals(res.status, 402)
+  const body = await json(res)
+  assertEquals(body.error?.code, 'plan_limit_reached')
+  assertStringIncludes(body.error?.message ?? '', '2 token')
+  assertStringIncludes(body.error?.message ?? '', 'mais antigos')
+  assertEquals(body.error?.details, { reason: 'api_tokens_over_plan_limit', limit: 2 })
+  assertEquals(handlerRuns, 0)
+})
+
 Deno.test('assinatura inativa -> 403 subscription_inactive, e a rota nem roda', async () => {
   handlerRuns = 0
   const { sb } = fakeSb({ subscription: 'payment_overdue' })

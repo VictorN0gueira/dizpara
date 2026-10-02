@@ -307,10 +307,32 @@ async function readCurrentState(ctx: ApiContext, id: string): Promise<Record<str
 
 // ─── leitura ─────────────────────────────────────────────────────────────────
 
+function interactiveKind(interactive: unknown): string | null {
+  return isRecord(interactive) && typeof interactive.kind === 'string' ? interactive.kind : null
+}
+
+// body_variants[].interactive carrega o MESMO conteúdo interativo que a coluna
+// `interactive` (cards de carrossel com URLs de mídia do storage interno), então
+// recebe o mesmo tratamento: só o texto e o tipo saem.
+function toPublicVariants(variants: unknown): unknown {
+  if (!Array.isArray(variants)) return variants
+  return variants.map((variant) => {
+    const record = isRecord(variant) ? variant : {}
+    return {
+      body: typeof record.body === 'string' ? record.body : '',
+      interactive_kind: interactiveKind(record.interactive),
+    }
+  })
+}
+
 function toDetail(row: Record<string, unknown>): Record<string, unknown> {
-  const { media_url: mediaUrl, interactive, ...rest } = row
-  const kind = isRecord(interactive) && typeof interactive.kind === 'string' ? interactive.kind : null
-  return { ...rest, has_media: Boolean(mediaUrl), interactive_kind: kind }
+  const { media_url: mediaUrl, interactive, body_variants: variants, ...rest } = row
+  return {
+    ...rest,
+    ...(variants !== undefined ? { body_variants: toPublicVariants(variants) } : {}),
+    has_media: Boolean(mediaUrl),
+    interactive_kind: interactiveKind(interactive),
+  }
 }
 
 async function listCampaigns(ctx: ApiContext): Promise<ApiResult> {
@@ -363,12 +385,38 @@ async function listRecipients(ctx: ApiContext): Promise<ApiResult> {
 
 // ─── controle ────────────────────────────────────────────────────────────────
 
+// Dois disparos simultâneos da MESMA campanha (duas execuções do N8N, um retry com
+// chave nova) veem os dois 'rascunho' antes de o send-* gravar 'enviando' e ambos
+// invocam a Edge Function: a cota não é cobrada em dobro (try_count_* é idempotente
+// com FOR UPDATE), mas nascem DUAS cadeias de lotes e a cadência anti-ban cai pela
+// metade. A trava é um contador atômico de vaga única por campanha, só pra cobrir
+// essa janela; curta de propósito (um disparo que falhou, ex.: 402, pode ser
+// repetido em seguida).
+const DISPATCH_LOCK_WINDOW_SECONDS = 30
+
+async function takeDispatchLock(ctx: ApiContext, campaignId: string): Promise<void> {
+  const { data, error } = await ctx.sb.rpc('check_rate_limit', {
+    p_key: `api:campaign_dispatch:${campaignId}`,
+    p_max: 1,
+    p_window_seconds: DISPATCH_LOCK_WINDOW_SECONDS,
+  })
+  if (error) {
+    // Fail-closed: o disparo gasta cota e inicia envios, então na dúvida não dispara.
+    console.error('[api-v1] check_rate_limit (trava de dispatch) falhou:', error.message)
+    throw errors.upstream()
+  }
+  if (data !== true) {
+    throw errors.conflict('Esta campanha acabou de ser disparada. Aguarde alguns segundos e confira o estado em GET /campaigns/{id}.')
+  }
+}
+
 async function dispatchCampaign(ctx: ApiContext): Promise<ApiResult> {
   const id = requireUuid(ctx.params.id, 'ID da campanha')
   await requireOwnerOrAdmin(ctx, 'disparar')
   const campaign = await loadActionRow(ctx, id)
   assertDispatchable(ctx, campaign)
   await assertSendReady(ctx, campaign)
+  await takeDispatchLock(ctx, id)
 
   // O JWT da UI faz o send-* gravar started_by (atribui a notificação de conclusão a quem
   // disparou); com a service key essa gravação não acontece, então é feita aqui.

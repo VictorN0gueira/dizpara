@@ -12,6 +12,7 @@
 //     `{ trim: false }`).
 
 import { ApiError } from './types.ts'
+import { isBlockedWebhookUrl } from './url-guard.ts'
 
 export interface Issue {
   field: string
@@ -88,8 +89,12 @@ function email(opts: { max?: number } = {}): Schema<string> {
   return string({ max: opts.max ?? 254, pattern: EMAIL_RE, patternMessage: 'e-mail inválido.' })
 }
 
-/** URL http(s) absoluta, sem credenciais embutidas (user:pass@). */
-function url(opts: { max?: number; httpsOnly?: boolean } = {}): Schema<string> {
+/**
+ * URL http(s) absoluta, sem credenciais embutidas (user:pass@).
+ * `publicHostOnly`: recusa host privado/reservado/interno (IP literal em qualquer
+ * grafia, localhost, .internal, rótulo único) -- usado nas URLs de webhook de saída.
+ */
+function url(opts: { max?: number; httpsOnly?: boolean; publicHostOnly?: boolean } = {}): Schema<string> {
   const base = string({ max: opts.max ?? 2048 })
   return make<string>((value, path, issues) => {
     const text = base.run(value, path, issues)
@@ -100,6 +105,13 @@ function url(opts: { max?: number; httpsOnly?: boolean } = {}): Schema<string> {
         ? parsed.protocol === 'https:'
         : parsed.protocol === 'https:' || parsed.protocol === 'http:'
       if (!protocolOk || parsed.username || parsed.password) throw new Error('url inválida')
+      if (opts.publicHostOnly && isBlockedWebhookUrl(text)) {
+        issues.push({
+          field: path,
+          message: 'o endereço não pode ser privado, interno ou reservado (localhost, IP de rede local etc.): use um domínio público acessível pela internet.',
+        })
+        return undefined
+      }
       return text
     } catch {
       issues.push({

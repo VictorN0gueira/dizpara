@@ -44,7 +44,6 @@ import {
   type PageCursor,
 } from '../http.ts'
 import { unwrap } from '../db-errors.ts'
-import { fireAutomationEvent } from '../effects.ts'
 import { LEAD_SELECT } from '../lead-fields.ts'
 import { s } from '../validate.ts'
 import { ApiError, defineRoute, errors, type ApiContext, type RouteDef } from '../types.ts'
@@ -62,8 +61,6 @@ const HEX_COLOR_MESSAGE = 'deve ser uma cor hexadecimal no formato #RRGGBB.'
 export const MAX_LEADS_PER_CALL = 200
 /** `.in('id', [...])` vira URL: 100 UUIDs (~3,7 KB) ficam longe do limite de request-line do Kong/PostgREST. */
 const LEAD_ID_CHUNK = 100
-/** Disparos paralelos de evento por lote -- o trigger de banco da UI também dispara em rajada. */
-const EVENT_CONCURRENCY = 10
 const MAX_SEARCH_LENGTH = 100
 
 const GROUP_COLUMNS = 'id,name,description,color,icon,created_at,updated_at'
@@ -231,12 +228,23 @@ async function assertLeadsGroupable(ctx: ApiContext, leadIds: readonly string[])
   }
 }
 
-/** `lead_in_group` para cada vínculo NOVO, em lotes (nunca lança; precisa ser awaited). */
-async function fireLeadInGroupEvents(orgId: string, groupId: string, leadIds: readonly string[]): Promise<void> {
-  for (const batch of chunk(leadIds, EVENT_CONCURRENCY)) {
-    await Promise.all(batch.map((leadId) =>
-      fireAutomationEvent('lead_in_group', { org_id: orgId, lead_id: leadId, group_id: groupId })
-    ))
+/**
+ * `lead_in_group` para cada vínculo NOVO. A UI dispara isso por um trigger de banco
+ * com net.http_post (assíncrono), mas esse trigger pula service_role -- então a rota
+ * usa a MESMA via numa RPC só (api_fire_lead_in_group, migration 577). Antes eram até
+ * 200 chamadas síncronas ao trigger-processor (~200 s, contra os 60 s do runtime), e o
+ * retry do cliente via `ignoreDuplicates` nunca mais disparava as automações.
+ * Nunca lança: os vínculos já estão gravados.
+ */
+async function fireLeadInGroupEvents(ctx: ApiContext, groupId: string, leadIds: readonly string[]): Promise<void> {
+  if (leadIds.length === 0) return
+  const { error } = await ctx.sb.rpc('api_fire_lead_in_group', {
+    p_org_id: ctx.orgId,
+    p_group_id: groupId,
+    p_lead_ids: [...leadIds],
+  })
+  if (error) {
+    console.warn(`[api-v1] falha ao disparar lead_in_group para ${leadIds.length} lead(s): ${error.message}`)
   }
 }
 
@@ -427,7 +435,7 @@ export const groupRoutes: RouteDef[] = [
       // Com ignoreDuplicates o PostgREST devolve SÓ as linhas realmente inseridas.
       const addedIds = (inserted ?? []).map((row) => row.lead_id)
 
-      await fireLeadInGroupEvents(ctx.orgId, id, addedIds)
+      await fireLeadInGroupEvents(ctx, id, addedIds)
       if (addedIds.length > 0) {
         ctx.audit({
           action: 'group_member_added',

@@ -9,12 +9,17 @@
 // após 6 tentativas, auto-desativa o endpoint após 30 falhas seguidas).
 //
 // Orçamento de tempo: o roteador de Edge Functions deste servidor mata o worker
-// aos 60 s (workerTimeoutMs, volumes/functions/main/index.ts). Pior caso aqui:
-// o loop para de reclamar lotes aos LOOP_BUDGET_MS (25 s) e um lote iniciado
-// no último instante leva ceil(BATCH_SIZE/CONCURRENCY) rodadas de até 10 s
-// (timeout por entrega) = 20 s -> ~45 s no máximo, com folga pro registro dos
-// resultados. Entregas reclamadas e não concluídas (worker morto) voltam à fila
-// em 5 min (claim_webhook_deliveries).
+// aos 60 s (workerTimeoutMs, volumes/functions/main/index.ts). O loop para de
+// reclamar lotes aos LOOP_BUDGET_MS (25 s); como CONCURRENCY >= BATCH_SIZE, um
+// lote inteiro roda em paralelo e leva no máximo o timeout de UMA entrega (10 s)
+// -> ~35 s no pior caso, com folga pro registro dos resultados. Entregas
+// reclamadas e não concluídas (worker morto) voltam à fila em 5 min
+// (claim_webhook_deliveries).
+//
+// Justiça: o claim é ROUND-ROBIN por org (migration 577) -- uma org com milhares
+// de entregas na fila não atrasa as outras, e uma org sozinha ainda leva o lote
+// inteiro. Por isso o loop só para quando o claim volta VAZIO (ou o orçamento
+// acaba): um lote menor que BATCH_SIZE não significa fila vazia.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { constantTimeEqual } from '../_shared/api/auth.ts'
@@ -22,9 +27,10 @@ import { logError } from '../_shared/log-error.ts'
 import { type ClaimedDelivery, type DeliveryOutcome, deliverOne } from '../_shared/api/webhook-delivery.ts'
 
 const BATCH_SIZE = 20
-const CONCURRENCY = 10
+const CONCURRENCY = 20
 const LOOP_BUDGET_MS = 25_000
-const MAX_BATCHES = 8
+// Rede de segurança contra loop infinito se o claim passar a devolver sempre algo.
+const MAX_BATCHES = 500
 
 const sb = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -106,8 +112,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
         if (outcome.success) delivered++
         else failed++
       })
-
-      if (deliveries.length < BATCH_SIZE) break
     }
   } catch (e) {
     console.error('[api-webhook-dispatcher] erro inesperado:', e instanceof Error ? e.message : e)

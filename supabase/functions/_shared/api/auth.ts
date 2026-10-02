@@ -72,12 +72,26 @@ export async function authenticateToken(sb: SupabaseLike, token: string): Promis
   }
   const result = data as {
     valid?: boolean
+    reason?: string
+    limit?: number
     token_id?: string
     org_id?: string
     user_id?: string
     scopes?: string[]
     plan?: string
   } | null
+  // Downgrade de plano: o segredo é de um token real (o hash bateu), só excede o
+  // limite de tokens ativos do plano atual -- vale dizer o motivo em vez de um 401
+  // genérico (quem chegou até aqui já conhece o segredo; nada novo é revelado).
+  if (result?.valid === false && result.reason === 'plan_token_limit' && typeof result.limit === 'number') {
+    throw new ApiError(
+      402,
+      'plan_limit_reached',
+      `Seu plano permite ${result.limit} token(s) de API ativo(s) e este token excede o limite (valem os mais antigos). ` +
+        'Revogue tokens que não usa em "API e Integrações" ou faça upgrade do plano.',
+      { details: { reason: 'api_tokens_over_plan_limit', limit: result.limit } },
+    )
+  }
   if (!result?.valid || !result.token_id || !result.org_id || !result.user_id || !Array.isArray(result.scopes)) {
     throw unauthorized(INVALID_TOKEN_MESSAGE)
   }

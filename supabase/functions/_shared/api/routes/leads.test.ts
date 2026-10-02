@@ -638,6 +638,25 @@ Deno.test('PATCH /leads/:id: is_favorite é POR USUÁRIO (lead_favorites do dono
   assertIsolated(on)
 })
 
+Deno.test('PATCH /leads/:id: mudar a etapa (status) exige TAMBÉM pipeline:write, como PUT /leads/:id/stage; os demais campos só leads:write', async () => {
+  const denied = await exec('PATCH', '/leads/:id', {
+    params: { id: ID_A }, body: { status: 'qualificado' }, scopes: ['leads:write'],
+    script: { tables: { leads: [{ data: BEFORE }] } },
+  })
+  const err = failure(denied, 403, 'insufficient_scope')
+  assert(err.message.includes('pipeline:write'))
+  assertFalse(callsOn(denied.fake, 'leads').some((c) => opsOf(c, 'update').length > 0))
+  assertEquals(denied.audits.length, 0)
+  assertEquals(denied.events, [])
+
+  // Sem status no corpo, leads:write basta.
+  const allowed = await exec('PATCH', '/leads/:id', {
+    params: { id: ID_A }, body: { city: 'Campinas' }, scopes: ['leads:write'],
+    script: { tables: { leads: [{ data: BEFORE }, { data: [{ id: ID_A }] }, { data: row(ID_A, { city: 'Campinas' }) }] } },
+  })
+  assertEquals((success(allowed).data as { city: string }).city, 'Campinas')
+})
+
 Deno.test('PATCH /leads/:id: estágio inexistente -> 400 antes de qualquer escrita', async () => {
   const o = await exec('PATCH', '/leads/:id', {
     params: { id: ID_A }, body: { status: 'fantasma' },
@@ -669,7 +688,7 @@ Deno.test('DELETE /leads/:id: DELETE físico (como a UI) filtrado por org, remov
     script: {
       tables: {
         leads: [
-          { data: { id: ID_A, name: 'Acme', photo_url: 'https://h/storage/v1/object/sign/lead-photos/org1/a.jpg?token=t' } },
+          { data: { id: ID_A, name: 'Acme', photo_url: `https://h/storage/v1/object/sign/lead-photos/${TEST_ORG}/a.jpg?token=t` } },
           { data: [{ id: ID_A }] },
         ],
       },
@@ -680,7 +699,7 @@ Deno.test('DELETE /leads/:id: DELETE físico (como a UI) filtrado por org, remov
   assertEquals(res.data, { id: ID_A, deleted: true })
   const del = callsOn(o.fake, 'leads').find((c) => opsOf(c, 'delete').length > 0)!
   assert(hasFilter(del, 'eq', 'id', ID_A) && hasFilter(del, 'eq', 'org_id', TEST_ORG))
-  assertEquals(removed, [['lead-photos', 'org1/a.jpg']])
+  assertEquals(removed, [['lead-photos', `${TEST_ORG}/a.jpg`]])
   assertEquals(o.audits.map((a) => [a.action, a.entityName]), [['lead_deleted', 'Acme']])
   assertEquals(o.audits[0].metadata, { lead_id: ID_A })
   assertIsolated(o)
@@ -701,13 +720,33 @@ Deno.test('DELETE /leads/:id: sem foto não chama o Storage; falha do Storage n�
   try {
     const storageDown = await exec('DELETE', '/leads/:id', {
       params: { id: ID_A },
-      script: { tables: { leads: [{ data: { id: ID_A, name: 'A', photo_url: 'https://h/object/sign/lead-photos/x.jpg?t=1' } }, { data: [{ id: ID_A }] }] } },
+      script: { tables: { leads: [{ data: { id: ID_A, name: 'A', photo_url: `https://h/object/sign/lead-photos/${TEST_ORG}/x.jpg?t=1` } }, { data: [{ id: ID_A }] }] } },
       setup: withStorage(removed, { message: 'storage fora do ar' }),
     })
     assertEquals(success(storageDown).data, { id: ID_A, deleted: true })
     assertEquals(storageDown.audits.length, 1)
   } finally {
     console.error = noisy
+  }
+})
+
+Deno.test('DELETE /leads/:id: foto que aponta pra pasta de OUTRA org (ou com ..) nunca é removida do Storage, mas o lead é excluído', async () => {
+  const OTHER_ORG = '99999999-9999-4999-8999-999999999999'
+  const urls = [
+    `https://h/storage/v1/object/sign/lead-photos/${OTHER_ORG}/a.jpg?token=t`,
+    `https://h/storage/v1/object/sign/lead-photos/${TEST_ORG}/../${OTHER_ORG}/a.jpg?token=t`,
+    'https://h/storage/v1/object/sign/lead-photos/solta.jpg?token=t',
+    `https://h/storage/v1/object/sign/lead-photos/${TEST_ORG}x/a.jpg?token=t`,
+  ]
+  for (const photo_url of urls) {
+    const removed: string[][] = []
+    const o = await exec('DELETE', '/leads/:id', {
+      params: { id: ID_A },
+      script: { tables: { leads: [{ data: { id: ID_A, name: 'A', photo_url } }, { data: [{ id: ID_A }] }] } },
+      setup: withStorage(removed),
+    })
+    assertEquals(success(o).data, { id: ID_A, deleted: true })
+    assertEquals(removed, [], `não podia remover ${photo_url}`)
   }
 })
 

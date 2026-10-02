@@ -645,6 +645,36 @@ Deno.test('POST /forms/:slug/submissions: 503 por base de leads cheia (migration
   })
 })
 
+Deno.test('POST /forms/:slug/submissions: timeout da função -> 202 processing (NÃO erro: a chave fica gravada e o retry não dispara automação/webhook de novo)', async () => {
+  for (const name of ['TimeoutError', 'AbortError']) {
+    const { ctx, audits } = submitCtx({ tables: { capture_forms: [formOfOrg] } })
+    await withSubmitFunction(
+      () => Promise.reject(new DOMException('The signal has been aborted', name)) as unknown as Response,
+      async () => {
+        const res = await findRoute('POST', '/forms/:slug/submissions').handler(ctx)
+        assertEquals(res.status, 202)
+        const data = res.data as Record<string, unknown>
+        assertEquals(data.submitted, false)
+        assertEquals(data.status, 'processing')
+        assertEquals(data.form_id, FORM_ID)
+        assert(String(data.message).includes('Não repita'))
+      },
+    )
+    assertEquals(audits.map((a) => a.action), ['form_submitted'])
+    assertEquals(audits[0].metadata?.timed_out, true)
+  }
+})
+
+Deno.test('POST /forms/:slug/submissions: falha de rede que NÃO é timeout continua 502 (a função nem chegou a rodar)', async () => {
+  const { ctx } = submitCtx({ tables: { capture_forms: [formOfOrg] } })
+  await withSubmitFunction(
+    () => Promise.reject(new TypeError('connection refused')) as unknown as Response,
+    async () => {
+      await rejectsWith(findRoute('POST', '/forms/:slug/submissions').handler(ctx), 502, 'upstream_error')
+    },
+  )
+})
+
 Deno.test('POST /forms/:slug/submissions: falha de rede para a função é 502 e não audita; resposta 200 sem ok:true também não conta', async () => {
   const net = submitCtx({ tables: { capture_forms: [formOfOrg] } })
   const original = globalThis.fetch

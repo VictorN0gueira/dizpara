@@ -461,14 +461,14 @@ function addScript(opts: {
   }
 }
 
-Deno.test('POST /groups/:id/members: insere só leads da org, dispara lead_in_group só p/ os NOVOS e audita', async () => {
+Deno.test('POST /groups/:id/members: insere só leads da org, dispara lead_in_group só p/ os NOVOS (RPC assíncrona) e audita', async () => {
   const ids = [leadId(1), leadId(2), leadId(3)]
   const { def, ctx, fake, audits } = run('POST', '/groups/:id/members', {
     params: { id: GROUP_ID },
     body: { lead_ids: ids },
     script: addScript({ leads: ids.map((id) => ({ id })), inserted: [leadId(1), leadId(3)] }),
   })
-  const { result, events, headers } = await withCapturedEvents(() => def.handler(ctx))
+  const { result, events } = await withCapturedEvents(() => def.handler(ctx))
 
   assertEquals(result.data, {
     group_id: GROUP_ID, requested: 3, added: 2, already_in_group: 1, added_lead_ids: [leadId(1), leadId(3)],
@@ -481,12 +481,14 @@ Deno.test('POST /groups/:id/members: insere só leads da org, dispara lead_in_gr
   const upsert = callsOn(fake, 'lead_group_members')[0].ops.find((o) => o.op === 'upsert')
   assertEquals(upsert?.args[0], ids.map((lead_id) => ({ group_id: GROUP_ID, lead_id, org_id: TEST_ORG })))
   assertEquals(upsert?.args[1], { onConflict: 'group_id,lead_id', ignoreDuplicates: true })
-  // evento de automação (R4): um por vínculo novo, org do token, token interno
-  assertEquals(events, [
-    { event: 'lead_in_group', org_id: TEST_ORG, lead_id: leadId(1), group_id: GROUP_ID },
-    { event: 'lead_in_group', org_id: TEST_ORG, lead_id: leadId(3), group_id: GROUP_ID },
-  ])
-  assertEquals(headers[0].get('x-internal-token'), 'internal-test-token')
+  // evento de automação (R4): UMA chamada de RPC assíncrona (net.http_post no banco, como o
+  // trigger da UI) com os vínculos NOVOS e a org do token -- nenhuma chamada síncrona ao
+  // trigger-processor (200 delas estourariam os 60 s do runtime e o retry perderia as automações)
+  assertEquals(events, [])
+  assertEquals(fake.rpcCalls, [{
+    name: 'api_fire_lead_in_group',
+    args: { p_org_id: TEST_ORG, p_group_id: GROUP_ID, p_lead_ids: [leadId(1), leadId(3)] },
+  }])
   assertEquals(audits, [{
     action: 'group_member_added',
     entityName: 'VIP',
@@ -495,8 +497,8 @@ Deno.test('POST /groups/:id/members: insere só leads da org, dispara lead_in_gr
   assertIsolated(fake)
 })
 
-Deno.test('POST /groups/:id/members: todos já estavam no grupo -> 0 eventos e nenhuma auditoria', async () => {
-  const { def, ctx, audits } = run('POST', '/groups/:id/members', {
+Deno.test('POST /groups/:id/members: todos já estavam no grupo -> 0 eventos (nem a RPC) e nenhuma auditoria', async () => {
+  const { def, ctx, audits, fake } = run('POST', '/groups/:id/members', {
     params: { id: GROUP_ID }, body: { lead_ids: [leadId(1)] },
     script: addScript({ leads: [{ id: leadId(1) }], inserted: [] }),
   })
@@ -504,6 +506,7 @@ Deno.test('POST /groups/:id/members: todos já estavam no grupo -> 0 eventos e n
   assertEquals((result.data as Record<string, unknown>).added, 0)
   assertEquals((result.data as Record<string, unknown>).already_in_group, 1)
   assertEquals(events.length, 0)
+  assertEquals(fake.rpcCalls, [])
   assertEquals(audits.length, 0)
 })
 
@@ -595,9 +598,9 @@ Deno.test('POST /groups/:id/members: normaliza ids (minúsculas, sem repetidos) 
   assert(leadCalls.every((c) => hasFilter(c, 'eq', 'org_id', TEST_ORG)))
 })
 
-Deno.test('POST /groups/:id/members: dispara os eventos em lotes de 10 (200 novos -> 200 chamadas)', async () => {
+Deno.test('POST /groups/:id/members: 200 novos -> UMA chamada de RPC com os 200 (sem 200 fetches síncronos ao trigger-processor)', async () => {
   const ids = Array.from({ length: MAX_LEADS_PER_CALL }, (_, i) => leadId(i + 1))
-  const { def, ctx } = run('POST', '/groups/:id/members', {
+  const { def, ctx, fake } = run('POST', '/groups/:id/members', {
     params: { id: GROUP_ID }, body: { lead_ids: ids },
     script: {
       tables: {
@@ -609,8 +612,32 @@ Deno.test('POST /groups/:id/members: dispara os eventos em lotes de 10 (200 novo
   })
   const { result, events } = await withCapturedEvents(() => def.handler(ctx))
   assertEquals((result.data as Record<string, unknown>).added, MAX_LEADS_PER_CALL)
-  assertEquals(events.length, MAX_LEADS_PER_CALL)
-  assertEquals(new Set(events.map((e) => e.lead_id)).size, MAX_LEADS_PER_CALL)
+  assertEquals(events.length, 0)
+  assertEquals(fake.rpcCalls.length, 1)
+  assertEquals(fake.rpcCalls[0].name, 'api_fire_lead_in_group')
+  assertEquals((fake.rpcCalls[0].args.p_lead_ids as string[]).length, MAX_LEADS_PER_CALL)
+})
+
+Deno.test('POST /groups/:id/members: falha da RPC de eventos NÃO derruba a resposta (os vínculos já foram gravados) e é logada', async () => {
+  const ids = [leadId(1)]
+  const { def, ctx, audits } = run('POST', '/groups/:id/members', {
+    params: { id: GROUP_ID }, body: { lead_ids: ids },
+    script: {
+      ...addScript({ leads: [{ id: leadId(1) }], inserted: [leadId(1)] }),
+      rpc: { api_fire_lead_in_group: { error: { message: 'pg_net indisponível' } } },
+    },
+  })
+  const warned: string[] = []
+  const originalWarn = console.warn
+  console.warn = (...args: unknown[]) => warned.push(args.map(String).join(' '))
+  try {
+    const { result } = await withCapturedEvents(() => def.handler(ctx))
+    assertEquals((result.data as Record<string, unknown>).added, 1)
+  } finally {
+    console.warn = originalWarn
+  }
+  assertEquals(audits.length, 1)
+  assert(warned.some((line) => line.includes('lead_in_group') && line.includes('pg_net indisponível')))
 })
 
 // ─── DELETE /groups/:id/members/:lead_id ─────────────────────────────────────

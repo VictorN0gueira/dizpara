@@ -204,6 +204,11 @@ export const leadRoutes: RouteDef[] = [
       const id = leadIdParam(ctx)
       const body = updateLeadSchema.parse(blankStringsToNull(await ctx.body()))
       if (Object.keys(body).length === 0) throw errors.invalid('Envie ao menos um campo para alterar.')
+      // Mover de etapa é uma ação de funil: a rota irmã PUT /leads/:id/stage exige
+      // pipeline:write, então o PATCH não pode ser um caminho mais barato pra mesma coisa.
+      if (body.status !== undefined && !ctx.scopes.has('pipeline:write')) {
+        throw errors.insufficientScope('pipeline:write')
+      }
 
       const before = await loadVisibleLead<{
         id: string

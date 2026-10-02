@@ -24,10 +24,14 @@ const sb = createClient(
 
 // Compila no boot: rota duplicada / path malformado derruba o worker AQUI (o
 // boot-health-check do deploy pega), nunca em runtime de request.
+// Chave de borda PRÓPRIA da API (API_EDGE_SECRET), injetada só pelo Cloudflare. NÃO
+// é o APP_AUTH_SECRET: esse é o mesmo valor de VITE_APP_AUTH_SECRET, que vai no
+// bundle público do frontend -- quem o lê no navegador bateria direto no host de
+// origem pulando o WAF/rate limit do Cloudflare. Vazia = nega tudo (fail-closed).
 const handle = createGateway({
   sb,
   routes: compileRoutes(allRoutes),
-  appSecret: Deno.env.get('APP_AUTH_SECRET') ?? '',
+  appSecret: Deno.env.get('API_EDGE_SECRET') ?? '',
 })
 
 Deno.serve(handle)

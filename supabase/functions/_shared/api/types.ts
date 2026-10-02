@@ -152,6 +152,11 @@ export const errors = {
     new ApiError(404, 'not_found', `${what} não encontrado.`),
   forbidden: (message = 'Você não tem permissão para esta ação.') =>
     new ApiError(403, 'forbidden', message),
+  /** Escopo exigido por UMA parte da rota (o gateway já checa o escopo da rota inteira). */
+  insufficientScope: (scope: string) =>
+    new ApiError(403, 'insufficient_scope', `Este token não tem o escopo necessário: ${scope}.`, {
+      details: { required_scope: scope },
+    }),
   conflict: (message: string, details?: unknown) =>
     new ApiError(409, 'conflict', message, { details }),
   unprocessable: (message: string, details?: unknown) =>

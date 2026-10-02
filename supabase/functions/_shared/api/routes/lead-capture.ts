@@ -25,7 +25,7 @@
 
 import { accepted, isUuid, ok } from '../http.ts'
 import { s } from '../validate.ts'
-import { type ApiError, defineRoute, errors, type RouteDef } from '../types.ts'
+import { type ApiContext, type ApiError, type ApiResult, defineRoute, errors, type RouteDef } from '../types.ts'
 
 // Limite de tempo da chamada à collect-leads. A parede real é o roteador de Edge
 // Functions deste servidor (volumes/functions/main/index.ts): `workerTimeoutMs =
@@ -66,6 +66,10 @@ const TIMEOUT_MESSAGE =
   'repetir a mesma busca consome cota de novo, pois resultados duplicados também contam. ' +
   'A cota reservada e não usada é devolvida automaticamente (em até cerca de 15 minutos no pior caso). ' +
   'Para buscas grandes, prefira vários pedidos com max_results menor.'
+const UNCONFIRMED_MESSAGE =
+  'Não conseguimos confirmar o resultado desta busca (a conexão foi interrompida), mas a cota pode já ter sido usada. ' +
+  'Não repita o pedido: confira os leads (GET /leads) e a cota restante (GET /me) em alguns minutos -- ' +
+  'repetir a mesma busca consome cota de novo. A cota reservada e não usada é devolvida automaticamente.'
 const UPSTREAM_MESSAGE = 'Não foi possível concluir a busca de leads agora. Tente novamente em instantes.'
 
 interface CollectReply {
@@ -73,6 +77,8 @@ interface CollectReply {
   json: Record<string, unknown> | null
   /** true = nossa espera acabou; a collect-leads segue rodando e assenta a cota sozinha. */
   timedOut?: boolean
+  /** true = a conexão caiu sem resposta: não dá para saber se a collect-leads chegou a rodar. */
+  ambiguous?: boolean
 }
 
 function parseJsonObject(text: string): Record<string, unknown> | null {
@@ -118,8 +124,31 @@ async function invokeCollectLeads(payload: Record<string, unknown>): Promise<Col
   } catch (e) {
     if (isTimeoutError(e)) return { status: 0, json: null, timedOut: true }
     console.error('[api-v1] POST /leads/search: falha de rede ao chamar collect-leads:', e instanceof Error ? e.message : e)
-    throw errors.upstream(UPSTREAM_MESSAGE)
+    return { status: 0, json: null, ambiguous: true }
   }
+}
+
+/**
+ * A resposta não diz se a collect-leads rodou (conexão caída, 5xx do Kong/runtime
+ * sem o `{error}` dela). O ledger responde: se uma reserva de cota foi aberta
+ * desde o início da chamada, a busca está rodando/rodou e a cota pode ter sido
+ * cobrada -- liberar a Idempotency-Key aqui faria o retry pagar de novo. Na
+ * dúvida (erro ao ler o ledger) trata como aberta: errar pra esse lado só custa
+ * uma resposta 202 a mais; errar pro outro custa cota em dobro.
+ */
+async function reservationOpenedSince(ctx: ApiContext, sinceIso: string): Promise<boolean> {
+  const { data, error } = await ctx.sb.from('lead_reservations').select('id')
+    .eq('org_id', ctx.orgId).gte('reserved_at', sinceIso).limit(1)
+  if (error) {
+    console.error('[api-v1] POST /leads/search: ledger lead_reservations ilegível:', error.message)
+    return true
+  }
+  return Array.isArray(data) && data.length > 0
+}
+
+/** 5xx que NÃO veio da collect-leads (ela sempre responde `{error: string}` e já estorna a reserva). */
+function isGatewayFailure(reply: CollectReply): boolean {
+  return reply.ambiguous === true || (reply.status >= 500 && typeof reply.json?.error !== 'string')
 }
 
 function finiteNumber(value: unknown): number | undefined {
@@ -188,6 +217,27 @@ function summarize(json: Record<string, unknown>): SearchSummary | undefined {
   return { inserted, duplicates, consumed, remaining, leadIds, degraded: json.google_api_degraded === true }
 }
 
+function processingResponse(
+  ctx: ApiContext,
+  body: { query: string; location: string },
+  requested: number,
+  auditFlag: Record<string, boolean>,
+  message: string,
+): ApiResult {
+  ctx.audit({
+    action: 'lead_search_executed',
+    entityName: body.query,
+    metadata: { location: body.location, requested, ...auditFlag },
+  })
+  return accepted({
+    status: 'processing',
+    query: body.query,
+    location: body.location,
+    max_results: requested,
+    message,
+  })
+}
+
 export const leadCaptureRoutes: RouteDef[] = [
   defineRoute({
     method: 'POST',
@@ -204,40 +254,35 @@ export const leadCaptureRoutes: RouteDef[] = [
       // validados acima + o org_id do token. radius e radar_monitor_id ficam de
       // fora de propósito -- o modo Radar não cobra duplicados e entra em triagem,
       // o que burlaria o custo de uma busca manual.
+      // 2 s de folga pro relógio: a reserva é gravada pelo banco, a chamada parte daqui.
+      const startedAtIso = new Date(Date.now() - 2_000).toISOString()
       const reply = await invokeCollectLeads({
         query: body.query,
         location: body.location,
         maxResults: requested,
         org_id: ctx.orgId,
       })
-      if (reply.timedOut) {
-        // Responder 202 (e NÃO erro) é deliberado: o gateway só guarda a
-        // Idempotency-Key de respostas 2xx e libera a chave em erro. Se fosse
-        // erro, um cliente que repete após o timeout (N8N/Make repetem sozinhos)
-        // rodaria a busca de novo -- e a 2ª busca acha tudo em cache/na base: 0
-        // leads novos, mas todos viram "duplicados", que consomem cota. Cobrança
-        // em dobro pela mesma busca. Com 202 gravado, o replay devolve esta mesma
-        // resposta sem executar nada. É verdade: a collect-leads não observa o
-        // abort e continua até assentar (consome inserted+skipped, libera o resto).
-        ctx.audit({
-          action: 'lead_search_executed',
-          entityName: body.query,
-          metadata: { location: body.location, requested, timed_out: true },
-        })
-        return accepted({
-          status: 'processing',
-          query: body.query,
-          location: body.location,
-          max_results: requested,
-          message: TIMEOUT_MESSAGE,
-        })
+
+      // Responder 202 (e NÃO erro) é deliberado em todo caso em que a cota pode já
+      // ter sido cobrada: o gateway só guarda a Idempotency-Key de respostas 2xx e
+      // libera a chave em erro. Se fosse erro, um cliente que repete (N8N/Make
+      // repetem sozinhos em 5xx) rodaria a busca de novo -- e a 2ª busca acha tudo
+      // em cache/na base: 0 leads novos, mas todos viram "duplicados", que consomem
+      // cota. Cobrança em dobro pela mesma busca. Com o 202 gravado, o replay devolve
+      // esta mesma resposta sem executar nada. É verdade: a collect-leads não observa
+      // o abort e continua até assentar (consome inserted+skipped, libera o resto).
+      if (reply.timedOut) return processingResponse(ctx, body, requested, { timed_out: true }, TIMEOUT_MESSAGE)
+      if (isGatewayFailure(reply) && await reservationOpenedSince(ctx, startedAtIso)) {
+        return processingResponse(ctx, body, requested, { unconfirmed: true }, UNCONFIRMED_MESSAGE)
       }
+      if (reply.ambiguous) throw errors.upstream(UPSTREAM_MESSAGE) // nenhuma reserva aberta: o retry é seguro
       if (reply.status < 200 || reply.status >= 300) throw mapCollectFailure(reply)
 
       const summary = reply.json ? summarize(reply.json) : undefined
       if (!summary) {
+        // 2xx = a collect-leads terminou e já cobrou; só não conseguimos ler o resumo.
         console.error('[api-v1] POST /leads/search: resposta 2xx malformada da collect-leads')
-        throw errors.upstream(UPSTREAM_MESSAGE)
+        return processingResponse(ctx, body, requested, { unconfirmed: true }, UNCONFIRMED_MESSAGE)
       }
 
       ctx.audit({

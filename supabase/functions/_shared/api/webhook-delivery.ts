@@ -15,6 +15,7 @@
 // replay de uma captura antiga.
 
 import { isPublicHttpUrl, isPublicHttpUrlResolved } from '../evolution.ts'
+import { isBlockedWebhookUrl } from './url-guard.ts'
 
 export interface ClaimedDelivery {
   delivery_id: string
@@ -111,7 +112,9 @@ export async function deliverOne(d: ClaimedDelivery, deps: DeliverDeps = {}): Pr
 
   // O endpoint só aceita https (CHECK + RPC), mas o dado poderia ter sido
   // alterado por fora -- a defesa é refeita AQUI, a cada entrega.
-  if (!d.url.toLowerCase().startsWith('https://') || !isLiteralPublic(d.url)) {
+  // Dois guards: o de evolution.ts (compartilhado, injetável) e o url-guard.ts,
+  // com CIDR completo (CGNAT, link-local inteiro, multicast, ULA, 6to4, nomes internos).
+  if (!d.url.toLowerCase().startsWith('https://') || !isLiteralPublic(d.url) || isBlockedWebhookUrl(d.url)) {
     return failure('URL do endpoint aponta para um endereço não público ou não-https; entrega bloqueada.', { permanent: true })
   }
   // DNS: resolve e confere cada IP imediatamente antes do fetch (rebinding). Falha
@@ -157,6 +160,26 @@ export async function deliverOne(d: ClaimedDelivery, deps: DeliverDeps = {}): Pr
     if (name === 'TimeoutError' || name === 'AbortError') {
       return failure(`O endpoint não respondeu em ${Math.round((deps.timeoutMs ?? DELIVERY_TIMEOUT_MS) / 1000)}s.`)
     }
-    return failure(`Falha de conexão com o endpoint: ${e instanceof Error ? e.message : 'erro desconhecido'}`)
+    return failure(connectionFailureMessage(e))
   }
+}
+
+/**
+ * Mensagem por CATEGORIA, nunca o texto cru do erro: ele pode trazer IP/porta
+ * internos (ex.: "Connection refused 10.0.0.5:5432") e o cliente lê isso em
+ * GET /webhooks/endpoints/:id/deliveries -- um oráculo de port-scan. As
+ * categorias úteis pra quem depura (certificado, DNS, recusa) continuam.
+ */
+function connectionFailureMessage(e: unknown): string {
+  const raw = (e instanceof Error ? e.message : '').toLowerCase()
+  if (/certificate|\btls\b|\bssl\b|handshake/.test(raw)) {
+    return 'Falha de conexão: o certificado HTTPS do endpoint é inválido, expirado ou não confiável.'
+  }
+  if (/dns|lookup|getaddrinfo|name or service not known|no such host/.test(raw)) {
+    return 'Falha de conexão: não foi possível resolver o endereço (DNS) do endpoint.'
+  }
+  if (/refused|unreachable|no route/.test(raw)) {
+    return 'Falha de conexão: o endpoint recusou ou não está acessível pela internet.'
+  }
+  return 'Falha de conexão com o endpoint.'
 }

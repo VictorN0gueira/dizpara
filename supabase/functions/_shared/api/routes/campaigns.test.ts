@@ -119,7 +119,9 @@ function actionFake(opts: ActionScript = {}) {
       campaign_instance_configs: [{ data: opts.configs ?? [] }],
       campaign_steps: [{ data: opts.steps ?? [{ id: STEP }] }, { data: { id: STEP } }],
     },
-    rpc: opts.rpc,
+    // Por padrão ninguém mais está disparando a mesma campanha: a trava anti-corrida
+    // do dispatch (check_rate_limit) devolve true (= conseguiu a vaga única).
+    rpc: { check_rate_limit: { data: true }, ...opts.rpc },
   })
 }
 
@@ -234,6 +236,25 @@ Deno.test('GET /campaigns/:id: detalhe sem media_url/interactive crus, com has_m
   assert(everyCallScopedToOrg(fake, TEST_ORG))
 })
 
+Deno.test('GET /campaigns/:id: body_variants não vaza o conteúdo interativo (URLs de mídia dos cards) -- só body e o tipo', async () => {
+  const row = {
+    id: CID, name: 'X', body_text: 'Olá',
+    body_variants: [
+      { body: 'Variante A' },
+      { body: 'Variante B', interactive: { v: 1, kind: 'carousel', cards: [{ media_url: 'https://storage.interno/card.png' }] } },
+    ],
+  }
+  const fake = makeFakeSb({ tables: { campaigns: [{ data: row }] }, rpc: { api_campaign_recipient_stats: { data: {} } } })
+  const { ctx } = makeTestContext({ fake, params: { id: CID } })
+  const res = await route('GET', '/campaigns/:id').handler(ctx)
+  const data = res.data as Record<string, unknown>
+  assertEquals(data.body_variants, [
+    { body: 'Variante A', interactive_kind: null },
+    { body: 'Variante B', interactive_kind: 'carousel' },
+  ])
+  assertFalse(JSON.stringify(data).includes('storage.interno'))
+})
+
 Deno.test('GET /campaigns/:id: inexistente/outra org -> 404 sem consultar estatísticas; id malformado -> 400', async () => {
   const fake = makeFakeSb({ tables: { campaigns: [{ data: null }] } })
   const { ctx } = makeTestContext({ fake, params: { id: CID } })
@@ -307,6 +328,32 @@ Deno.test('dispatch: caminho feliz -- grava started_by, chama send-whatsapp com 
   assertEquals(audits[0].metadata?.previous_status, 'rascunho')
   assert(everyCallScopedToOrg(fake, TEST_ORG, IGNORE_NO_ORG_TABLES))
   assert(insertsCarryOrg(fake, TEST_ORG))
+})
+
+Deno.test('dispatch: trava anti-corrida -- 2º disparo da MESMA campanha na janela -> 409 sem Edge Function e sem tocar started_by (senão nasceriam 2 cadeias de lotes e a cadência anti-ban cairia pela metade)', async () => {
+  const fake = actionFake({ rpc: { check_rate_limit: { data: false } } })
+  const { ctx, audits } = ctxFor(fake)
+  await withEdge(() => jsonResponse({}), async (calls) => {
+    const err = await apiError(() => route('POST', '/campaigns/:id/dispatch').handler(ctx))
+    assertEquals([err.status, err.code], [409, 'conflict'])
+    assertEquals(calls.length, 0)
+  })
+  assertEquals(audits.length, 0)
+  assertFalse(callsOn(fake, 'campaigns').some((c) => c.ops.some((o) => o.op === 'update')))
+  // a trava é por campanha (id no nome da chave) e curta, só pra cobrir a janela até o send-* gravar 'enviando'
+  assertEquals(fake.rpcCalls[0], {
+    name: 'check_rate_limit',
+    args: { p_key: `api:campaign_dispatch:${CID}`, p_max: 1, p_window_seconds: 30 },
+  })
+})
+
+Deno.test('dispatch: falha ao tomar a trava (banco fora) -> 502 e nada é disparado (fail-closed: o disparo gasta cota)', async () => {
+  const fake = actionFake({ rpc: { check_rate_limit: { error: { message: 'db down' } } } })
+  const { ctx } = ctxFor(fake)
+  await withEdge(() => jsonResponse({}), async (calls) => {
+    assertEquals((await apiError(() => route('POST', '/campaigns/:id/dispatch').handler(ctx))).status, 502)
+    assertEquals(calls.length, 0)
+  })
 })
 
 Deno.test('dispatch: campanha de OUTRA org (ou inexistente) -> 404 e NENHUMA Edge Function é chamada', async () => {

@@ -273,6 +273,14 @@ export function photoObjectPath(photoUrl: string | null | undefined): string | n
 export async function removeLeadPhoto(ctx: ApiContext, photoUrl: string | null | undefined): Promise<void> {
   const path = photoObjectPath(photoUrl)
   if (!path) return
+  // `photo_url` é gravável por qualquer membro via PostgREST, e esta remoção usa a
+  // service_role (ignora a policy do bucket): sem este filtro um lead com
+  // photo_url apontando pra pasta de OUTRA org apagaria o arquivo dela. Os
+  // arquivos desta org ficam sempre sob `<org_id>/` (_shared/place-photo.ts).
+  if (!path.startsWith(`${ctx.orgId}/`) || path.includes('..')) {
+    console.error('[api-v1] foto de lead fora da pasta da organização: remoção ignorada')
+    return
+  }
   try {
     const { error } = await ctx.sb.storage.from(PHOTO_BUCKET).remove([path])
     if (error) console.error('[api-v1] falha ao remover foto de lead excluído:', error.message)

@@ -10,7 +10,7 @@ import { assert, assertEquals, assertFalse, assertRejects } from 'https://deno.l
 import { createGateway } from '../gateway.ts'
 import { compileRoutes } from '../router.ts'
 import { ApiError } from '../types.ts'
-import { everyCallScopedToOrg, insertsCarryOrg, makeTestContext, TEST_ORG } from '../test-utils.ts'
+import { callsOn, everyCallScopedToOrg, hasFilter, insertsCarryOrg, makeFakeSb, makeTestContext, TEST_ORG } from '../test-utils.ts'
 import { COLLECT_LEADS_TIMEOUT_MS, leadCaptureRoutes } from './lead-capture.ts'
 
 const route = leadCaptureRoutes[0]
@@ -380,33 +380,91 @@ Deno.test('falha de rede -> 502 sem expor host/porta do erro', async () => {
   })
 })
 
-Deno.test('resposta que não é JSON (proxy devolvendo HTML) -> 502', async () => {
+Deno.test('resposta que não é JSON (proxy devolvendo HTML), sem reserva aberta no ledger -> 502 (nada foi cobrado, o retry é seguro)', async () => {
   await withCollectLeads(() => new Response('<html>502 Bad Gateway</html>', { status: 502 }), async () => {
     const { ctx } = search({ query: 'Dentista', location: 'Recife' })
     await expectApiError(route.handler(ctx), 502, 'upstream_error')
   })
-  await withCollectLeads(() => new Response('<html>ok?</html>', { status: 200 }), async () => {
-    const { ctx, audits } = search({ query: 'Dentista', location: 'Recife' })
-    await expectApiError(route.handler(ctx), 502, 'upstream_error')
-    assertEquals(audits.length, 0)
+})
+
+Deno.test('200 que não é JSON ou malformado (campos de cota ausentes/negativos) -> 202 processing: a collect-leads JÁ cobrou, então a chave fica gravada', async () => {
+  const malformed: Array<() => Response> = [
+    () => new Response('<html>ok?</html>', { status: 200 }),
+    () => jsonResponse(200, { inserted: 1 }),
+    () => jsonResponse(200, { ...COLLECT_OK, inserted: -1 }),
+    () => jsonResponse(200, { ...COLLECT_OK, skipped: 'muitos' }),
+    () => jsonResponse(200, { ...COLLECT_OK, consumed_slots: undefined }),
+    () => jsonResponse(200, { ...COLLECT_OK, quota_remaining: 1.5 }),
+  ]
+  for (const reply of malformed) {
+    await withCollectLeads(reply, async () => {
+      const { ctx, audits } = search({ query: 'Dentista', location: 'Recife' })
+      const result = await route.handler(ctx)
+      assertEquals(result.status, 202)
+      const data = result.data as Record<string, unknown>
+      assertEquals(data.status, 'processing')
+      assertFalse('inserted' in data) // nunca um resumo inventado
+      assertEquals(audits.length, 1)
+      assertEquals(audits[0].metadata?.unconfirmed, true)
+    })
+  }
+})
+
+// ─── resposta ambígua: a cota pode ter sido reservada (ledger lead_reservations) ───
+
+const OPEN_RESERVATION = { tables: { lead_reservations: [{ data: [{ id: 'r1' }] }] } }
+
+function searchWithLedger(script: Parameters<typeof makeFakeSb>[0]) {
+  const fake = makeFakeSb(script)
+  const built = makeTestContext({
+    fake, method: 'POST', path: '/leads/search', body: { query: 'Dentista', location: 'Recife' },
+    scopes: ['leads:capture'], idempotencyKey: 'idem-1',
+  })
+  return { ...built, fake }
+}
+
+Deno.test('falha de rede COM reserva aberta no ledger -> 202 processing (o retry cobraria de novo); consulta presa à org', async () => {
+  const boom = () => Promise.reject(new TypeError('connection reset')) as unknown as Response
+  await withCollectLeads(boom, async () => {
+    const { ctx, audits, fake } = searchWithLedger(OPEN_RESERVATION)
+    const result = await route.handler(ctx)
+    assertEquals(result.status, 202)
+    assertEquals((result.data as Record<string, unknown>).status, 'processing')
+    assertEquals(audits[0].metadata?.unconfirmed, true)
+    const ledger = callsOn(fake, 'lead_reservations')
+    assertEquals(ledger.length, 1)
+    assert(hasFilter(ledger[0], 'eq', 'org_id', TEST_ORG))
+    assert(ledger[0].ops.some((o) => o.op === 'gte' && o.args[0] === 'reserved_at'))
   })
 })
 
-Deno.test('200 malformado (campos de cota ausentes/negativos) -> 502, nunca um resumo inventado', async () => {
-  const malformed = [
-    { inserted: 1 },
-    { ...COLLECT_OK, inserted: -1 },
-    { ...COLLECT_OK, skipped: 'muitos' },
-    { ...COLLECT_OK, consumed_slots: undefined },
-    { ...COLLECT_OK, quota_remaining: 1.5 },
-  ]
-  for (const reply of malformed) {
-    await withCollectLeads(() => jsonResponse(200, reply), async () => {
-      const { ctx, audits } = search({ query: 'Dentista', location: 'Recife' })
+Deno.test('5xx sem {error} (Kong/runtime) COM reserva aberta -> 202; SEM reserva -> 502', async () => {
+  for (const status of [502, 504, 546]) {
+    await withCollectLeads(() => new Response('<html>gateway</html>', { status }), async () => {
+      const { ctx } = searchWithLedger(OPEN_RESERVATION)
+      assertEquals((await route.handler(ctx)).status, 202)
+    })
+    await withCollectLeads(() => new Response('<html>gateway</html>', { status }), async () => {
+      const { ctx } = searchWithLedger({ tables: { lead_reservations: [{ data: [] }] } })
       await expectApiError(route.handler(ctx), 502, 'upstream_error')
-      assertEquals(audits.length, 0)
     })
   }
+})
+
+Deno.test('500 da collect-leads COM {error} (ela já estornou a reserva) -> 502 mesmo havendo reserva no ledger', async () => {
+  await withCollectLeads(() => jsonResponse(500, { error: 'falha interna' }), async () => {
+    const { ctx, fake } = searchWithLedger(OPEN_RESERVATION)
+    await expectApiError(route.handler(ctx), 502, 'upstream_error')
+    assertEquals(callsOn(fake, 'lead_reservations').length, 0)
+  })
+})
+
+Deno.test('ledger ilegível na dúvida -> 202 (nunca libera a chave sem ter certeza de que nada foi cobrado)', async () => {
+  const boom = () => Promise.reject(new TypeError('connection reset')) as unknown as Response
+  await withCollectLeads(boom, async () => {
+    const { ctx } = searchWithLedger({ tables: { lead_reservations: [{ error: { code: 'XX000', message: 'db down' } }] } })
+    assertEquals((await route.handler(ctx)).status, 202)
+  })
 })
 
 Deno.test('variáveis de ambiente ausentes -> 502 sem chamar nada (fail-closed)', async () => {

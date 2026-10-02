@@ -119,6 +119,38 @@ Deno.test('SSRF literal: localhost, IPs privados e metadata da nuvem -> bloquead
   }
 })
 
+Deno.test('SSRF literal ampliado (CIDR completo): [::], CGNAT, 169.254.170.2, 198.18/15, multicast, fec0::, 6to4, .internal, rótulo único', async () => {
+  for (const url of [
+    'https://[::]/x', 'https://100.64.0.1/x', 'https://169.254.170.2/x', 'https://198.18.0.1/x', 'https://224.0.0.1/x',
+    'https://[fec0::1]/x', 'https://[2002:7f00:1::]/x', 'https://[64:ff9b::7f00:1]/x', 'https://[::7f00:1]/x',
+    'https://meta.google.internal/x', 'https://kong/x',
+  ]) {
+    const { fetchImpl, calls } = captureFetch(() => new Response('ok'))
+    // isResolvedPublic = true de propósito: o bloqueio tem que vir do guard literal, antes do DNS.
+    const out = await deliverOne(delivery({ url }), { ...publicDeps, fetchImpl })
+    assertEquals(out.success, false, url)
+    assertEquals(out.permanent, true, url)
+    assertEquals(calls.length, 0, `não pode chamar fetch para ${url}`)
+  }
+})
+
+Deno.test('falha de conexão: mensagem por CATEGORIA, nunca o texto cru do erro (que pode trazer IP/porta internos)', async () => {
+  const cases: Array<[string, string, string[]]> = [
+    ['invalid peer certificate: UnknownIssuer', 'certificado', ['UnknownIssuer']],
+    ['error trying to connect: dns error: failed to lookup address information: Name or service not known', 'DNS', ['lookup address']],
+    ['tcp connect error: Connection refused (os error 111) 10.0.0.5:5432', 'recusou', ['10.0.0.5', '5432', 'os error']],
+    ['coisa estranha 192.168.7.7:6379 reset', 'Falha de conexão', ['192.168.7.7', '6379']],
+  ]
+  for (const [raw, expected, forbidden] of cases) {
+    const failing = (() => Promise.reject(new TypeError(raw))) as unknown as typeof fetch
+    const out = await deliverOne(delivery(), { ...publicDeps, fetchImpl: failing })
+    assertEquals(out.success, false)
+    assertEquals(out.permanent, false)
+    assertStringIncludes(out.error!, expected)
+    for (const word of forbidden) assertFalse(out.error!.includes(word), `"${word}" não pode vazar em: ${out.error}`)
+  }
+})
+
 Deno.test('http:// (sem TLS) é bloqueado mesmo para host público', async () => {
   const { fetchImpl, calls } = captureFetch(() => new Response('ok'))
   const out = await deliverOne(delivery({ url: 'http://hooks.cliente.com.br/x' }), { ...publicDeps, fetchImpl })

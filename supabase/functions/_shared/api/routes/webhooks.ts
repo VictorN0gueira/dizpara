@@ -21,21 +21,33 @@ export const WEBHOOK_EVENTS = [
 
 const createSchema = s.object({
   name: s.string({ min: 1, max: 100 }),
-  url: s.url({ httpsOnly: true }),
+  url: s.url({ httpsOnly: true, publicHostOnly: true }),
   events: s.array(s.enum(WEBHOOK_EVENTS), { min: 1, unique: true }),
 })
 
 const updateSchema = s.object({
   name: s.string({ min: 1, max: 100 }).optional(),
-  url: s.url({ httpsOnly: true }).optional(),
+  url: s.url({ httpsOnly: true, publicHostOnly: true }).optional(),
   events: s.array(s.enum(WEBHOOK_EVENTS), { min: 1, unique: true }).optional(),
   status: s.enum(['active', 'paused'] as const).optional(),
 })
 
-const DELIVERY_COLUMNS = [
+const DELIVERY_FIELDS = [
   'id', 'endpoint_id', 'event_type', 'status', 'attempts', 'max_attempts', 'next_retry_at',
   'last_attempt_at', 'response_code', 'response_snippet', 'last_error', 'created_at', 'delivered_at',
-].join(',')
+] as const
+const DELIVERY_COLUMNS = DELIVERY_FIELDS.join(',')
+
+// A RPC devolve a linha INTEIRA (to_jsonb). Allow-list explícita: org_id/claimed_at
+// e qualquer coluna interna futura da tabela nunca saem pela API.
+function toPublicDelivery(row: unknown): Record<string, unknown> {
+  const source = (row ?? {}) as Record<string, unknown>
+  const picked: Record<string, unknown> = {}
+  for (const key of [...DELIVERY_FIELDS, 'payload']) {
+    if (key in source) picked[key] = source[key]
+  }
+  return picked
+}
 
 function requireUuid(value: string, what: string): string {
   if (!isUuid(value)) throw errors.invalid(`${what} inválido.`)
@@ -61,7 +73,11 @@ export const webhookRoutes: RouteDef[] = [
     path: '/webhooks/endpoints',
     scope: 'webhooks:manage',
     rateClass: 'write',
-    idempotency: 'optional',
+    // Sem Idempotency-Key DE PROPÓSITO: a resposta carrega o segredo whsec_ em claro
+    // e o gateway guardaria essa resposta por 24 h em api_idempotency_keys (fora do
+    // Vault, e nos backups), além de devolvê-la a quem repetisse a chave. O mesmo
+    // vale pra rotate-secret.
+    idempotency: 'none',
     summary: 'Registra um endpoint de webhook (o segredo de assinatura é mostrado UMA vez)',
     handler: async (ctx) => {
       const body = createSchema.parse(await ctx.body())
@@ -184,7 +200,7 @@ export const webhookRoutes: RouteDef[] = [
     handler: async (ctx) => {
       const id = requireUuid(ctx.params.id, 'ID da entrega')
       const row = unwrap(await ctx.sb.rpc('api_webhook_get_delivery', { p_org_id: ctx.orgId, p_delivery_id: id }))
-      return ok(row)
+      return ok(toPublicDelivery(row))
     },
   }),
 

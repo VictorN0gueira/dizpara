@@ -20,7 +20,7 @@
 //     consent_given/consent_at. NUNCA consent_ip, consent_user_agent e
 //     consent_notice_version (evidência LGPD do titular).
 
-import { created, deleted, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
+import { accepted, created, deleted, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
 import { mapRpcError, type PgError, unwrap } from '../db-errors.ts'
 import { type Infer, s } from '../validate.ts'
 import { ApiError, type ApiContext, type ApiResult, defineRoute, errors, type RouteDef } from '../types.ts'
@@ -476,12 +476,21 @@ async function listSubmissions(ctx: ApiContext): Promise<ApiResult> {
 // "DizPara-API-v1" -- marca "veio pela API" e liga ao token pela auditoria.
 // DEPLOY: submit-capture-form precisa subir ANTES do api-v1.
 
-const SUBMIT_TIMEOUT_MS = 20_000
+// Abaixo dos 60 s de workerTimeoutMs do roteador de Edge Functions (o submit pode
+// esperar o trigger-processor, que espera o flow-processor: IA, envio de WhatsApp).
+const SUBMIT_TIMEOUT_MS = 45_000
 
 interface SubmitOutcome {
   status: number
   data: Row
+  /** true = nossa espera acabou; a submit-capture-form segue rodando e conclui sozinha. */
+  timedOut?: boolean
 }
+
+const PROCESSING_MESSAGE =
+  'A resposta está demorando mais que o limite de espera desta chamada e continua sendo processada em segundo plano. ' +
+  'Não repita o envio: repetir dispara de novo as automações, notificações e webhooks deste formulário. ' +
+  'Confira o lead em GET /forms/{id}/submissions em alguns minutos.'
 
 function parseAnswers(raw: Row): Record<string, string> {
   const issues: Issue[] = []
@@ -527,6 +536,9 @@ async function callCaptureFunction(ctx: ApiContext, payload: Row): Promise<Submi
     const data: unknown = await res.json().catch(() => ({}))
     return { status: res.status, data: isRecord(data) ? data : {} }
   } catch (e) {
+    if (e instanceof DOMException && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+      return { status: 0, data: {}, timedOut: true }
+    }
     console.error('[api-v1] falha ao chamar submit-capture-form:', e instanceof Error ? e.message : e)
     throw errors.upstream()
   }
@@ -597,6 +609,21 @@ async function submitAnswer(ctx: ApiContext): Promise<ApiResult> {
     consent_given: true,
     ...(body.consent_notice_version ? { consent_notice_version: body.consent_notice_version } : {}),
   })
+  if (outcome.timedOut) {
+    // 202 (e NÃO erro) é deliberado: o gateway libera a Idempotency-Key em erro, e o
+    // retry reexecutaria `form_submitted` (a dedup reaproveita o lead, mas a
+    // automação, a notificação e o webhook disparam sempre). Com 202 gravado, o
+    // replay devolve esta resposta sem executar nada.
+    ctx.audit({ action: 'form_submitted', entityName: form.title, metadata: { form_id: form.id, timed_out: true } })
+    return accepted({
+      submitted: false,
+      status: 'processing',
+      form_id: form.id,
+      lead_id: null,
+      created: null,
+      message: PROCESSING_MESSAGE,
+    })
+  }
   if (outcome.status !== 200 || outcome.data.ok !== true) throw await mapSubmitFailure(ctx, outcome)
 
   // No modo interno a função devolve lead_id/created.
