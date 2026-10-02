@@ -354,9 +354,19 @@ async function revokeExtraLeads(ctx: Awaited<ReturnType<typeof requireAdmin>>, p
     .from('organizations').select('id, name, extra_leads').eq('id', orgId).maybeSingle()
   if (bErr || !before) return jsonResponse({ error: 'Org não encontrada' }, 404)
 
+  // Achado HIGH da auditoria 2026-10-02: diferente de grantExtraLeads (que já
+  // usa client_request_id como chave de idempotência em add_extra_leads),
+  // revokeExtraLeads nunca repassava essa chave -- um retry manual (timeout,
+  // resposta perdida) deduzia o valor 2x. Prefixo 'admin_revoke:' distinto
+  // de 'admin_grant:' pra nunca colidir no mesmo namespace de evento.
+  const clientRequestId = typeof p.client_request_id === 'string' && p.client_request_id.length > 0
+    ? `admin_revoke:${p.client_request_id}`
+    : null
+
   const { error: rpcErr } = await ctx.adminClient.rpc('deduct_extra_leads', {
     p_org_id: orgId,
     p_amount: amount,
+    p_idempotency_key: clientRequestId,
   })
   if (rpcErr) throw rpcErr
 
@@ -1591,9 +1601,15 @@ async function revokeExtraAiQualifications(ctx: Awaited<ReturnType<typeof requir
     .from('organizations').select('id, name, extra_ai_qualifications').eq('id', orgId).maybeSingle()
   if (bErr || !before) return jsonResponse({ error: 'Org não encontrada' }, 404)
 
+  // Achado HIGH da auditoria 2026-10-02: mesmo raciocínio de revokeExtraLeads acima.
+  const clientRequestId = typeof p.client_request_id === 'string' && p.client_request_id.length > 0
+    ? `admin_revoke:${p.client_request_id}`
+    : null
+
   const { data: rpcResult, error: rpcErr } = await ctx.adminClient.rpc('deduct_extra_ai_qualifications', {
     p_org_id: orgId,
     p_amount: amount,
+    p_idempotency_key: clientRequestId,
   })
   if (rpcErr) throw rpcErr
   const newTotal = (rpcResult as { extra_ai_qualifications?: number } | null)?.extra_ai_qualifications ?? null
