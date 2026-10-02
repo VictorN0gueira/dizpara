@@ -1,0 +1,71 @@
+import { describe, it, expect } from 'vitest'
+import {
+  DEFAULT_FOLLOWUP_RULE_INPUT,
+  summarizeFollowupRule,
+  validateFollowupRuleInput,
+  type FollowupRuleInput,
+} from '../pipelineFollowupRules'
+
+function input(overrides: Partial<FollowupRuleInput> = {}): FollowupRuleInput {
+  return { ...DEFAULT_FOLLOWUP_RULE_INPUT, ...overrides }
+}
+
+describe('validateFollowupRuleInput', () => {
+  it('regra immediate não exige delay_hours nem repeat_interval_hours', () => {
+    expect(validateFollowupRuleInput(input({ trigger_type: 'immediate' }))).toBeNull()
+  })
+
+  it('regra inactivity sem delay_hours é inválida', () => {
+    expect(validateFollowupRuleInput(input({ trigger_type: 'inactivity', delay_hours: null })))
+      .toBe('Informe depois de quantas horas sem resposta o follow-up deve ser enviado.')
+  })
+
+  it('regra inactivity com delay_hours <= 0 é inválida', () => {
+    expect(validateFollowupRuleInput(input({ trigger_type: 'inactivity', delay_hours: 0 })))
+      .toBe('O prazo precisa ser maior que zero.')
+  })
+
+  it('channel_type email sem email_config_id é inválido', () => {
+    expect(validateFollowupRuleInput(input({ channel_type: 'email', email_config_id: null })))
+      .toBe('Escolha uma configuração de e-mail.')
+  })
+
+  it('channel_type whatsapp sem instance_id é inválido', () => {
+    expect(validateFollowupRuleInput(input({ channel_type: 'whatsapp', instance_id: null })))
+      .toBe('Escolha uma conexão de WhatsApp.')
+  })
+
+  it('mensagem vazia é inválida', () => {
+    expect(validateFollowupRuleInput(input({ message_body: '   ' }))).toBe('Escreva o texto da mensagem.')
+  })
+
+  it('mensagem acima de 2000 caracteres é inválida', () => {
+    expect(validateFollowupRuleInput(input({ message_body: 'x'.repeat(2001) })))
+      .toBe('A mensagem pode ter no máximo 2000 caracteres.')
+  })
+
+  it('input válido completo devolve null', () => {
+    expect(validateFollowupRuleInput(input({
+      trigger_type: 'inactivity', delay_hours: 24, channel_type: 'email', email_config_id: 'cfg-1',
+    }))).toBeNull()
+  })
+})
+
+describe('summarizeFollowupRule', () => {
+  it('immediate por e-mail', () => {
+    expect(summarizeFollowupRule(input({ trigger_type: 'immediate', channel_type: 'email' })))
+      .toBe('Ao entrar no estágio · E-mail')
+  })
+
+  it('inactivity por whatsapp com recorrência', () => {
+    expect(summarizeFollowupRule(input({
+      trigger_type: 'inactivity', delay_hours: 48, channel_type: 'whatsapp',
+      repeat_interval_hours: 24, max_attempts: 3,
+    }))).toBe('48h sem resposta · WhatsApp · repete a cada 24h, até 3x')
+  })
+
+  it('inactivity sem recorrência (tiro único)', () => {
+    expect(summarizeFollowupRule(input({ trigger_type: 'inactivity', delay_hours: 12, channel_type: 'email', repeat_interval_hours: null })))
+      .toBe('12h sem resposta · E-mail')
+  })
+})
