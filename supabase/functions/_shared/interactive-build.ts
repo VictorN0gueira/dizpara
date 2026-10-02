@@ -64,9 +64,17 @@ export function buildInteractivePayload(
       path: '/message/sendButtons',
       payload: {
         number: phone,
-        title: clamp(msg.title, INTERACTIVE_LIMITS.titleChars),
+        // Achado real do dono (2026-10-02, captura de WhatsApp real): título
+        // ausente em sendButtons NÃO é tolerado de forma limpa -- em vez de a
+        // chave sumir do payload (JSON.stringify omitiria `undefined`), a
+        // mensagem chegava com a palavra literal "undefined" em negrito onde
+        // o título iria. Mesma proteção que sendList já tinha desde o bug de
+        // 2026-07-27 (ver comentário abaixo) -- a suposição de que
+        // reply/cta/pix "toleravam" ausência estava errada, nunca tinha sido
+        // confirmada ao vivo.
+        title: clamp(msg.title, INTERACTIVE_LIMITS.titleChars) ?? '',
         description: clampRequired(bodyText, INTERACTIVE_LIMITS.bodyChars),
-        footer: clamp(msg.footer, INTERACTIVE_LIMITS.footerChars),
+        footer: clamp(msg.footer, INTERACTIVE_LIMITS.footerChars) ?? '',
         buttons: buttons.map(b => ({ type: 'reply', displayText: clampRequired(b.label, INTERACTIVE_LIMITS.reply.labelChars), id: b.id })),
         delay: delayMs,
       },
@@ -81,12 +89,15 @@ export function buildInteractivePayload(
         number: phone,
         // BUG REAL confirmado em produção (2026-07-27): a Evolution rejeita
         // sendList com 400 "instance requires property title"/"footerText"
-        // quando a chave não existe no payload — diferente de sendButtons
-        // (reply/cta/pix), que tolera título/rodapé ausentes. Como title/
-        // footer são opcionais no modelo canônico, `JSON.stringify` omite a
-        // chave quando `undefined` — por isso o `?? ''` aqui: garante que a
-        // propriedade sempre EXISTE (vazia, se não preenchida), sem mudar a
-        // validação de edição (que continua sem exigir esses campos).
+        // quando a chave não existe no payload. Como title/footer são
+        // opcionais no modelo canônico, `JSON.stringify` omite a chave quando
+        // `undefined` — por isso o `?? ''` aqui: garante que a propriedade
+        // sempre EXISTE (vazia, se não preenchida), sem mudar a validação de
+        // edição (que continua sem exigir esses campos). Achado 2026-10-02:
+        // sendButtons (reply/cta/pix) tem o MESMO problema, só que de forma
+        // diferente -- em vez de rejeitar com 400, a Evolution/WhatsApp
+        // renderiza a string literal "undefined" na mensagem recebida (ver
+        // comentário em 'reply' acima). Os 4 kinds agora usam `?? ''`.
         title: clamp(msg.title, INTERACTIVE_LIMITS.titleChars) ?? '',
         description: clampRequired(bodyText, INTERACTIVE_LIMITS.bodyChars),
         // achado do probe: List usa `footerText`, não `footer` (Reply usa `footer`) —
@@ -112,9 +123,11 @@ export function buildInteractivePayload(
       path: '/message/sendButtons',
       payload: {
         number: phone,
-        title: clamp(msg.title, INTERACTIVE_LIMITS.titleChars),
+        // Mesmo achado do kind 'reply' acima -- título/rodapé ausentes
+        // viravam a string literal "undefined" na mensagem recebida.
+        title: clamp(msg.title, INTERACTIVE_LIMITS.titleChars) ?? '',
         description: clampRequired(bodyText, INTERACTIVE_LIMITS.bodyChars),
-        footer: clamp(msg.footer, INTERACTIVE_LIMITS.footerChars),
+        footer: clamp(msg.footer, INTERACTIVE_LIMITS.footerChars) ?? '',
         buttons: buttons.map(b => b.kind === 'url'
           ? { type: 'url', displayText: clampRequired(b.label, INTERACTIVE_LIMITS.cta.labelChars), url: b.url }
           : { type: 'copy', displayText: clampRequired(b.label, INTERACTIVE_LIMITS.cta.labelChars), copyCode: b.copyCode }),
@@ -129,9 +142,11 @@ export function buildInteractivePayload(
       path: '/message/sendButtons',
       payload: {
         number: phone,
-        title: clamp(msg.title, INTERACTIVE_LIMITS.titleChars),
+        // Mesmo achado do kind 'reply' acima -- título/rodapé ausentes
+        // viravam a string literal "undefined" na mensagem recebida.
+        title: clamp(msg.title, INTERACTIVE_LIMITS.titleChars) ?? '',
         description: clampRequired(bodyText, INTERACTIVE_LIMITS.bodyChars),
-        footer: clamp(msg.footer, INTERACTIVE_LIMITS.footerChars),
+        footer: clamp(msg.footer, INTERACTIVE_LIMITS.footerChars) ?? '',
         buttons: pixButton ? [{
           type: 'pix',
           currency: pixButton.currency,

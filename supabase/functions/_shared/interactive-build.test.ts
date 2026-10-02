@@ -182,6 +182,41 @@ Deno.test('buildInteractivePayload - list sem title/footer: propriedades existem
   assertEquals(req.payload.footerText, '')
 })
 
+// Achado real do dono (2026-10-02, captura de WhatsApp real em produção):
+// reply/cta/pix sem title/footer NÃO eram tolerados de forma limpa como o
+// comentário antigo afirmava -- a mensagem chegava com a string literal
+// "undefined" em negrito no lugar do título. Mesma proteção `?? ''` do
+// kind 'list' (bug de 2026-07-27), agora espelhada nos 3 kinds que faltavam.
+Deno.test('buildInteractivePayload - reply sem title/footer: propriedades existem vazias, nunca a string "undefined"', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'reply',
+    buttons: [{ kind: 'reply', label: 'Confirmar', id: 'opt_confirm' }],
+  }
+  const req = buildInteractivePayload(msg, '5511999998888', 'corpo', 0)
+  assertEquals(req.payload.title, '')
+  assertEquals(req.payload.footer, '')
+})
+
+Deno.test('buildInteractivePayload - cta sem title/footer: propriedades existem vazias, nunca a string "undefined"', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'cta',
+    buttons: [{ kind: 'url', label: 'Abrir site', url: 'https://exemplo.com' }],
+  }
+  const req = buildInteractivePayload(msg, '5511999998888', 'corpo', 0)
+  assertEquals(req.payload.title, '')
+  assertEquals(req.payload.footer, '')
+})
+
+Deno.test('buildInteractivePayload - pix sem title/footer: propriedades existem vazias, nunca a string "undefined"', () => {
+  const msg: InteractiveMessage = {
+    v: 1, kind: 'pix',
+    buttons: [{ kind: 'pix', label: 'Pagar', currency: 'BRL', merchantName: 'Loja X', keyType: 'random', key: 'abc-123' }],
+  }
+  const req = buildInteractivePayload(msg, '5511999998888', 'corpo', 0)
+  assertEquals(req.payload.title, '')
+  assertEquals(req.payload.footer, '')
+})
+
 Deno.test('buildInteractivePayload - reply só considera botões kind=reply (defensivo contra payload misto)', () => {
   const msg: InteractiveMessage = {
     v: 1, kind: 'reply',
