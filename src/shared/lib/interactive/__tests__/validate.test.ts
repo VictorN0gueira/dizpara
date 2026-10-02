@@ -15,7 +15,7 @@ describe('validateInteractive', () => {
 
   it('reply válido com 3 botões passa', () => {
     const msg: InteractiveMessage = {
-      v: 1, kind: 'reply',
+      v: 1, kind: 'reply', title: 'Confirme',
       buttons: [
         { kind: 'reply', label: '✅ Confirmar', id: 'opt_confirm' },
         { kind: 'reply', label: '❌ Cancelar', id: 'opt_cancel' },
@@ -71,7 +71,7 @@ describe('validateInteractive', () => {
 
   it('pix com chave random válida (UUID) passa', () => {
     const msg: InteractiveMessage = {
-      v: 1, kind: 'pix',
+      v: 1, kind: 'pix', title: 'Pagamento',
       buttons: [{ kind: 'pix', label: 'Pagar', currency: 'BRL', merchantName: 'Empresa', keyType: 'random', key: '123e4567-e89b-12d3-a456-426614174000' }],
     }
     expect(hasErrors(validateInteractive(msg))).toBe(false)
@@ -97,7 +97,7 @@ describe('validateInteractive', () => {
 
   it('pix com telefone COM DDI (+55) passa', () => {
     const msg: InteractiveMessage = {
-      v: 1, kind: 'pix',
+      v: 1, kind: 'pix', title: 'Pagamento',
       buttons: [{ kind: 'pix', label: 'Pagar', currency: 'BRL', merchantName: 'Empresa', keyType: 'phone', key: '+5511999999999' }],
     }
     expect(hasErrors(validateInteractive(msg))).toBe(false)
@@ -154,6 +154,36 @@ describe('validateInteractive', () => {
   it('location real dentro do range e diferente de (0,0) passa', () => {
     const msg: InteractiveMessage = { v: 1, kind: 'location', location: { latitude: -8.05, longitude: -34.9 } }
     expect(hasErrors(validateInteractive(msg))).toBe(false)
+  })
+
+  // Achado real do dono (2026-10-02, captura de WhatsApp real em produção):
+  // reply/list/cta/pix sem title renderizavam "**"/"undefined" literal na
+  // mensagem (Evolution funde title+description incondicionalmente).
+  it('reply sem title é rejeitado (achado real 2026-10-02)', () => {
+    const msg: InteractiveMessage = {
+      v: 1, kind: 'reply',
+      buttons: [{ kind: 'reply', label: 'Confirmar', id: 'a' }],
+    }
+    const paths = validateInteractive(msg).filter(i => i.severity === 'error').map(i => i.path)
+    expect(paths).toContain('title')
+  })
+
+  it('title só com espaços em branco é rejeitado (trim)', () => {
+    const msg: InteractiveMessage = {
+      v: 1, kind: 'reply', title: '   ',
+      buttons: [{ kind: 'reply', label: 'Confirmar', id: 'a' }],
+    }
+    const paths = validateInteractive(msg).filter(i => i.severity === 'error').map(i => i.path)
+    expect(paths).toContain('title')
+  })
+
+  it('carousel sem title passa (title não é usado neste kind)', () => {
+    const msg: InteractiveMessage = {
+      v: 1, kind: 'carousel',
+      carousel: { cards: [{ body: 'Card', imageUrl: 'https://x.com/a.jpg', buttons: [{ kind: 'reply', label: 'Ver', id: 'a' }] }] },
+    }
+    const paths = validateInteractive(msg).filter(i => i.severity === 'error').map(i => i.path)
+    expect(paths).not.toContain('title')
   })
 
   it('path aponta pro campo exato que falhou (pro editor indexar o erro)', () => {

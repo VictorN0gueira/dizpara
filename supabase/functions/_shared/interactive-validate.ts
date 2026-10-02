@@ -125,6 +125,18 @@ export function validateInteractive(msg: InteractiveMessage, opts?: { provider?:
   checkMaxChars(issues, 'title', msg.title, INTERACTIVE_LIMITS.titleChars, 'Título')
   checkMaxChars(issues, 'footer', msg.footer, INTERACTIVE_LIMITS.footerChars, 'Rodapé')
 
+  // Achado real do dono (2026-10-02, captura de WhatsApp real em produção):
+  // reply/list/cta/pix fundem title+description num único texto via
+  // `*title*\n\ndescription` (achado do probe 2026-07-26) -- a Evolution
+  // SEMPRE aplica esse template, mesmo com title vazio (gera a string
+  // literal "**" visível, ou "undefined" antes do fix de interactive-build.ts).
+  // Não existe valor "limpo" de title que produza uma mensagem sem essa
+  // linha -- a única correção real é nunca deixar o título vazio chegar
+  // aqui. Espelha a mesma checagem em src/shared/lib/interactive/validate.ts.
+  if (['reply', 'list', 'cta', 'pix'].includes(msg.kind) && !msg.title?.trim()) {
+    pushError(issues, 'title', 'Título é obrigatório — a Evolution sempre exibe essa linha, mesmo vazia.')
+  }
+
   switch (msg.kind) {
     case 'reply': {
       const buttons = (msg.buttons ?? []).filter(b => b.kind === 'reply')

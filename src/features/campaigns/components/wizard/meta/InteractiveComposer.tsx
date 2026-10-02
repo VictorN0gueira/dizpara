@@ -11,7 +11,9 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Label } from '@/shared/ui/label'
+import { Input } from '@/shared/ui/input'
 import { ChatsCircle } from '@phosphor-icons/react'
+import { INTERACTIVE_LIMITS } from '@/shared/lib/interactive/types'
 import { InteractiveKindPicker } from '../../InteractiveKindPicker'
 import { ButtonsEditor } from '../../ButtonsEditor'
 import { ListEditor } from '../../ListEditor'
@@ -119,6 +121,29 @@ export function InteractiveComposer({
       )}
 
       <InteractiveKindPicker selected={value?.kind ?? null} onSelect={handleSelect} disabled={disabled} provider={provider} />
+
+      {/* Achado real do dono (2026-10-02, captura de WhatsApp real em
+          produção): reply/list/cta/pix fundem title+description num único
+          texto via `*title*\n\ndescription` (achado do probe 2026-07-26) --
+          a Evolution SEMPRE aplica esse template, mesmo com title vazio
+          (string literal "**" visível, ou "undefined" antes do fix de
+          interactive-build.ts). Esse campo nunca existiu em NENHUM editor
+          (ButtonsEditor/ListEditor/CtaEditor/PixEditor) -- toda mensagem
+          desses 4 tipos já enviada por este wizard tinha título ausente.
+          Campo único aqui, compartilhado pelos 4 kinds que o usam. */}
+      {!disabled && value && ['reply', 'list', 'cta', 'pix'].includes(value.kind) && (
+        <div className="space-y-1">
+          <Input
+            value={value.title ?? ''}
+            onChange={e => onChange({ ...value, title: e.target.value })}
+            placeholder="Título (obrigatório — aparece em negrito no topo da mensagem)"
+            maxLength={INTERACTIVE_LIMITS.titleChars}
+          />
+          {!value.title?.trim() && (
+            <p className="text-[11px] text-destructive">Título é obrigatório para este tipo de mensagem.</p>
+          )}
+        </div>
+      )}
 
       {!disabled && value?.kind === 'reply' && <ButtonsEditor value={value} onChange={onChange} />}
       {!disabled && value?.kind === 'list' && <ListEditor value={value} onChange={onChange} />}
