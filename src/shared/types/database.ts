@@ -1062,6 +1062,37 @@ export interface DbAiPipelineStageRule {
   updated_at: string
 }
 
+// Follow-up configurável por estágio do pipeline (migration 552, Plano 3/3).
+export interface DbPipelineFollowupRule {
+  id: string
+  org_id: string
+  status: string
+  trigger_type: 'immediate' | 'inactivity'
+  delay_hours: number | null
+  repeat_interval_hours: number | null
+  max_attempts: number
+  channel_type: 'email' | 'whatsapp'
+  email_config_id: string | null
+  instance_id: string | null
+  message_body: string
+  whatsapp_template_id: string | null
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface DbPipelineFollowupSchedule {
+  id: string
+  org_id: string
+  lead_id: string
+  rule_id: string
+  scheduled_for: string
+  attempts_sent: number
+  status: 'pending' | 'sent' | 'cancelled' | 'exhausted'
+  last_sent_at: string | null
+  created_at: string
+}
+
 export interface DbRadarMonitor {
   id: string
   org_id: string
@@ -1428,6 +1459,20 @@ export interface Database {
         Omit<DbAiPipelineStageRule, 'created_at' | 'updated_at' | 'instructions' | 'can_move_stage' | 'can_tag' | 'can_edit_lead' | 'can_add_note'>
           & Partial<Pick<DbAiPipelineStageRule, 'instructions' | 'can_move_stage' | 'can_tag' | 'can_edit_lead' | 'can_add_note'>>,
         Partial<Omit<DbAiPipelineStageRule, 'org_id' | 'status' | 'created_at'>>
+      >
+      pipeline_followup_rules: TableDef<
+        DbPipelineFollowupRule,
+        Omit<DbPipelineFollowupRule, 'id' | 'created_at' | 'updated_at' | 'max_attempts' | 'is_active'>
+          & Partial<Pick<DbPipelineFollowupRule, 'max_attempts' | 'is_active'>>,
+        Partial<Omit<DbPipelineFollowupRule, 'id' | 'org_id' | 'created_at'>>
+      >
+      // Schedule só é lido pelo cliente (motor escreve via service_role) --
+      // mas registra Insert/Update mesmo assim por completude de tipo,
+      // nunca efetivamente chamado do frontend.
+      pipeline_followup_schedule: TableDef<
+        DbPipelineFollowupSchedule,
+        Omit<DbPipelineFollowupSchedule, 'id' | 'created_at'>,
+        Partial<Omit<DbPipelineFollowupSchedule, 'id' | 'org_id' | 'created_at'>>
       >
       radar_monitors: TableDef<
         DbRadarMonitor,
