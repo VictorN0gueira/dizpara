@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CircleNotch, Link, CreditCard, Lightning, Megaphone, ClipboardText, Crosshair, Kanban, Calendar, Funnel, Export, Trash } from '@phosphor-icons/react'
+import { CircleNotch, Link, CreditCard, Lightning, Megaphone, ClipboardText, Crosshair, Kanban, Calendar, Funnel, Export, Trash, Code } from '@phosphor-icons/react'
 import { cn } from '@/shared/lib/utils'
 import type { DbOrgMember, PermissionKey } from '@/shared/types/database'
 
@@ -35,6 +35,13 @@ const PERMISSION_GROUPS: Array<{
         label: 'Automações',
         description: 'Criar e editar fluxos de automação',
         icon: Lightning,
+        memberDefault: false,
+      },
+      {
+        key: 'can_manage_api_tokens',
+        label: 'API e Integrações',
+        description: 'Criar tokens de API e webhooks (acesso aos dados da organização por integrações)',
+        icon: Code,
         memberDefault: false,
       },
       {

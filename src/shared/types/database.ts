@@ -177,6 +177,11 @@ export type PermissionKey =
   | 'can_access_smart_lists'
   | 'can_export_leads'
   | 'can_delete_leads'
+  // API pública (tokens e webhooks). Owner/admin: true; member: false por padrão
+  // -- fica FORA da lista MEMBER_DEFAULT_TRUE de OrgContext.hasPermission, do
+  // has_permission() em SQL e de _shared/permissions.ts, então nenhuma delas
+  // precisa de regra nova.
+  | 'can_manage_api_tokens'
 
 export interface DbProfile {
   id: string

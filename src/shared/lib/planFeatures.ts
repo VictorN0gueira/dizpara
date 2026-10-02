@@ -66,6 +66,11 @@ export const PLAN_FEATURE_MATRIX: PlanFeatureRow[] = [
   { label: 'Dedup inteligente', basico: true, inicial: true, pro: true, business: true },
   { label: 'Analytics', basico: true, inicial: true, pro: true, business: true },
   { label: 'Membros da equipe', basico: '1', inicial: '3', pro: '10', business: 'Ilimitados' },
+  // API pública disponível em TODOS os planos; o que diferencia é a quantidade
+  // de tokens/endpoints (plan_resource_limit 'api_tokens' e 'api_webhook_endpoints',
+  // migration 566) -- cada ação via API consome a mesma cota da tela equivalente.
+  { label: 'Tokens de API (integrações)', basico: '1', inicial: '2', pro: '5', business: '20' },
+  { label: 'Webhooks de saída (endpoints)', basico: '1', inicial: '3', pro: '10', business: '25' },
   { label: 'Onboarding dedicado', basico: false, inicial: false, pro: false, business: true },
   { label: 'Suporte (e-mail e WhatsApp, resposta em até 24h úteis)', basico: true, inicial: true, pro: true, business: true },
   { label: 'WhatsApp API Oficial (Meta Cloud API)', basico: false, inicial: true, pro: true, business: true },
