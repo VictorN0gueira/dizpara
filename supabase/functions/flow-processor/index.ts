@@ -11,6 +11,7 @@ import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
 import { logError } from '../_shared/log-error.ts'
 import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
 import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
+import { appendUnsubscribeFooter, unsubscribeUrlFor } from '../_shared/email-unsubscribe-footer.ts'
 import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
 import { classifyMetaError } from '../_shared/whatsapp/meta-errors.ts'
 import { notifyOrgBillingFailure } from '../_shared/whatsapp/notify-org-billing-failure.ts'
@@ -42,6 +43,10 @@ const corsHeaders = {
 }
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
+// Domínio branded pro link de descadastro em e-mails de nó de ação (achado
+// HIGH da auditoria 2026-10-02, 2ª rodada) -- mesma variável já usada por
+// send-email/index.ts e trigger-processor/index.ts.
+const PUBLIC_API_URL = Deno.env.get('PUBLIC_API_URL') ?? 'https://api.dizpara.com'
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 const INTERNAL_FUNCTION_TOKEN = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
 const EVOLUTION_API_URL = Deno.env.get('EVOLUTION_API_URL') ?? ''
@@ -1052,10 +1057,26 @@ async function executeActionNode(
               await logTransactionalSend(supabase, {
                 channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: lead.phone ?? null, status: 'failed',
                 errorMessage: `Telefone inválido após normalização: "${lead.phone}"`,
-                metadata: { flow_id: flowId, node_id: node.id, error_kind: 'invalid_phone' },
+                metadata: { flow_id: flowId, node_id: node.id, error_kind: 'invalid_phone', instance_id: instanceId },
               })
             }
             throw new Error(`Telefone inválido após normalização: "${lead.phone}"`)
+          }
+          // Achado HIGH da auditoria 2026-10-02 (2ª rodada): Fluxos PLUS
+          // nunca teve teto de volume mensal (migration 560 corrigiu só
+          // trigger-processor) -- mesmo vetor de abuso (fluxo processando
+          // muitos leads = rajada sem limite). claim_flow_send_volume_slot
+          // (migration 561) reivindica atomicamente 1 slot antes do envio.
+          if (!dryRun && !shouldSkipRealEffect('whatsapp', !dryRun)) {
+            const { data: underCap, error: capErr } = await supabase.rpc('claim_flow_send_volume_slot', { p_org_id: orgId })
+            if (capErr) {
+              console.error(`[flow-processor] falha ao reivindicar teto de volume (org=${orgId}) -- fail-closed:`, capErr.message)
+              throw new Error('Falha ao verificar teto de volume mensal')
+            }
+            if (underCap !== true) {
+              nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'teto de volume mensal de Fluxos PLUS atingido' } })
+              return
+            }
           }
           if (!shouldSkipRealEffect('whatsapp', !dryRun)) {
             try {
@@ -1154,13 +1175,13 @@ async function executeActionNode(
               })
               await logTransactionalSend(supabase, {
                 channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: number, status: 'sent',
-                metadata: { flow_id: flowId, node_id: node.id, wa_message_id: dispatchResult.result.waMessageId },
+                metadata: { flow_id: flowId, node_id: node.id, wa_message_id: dispatchResult.result.waMessageId, instance_id: instanceId },
               })
             } catch (sendErr) {
               await logTransactionalSend(supabase, {
                 channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: number, status: 'failed',
                 errorMessage: sendErr instanceof Error ? sendErr.message : String(sendErr),
-                metadata: { flow_id: flowId, node_id: node.id },
+                metadata: { flow_id: flowId, node_id: node.id, instance_id: instanceId },
               })
               throw sendErr
             }
@@ -1195,7 +1216,7 @@ async function executeActionNode(
                 await logTransactionalSend(supabase, {
                   channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: lead.phone ?? null, status: 'failed',
                   errorMessage: `Telefone inválido após normalização: "${lead.phone}"`,
-                  metadata: { flow_id: flowId, node_id: node.id, error_kind: 'invalid_phone' },
+                  metadata: { flow_id: flowId, node_id: node.id, error_kind: 'invalid_phone', instance_id: instanceId },
                 })
               }
               throw new Error(`Telefone inválido após normalização: "${lead.phone}"`)
@@ -1205,6 +1226,20 @@ async function executeActionNode(
 
           const { data: vaultKey } = await supabase.rpc('get_evolution_key', { p_instance_id: instanceId })
           const apiKey = (vaultKey as string | null) || EVO_KEY
+
+          // Achado HIGH da auditoria 2026-10-02 (2ª rodada): mesmo teto de
+          // volume do branch Meta oficial acima -- ver comentário lá.
+          if (!dryRun && !shouldSkipRealEffect('whatsapp', !dryRun)) {
+            const { data: underCap, error: capErr } = await supabase.rpc('claim_flow_send_volume_slot', { p_org_id: orgId })
+            if (capErr) {
+              console.error(`[flow-processor] falha ao reivindicar teto de volume (org=${orgId}) -- fail-closed:`, capErr.message)
+              throw new Error('Falha ao verificar teto de volume mensal')
+            }
+            if (underCap !== true) {
+              nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'teto de volume mensal de Fluxos PLUS atingido' } })
+              return
+            }
+          }
 
           if (!shouldSkipRealEffect('whatsapp', !dryRun)) {
             let finalNumber = number
@@ -1255,13 +1290,13 @@ async function executeActionNode(
               }
               await logTransactionalSend(supabase, {
                 channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: finalNumber, status: 'sent',
-                metadata: { flow_id: flowId, node_id: node.id },
+                metadata: { flow_id: flowId, node_id: node.id, instance_id: instanceId },
               })
             } catch (sendErr) {
               await logTransactionalSend(supabase, {
                 channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: finalNumber, status: 'failed',
                 errorMessage: sendErr instanceof Error ? sendErr.message : String(sendErr),
-                metadata: { flow_id: flowId, node_id: node.id },
+                metadata: { flow_id: flowId, node_id: node.id, instance_id: instanceId },
               })
               throw sendErr
             }
@@ -1318,12 +1353,38 @@ async function executeActionNode(
         auth: { user: config.smtp_user, pass: smtpPassword as string },
       })
 
+      // Achado HIGH da auditoria 2026-10-02 (2ª rodada): mesmo teto de
+      // volume dos nós de WhatsApp acima -- e-mail conta pro MESMO recurso
+      // (flow_send_volume_monthly combina os 2 canais, mesma filosofia do
+      // follow-up por estágio).
+      if (!dryRun && !shouldSkipRealEffect('email', !dryRun)) {
+        const { data: underCap, error: capErr } = await supabase.rpc('claim_flow_send_volume_slot', { p_org_id: orgId })
+        if (capErr) {
+          console.error(`[flow-processor] falha ao reivindicar teto de volume (org=${orgId}) -- fail-closed:`, capErr.message)
+          throw new Error('Falha ao verificar teto de volume mensal')
+        }
+        if (underCap !== true) {
+          nodesLog.push({ node_id: node.id, type: 'action', status: 'skipped', duration_ms: Date.now() - nodeStart, input: sanitizeIO(contextSnapshot), output: { reason: 'teto de volume mensal de Fluxos PLUS atingido' } })
+          return
+        }
+      }
+
       if (!shouldSkipRealEffect('email', !dryRun)) {
+        // Achado HIGH da auditoria 2026-10-02 (2ª rodada): mesmo gap de
+        // actionSendEmail (trigger-processor) já corrigido nesta sessão --
+        // e-mail de nó de ação nunca tinha link de descadastro (LGPD Art.
+        // 7º I). Usa lead.id como identificador (sem campaign_recipients
+        // neste caminho, mesma técnica já usada em trigger-processor).
+        const unsubscribeUrl = unsubscribeUrlFor(lead.id, PUBLIC_API_URL)
         await transporter.sendMail({
           from: `${config.from_name} <${config.from_email}>`,
           to: lead.email,
           subject,
-          html,
+          html: appendUnsubscribeFooter(html, lead.id, PUBLIC_API_URL),
+          headers: {
+            'List-Unsubscribe': `<${unsubscribeUrl}>`,
+            'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+          },
         })
       }
 
