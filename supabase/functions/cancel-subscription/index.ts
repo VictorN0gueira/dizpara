@@ -359,8 +359,14 @@ Deno.serve(async (req) => {
   const refundAmountCents = Math.round(amountPaid * finalFraction)
 
   // ── Passo 1: cancela no Stripe (operação crítica, reversível se falhar) ──────
+  // Achado HIGH H2 (auditoria 2026-10-02, mesmo achado do change-plan):
+  // cancelar sem invoice_now DESCARTA qualquer item de fatura pendente ainda
+  // não cobrado (ex.: proração de um upgrade anterior que ainda não entrou
+  // numa fatura regular) -- o cliente ficaria com o benefício já usado sem
+  // nunca pagar por ele. invoice_now:true fatura e cobra esse valor pendente
+  // como parte do próprio cancelamento.
   try {
-    await stripe.subscriptions.cancel(subscription.stripe_subscription_id)
+    await stripe.subscriptions.cancel(subscription.stripe_subscription_id, { invoice_now: true })
   } catch (cancelErr) {
     await supabase.from('subscriptions')
       .update({ status: originalStatus })

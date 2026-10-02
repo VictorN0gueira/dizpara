@@ -1,7 +1,7 @@
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { SUBSCRIPTION_PRICES, PRICE_TO_PLAN } from '../_shared/stripe-prices.ts'
-import { PLAN_LIMITS, FLOW_AUTOMATIONS_LIMITS, WHATSAPP_CAMPAIGN_LIMITS } from '../_shared/plan-limits.ts'
+import { CURRENT_SELLABLE_PRICES, PRICE_TO_PLAN } from '../_shared/stripe-prices.ts'
+import { PLAN_LIMITS, WHATSAPP_CAMPAIGN_LIMITS, disableExcessFlows, disableExcessOfficialAutomations, disableExcessWhatsappInstances } from '../_shared/plan-limits.ts'
 import { corsApp } from '../_shared/cors.ts'
 import { logError } from '../_shared/log-error.ts'
 import { hasPermission } from '../_shared/permissions.ts'
@@ -29,7 +29,7 @@ Deno.serve(async (req) => {
     return json({ error: 'Body inválido' }, 400)
   }
 
-  if (!priceId || !SUBSCRIPTION_PRICES.has(priceId)) {
+  if (!priceId || !CURRENT_SELLABLE_PRICES.has(priceId)) {
     return new Response(JSON.stringify({ error: 'priceId inválido para troca de plano' }), {
       status: 400,
       headers: { ...cors, 'Content-Type': 'application/json' },
@@ -139,24 +139,45 @@ Deno.serve(async (req) => {
       })
     }
 
-    // Atualiza o plano via subscriptions.update com proration:
-    // - Upgrade: cobra a diferença proporcional imediatamente
-    // - Downgrade: gera crédito negativo aplicado na próxima fatura
-    // Achado 2026-09-04 (auditoria de Billing/Stripe): sem lock nem chave de
-    // idempotência, duplo clique/duas abas trocando de plano quase ao mesmo
-    // tempo podiam gerar 2 chamadas concorrentes de proração pro mesmo alvo.
-    // idempotencyKey colapsa chamadas idênticas (mesma org + mesmo priceId)
-    // dentro de uma janela de 10s num único evento de proração no Stripe.
-    await stripe.subscriptions.update(subId, {
+    // Achado HIGH H2 (auditoria 2026-10-02): 'create_prorations' só GERA um
+    // item de fatura pendente pra PRÓXIMA fatura regular -- não cobra nada
+    // agora. Um upgrade seguido de cancelamento antes dessa fatura chegar
+    // nunca paga a diferença (o Stripe descarta o item pendente ao
+    // cancelar). 'always_invoice' fatura e tenta cobrar a proração NA HORA.
+    // payment_behavior: 'pending_if_incomplete' garante que, se a cobrança
+    // falhar ou precisar de confirmação (3DS), a mudança de item FICA
+    // PENDENTE no Stripe (subscription.pending_update) em vez de aplicar os
+    // itens novos sem pagamento -- ver checagem de pending_update abaixo,
+    // que impede liberar o plano novo no banco antes da cobrança confirmar.
+    const updatedSub = await stripe.subscriptions.update(subId, {
       items: [{ id: currentItemId, price: priceId }],
-      proration_behavior: 'create_prorations',
+      proration_behavior: 'always_invoice',
+      payment_behavior: 'pending_if_incomplete',
     }, {
       idempotencyKey: `change-plan-${profile.org_id}-${priceId}-${Math.floor(Date.now() / 10_000)}`,
     })
 
-    // Aplica mudanças locais imediatamente — não depende apenas do webhook
-    // (customer.subscription.updated confirma depois de forma idempotente)
-    const newPlan = PRICE_TO_PLAN[priceId]
+    // A cobrança da proração não foi confirmada ainda (cartão recusado, 3DS
+    // pendente, etc.) -- não libera o plano novo. O cliente continua no
+    // plano atual até a cobrança ser resolvida (nova tentativa do Stripe ou
+    // o cliente atualiza o método de pagamento).
+    if (updatedSub.pending_update) {
+      return new Response(JSON.stringify({
+        error: 'Pagamento da troca de plano pendente de confirmação. Verifique seu método de pagamento e tente novamente.',
+      }), { status: 402, headers: { ...cors, 'Content-Type': 'application/json' } })
+    }
+
+    // Achado HIGH H3 (auditoria 2026-10-02): nunca confiar no priceId do
+    // REQUEST nem na resposta do update acima -- ela pode vir de um CACHE de
+    // idempotência (2 trocas pro MESMO destino, dentro da mesma janela de
+    // 10s, com uma troca intermediária real no meio mudando o estado de
+    // verdade). Um retrieve FRESCO (GET simples, sem chave de idempotência)
+    // garante que o que gravamos no banco é o que o Stripe está cobrando de
+    // verdade agora, não uma resposta potencialmente desatualizada.
+    const freshSub = await stripe.subscriptions.retrieve(subId)
+    const actualPriceId = freshSub.items.data[0]?.price.id
+
+    const newPlan = PRICE_TO_PLAN[actualPriceId ?? '']
     const oldPlan = PRICE_TO_PLAN[currentPriceId ?? '']
     if (newPlan) {
       // whatsapp_campaigns_used NÃO é zerado aqui — só ajusta o limite do
@@ -168,23 +189,18 @@ Deno.serve(async (req) => {
         whatsapp_campaign_limit: WHATSAPP_CAMPAIGN_LIMITS[newPlan] ?? 0,
       }).eq('id', profile.org_id)
 
-      // Downgrade: desativar flows excedentes imediatamente
+      // Downgrade: desativa flows/automações oficiais/conexões WhatsApp
+      // excedentes imediatamente, em vez de esperar o webhook
+      // customer.subscription.updated confirmar (que também faz isso, mas
+      // alguns segundos depois). Achado da auditoria 2026-10-02: esta
+      // function reimplementava só a parte de flows, inline, duplicando
+      // _shared/plan-limits.ts -- agora reusa as 3 funções compartilhadas,
+      // as MESMAS chamadas pelo webhook, fechando a janela de corrida sem
+      // duplicar lógica.
       if (oldPlan && (PLAN_RANK[newPlan] ?? 0) < (PLAN_RANK[oldPlan] ?? 0)) {
-        const newFlowLimit = FLOW_AUTOMATIONS_LIMITS[newPlan] ?? 1
-        const { data: activeFlows } = await supabase
-          .from('flow_automations')
-          .select('id')
-          .eq('org_id', profile.org_id)
-          .eq('enabled', true)
-          .order('created_at', { ascending: false })
-        const excessCount = (activeFlows?.length ?? 0) - newFlowLimit
-        if (excessCount > 0) {
-          const toDisable = activeFlows!.slice(0, excessCount)
-          await supabase.from('flow_automations')
-            .update({ enabled: false })
-            .in('id', toDisable.map((f: { id: string }) => f.id))
-            .eq('org_id', profile.org_id)
-        }
+        await disableExcessFlows(supabase, profile.org_id, newPlan)
+        await disableExcessOfficialAutomations(supabase, profile.org_id, newPlan)
+        await disableExcessWhatsappInstances(supabase, profile.org_id, newPlan)
       }
     }
 
