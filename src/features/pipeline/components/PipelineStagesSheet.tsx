@@ -40,6 +40,21 @@ const VENDIDO_STAGE: PipelineStage = { status: 'vendido', label: 'Vendido', colo
 // (org_id, lower(trim(label))) parcial pra bloquear isso no banco. Sem
 // este helper, a violação chegava como o texto cru do Postgres
 // ("duplicate key value violates unique constraint...").
+// Achado real do dono testando ao vivo (2026-10-02, segunda rodada): o
+// índice único acima faz o trabalho de IMPEDIR a duplicata, mas o usuário só
+// descobre a colisão depois de clicar "Salvar" (ou na 2ª criação, se
+// createStageMutation também colidir) -- melhor nem deixar a colisão
+// acontecer. Gera "Novo estágio", depois "Novo estágio_1", "_2", "_3"...
+// comparando como o índice do banco compara (trim+lowercase).
+function nextAvailableStageLabel(existingLabels: readonly string[]): string {
+  const taken = new Set(existingLabels.map(l => l.trim().toLowerCase()))
+  const base = 'Novo estágio'
+  if (!taken.has(base.toLowerCase())) return base
+  let n = 1
+  while (taken.has(`${base}_${n}`.toLowerCase())) n++
+  return `${base}_${n}`
+}
+
 function stageErrorMessage(err: Error): string | null {
   if (err.message?.includes('pipeline_stages_org_label_unique_active')) {
     return 'Já existe uma coluna com esse nome — renomeie antes de criar ou salvar outra.'
@@ -320,7 +335,7 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
     mutationFn: async () => {
       const { data, error } = await supabase
         .from('pipeline_stages')
-        .insert({ org_id: orgId, label: 'Novo estágio', color: PALETTE[0].color, position: TEMP_STAGE_POSITION })
+        .insert({ org_id: orgId, label: nextAvailableStageLabel(draft.map(s => s.label)), color: PALETTE[0].color, position: TEMP_STAGE_POSITION })
         .select('status, label, color, position, is_system, kind, deleted_at')
         .single()
       if (error) throw error
@@ -595,16 +610,26 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
           <Button
             variant="ghost" size="sm" className="gap-1.5 text-muted-foreground"
             title="Restaura label e cor dos estágios de sistema (não mexe em position nem em estágios customizados)"
-            onClick={() => setDraft(prev => prev.map(s => {
-              // Achado HIGH dos reviews: espalhar o objeto DEFAULTS inteiro
-              // (incluindo `position: 0/1/2/3` fixo) por cima do estágio de
-              // sistema corrompia a ordem sempre que `em_contato` tivesse
-              // sido reordenado pra conviver entre estágios customizados --
-              // aqui só label/cor são tocados, nunca position.
-              if (!s.is_system) return s
-              const def = DEFAULTS.find(d => d.status === s.status)
-              return def ? { ...s, label: def.label, color: def.color } : s
-            }))}
+            onClick={() => {
+              setDraft(prev => prev.map(s => {
+                // Achado HIGH dos reviews: espalhar o objeto DEFAULTS inteiro
+                // (incluindo `position: 0/1/2/3` fixo) por cima do estágio de
+                // sistema corrompia a ordem sempre que `em_contato` tivesse
+                // sido reordenado pra conviver entre estágios customizados --
+                // aqui só label/cor são tocados, nunca position.
+                if (!s.is_system) return s
+                const def = DEFAULTS.find(d => d.status === s.status)
+                return def ? { ...s, label: def.label, color: def.color } : s
+              }))
+              // Achado real do dono (2026-10-02): quando os estágios de
+              // sistema já estão nos padrões (caso comum -- ninguém mexeu
+              // ainda), este botão é um no-op visual -- sem nenhum toast,
+              // parecia quebrado ("clico e nada acontece"). Confirma sempre,
+              // independente de ter mudado algo de verdade. Lembra também
+              // que ainda falta "Salvar" (botão continua sem persistir
+              // sozinho, por design -- mesmo padrão do resto do form).
+              toast.success('Cores e nomes padrão restaurados — clique em "Salvar" pra confirmar.')
+            }}
           >
             <ArrowCounterClockwise size={14} />
             Padrões
