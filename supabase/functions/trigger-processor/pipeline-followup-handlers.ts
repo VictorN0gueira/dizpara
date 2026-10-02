@@ -100,53 +100,90 @@ export async function processFollowupDue(
 ): Promise<'sent' | 'rescheduled' | 'exhausted' | 'cancelled' | 'skipped_volume_limit'> {
   const now = deps.now ?? new Date()
 
-  const { data: schedule } = await supabase.from('pipeline_followup_schedule').select('*').eq('id', scheduleId).maybeSingle()
+  const { data: schedule, error: scheduleError } = await supabase.from('pipeline_followup_schedule').select('*').eq('id', scheduleId).maybeSingle()
+  if (scheduleError) {
+    console.error(`[pipeline-followup] falha ao buscar agendamento vencido (schedule=${scheduleId}):`, scheduleError?.message)
+  }
   if (!schedule || schedule.status !== 'pending') return 'cancelled'
 
-  const { data: rule } = await supabase.from('pipeline_followup_rules').select('*').eq('id', schedule.rule_id).maybeSingle()
+  const { data: rule, error: ruleError } = await supabase.from('pipeline_followup_rules').select('*').eq('id', schedule.rule_id).maybeSingle()
+  if (ruleError) {
+    console.error(`[pipeline-followup] falha ao buscar regra do agendamento (schedule=${scheduleId}, rule=${schedule.rule_id}):`, ruleError?.message)
+  }
   if (!rule || !rule.is_active) {
-    await supabase.from('pipeline_followup_schedule').update({ status: 'cancelled' }).eq('id', scheduleId)
+    const { error: cancelError } = await supabase.from('pipeline_followup_schedule').update({ status: 'cancelled' }).eq('id', scheduleId)
+    if (cancelError) {
+      console.error(`[pipeline-followup] falha ao cancelar agendamento sem regra ativa (schedule=${scheduleId}):`, cancelError?.message)
+    }
     return 'cancelled'
   }
 
-  const { data: lead } = await supabase.from('leads').select('id, org_id, status').eq('id', schedule.lead_id).maybeSingle()
+  const { data: lead, error: leadError } = await supabase.from('leads').select('id, org_id, status').eq('id', schedule.lead_id).maybeSingle()
+  if (leadError) {
+    console.error(`[pipeline-followup] falha ao buscar lead do agendamento (schedule=${scheduleId}, lead=${schedule.lead_id}):`, leadError?.message)
+  }
   if (!lead || lead.status !== rule.status) {
     // Lead sumiu OU já mudou de estágio (o cancelamento reativo da Task 5
     // deveria ter pego isso, mas revalida de novo -- defesa em profundidade
     // contra corrida entre o UPDATE de cancelamento e o cron já ter lido a
     // linha antes disso, achado do Review Focus).
-    await supabase.from('pipeline_followup_schedule').update({ status: 'cancelled' }).eq('id', scheduleId)
+    const { error: cancelError } = await supabase.from('pipeline_followup_schedule').update({ status: 'cancelled' }).eq('id', scheduleId)
+    if (cancelError) {
+      console.error(`[pipeline-followup] falha ao cancelar agendamento de lead sumido/mudado de estágio (schedule=${scheduleId}, lead=${schedule.lead_id}):`, cancelError?.message)
+    }
     return 'cancelled'
   }
 
-  const { data: inboundSince } = await supabase
+  const { data: inboundSince, error: inboundError } = await supabase
     .from('whatsapp_messages')
     .select('id')
     .eq('lead_id', schedule.lead_id)
     .eq('direction', 'inbound')
     .gte('sent_at', schedule.last_sent_at ?? schedule.created_at)
+  if (inboundError) {
+    console.error(`[pipeline-followup] falha ao checar resposta inbound do lead (schedule=${scheduleId}, lead=${schedule.lead_id}):`, inboundError?.message)
+  }
   if (Array.isArray(inboundSince) && inboundSince.length > 0) {
-    await supabase.from('pipeline_followup_schedule').update({ status: 'cancelled' }).eq('id', scheduleId)
+    const { error: cancelError } = await supabase.from('pipeline_followup_schedule').update({ status: 'cancelled' }).eq('id', scheduleId)
+    if (cancelError) {
+      console.error(`[pipeline-followup] falha ao cancelar agendamento por resposta inbound recebida (schedule=${scheduleId}, lead=${schedule.lead_id}):`, cancelError?.message)
+    }
     return 'cancelled'
   }
 
   const underVolumeLimit = deps.volumeLimitCheck ? await deps.volumeLimitCheck(schedule.org_id) : true
   if (!underVolumeLimit) return 'skipped_volume_limit' // fica pending, tenta de novo na próxima rodada do cron
 
-  await deps.send(rule)
+  try {
+    await deps.send(rule)
+  } catch (sendError) {
+    // Mesmo risco nomeado no Review Focus do plano: regra aponta pra uma
+    // config de e-mail/WhatsApp excluída depois de criada, e o `send` real
+    // (fiado pela Task 8) pode lançar em vez de devolver `false`. Trata como
+    // envio que falhou -- segue pro reagendamento/esgotamento normal via
+    // computeNextSchedule, nunca deixa a exceção derrubar o cron inteiro.
+    const message = sendError instanceof Error ? sendError.message : String(sendError)
+    console.error(`[pipeline-followup] falha ao enviar follow-up (schedule=${scheduleId}, rule=${rule.id}):`, message)
+  }
 
   const next = computeNextSchedule(rule, schedule.attempts_sent + 1, now)
   if (next.outcome === 'exhausted') {
-    await supabase.from('pipeline_followup_schedule')
+    const { error: exhaustedError } = await supabase.from('pipeline_followup_schedule')
       .update({ status: 'exhausted', attempts_sent: schedule.attempts_sent + 1, last_sent_at: now.toISOString() })
       .eq('id', scheduleId)
+    if (exhaustedError) {
+      console.error(`[pipeline-followup] falha ao marcar agendamento como esgotado (schedule=${scheduleId}):`, exhaustedError?.message)
+    }
     return 'exhausted'
   }
-  await supabase.from('pipeline_followup_schedule')
+  const { error: rescheduledError } = await supabase.from('pipeline_followup_schedule')
     .update({
       status: 'pending', attempts_sent: schedule.attempts_sent + 1,
       last_sent_at: now.toISOString(), scheduled_for: next.nextScheduledFor.toISOString(),
     })
     .eq('id', scheduleId)
+  if (rescheduledError) {
+    console.error(`[pipeline-followup] falha ao reagendar follow-up (schedule=${scheduleId}):`, rescheduledError?.message)
+  }
   return 'rescheduled'
 }
