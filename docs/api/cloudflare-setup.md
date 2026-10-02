@@ -77,9 +77,10 @@ curl -i https://api.dizpara.com/v1/me
 curl -i https://api.dizpara.com/v1/me -H "Authorization: Bearer dzp_live_SEU_TOKEN"
 # esperado: HTTP/2 200 com organization.id, quotas e rate_limits_per_minute
 
-# 3) O caminho interno NÃO deve funcionar sem os headers de borda (defesa em profundidade)
+# 3) O caminho interno NÃO deve funcionar sem a chave de borda (defesa em profundidade)
 curl -i https://api.dizpara.com/functions/v1/api-v1/me -H "Authorization: Bearer dzp_live_SEU_TOKEN"
-# esperado: 401 (do Kong, por falta de apikey)
+# esperado: 401 {"error":{"code":"unauthorized","message":"Não autorizado."}} -- é o gateway do DizPara
+# recusando por falta do x-app-key (conferido ao vivo em 2026-10-02: o Kong deixa passar, quem barra é o gateway)
 ```
 
 Se o passo 1 devolver `401` **do Kong** (`{"message":"No API key found in request"}`), a regra de headers não está casando. Se devolver `404`, é a regra de reescrita.

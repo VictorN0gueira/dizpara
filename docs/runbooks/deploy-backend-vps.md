@@ -41,6 +41,8 @@ Toda migration nova mora em `supabase/migrations/NNN_nome_descritivo.sql`, numer
    docker compose -p dizpara_supabase -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.dizpara-secrets.yml restart functions
    ```
    **O `-p dizpara_supabase` é obrigatório** — sem ele, o Compose cria um projeto órfão novo, desconectado da rede real do stack.
+
+   ⚠️ **`restart` NÃO relê variável de ambiente nova.** Se a mudança adicionou/alterou uma env var (no `.env` ou no `docker-compose.dizpara-secrets.yml`), use `up -d --no-deps functions` (recria só esse container) no lugar de `restart functions`, e confirme com `docker exec dizpara_supabase-functions-1 printenv NOME` (olhe só o comprimento, nunca imprima o valor). Já causou incidente: `API_EDGE_SECRET` ficou vazia no container e o gateway da API negou tudo (fail-closed) enquanto o boot-health, que espera 401, parecia ok.
 4. Confirmar saúde:
    ```bash
    docker inspect dizpara_supabase-functions-1 --format "{{.State.Status}}"
@@ -62,7 +64,7 @@ Sempre validar com **evidência real** antes de assumir que funcionou:
 
 O container de Edge Functions só recebe as secrets customizadas (Stripe, Evolution/WhatsApp, OpenAI/Anthropic, SMTP, tokens internos) por causa de um arquivo extra criado manualmente no servidor (`docker-compose.dizpara-secrets.yml`). O Easypanel **não sabe que esse arquivo existe**. Clicar "Implantar" nesse serviço específico pela UI reconstrói o stack SEM esse arquivo — Stripe/WhatsApp/e-mails quebram com "secret não configurada".
 
-**Se isso acontecer:** reaplicar o comando do passo 2.3 acima (`docker compose ... restart functions` com os 3 `-f`) recria o container já com o fix.
+**Se isso acontecer:** reaplicar o comando do passo 2.3 acima com os 3 `-f` — mas como o `restart` não relê o compose, aqui use `up -d --no-deps functions` pra recriar o container já com o fix.
 
 **Seguro clicar sem avisar:** "Implantar" no serviço `dizpara-front` (é o botão equivalente ao deploy do frontend — mas `autoDeploy` está desligado, então nada acontece sozinho ao commitar; sempre é preciso disparar manualmente, ver `deploy-frontend-easypanel.md`).
 

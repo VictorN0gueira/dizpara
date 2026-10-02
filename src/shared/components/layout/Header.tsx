@@ -51,6 +51,7 @@ function getBreadcrumbs(pathname: string): Crumb[] {
     'smart-lists':     'Listas Inteligentes',
     forms:             'Formulários',
     notifications:     'Notificações',
+    api:               'API e Integrações',
   }
 
   const root = segments[0]
