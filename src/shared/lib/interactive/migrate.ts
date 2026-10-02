@@ -96,8 +96,19 @@ export function switchKind(
   }
 
   // Qualquer outro par: guarda a forma antiga no stash, restaura o destino se já existia lá.
+  //
+  // Achado HIGH da auditoria 2026-10-02: `restored` guarda o title/footer de
+  // QUANDO o stash foi gravado, não o valor atual -- só os pares sem branch
+  // dedicado (list↔cta, list↔pix) caíam aqui. Cenário real: usuário edita
+  // título em 'list', troca pra 'cta' (stash['list'] grava o título antigo),
+  // edita o título DE NOVO em 'cta', volta pra 'list' -- `restored` trazia o
+  // título desatualizado do passo 1, descartando silenciosamente a edição
+  // mais recente. Viola o invariante documentado no topo do arquivo
+  // ("title/footer sempre sobrevivem") -- `restored` precisa ser atualizado
+  // com o title/footer ATUAL (capturado no topo desta função), não o
+  // congelado no stash.
   const newStash: InteractiveStash = from ? { ...stash, [from]: value! } : stash
   const restored = newStash[to]
-  const next = restored ?? { ...INTERACTIVE_KINDS[to].makeEmpty(), title, footer }
+  const next = restored ? { ...restored, title, footer } : { ...INTERACTIVE_KINDS[to].makeEmpty(), title, footer }
   return { next, stash: newStash }
 }

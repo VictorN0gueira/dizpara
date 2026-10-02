@@ -89,4 +89,22 @@ describe('switchKind', () => {
     expect(next.kind).toBe('reply')
     expect(next.buttons?.length).toBeGreaterThan(0)
   })
+
+  it('list → cta → list: título editado DEPOIS do stash não pode ser descartado (achado HIGH 2026-10-02)', () => {
+    const listValue: InteractiveMessage = {
+      v: 1, kind: 'list', title: 'Título original',
+      list: { buttonText: 'Ver', sections: [{ title: 'S', rows: [{ title: 'Item', rowId: 'i1' }] }] },
+    }
+    // list → cta: guarda listValue (com 'Título original') no stash['list'].
+    const toCta = switchKind(listValue, 'cta', {})
+    expect(toCta.stash.list?.title).toBe('Título original')
+
+    // Usuário edita o título ENQUANTO está em 'cta' — stash['list'] continua com o valor antigo.
+    const ctaEdited: InteractiveMessage = { ...toCta.next, title: 'Título editado em cta' }
+
+    // Volta pra 'list': título atual (de ctaEdited) deve sobreviver, não o congelado no stash.
+    const backToList = switchKind(ctaEdited, 'list', toCta.stash)
+    expect(backToList.next.title).toBe('Título editado em cta')
+    expect(backToList.next.kind).toBe('list')
+  })
 })
