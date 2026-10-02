@@ -1,4 +1,4 @@
--- Migration 573 (RASCUNHO -- NÃO APLICADA): controles de campanha da API pública.
+-- Migration 573 (APLICADA em produção em 2026-10-02): controles de campanha da API pública.
 --
 -- POR QUE EXISTE: pause_campaign / resume_campaign / restart_campaign (UI) usam
 -- my_org_role() / my_org_id() -> auth.uid(), que é NULL quando o gateway
