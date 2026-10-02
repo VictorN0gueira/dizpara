@@ -24,6 +24,15 @@ const PERMANENT_ERRORS = new Set([
   'meta_quality_red',
   'meta_org_blocked',
   'meta_plan_ineligible',
+  // Achado LOW da auditoria 2026-10-02: já existiam em PERMANENT_ERROR_KINDS
+  // (src/shared/lib/retryEligibility.ts) mas nunca tinham sido espelhados
+  // aqui -- sem efeito prático hoje (nenhum dos 3 está em TRANSIENT_ERRORS,
+  // então isTransientError já retornava false), mas por precaução contra
+  // drift futuro (alguém adicionar um deles em TRANSIENT_ERRORS sem saber
+  // que é permanente).
+  'media_unavailable',
+  'meta_marketing_limited',
+  'marketing_opted_out',
 ])
 
 // Erros transitórios: problema de infra/rede — vale tentar de novo até 3x
