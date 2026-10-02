@@ -1076,7 +1076,7 @@ export default function AdminOrgDetail() {
           </div>
           <div className="p-6 grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
             <Field label="Status" value={sub.status} />
-            <Field label="Plano (sub)" value={sub.plan} />
+            <Field label="Plano (sub)" value={PLAN_LABELS[sub.plan]} />
             <Field label="Stripe ID" value={sub.stripe_subscription_id ?? '—'} mono small />
             <Field label="Próximo ciclo" value={sub.current_period_end ? new Date(sub.current_period_end).toLocaleDateString('pt-BR') : '—'} />
           </div>

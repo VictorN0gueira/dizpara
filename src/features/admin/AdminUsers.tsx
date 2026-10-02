@@ -24,6 +24,10 @@ interface ProfileRow {
   created_at: string
 }
 
+// Achado da auditoria 2026-10-02: mesmo mapa já existia em AdminOrgDetail.tsx
+// (não exportado de lá) -- esta tela mostrava o enum em inglês cru.
+const ROLE_LABELS: Record<string, string> = { owner: 'Dono', admin: 'Admin', member: 'Vendedor' }
+
 interface OrgLite { id: string; name: string }
 interface AdminRow { user_id: string; notes: string | null; granted_at: string }
 
@@ -195,7 +199,7 @@ export default function AdminUsers() {
                           <ShieldCheck size={9} weight="fill" /> Platform Admin
                         </span>
                       )}
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground capitalize">{p.role}</span>
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{ROLE_LABELS[p.role] ?? p.role}</span>
                     </div>
                     <p className="text-[11px] text-muted-foreground truncate">
                       <Link
@@ -624,9 +628,9 @@ function UserEditModal({
                 onValueChange={setRole}
                 disabled={isLocked}
                 options={[
-                  { value: 'owner', label: 'owner' },
-                  { value: 'admin', label: 'admin' },
-                  { value: 'member', label: 'member' },
+                  { value: 'owner', label: ROLE_LABELS.owner },
+                  { value: 'admin', label: ROLE_LABELS.admin },
+                  { value: 'member', label: ROLE_LABELS.member },
                 ]}
                 className="h-9"
               />
