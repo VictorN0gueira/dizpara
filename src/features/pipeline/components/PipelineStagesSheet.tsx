@@ -34,6 +34,19 @@ const PALETTE = [
 const DEFAULTS = DEFAULT_PIPELINE_STAGES
 const VENDIDO_STAGE: PipelineStage = { status: 'vendido', label: 'Vendido', color: '#10b981', position: 99, is_system: true, kind: 'ganho' }
 
+// Achado real do dono testando ao vivo (2026-10-02): cliques repetidos em
+// "Adicionar estágio" sem renomear o anterior criavam várias colunas
+// idênticas "Novo estágio" -- migration 556 adicionou um índice único
+// (org_id, lower(trim(label))) parcial pra bloquear isso no banco. Sem
+// este helper, a violação chegava como o texto cru do Postgres
+// ("duplicate key value violates unique constraint...").
+function stageErrorMessage(err: Error): string | null {
+  if (err.message?.includes('pipeline_stages_org_label_unique_active')) {
+    return 'Já existe uma coluna com esse nome — renomeie antes de criar ou salvar outra.'
+  }
+  return err.message || null
+}
+
 // Colunas de pipeline dinâmicas (migration 546/547/548): o estágio de
 // entrada ('novo') fica sempre travado na primeira posição; os estágios
 // terminais (kind='ganho'/'perda' -- qualificado/descartado/vendido) ficam
@@ -284,7 +297,7 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
     // real -- relevante porque o teto de 15 estágios (migration 549) lança
     // uma mensagem informativa ("limite de 15 estágios... atingido") que
     // ficava invisível, o usuário só via "Erro ao salvar colunas".
-    onError: (err: Error) => toast.error(err.message || 'Erro ao salvar colunas'),
+    onError: (err: Error) => toast.error(stageErrorMessage(err) ?? 'Erro ao salvar colunas'),
   })
 
   // Estágio novo: INSERT sem `status` -- o trigger generate_pipeline_stage_slug
@@ -318,7 +331,7 @@ export function PipelineStagesSheet({ open, onClose, orgId }: PipelineStagesShee
       await persistStagePositions(reindexed)
       qc.invalidateQueries({ queryKey: ['pipeline-stages', orgId] })
     },
-    onError: (err: Error) => toast.error(err.message || 'Erro ao criar estágio'),
+    onError: (err: Error) => toast.error(stageErrorMessage(err) ?? 'Erro ao criar estágio'),
   })
 
   const activateVendidoMutation = useMutation({
