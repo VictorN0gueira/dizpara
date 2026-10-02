@@ -16,7 +16,11 @@ CREATE TABLE IF NOT EXISTS public.pipeline_followup_rules (
   trigger_type text NOT NULL CHECK (trigger_type IN ('immediate', 'inactivity')),
   delay_hours integer CHECK (delay_hours IS NULL OR delay_hours > 0),
   repeat_interval_hours integer CHECK (repeat_interval_hours IS NULL OR repeat_interval_hours > 0),
-  max_attempts integer NOT NULL DEFAULT 1 CHECK (max_attempts >= 1),
+  -- Teto superior acrescentado na revisão final (micro-ajuste pós-Task 16):
+  -- o Fix 7 só validava max_attempts<=10 no frontend
+  -- (validateFollowupRuleInput) -- convenção do projeto é nunca confiar só
+  -- em checagem de frontend pra limite, sempre espelhar no banco também.
+  max_attempts integer NOT NULL DEFAULT 1 CHECK (max_attempts >= 1 AND max_attempts <= 10),
   channel_type text NOT NULL CHECK (channel_type IN ('email', 'whatsapp')),
   -- RESTRICT, não SET NULL (fix da review Task 1): o CHECK
   -- pipeline_followup_rules_channel_shape abaixo EXIGE email_config_id/
