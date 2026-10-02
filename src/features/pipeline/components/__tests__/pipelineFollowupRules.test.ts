@@ -3,6 +3,7 @@ import {
   DEFAULT_FOLLOWUP_RULE_INPUT,
   summarizeFollowupRule,
   validateFollowupRuleInput,
+  toFollowupRuleUpsertRow,
   type FollowupRuleInput,
 } from '../pipelineFollowupRules'
 
@@ -12,41 +13,73 @@ function input(overrides: Partial<FollowupRuleInput> = {}): FollowupRuleInput {
 
 describe('validateFollowupRuleInput', () => {
   it('regra immediate não exige delay_hours nem repeat_interval_hours', () => {
-    expect(validateFollowupRuleInput(input({ trigger_type: 'immediate' }))).toBeNull()
+    expect(validateFollowupRuleInput(input({
+      trigger_type: 'immediate',
+      email_config_id: 'cfg-1',
+      message_body: 'Teste',
+    }))).toBeNull()
   })
 
   it('regra inactivity sem delay_hours é inválida', () => {
-    expect(validateFollowupRuleInput(input({ trigger_type: 'inactivity', delay_hours: null })))
+    expect(validateFollowupRuleInput(input({
+      trigger_type: 'inactivity',
+      delay_hours: null,
+      email_config_id: 'cfg-1',
+      message_body: 'Teste',
+    })))
       .toBe('Informe depois de quantas horas sem resposta o follow-up deve ser enviado.')
   })
 
   it('regra inactivity com delay_hours <= 0 é inválida', () => {
-    expect(validateFollowupRuleInput(input({ trigger_type: 'inactivity', delay_hours: 0 })))
+    expect(validateFollowupRuleInput(input({
+      trigger_type: 'inactivity',
+      delay_hours: 0,
+      email_config_id: 'cfg-1',
+      message_body: 'Teste',
+    })))
       .toBe('O prazo precisa ser maior que zero.')
   })
 
   it('channel_type email sem email_config_id é inválido', () => {
-    expect(validateFollowupRuleInput(input({ channel_type: 'email', email_config_id: null })))
+    expect(validateFollowupRuleInput(input({
+      channel_type: 'email',
+      email_config_id: null,
+      message_body: 'Teste',
+    })))
       .toBe('Escolha uma configuração de e-mail.')
   })
 
   it('channel_type whatsapp sem instance_id é inválido', () => {
-    expect(validateFollowupRuleInput(input({ channel_type: 'whatsapp', instance_id: null })))
+    expect(validateFollowupRuleInput(input({
+      channel_type: 'whatsapp',
+      instance_id: null,
+      message_body: 'Teste',
+    })))
       .toBe('Escolha uma conexão de WhatsApp.')
   })
 
   it('mensagem vazia é inválida', () => {
-    expect(validateFollowupRuleInput(input({ message_body: '   ' }))).toBe('Escreva o texto da mensagem.')
+    expect(validateFollowupRuleInput(input({
+      email_config_id: 'cfg-1',
+      message_body: '   ',
+    }))).toBe('Escreva o texto da mensagem.')
   })
 
   it('mensagem acima de 2000 caracteres é inválida', () => {
-    expect(validateFollowupRuleInput(input({ message_body: 'x'.repeat(2001) })))
+    expect(validateFollowupRuleInput(input({
+      email_config_id: 'cfg-1',
+      message_body: 'x'.repeat(2001),
+    })))
       .toBe('A mensagem pode ter no máximo 2000 caracteres.')
   })
 
   it('input válido completo devolve null', () => {
     expect(validateFollowupRuleInput(input({
-      trigger_type: 'inactivity', delay_hours: 24, channel_type: 'email', email_config_id: 'cfg-1',
+      trigger_type: 'inactivity',
+      delay_hours: 24,
+      channel_type: 'email',
+      email_config_id: 'cfg-1',
+      message_body: 'Teste válido',
     }))).toBeNull()
   })
 })
@@ -67,5 +100,69 @@ describe('summarizeFollowupRule', () => {
   it('inactivity sem recorrência (tiro único)', () => {
     expect(summarizeFollowupRule(input({ trigger_type: 'inactivity', delay_hours: 12, channel_type: 'email', repeat_interval_hours: null })))
       .toBe('12h sem resposta · E-mail')
+  })
+})
+
+describe('toFollowupRuleUpsertRow', () => {
+  const orgId = 'org-123'
+  const status = 'active'
+
+  it('insert (sem ruleId) — não inclui id no resultado', () => {
+    const result = toFollowupRuleUpsertRow(orgId, status, input())
+    expect(result).not.toHaveProperty('id')
+    expect(result.org_id).toBe(orgId)
+    expect(result.status).toBe(status)
+  })
+
+  it('update (com ruleId) — inclui id igual ao passado', () => {
+    const ruleId = 'rule-456'
+    const result = toFollowupRuleUpsertRow(orgId, status, input(), ruleId)
+    expect(result.id).toBe(ruleId)
+    expect(result.org_id).toBe(orgId)
+  })
+
+  it('trigger_type=immediate zera delay_hours e repeat_interval_hours mesmo com valores', () => {
+    const result = toFollowupRuleUpsertRow(orgId, status, input({
+      trigger_type: 'immediate',
+      delay_hours: 24,
+      repeat_interval_hours: 12,
+    }))
+    expect(result.trigger_type).toBe('immediate')
+    expect(result.delay_hours).toBeNull()
+    expect(result.repeat_interval_hours).toBeNull()
+  })
+
+  it('channel_type=email zera instance_id mesmo se preenchido', () => {
+    const result = toFollowupRuleUpsertRow(orgId, status, input({
+      channel_type: 'email',
+      email_config_id: 'cfg-1',
+      instance_id: 'inst-1',
+    }))
+    expect(result.channel_type).toBe('email')
+    expect(result.email_config_id).toBe('cfg-1')
+    expect(result.instance_id).toBeNull()
+  })
+
+  it('channel_type=whatsapp zera email_config_id mesmo se preenchido', () => {
+    const result = toFollowupRuleUpsertRow(orgId, status, input({
+      channel_type: 'whatsapp',
+      email_config_id: 'cfg-1',
+      instance_id: 'inst-1',
+    }))
+    expect(result.channel_type).toBe('whatsapp')
+    expect(result.instance_id).toBe('inst-1')
+    expect(result.email_config_id).toBeNull()
+  })
+
+  it('message_body é trimado (espaços nas pontas removidos)', () => {
+    const result = toFollowupRuleUpsertRow(orgId, status, input({
+      message_body: '   Olá mundo   ',
+    }))
+    expect(result.message_body).toBe('Olá mundo')
+  })
+
+  it('is_active sempre sai true no resultado', () => {
+    const result = toFollowupRuleUpsertRow(orgId, status, input())
+    expect(result.is_active).toBe(true)
   })
 })

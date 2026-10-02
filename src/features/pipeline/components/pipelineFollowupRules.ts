@@ -19,9 +19,9 @@ export const DEFAULT_FOLLOWUP_RULE_INPUT: Readonly<FollowupRuleInput> = {
   repeat_interval_hours: null,
   max_attempts: 1,
   channel_type: 'email',
-  email_config_id: 'default-email-config',
+  email_config_id: null,
   instance_id: null,
-  message_body: 'Olá! Como vai?',
+  message_body: '',
 }
 
 export function validateFollowupRuleInput(input: FollowupRuleInput): string | null {
