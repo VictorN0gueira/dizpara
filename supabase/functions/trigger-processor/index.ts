@@ -119,6 +119,39 @@ interface Lead {
   whatsapp_validated_at: string | null
 }
 
+// Follow-up por estágio (Plano 3/3): helper único compartilhado entre os 2
+// pontos de disparo (immediate em lead_status_changed e inactivity vindo do
+// cron via pipeline_followup_due) -- os dois montavam o mesmo
+// syntheticTrigger + decidiam actionSendEmail/actionSendWhatsApp + try/catch
+// quase verbatim, diferindo só na origem do org_id e no rótulo do log.
+// Review Task 8 (Fix 2): o histórico deste projeto tem bugs reais nascidos
+// de exatamente esse tipo de duplicação entre 2 lugares que implementam a
+// mesma operação de forma independente (ver CLAUDE.md, lost-update de score
+// entre trigger-processor/flow-processor) -- extraído pra um lugar só.
+async function sendPipelineFollowupMessage(
+  supabase: ReturnType<typeof createClient>,
+  rule: PipelineFollowupRule,
+  orgId: string,
+  lead: Lead,
+  logLabel: 'immediate' | 'inactivity',
+): Promise<boolean> {
+  const syntheticTrigger = {
+    org_id: orgId,
+    action_payload: rule.channel_type === 'email'
+      ? { email_config_id: rule.email_config_id, subject: 'Follow-up', message: rule.message_body }
+      : { instance_id: rule.instance_id, message: rule.message_body, whatsapp_template_id: rule.whatsapp_template_id },
+    // deno-lint-ignore no-explicit-any
+  } as any
+  try {
+    if (rule.channel_type === 'email') await actionSendEmail(supabase, syntheticTrigger, lead)
+    else await actionSendWhatsApp(supabase, syntheticTrigger, lead)
+    return true
+  } catch (e) {
+    console.error(`[pipeline-followup] envio ${logLabel} falhou (rule=${rule.id}, lead=${lead.id}):`, e)
+    return false
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
@@ -301,28 +334,14 @@ Deno.serve(async (req: Request) => {
           if (!schedule) return false
           const { data: lead } = await supabase.from('leads').select('*').eq('id', schedule.lead_id).maybeSingle()
           if (!lead) return false
-          const syntheticTrigger = {
-            org_id: lead.org_id,
-            action_payload: rule.channel_type === 'email'
-              ? { email_config_id: rule.email_config_id, subject: 'Follow-up', message: rule.message_body }
-              : { instance_id: rule.instance_id, message: rule.message_body, whatsapp_template_id: rule.whatsapp_template_id },
-            // deno-lint-ignore no-explicit-any
-          } as any
-          try {
-            // Cast local, sem efeito em runtime: evita o mesmo mismatch
-            // estrutural de generics do SupabaseClient (esm.sh@2) que já
-            // afeta processEventTriggersSafe/processScheduledTriggers mais
-            // abaixo (pré-existente, fora de escopo desta task) -- aqui dá
-            // pra fechar porque é só este call site novo, sem tocar na
-            // declaração compartilhada de `supabase`.
-            const typedSupabase = supabase as ReturnType<typeof createClient>
-            if (rule.channel_type === 'email') await actionSendEmail(typedSupabase, syntheticTrigger, lead)
-            else await actionSendWhatsApp(typedSupabase, syntheticTrigger, lead)
-            return true
-          } catch (e) {
-            console.error(`[pipeline-followup] envio inactivity falhou (rule=${rule.id}):`, e)
-            return false
-          }
+          // Cast local, sem efeito em runtime: evita o mesmo mismatch
+          // estrutural de generics do SupabaseClient (esm.sh@2) que já
+          // afeta processEventTriggersSafe/processScheduledTriggers mais
+          // abaixo (pré-existente, fora de escopo desta task) -- aqui dá
+          // pra fechar porque é só este call site, sem tocar na declaração
+          // compartilhada de `supabase`.
+          const typedSupabase = supabase as ReturnType<typeof createClient>
+          return sendPipelineFollowupMessage(typedSupabase, rule, lead.org_id, lead, 'inactivity')
         },
         volumeLimitCheck: async (orgId: string) => {
           const { data: org } = await supabase.from('organizations').select('plan').eq('id', orgId).maybeSingle()
@@ -339,45 +358,30 @@ Deno.serve(async (req: Request) => {
     }
 
     if (eventType && lead_id && org_id) {
-      // Follow-up por estágio (Plano 3/3): roda SEMPRE que o evento chega,
-      // independente de qualquer automação configurada em `triggers` --
-      // diferente do resto deste dispatch, que só age se existir uma linha
-      // casando em processEventTriggersSafe. Ver "Fatos verificados ao vivo"
-      // no plano sobre por que este é o ponto de injeção certo.
-      if (eventType === 'lead_status_changed' && old_status && new_status) {
-        await onLeadStatusChanged(supabase, { orgId: org_id, leadId: lead_id, oldStatus: old_status, newStatus: new_status }, async (rule: PipelineFollowupRule) => {
-          const { data: lead } = await supabase.from('leads').select('*').eq('id', lead_id).maybeSingle()
-          if (!lead) return false
-          const syntheticTrigger = {
-            org_id,
-            action_payload: rule.channel_type === 'email'
-              ? { email_config_id: rule.email_config_id, subject: 'Follow-up', message: rule.message_body }
-              : { instance_id: rule.instance_id, message: rule.message_body, whatsapp_template_id: rule.whatsapp_template_id },
-            // deno-lint-ignore no-explicit-any
-          } as any
-          try {
-            // Cast local, sem efeito em runtime: evita o mesmo mismatch
-            // estrutural de generics do SupabaseClient (esm.sh@2) que já
-            // afeta processEventTriggersSafe/processScheduledTriggers mais
-            // abaixo (pré-existente, fora de escopo desta task) -- aqui dá
-            // pra fechar porque é só este call site novo, sem tocar na
-            // declaração compartilhada de `supabase`.
-            const typedSupabase = supabase as ReturnType<typeof createClient>
-            if (rule.channel_type === 'email') await actionSendEmail(typedSupabase, syntheticTrigger, lead)
-            else await actionSendWhatsApp(typedSupabase, syntheticTrigger, lead)
-            return true
-          } catch (e) {
-            console.error(`[pipeline-followup] envio immediate falhou (rule=${rule.id}, lead=${lead_id}):`, e)
-            return false
-          }
-        }).catch(e => console.error('[pipeline-followup] onLeadStatusChanged falhou:', e))
-      }
-
       const didProcess = await processEventTriggersSafe(supabase, {
         eventType, lead_id, org_id, old_status, new_status, message_body, message_history,
         added_tag, form_id, source, depth: _depth ?? 0, instance_id,
         interactive_reply, interactive_options, declared_intent,
       })
+
+      // Follow-up por estágio (Plano 3/3): gated por `didProcess` (mesmo
+      // lock de dedup de `acquire_lead_processing_lock` usado logo abaixo
+      // pros Flows PLUS) -- achado real da review (Fix 1, Task 8): a
+      // primeira versão rodava isto ANTES do lock, incondicionalmente,
+      // igual ao bug já documentado abaixo (Fase 10.7) que fazia o MESMO
+      // fluxo PLUS disparar 3x numa rajada de webhooks quase simultâneos
+      // pro mesmo lead -- aqui o risco é pior (mensagem de verdade
+      // duplicada pro lead, não só reprocessamento interno), por isso o
+      // mesmo gate se aplica.
+      if (didProcess && eventType === 'lead_status_changed' && old_status && new_status) {
+        await onLeadStatusChanged(supabase, { orgId: org_id, leadId: lead_id, oldStatus: old_status, newStatus: new_status }, async (rule: PipelineFollowupRule) => {
+          const { data: lead } = await supabase.from('leads').select('*').eq('id', lead_id).maybeSingle()
+          if (!lead) return false
+          // Cast local, sem efeito em runtime -- ver sendPipelineFollowupMessage.
+          const typedSupabase = supabase as ReturnType<typeof createClient>
+          return sendPipelineFollowupMessage(typedSupabase, rule, org_id, lead, 'immediate')
+        }).catch(e => console.error('[pipeline-followup] onLeadStatusChanged falhou:', e))
+      }
 
       // Fase 10.7 (ALTO): só dispara os flows PLUS quando esta invocação de
       // fato processou o evento (lock de dedup adquirido) — antes, essa
