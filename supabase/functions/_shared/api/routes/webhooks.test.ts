@@ -5,7 +5,7 @@
 // Rodar: deno test --allow-env --allow-read _shared/api/routes/webhooks.test.ts
 
 import { assertEquals, assertFalse, assertRejects } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { webhookRoutes } from './webhooks.ts'
+import { redactDeliveryForNonExporter, webhookRoutes } from './webhooks.ts'
 import { ApiError, type RouteDef } from '../types.ts'
 import { makeFakeSb, makeTestContext, TEST_ORG } from '../test-utils.ts'
 
@@ -38,6 +38,61 @@ Deno.test('GET /webhooks/deliveries/:id: só colunas públicas + payload; org_id
   assertFalse('claimed_at' in data)
   assertFalse('coluna_interna_futura' in data)
   assertEquals(fake.rpcCalls[0].args, { p_org_id: TEST_ORG, p_delivery_id: DELIVERY })
+})
+
+// ─── payload/eco de eventos com dados de pessoas só pra quem exporta leads (migration 580) ───
+
+const PII_ROW = {
+  id: DELIVERY, endpoint_id: ENDPOINT, event_type: 'lead.created', status: 'delivered', attempts: 1,
+  max_attempts: 6, next_retry_at: null, last_attempt_at: null, response_code: 200,
+  response_snippet: 'eco: Maria 5581999990000', last_error: null, created_at: '2026-10-02T12:00:00+00:00',
+  delivered_at: null, payload: { id: 'evt_1', data: { lead: { name: 'Maria', phone: '5581999990000' } } },
+}
+
+Deno.test('redactDeliveryForNonExporter: sem permissão oculta payload e eco de PII; com permissão ou evento de contagem não mexe', () => {
+  const redacted = redactDeliveryForNonExporter({ ...PII_ROW }, false)
+  assertEquals(redacted.payload, { redacted: true, reason: 'Exige a permissão de exportar leads.' })
+  assertEquals(redacted.response_snippet, null)
+  assertEquals(redacted.event_type, 'lead.created')
+  assertEquals(JSON.stringify(redacted).includes('5581999990000'), false, 'nenhum dado do lead pode sobrar')
+
+  assertEquals(redactDeliveryForNonExporter({ ...PII_ROW }, true), PII_ROW)
+  for (const event_type of ['campaign.completed', 'webhook.ping']) {
+    const row = { ...PII_ROW, event_type }
+    assertEquals(redactDeliveryForNonExporter(row, false), row, event_type)
+  }
+  // listagem não traz `payload`: só o eco é limpo e a chave não é inventada
+  const { payload: _omitted, ...listRow } = PII_ROW
+  const listed = redactDeliveryForNonExporter(listRow, false)
+  assertEquals(listed.response_snippet, null)
+  assertFalse('payload' in listed)
+})
+
+Deno.test('GET /webhooks/deliveries/:id: dono do token SEM can_export_leads não lê o payload nem o eco de lead.created', async () => {
+  const fake = makeFakeSb({ rpc: { api_webhook_get_delivery: { data: PII_ROW } } })
+  const { ctx } = makeTestContext({ fake, params: { id: DELIVERY }, canExportLeads: false })
+  const data = (await route('GET', '/webhooks/deliveries/:id').handler(ctx)).data as Record<string, unknown>
+  assertEquals(data.payload, { redacted: true, reason: 'Exige a permissão de exportar leads.' })
+  assertEquals(data.response_snippet, null)
+  assertEquals(JSON.stringify(data).includes('5581999990000'), false)
+  assertEquals(data.status, 'delivered') // os metadados continuam úteis pra depurar
+})
+
+Deno.test('GET /webhooks/deliveries/:id: com can_export_leads o payload completo sai', async () => {
+  const fake = makeFakeSb({ rpc: { api_webhook_get_delivery: { data: PII_ROW } } })
+  const { ctx } = makeTestContext({ fake, params: { id: DELIVERY }, canExportLeads: true })
+  const data = (await route('GET', '/webhooks/deliveries/:id').handler(ctx)).data as Record<string, unknown>
+  assertEquals(data.payload, PII_ROW.payload)
+  assertEquals(data.response_snippet, PII_ROW.response_snippet)
+})
+
+Deno.test('GET /webhooks/endpoints/:id/deliveries: sem can_export_leads o eco do receptor some das entregas de PII e fica nas de contagem', async () => {
+  const { payload: _omitted, ...pii } = PII_ROW
+  const counts = { ...pii, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', event_type: 'campaign.completed', response_snippet: 'ok' }
+  const fake = makeFakeSb({ tables: { api_webhook_endpoints: [{ data: { id: ENDPOINT } }], api_webhook_deliveries: [{ data: [pii, counts] }] } })
+  const { ctx } = makeTestContext({ fake, params: { id: ENDPOINT }, canExportLeads: false })
+  const items = (await route('GET', '/webhooks/endpoints/:id/deliveries').handler(ctx)).data as Array<Record<string, unknown>>
+  assertEquals(items.map((i) => [i.event_type, i.response_snippet]), [['lead.created', null], ['campaign.completed', 'ok']])
 })
 
 const EP = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'

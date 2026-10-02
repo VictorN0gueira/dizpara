@@ -252,7 +252,8 @@ export const webhooksDoc: ApiResourceDoc = {
       summary: 'Detalhe de uma entrega, incluindo o payload enviado',
       description:
         'Devolve uma entrega com todos os campos da listagem mais o `payload`: o evento completo exatamente como foi (ou será) enviado ao seu servidor, com `id` do evento, `event`, `created_at`, `organization_id` e `data`. No exemplo, o lead aparece resumido. ' +
-        'Use para depurar: junto com `response_code`, `response_snippet` e `last_error`, mostra o que foi enviado e o que o seu servidor respondeu.',
+        'Use para depurar: junto com `response_code`, `response_snippet` e `last_error`, mostra o que foi enviado e o que o seu servidor respondeu. ' +
+        'Em eventos com dados de pessoas (`lead.*`, `message.received`, `form.submitted`), o dono do token precisa ter a permissão **Exportar leads**: sem ela o `payload` vem como `{ "redacted": true, "reason": ... }` e o `response_snippet` vem `null`; os metadados continuam disponíveis. `campaign.completed` e o teste (`webhook.ping`) não são ocultados.',
       successStatus: 200,
       params: [deliveryIdParam],
       responseExample: {
@@ -291,7 +292,7 @@ export const webhooksDoc: ApiResourceDoc = {
       summary: 'Reenvia uma entrega já concluída ou esgotada (mesmo evento, nova tentativa)',
       description:
         'Cria uma nova entrega com o mesmo evento: o `id` do evento no payload é o mesmo (seu sistema pode deduplicar), mas a entrega tem um novo `delivery_id`, o contador de tentativas volta a zero e o cabeçalho `X-DizPara-Delivery` é novo. A resposta é `202` com o `delivery_id` da **nova** entrega, que sai em seguida. ' +
-        'Só dá para reenviar entregas `delivered` ou `exhausted` — as que ainda estão em andamento já têm novas tentativas automáticas — e o endpoint precisa estar `active`. Testes e reenvios manuais somados têm um limite de 20 por minuto por organização.',
+        'Só dá para reenviar entregas `delivered` ou `exhausted` — as que ainda estão em andamento já têm novas tentativas automáticas — e o endpoint precisa estar `active`. Testes e reenvios manuais somados têm um limite de 20 por minuto por organização. Reenviar um evento com dados de pessoas (`lead.*`, `message.received`, `form.submitted`) exige que o dono do token **e** quem criou o endpoint tenham a permissão **Exportar leads** (erro 403 `forbidden` caso contrário).',
       successStatus: 202,
       params: [deliveryIdParam],
       responseExample: { delivery_id: 'f08b3d6a-2e91-4c57-a7d4-19c5e8b0a362' },

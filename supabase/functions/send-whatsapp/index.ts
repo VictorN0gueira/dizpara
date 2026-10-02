@@ -714,8 +714,16 @@ Deno.serve(async (req) => {
     // perdia a vaga até o fim do ciclo, sem "restart_campaign" ajudar (exige
     // a campanha já ter rodado). A RPC só estorna se realmente nada foi
     // enviado ainda (sent_count=0, nenhum recipient saiu de 'pendente').
-    const { error: releaseErr } = await supabase.rpc('release_whatsapp_campaign_quota', { p_campaign_id: campaign_id })
-    if (releaseErr) console.error('[send-whatsapp] falha ao estornar cota de campanha:', releaseErr.message)
+    //
+    // SÓ estorna o que ESTA chamada cobrou (achado da revisão de 2026-10-02): a RPC decide
+    // "nunca progrediu" por `sent_count` e pelos status de `campaign_recipients`, dados que
+    // um membro consegue reescrever -- estornar também no `already_counted` deixava uma
+    // campanha JÁ concluída e cobrada voltar a ser "grátis" (volta destinatários a
+    // 'pendente', tira a instância, dispara, devolve a vaga, restaura, repete).
+    if (quota?.ok && !quota.already_counted && !quota.not_whatsapp) {
+      const { error: releaseErr } = await supabase.rpc('release_whatsapp_campaign_quota', { p_campaign_id: campaign_id })
+      if (releaseErr) console.error('[send-whatsapp] falha ao estornar cota de campanha:', releaseErr.message)
+    }
     return new Response(JSON.stringify({ error: 'Instância WhatsApp não está conectada' }), {
       status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
     })

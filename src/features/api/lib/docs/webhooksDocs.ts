@@ -73,6 +73,16 @@ export const WEBHOOKS_SECTION: DocSection = {
       tone: 'tip',
       text: 'Processe o evento depois de responder. Devolva 200 logo e faça o trabalho pesado em segundo plano, assim a entrega não estoura os 10 segundos.',
     },
+    { type: 'h3', text: 'Quem pode receber dados de pessoas' },
+    {
+      type: 'list',
+      items: [
+        'Os eventos `lead.created`, `lead.updated`, `lead.status_changed`, `message.received` e `form.submitted` levam dados de pessoas e exigem que **quem criou o endpoint** tenha a permissão **Exportar leads** (a mesma da exportação na tela). Sem ela o cadastro é recusado; se for retirada depois, o endpoint deixa de receber esses eventos, inclusive os que já estavam na fila.',
+        'Quem altera a **URL** ou os **eventos** de um endpoint passa a ser o responsável por ele, e a permissão dessa pessoa é a que vale.',
+        'O histórico de entregas desses eventos só mostra o conteúdo (`payload`) e o trecho da resposta a quem também tem **Exportar leads**; reenviar exige a permissão de quem reenvia e de quem criou o endpoint.',
+        '`campaign.completed` só leva contagens e não exige nada.',
+      ],
+    },
   ],
 }
 

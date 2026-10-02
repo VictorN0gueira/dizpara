@@ -137,6 +137,22 @@ Os limites do **plano** valem para a API como valem para o app. O que cada açã
 
 `GET /v1/me` devolve, a qualquer momento, as cotas restantes (`quotas.lead_captures`, `quotas.leads_storage`, `quotas.whatsapp_campaigns`).
 
+### Campanhas: conexão oficial (Meta) e não oficial (Evolution)
+
+`POST /v1/campaigns/:id/dispatch` (e `resume`) usa a conexão que a campanha já tem e segue as mesmas regras do app para cada tipo. A API não cria campanhas nem templates: isso é feito no app.
+
+| | Não oficial (Evolution) | Oficial (API da Meta) |
+|---|---|---|
+| Mensagem | Texto livre, mídia, interativas | Template aprovado (modo `template`); no modo `combined`, texto livre dentro da janela de 24 h e template fora dela |
+| Janela de 24 h | Não existe | Texto livre fora da janela **nunca é enviado** (`error_kind: outside_24h_window` no destinatário); template não depende da janela |
+| Template em análise | — | Campanha pausa com `pause_reason: template_pending` e retoma sozinha quando a Meta aprovar. **Não cobra** a vaga |
+| Template rejeitado/pausado/desativado | — | Pausa com `pause_reason: template_unavailable` (corrija no app e use `/resume`). **Não cobra** a vaga |
+| Ritmo | Aquecimento, limite diário, horário de funcionamento e pausas anti-ban | Teto do tier da conta (`messaging_limit_tier`); qualidade, plano e cobrança da Meta podem barrar (`meta_billing`, `meta_quality_red`, `meta_org_blocked`, `meta_plan_ineligible`) |
+| Cota de campanhas do plano | 1 vaga por campanha disparada | 1 vaga por campanha disparada (a mesma cota) |
+| Quem pediu para parar | Barrado antes do envio (`recipient_blocked`) | Barrado antes do envio (`recipient_blocked`) |
+
+O motivo de cada destinatário está em `GET /v1/campaigns/:id/recipients` (`status`, `error_kind`, `error_msg`; exige poder exportar leads).
+
 ---
 
 ## Idempotência

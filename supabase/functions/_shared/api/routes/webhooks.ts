@@ -38,15 +38,35 @@ const DELIVERY_FIELDS = [
 ] as const
 const DELIVERY_COLUMNS = DELIVERY_FIELDS.join(',')
 
+/** Eventos que só levam contagens/teste: o payload e o eco do receptor não têm dados de pessoas. */
+const NON_PII_EVENTS: readonly string[] = ['campaign.completed', 'webhook.ping']
+
+/**
+ * O payload guarda o lead, a mensagem ou a resposta de formulário COMPLETOS (até 30 dias) e o
+ * `response_snippet` pode ecoar o corpo enviado: quem não pode exportar leads (migrations
+ * 579/580) vê só os metadados da entrega -- mesma regra do wrapper SQL da tela.
+ */
+export function redactDeliveryForNonExporter(
+  delivery: Record<string, unknown>,
+  canExportLeads: boolean,
+): Record<string, unknown> {
+  if (canExportLeads || NON_PII_EVENTS.includes(String(delivery.event_type))) return delivery
+  const redacted: Record<string, unknown> = { ...delivery, response_snippet: null }
+  if ('payload' in delivery) {
+    redacted.payload = { redacted: true, reason: 'Exige a permissão de exportar leads.' }
+  }
+  return redacted
+}
+
 // A RPC devolve a linha INTEIRA (to_jsonb). Allow-list explícita: org_id/claimed_at
 // e qualquer coluna interna futura da tabela nunca saem pela API.
-function toPublicDelivery(row: unknown): Record<string, unknown> {
+function toPublicDelivery(row: unknown, canExportLeads: boolean): Record<string, unknown> {
   const source = (row ?? {}) as Record<string, unknown>
   const picked: Record<string, unknown> = {}
   for (const key of [...DELIVERY_FIELDS, 'payload']) {
     if (key in source) picked[key] = source[key]
   }
-  return picked
+  return redactDeliveryForNonExporter(picked, canExportLeads)
 }
 
 function requireUuid(value: string, what: string): string {
@@ -184,9 +204,9 @@ export const webhookRoutes: RouteDef[] = [
         .limit(page.limit + 1)
       if (page.cursor) query = query.or(keysetOrFilter(page.cursor))
 
-      const rows = unwrap(await query) as Array<{ id: string; created_at: string }>
+      const rows = unwrap(await query) as Array<{ id: string; created_at: string; event_type: string }>
       const { items, nextCursor } = pageResult(rows, page.limit)
-      return list(items, { nextCursor })
+      return list(items.map((item) => redactDeliveryForNonExporter(item, ctx.canExportLeads)), { nextCursor })
     },
   }),
 
@@ -200,7 +220,7 @@ export const webhookRoutes: RouteDef[] = [
     handler: async (ctx) => {
       const id = requireUuid(ctx.params.id, 'ID da entrega')
       const row = unwrap(await ctx.sb.rpc('api_webhook_get_delivery', { p_org_id: ctx.orgId, p_delivery_id: id }))
-      return ok(toPublicDelivery(row))
+      return ok(toPublicDelivery(row, ctx.canExportLeads))
     },
   }),
 

@@ -1384,7 +1384,7 @@ export default function CampaignDetailPage() {
               size="sm"
               onClick={() => confirm({
                 title: `Reiniciar campanha "${campaign.name}"?`,
-                description: `Todos os ${campaign.total_recipients} destinatário${campaign.total_recipients !== 1 ? 's' : ''} voltam para "pendente" (incluindo os que já receberam). Contadores zerados, histórico de envios perdido. A campanha vira "rascunho" — aperte "Disparar" depois pra iniciar do zero. Esta ação é irreversível.`,
+                description: `Todos os ${campaign.total_recipients} destinatário${campaign.total_recipients !== 1 ? 's' : ''} voltam para "pendente" (incluindo os que já receberam). Contadores zerados, histórico de envios perdido. A campanha vira "rascunho" — aperte "Disparar" depois pra iniciar do zero.${campaign.channel === 'whatsapp' ? ' Disparar de novo consome mais uma vaga da cota de campanhas de WhatsApp do seu plano.' : ''} Esta ação é irreversível.`,
                 confirmLabel: 'Reiniciar do zero',
                 variant: 'destructive',
                 onConfirm: () => restartMutation.mutate(),
