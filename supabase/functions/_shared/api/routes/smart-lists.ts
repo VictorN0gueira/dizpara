@@ -1,0 +1,319 @@
+// Rotas de SMART LISTS (listas inteligentes) da API pública. Só leitura.
+//
+//   GET /v1/smart-lists              -- listas da organização (paginado)
+//   GET /v1/smart-lists/:id          -- uma lista, com a contagem de leads que casam hoje
+//   GET /v1/smart-lists/:id/leads    -- os leads que casam com as regras (paginado)
+//
+// Criar/editar/apagar smart list continua sendo da UI: o INSERT/UPDATE é barrado no
+// plano Básico por trigger e exige a permissão `can_access_smart_lists`.
+//
+// COMO A UI AVALIA AS REGRAS (src/features/smart-lists/SmartLists.tsx, `applyFilters`):
+// NÃO existe RPC -- o navegador traduz cada regra em filtros do PostgREST direto na
+// tabela `leads`. É o que esta rota faz (a RPC `lead_matches_smart_list_rules` é só do
+// cron de campanhas recorrentes e tem diferenças sutis -- ex.: não escapa curingas do
+// ILIKE --, então não é usada). Mesmo recorte do contador do card e da seleção de
+// destinatários de campanha: leads da org, `status <> 'descartado'`, e fora as
+// oportunidades do Radar ainda pendentes/recusadas.
+//
+// DECISÕES DESTA API (mais estritas que a UI, de propósito):
+//   - lista SEM regras devolve 0 leads (fail-closed, igual `resolveSmartList` e ao cron;
+//     o contador do card na UI mostraria todos);
+//   - regra que a API não sabe avaliar (campo/operador desconhecido, valor vazio,
+//     score não numérico, mais de 20 regras...) -> 422, nunca "ignora a regra" (ignorar
+//     alargaria o resultado). A UI só grava regras válidas; isso só aparece se alguém
+//     escreveu `filters` direto na tabela;
+//   - o filtro `is_favorite` é POR USUÁRIO (tabela `lead_favorites`): a API usa os
+//     favoritos do DONO DO TOKEN. Acima de 500 favoritos o filtro não é avaliado (422),
+//     pra não montar uma URL gigante (a UI tem o mesmo problema: erro 414 no Kong).
+//
+// R1: `lead_favorites` não tem `org_id` -- a consulta é escopada por `user_id` (o dono
+// do token, membro desta org) e os ids só entram num `.in('id', ...)` sobre `leads` já
+// filtrado por org, então um favorito de lead de outra org nunca aparece.
+//
+// R6: o valor de cada regra vem do banco (jsonb gravado por membros da org), então é
+// tratado como entrada não confiável: só passa por métodos tipados do PostgREST
+// (`eq/neq/gte/lte/ilike`), `tags` vai como literal de array já com aspas/barras
+// escapadas, e nada é interpolado em `.or()`.
+//
+// Colunas de `smart_lists` que NÃO saem: `org_id` (é sempre a do token). As demais
+// (id, name, color, filters, created_by, created_at, updated_at) não são sensíveis.
+// Leads: coluna a coluna via LEAD_SELECT (nunca `select('*')`).
+
+import { isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
+import { mapRpcError, unwrap } from '../db-errors.ts'
+import { LEAD_SELECT } from '../lead-fields.ts'
+import { ApiError, defineRoute, errors, type ApiContext, type RouteDef, type SupabaseLike } from '../types.ts'
+
+const SMART_LIST_COLUMNS = 'id,name,color,filters,created_by,created_at,updated_at'
+const RADAR_GUARD = 'radar_status.is.null,radar_status.eq.aceito'
+const NIL_UUID = '00000000-0000-0000-0000-000000000000'
+
+const MAX_RULES = 20
+const MAX_RULE_VALUE_LENGTH = 200
+export const MAX_FAVORITE_IDS = 500
+
+type RuleField =
+  | 'status' | 'lead_score' | 'tags' | 'city' | 'state' | 'source'
+  | 'has_email' | 'has_phone' | 'is_favorite' | 'unsubscribed_email' | 'unsubscribed_whatsapp'
+
+export interface SmartListRule {
+  field: RuleField
+  op: string
+  value: string
+}
+
+// Operadores válidos por campo -- espelha OP_BY_TYPE do editor da UI. Os campos
+// booleanos só existem com 'eq' (o valor 'true'/'false' é que decide).
+const FIELD_OPS: Record<RuleField, readonly string[]> = {
+  status: ['eq', 'neq'],
+  source: ['eq', 'neq'],
+  lead_score: ['gte', 'lte'],
+  tags: ['contains', 'not_contains'],
+  city: ['contains', 'eq'],
+  state: ['contains', 'eq'],
+  has_email: ['eq'],
+  has_phone: ['eq'],
+  is_favorite: ['eq'],
+  unsubscribed_email: ['eq'],
+  unsubscribed_whatsapp: ['eq'],
+}
+
+const BOOLEAN_FIELDS: ReadonlySet<string> = new Set([
+  'has_email', 'has_phone', 'is_favorite', 'unsubscribed_email', 'unsubscribed_whatsapp',
+])
+
+// deno-lint-ignore no-control-regex
+const CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/
+
+// ─── regras: validação ───────────────────────────────────────────────────────
+
+function unevaluable(ruleNumber?: number): ApiError {
+  return errors.unprocessable(
+    'Esta smart list tem filtros que a API não consegue avaliar. Revise a lista no painel.',
+    ruleNumber === undefined ? undefined : { rule: ruleNumber },
+  )
+}
+
+function isValidRuleValue(field: RuleField, value: string): boolean {
+  if (value.trim() === '' || value.length > MAX_RULE_VALUE_LENGTH || CONTROL_CHARS.test(value)) return false
+  if (BOOLEAN_FIELDS.has(field)) return value === 'true' || value === 'false'
+  if (field === 'lead_score') return Number.isFinite(Number(value))
+  return true
+}
+
+function parseRule(raw: unknown, index: number): SmartListRule {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw unevaluable(index + 1)
+  const { field, op, value } = raw as Record<string, unknown>
+  if (typeof field !== 'string' || !Object.hasOwn(FIELD_OPS, field)) throw unevaluable(index + 1)
+  const ruleField = field as RuleField
+  if (typeof op !== 'string' || !FIELD_OPS[ruleField].includes(op)) throw unevaluable(index + 1)
+  // A UI grava o valor como texto, mas aceita-se número cru (jsonb escrito por fora).
+  const text = typeof value === 'number' ? String(value) : value
+  if (typeof text !== 'string' || !isValidRuleValue(ruleField, text)) throw unevaluable(index + 1)
+  return { field: ruleField, op, value: text }
+}
+
+/** Valida `filters` (jsonb da smart list). Lança 422 se qualquer coisa não puder ser avaliada com segurança. */
+export function parseSmartListRules(filters: unknown): SmartListRule[] {
+  if (filters === null || typeof filters !== 'object') throw unevaluable()
+  const { operator, rules } = filters as { operator?: unknown; rules?: unknown }
+  if (!Array.isArray(rules) || rules.length > MAX_RULES) throw unevaluable()
+  // A UI só tem AND. Outro operador mudaria o resultado -- melhor recusar que errar.
+  if (operator !== undefined && operator !== 'AND') throw unevaluable()
+  return rules.map(parseRule)
+}
+
+// ─── regras: tradução pra filtros do PostgREST ───────────────────────────────
+
+// LIKE/ILIKE: '%', '_' e '\' do valor do cliente são literais, não curingas.
+function escapeLike(value: string): string {
+  return value.replace(/[%_\\]/g, (c) => `\\${c}`)
+}
+
+// Literal de array do Postgres com UM elemento entre aspas (vírgula, chave e aspa na
+// tag não quebram o parser). `.contains(col, [v])` do supabase-js NÃO faz esse quoting.
+function pgArrayLiteral(value: string): string {
+  return `{"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"}`
+}
+
+function applyPresence(q: SupabaseLike, column: 'email' | 'phone', present: boolean): SupabaseLike {
+  return present ? q.not(column, 'is', null) : q.is(column, null)
+}
+
+function applyFavorite(q: SupabaseLike, wantFavorite: boolean, favoriteIds: readonly string[]): SupabaseLike {
+  // Lista vazia vira um UUID nulo: `.in('id', [])` não é válido no PostgREST e
+  // "não é favorito" com lista vazia tem que casar todo mundo.
+  const ids = favoriteIds.length > 0 ? favoriteIds : [NIL_UUID]
+  return wantFavorite ? q.in('id', ids) : q.not('id', 'in', `(${ids.join(',')})`)
+}
+
+function applyRule(q: SupabaseLike, rule: SmartListRule, favoriteIds: readonly string[]): SupabaseLike {
+  const { field, op, value } = rule
+  switch (field) {
+    case 'lead_score':
+      return op === 'gte' ? q.gte('lead_score', Number(value)) : q.lte('lead_score', Number(value))
+    case 'status':
+    case 'source':
+      return op === 'eq' ? q.eq(field, value) : q.neq(field, value)
+    case 'tags':
+      return op === 'contains' ? q.filter('tags', 'cs', pgArrayLiteral(value)) : q.not('tags', 'cs', pgArrayLiteral(value))
+    case 'city':
+    case 'state':
+      return q.ilike(field, op === 'contains' ? `%${escapeLike(value)}%` : escapeLike(value))
+    case 'has_email':
+      return applyPresence(q, 'email', value === 'true')
+    case 'has_phone':
+      return applyPresence(q, 'phone', value === 'true')
+    case 'is_favorite':
+      return applyFavorite(q, value === 'true', favoriteIds)
+    case 'unsubscribed_email':
+    case 'unsubscribed_whatsapp':
+      return q.eq(field, value === 'true')
+  }
+}
+
+/** Aplica todas as regras (AND) a uma query sobre `leads`. Exportada pra outros módulos reusarem. */
+export function applySmartListRules(
+  query: SupabaseLike,
+  rules: readonly SmartListRule[],
+  favoriteIds: readonly string[] = [],
+): SupabaseLike {
+  return rules.reduce((q, rule) => applyRule(q, rule, favoriteIds), query)
+}
+
+// ─── acesso a dados ──────────────────────────────────────────────────────────
+
+interface SmartListRow {
+  id: string
+  name: string
+  color: string
+  filters: unknown
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+async function loadSmartList(ctx: ApiContext, rawId: string): Promise<SmartListRow> {
+  if (!isUuid(rawId)) throw errors.invalid('ID da smart list inválido.')
+  const row = unwrap(
+    await ctx.sb.from('smart_lists').select(SMART_LIST_COLUMNS).eq('id', rawId).eq('org_id', ctx.orgId).maybeSingle(),
+  ) as SmartListRow | null
+  if (!row) throw errors.notFound('Smart list')
+  return row
+}
+
+// Só busca favoritos se alguma regra usa `is_favorite` (evita uma consulta à toa).
+async function loadFavoriteIds(ctx: ApiContext, rules: readonly SmartListRule[]): Promise<string[]> {
+  if (!rules.some((rule) => rule.field === 'is_favorite')) return []
+  const rows = (unwrap(
+    await ctx.sb.from('lead_favorites').select('lead_id').eq('user_id', ctx.userId).limit(MAX_FAVORITE_IDS + 1),
+  ) ?? []) as Array<{ lead_id: string }>
+  if (rows.length > MAX_FAVORITE_IDS) {
+    throw errors.unprocessable(`O filtro Favorito não pode ser avaliado pela API com mais de ${MAX_FAVORITE_IDS} favoritos.`)
+  }
+  // Os ids entram numa string de filtro (`not.in.(...)`): só passam UUIDs de verdade.
+  return rows.map((row) => row.lead_id).filter(isUuid)
+}
+
+// SÍNCRONA de propósito: devolve o builder (um thenable) pra quem chama encadear
+// order/limit. Numa função `async` o thenable seria resolvido antes da hora.
+function matchingLeads(
+  ctx: ApiContext,
+  rules: readonly SmartListRule[],
+  favoriteIds: readonly string[],
+  columns: string,
+  options?: { count: 'exact'; head: true },
+): SupabaseLike {
+  const base = ctx.sb.from('leads').select(columns, options)
+    .eq('org_id', ctx.orgId)
+    .neq('status', 'descartado')
+    .or(RADAR_GUARD)
+  return applySmartListRules(base, rules, favoriteIds)
+}
+
+/** Nº de leads que casam hoje; null se a lista tem regra que a API não consegue avaliar. */
+async function countMatchingLeads(ctx: ApiContext, filters: unknown): Promise<number | null> {
+  try {
+    const rules = parseSmartListRules(filters)
+    if (rules.length === 0) return 0
+    const favoriteIds = await loadFavoriteIds(ctx, rules)
+    const res = await matchingLeads(ctx, rules, favoriteIds, 'id', { count: 'exact', head: true })
+    if (res.error) throw mapRpcError(res.error)
+    return Number(res.count ?? 0)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 422) return null
+    throw error
+  }
+}
+
+// ─── handlers ────────────────────────────────────────────────────────────────
+
+async function handleList(ctx: ApiContext) {
+  const page = parsePage(ctx.query)
+  let query = ctx.sb.from('smart_lists').select(SMART_LIST_COLUMNS)
+    .eq('org_id', ctx.orgId)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(page.limit + 1)
+  if (page.cursor) query = query.or(keysetOrFilter(page.cursor))
+
+  const rows = (unwrap(await query) ?? []) as SmartListRow[]
+  const { items, nextCursor } = pageResult(rows, page.limit)
+  return list(items, { nextCursor })
+}
+
+async function handleDetail(ctx: ApiContext) {
+  const smartList = await loadSmartList(ctx, ctx.params.id)
+  return ok({ ...smartList, lead_count: await countMatchingLeads(ctx, smartList.filters) })
+}
+
+async function handleLeads(ctx: ApiContext) {
+  const page = parsePage(ctx.query)
+  const smartList = await loadSmartList(ctx, ctx.params.id)
+  const rules = parseSmartListRules(smartList.filters)
+  // Fail-closed: lista sem regra não vira "a organização inteira".
+  if (rules.length === 0) return list([], { nextCursor: null })
+
+  const favoriteIds = await loadFavoriteIds(ctx, rules)
+  let query = matchingLeads(ctx, rules, favoriteIds, LEAD_SELECT)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(page.limit + 1)
+  if (page.cursor) query = query.or(keysetOrFilter(page.cursor))
+
+  const rows = (unwrap(await query) ?? []) as Array<{ id: string; created_at: string }>
+  const { items, nextCursor } = pageResult(rows, page.limit)
+  return list(items, { nextCursor })
+}
+
+export const smartListRoutes: RouteDef[] = [
+  defineRoute({
+    method: 'GET',
+    path: '/smart-lists',
+    scope: 'smartlists:read',
+    rateClass: 'read',
+    idempotency: 'none',
+    summary: 'Lista as smart lists da organização (mais recentes primeiro)',
+    handler: handleList,
+  }),
+
+  defineRoute({
+    method: 'GET',
+    path: '/smart-lists/:id',
+    scope: 'smartlists:read',
+    rateClass: 'read',
+    idempotency: 'none',
+    summary: 'Detalhe de uma smart list: regras e quantidade de leads que casam hoje',
+    handler: handleDetail,
+  }),
+
+  defineRoute({
+    method: 'GET',
+    path: '/smart-lists/:id/leads',
+    scope: 'smartlists:read',
+    rateClass: 'read',
+    idempotency: 'none',
+    summary: 'Leads que casam com as regras da smart list (mais recentes primeiro, paginado)',
+    handler: handleLeads,
+  }),
+]

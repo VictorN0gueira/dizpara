@@ -1,0 +1,538 @@
+// Campanhas pela API pública: leitura (lista, detalhe, destinatários) e controle
+// (disparar, pausar, retomar, reiniciar) de campanhas JÁ CRIADAS no app. A API v1
+// NÃO cria campanhas: a criação é um wizard complexo (variantes A/B, split de
+// chips, templates Meta, recorrência) e vive só na UI.
+//
+// PRINCÍPIO: nada aqui é caminho paralelo. Disparar/retomar reusam as MESMAS Edge
+// Functions que o botão da UI chama (send-whatsapp / send-email) -- é nelas que a
+// cota mensal de campanhas WhatsApp é debitada (try_count_whatsapp_campaign_
+// dispatch, idempotente por campanha), o aquecimento/anti-ban é aplicado e o
+// limite diário é respeitado. Pausar/retomar/reiniciar usam as RPCs
+// api_campaign_* da migration 573 (cópia fiel das RPCs da UI, que dependem de
+// auth.uid() e não funcionam com service_role).
+//
+// ARMADILHA CRÍTICA (confirmada lendo send-whatsapp/index.ts:360-362 e
+// send-email/index.ts:232-248): chamadas com a SERVICE KEY não filtram a campanha
+// por org (`callerOrgId = null`). Por isso TODA rota que invoca uma Edge Function
+// carrega a campanha com `.eq('org_id', ctx.orgId)` ANTES e devolve 404 se não for
+// da org -- sem isso um token poderia disparar a campanha de outra organização.
+
+import { accepted, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
+import { unwrap } from '../db-errors.ts'
+import { s } from '../validate.ts'
+import { ApiError, defineRoute, errors, type ApiContext, type ApiResult, type RouteDef } from '../types.ts'
+
+const CAMPAIGN_STATUSES = ['rascunho', 'agendada', 'enviando', 'concluida', 'pausada', 'erro'] as const
+const CAMPAIGN_CHANNELS = ['email', 'whatsapp'] as const
+const CAMPAIGN_TYPES = ['prospecting', 'marketing', 'sequence'] as const
+const RECIPIENT_STATUSES = ['pendente', 'processando', 'enviado', 'falhou', 'pulado', 'abriu', 'clicou'] as const
+
+// Regras de estado espelhadas da UI (CampaignDetail.tsx) e das RPCs vivas:
+//   Disparar: só 'rascunho' (a lista da UI também mostra "Enviar" em 'erro', mas a
+//             Edge Function devolve 200 "Campanha erro" sem enviar nada -- aqui
+//             vira um 409 honesto apontando /restart).
+//   Pausar:   'enviando' | 'agendada' (pause_campaign).
+//   Retomar:  'pausada' (resume_campaign).
+//   Reiniciar: 'concluida' | 'pausada' | 'erro' (botão da UI); a RPC só recusa 'enviando'.
+const PAUSABLE_STATUSES: readonly string[] = ['enviando', 'agendada']
+const RESTARTABLE_STATUSES: readonly string[] = ['concluida', 'pausada', 'erro']
+const ADMIN_ROLES: readonly string[] = ['owner', 'admin']
+// Mesmo gate do trigger enforce_sequence_plan (check_campaign_sequence_plan).
+const SEQUENCE_PLANS: readonly string[] = ['pro', 'business']
+
+/** Quanto esperar a Edge Function antes de responder 202. Os 1ºs segundos já revelam
+ *  todo erro de pré-condição (cota 402, instância desconectada, assinatura); depois
+ *  disso o lote roda por minutos (anti-ban) e a Edge Function CONTINUA mesmo que a
+ *  gente solte a conexão -- é o mesmo padrão do scheduleNextBatch do send-whatsapp. */
+const DISPATCH_WAIT_MS = 12_000
+const MAX_ERROR_MSG_CHARS = 300
+
+// Lista: colunas EXPLÍCITAS. Fora de propósito: body_html/body_text/body_variants
+// (corpo da mensagem -- só no detalhe), media_url (URL do storage interno),
+// interactive, template_bindings, audience_snapshot (filtros internos da
+// recorrência), notes (anotação interna), created_by/started_by (ids de
+// usuários), whatsapp_quota_* e sentinel_*/sends_since_rest/rest_threshold/
+// consecutive_failures/dispatch_retry_count/next_batch_* (estado interno do
+// motor anti-ban), sent_today*, ab_* (teste A/B interno).
+const LIST_COLUMNS = [
+  'id', 'name', 'channel', 'campaign_type', 'status', 'pause_reason', 'subject',
+  'total_recipients', 'sent_count', 'failed_count', 'open_count', 'click_count',
+  'scheduled_at', 'started_at', 'completed_at', 'end_at', 'created_at', 'updated_at',
+  'daily_limit', 'send_speed', 'work_hours_start', 'work_hours_end',
+  'schedule_id', 'occurrence_number', 'whatsapp_instance_id', 'email_config_id',
+  'whatsapp_template_id', 'message_mode',
+].join(',')
+
+// Detalhe = lista + conteúdo da mensagem e opções de envio. `media_url` e
+// `interactive` são LIDOS só pra derivar `has_media`/`interactive_kind` e nunca
+// saem (ver toDetail).
+const DETAIL_COLUMNS = `${LIST_COLUMNS},body_text,body_html,body_variants,media_type,media_url,interactive,random_interval,send_optout_footer`
+
+// Destinatários: sem claimed_at/attempted_at/retry_count/retry_after (agendamento
+// interno do motor), variant_index, wa_message_id (id da mensagem no provedor) nem
+// interactive_degraded_reason (diagnóstico interno).
+const RECIPIENT_COLUMNS = [
+  'id', 'campaign_id', 'step_id', 'lead_id', 'recipient_type', 'group_jid', 'group_name',
+  'status', 'sent_at', 'delivered_at', 'read_at', 'replied_at', 'error_kind', 'error_msg',
+  'message_variant', 'whatsapp_instance_id', 'interactive_degraded', 'created_at',
+].join(',')
+
+const ACTION_COLUMNS = 'id,name,channel,campaign_type,status,total_recipients,whatsapp_instance_id,email_config_id'
+
+interface ActionRow {
+  id: string
+  name: string
+  channel: 'email' | 'whatsapp'
+  campaign_type: 'prospecting' | 'marketing' | 'sequence'
+  status: string
+  total_recipients: number
+  whatsapp_instance_id: string | null
+  email_config_id: string | null
+}
+
+const listFilterSchema = s.object({
+  status: s.enum(CAMPAIGN_STATUSES).optional(),
+  channel: s.enum(CAMPAIGN_CHANNELS).optional(),
+  campaign_type: s.enum(CAMPAIGN_TYPES).optional(),
+})
+
+const recipientFilterSchema = s.object({
+  status: s.enum(RECIPIENT_STATUSES).optional(),
+  step_id: s.uuid().optional(),
+})
+
+function requireUuid(value: string, what: string): string {
+  if (!isUuid(value)) throw errors.invalid(`${what} inválido.`)
+  return value
+}
+
+/** Só os parâmetros de filtro conhecidos (limit/cursor são do parsePage); ausente vira undefined. */
+function pickParams(query: URLSearchParams, keys: readonly string[]): Record<string, string | undefined> {
+  return Object.fromEntries(keys.map((key) => [key, query.get(key) ?? undefined]))
+}
+
+function truncate(text: unknown, max: number): string | null {
+  if (typeof text !== 'string') return null
+  return text.length > max ? `${text.slice(0, max)}…` : text
+}
+
+// ─── carga e pré-condições ───────────────────────────────────────────────────
+
+async function loadActionRow(ctx: ApiContext, id: string): Promise<ActionRow> {
+  const row = unwrap(
+    await ctx.sb.from('campaigns').select(ACTION_COLUMNS).eq('id', id).eq('org_id', ctx.orgId).maybeSingle(),
+  ) as ActionRow | null
+  if (!row) throw errors.notFound('Campanha')
+  return row
+}
+
+/** Mesmo gate da UI (isAdmin): a RPC pause_campaign já exigia owner/admin; Disparar era a
+ *  única ação sem gate na tela de detalhe (Fase 26.3). O escopo campaigns:send é concedido
+ *  também a `member`, então o papel do DONO do token é conferido aqui (e de novo no SQL). */
+async function requireOwnerOrAdmin(ctx: ApiContext, verb: string): Promise<void> {
+  const profile = unwrap(
+    await ctx.sb.from('profiles').select('role').eq('id', ctx.userId).eq('org_id', ctx.orgId).maybeSingle(),
+  ) as { role: string } | null
+  if (!profile || !ADMIN_ROLES.includes(profile.role)) {
+    throw errors.forbidden(`Apenas administradores podem ${verb} campanhas.`)
+  }
+}
+
+async function assertWhatsappInstanceReady(ctx: ApiContext, campaign: ActionRow): Promise<void> {
+  if (campaign.whatsapp_instance_id) {
+    const instance = unwrap(
+      await ctx.sb.from('whatsapp_instances').select('id,status')
+        .eq('id', campaign.whatsapp_instance_id).eq('org_id', ctx.orgId).maybeSingle(),
+    ) as { id: string; status: string } | null
+    if (!instance) {
+      throw errors.unprocessable('A instância de WhatsApp desta campanha não existe mais. Edite a campanha no app e selecione outra.')
+    }
+    if (instance.status !== 'connected') {
+      throw errors.conflict('A instância de WhatsApp da campanha não está conectada. Reconecte-a em Conexões e tente novamente.')
+    }
+    return
+  }
+  // Campanha multi-instância guarda os chips em campaign_instance_configs (whatsapp_instance_id
+  // fica NULL de propósito). A tabela não tem org_id: o pai já foi verificado como da org.
+  const configs = unwrap(
+    await ctx.sb.from('campaign_instance_configs').select('id').eq('campaign_id', campaign.id).is('step_id', null).limit(1),
+  ) as unknown[]
+  if (!configs || configs.length === 0) {
+    throw errors.unprocessable('Nenhuma instância do WhatsApp selecionada. Edite a campanha no app e selecione uma instância.')
+  }
+}
+
+/** Valida o que a UI exige (instância/remetente) e o que ela deixa pra Edge Function falhar
+ *  depois de debitar cota (instância desconectada, sequência sem passos). */
+async function assertSendReady(ctx: ApiContext, campaign: ActionRow): Promise<void> {
+  if (campaign.campaign_type === 'sequence') {
+    const steps = unwrap(
+      await ctx.sb.from('campaign_steps').select('id').eq('campaign_id', campaign.id).eq('org_id', ctx.orgId).limit(1),
+    ) as unknown[]
+    if (!steps || steps.length === 0) throw errors.unprocessable('A sequência não tem passos configurados.')
+    return
+  }
+  if (campaign.channel === 'whatsapp') {
+    await assertWhatsappInstanceReady(ctx, campaign)
+  } else if (!campaign.email_config_id) {
+    throw errors.unprocessable('Nenhuma configuração de e-mail selecionada. Edite a campanha no app e configure o remetente.')
+  }
+}
+
+const NOT_DISPATCHABLE_HINT: Record<string, string> = {
+  enviando: 'A campanha já está em envio.',
+  pausada: 'A campanha está pausada. Use POST /campaigns/{id}/resume para retomá-la.',
+  concluida: 'A campanha já foi concluída. Use POST /campaigns/{id}/restart para reiniciá-la do zero.',
+  erro: 'A campanha terminou com erro. Use POST /campaigns/{id}/restart e dispare novamente.',
+  agendada: 'A campanha está agendada e será disparada sozinha no horário marcado. Use POST /campaigns/{id}/pause para cancelar o agendamento.',
+}
+
+function assertDispatchable(ctx: ApiContext, campaign: ActionRow): void {
+  if (campaign.status !== 'rascunho') {
+    throw errors.conflict(NOT_DISPATCHABLE_HINT[campaign.status] ?? `Só campanhas em rascunho podem ser disparadas (status atual: ${campaign.status}).`)
+  }
+  if (campaign.campaign_type === 'sequence' && !SEQUENCE_PLANS.includes(ctx.plan)) {
+    throw errors.planLimit('Sequências multicanal requerem plano Pro ou Business.')
+  }
+  // A Edge Function debita a cota ANTES de descobrir que não há ninguém pra enviar e
+  // então marca a campanha como concluída: dispararia 1 vaga do plano por nada.
+  if (!(campaign.total_recipients > 0)) throw errors.unprocessable('A campanha não tem destinatários.')
+}
+
+// ─── invocação da Edge Function de envio ────────────────────────────────────
+
+type DispatchSummary =
+  | { state: 'in_progress' }
+  | { state: 'first_batch_finished'; outcome: string | null; sent?: number; failed?: number; deduped?: number; remaining?: number; next_batch_at?: string }
+  | { state: 'failed_to_start'; error: { code: string; message: string } }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isAbort(e: unknown): boolean {
+  const name = isRecord(e) ? e.name : undefined
+  return name === 'AbortError' || name === 'TimeoutError'
+}
+
+function mapEdgeError(status: number, body: Record<string, unknown>): ApiError {
+  const code = typeof body.error === 'string' ? body.error : ''
+  if (status === 402 && code === 'whatsapp_campaign_quota_exceeded') {
+    const limit = typeof body.limit === 'number' ? body.limit : null
+    const used = typeof body.used === 'number' ? body.used : null
+    return errors.quotaExceeded(
+      `Você atingiu o limite de ${limit ?? 'campanhas'} campanhas de WhatsApp deste ciclo. Faça upgrade de plano ou compre campanhas extras para disparar mais.`,
+      { limit, used },
+    )
+  }
+  // O guard de assinatura devolve { error, code }; 403 sem `code` é outra coisa (ex.: remetente de outra org).
+  if (status === 403 && typeof body.code === 'string') {
+    return new ApiError(403, 'subscription_inactive', 'Assinatura inativa. Regularize o plano em Configurações → Planos para disparar campanhas.')
+  }
+  if (status === 403) return errors.forbidden()
+  if (status === 404) return errors.notFound('Campanha')
+  if (status === 400 && /conectad/i.test(code)) {
+    return errors.conflict('A instância de WhatsApp da campanha não está conectada. Reconecte-a em Conexões e tente novamente.')
+  }
+  if (status === 400 && /email config/i.test(code)) {
+    return errors.unprocessable('A campanha não tem remetente de e-mail configurado.')
+  }
+  console.error(`[api-v1] Edge Function de envio respondeu ${status}`, code)
+  return errors.upstream()
+}
+
+const BODY_MESSAGE_OUTCOMES: Record<string, string> = {
+  'Outside working hours': 'outside_work_hours',
+  'Daily send limit reached': 'daily_limit',
+  'Sequência iniciada': 'sequence_started',
+  'Campaign expired (end_at reached)': 'expired',
+}
+
+function summarizeEdgeBody(body: Record<string, unknown>): DispatchSummary {
+  const message = typeof body.message === 'string' ? body.message : ''
+  const outcome = body.paused === true ? 'paused' : (BODY_MESSAGE_OUTCOMES[message] ?? null)
+  const num = (key: string) => (typeof body[key] === 'number' ? { [key]: body[key] as number } : {})
+  const nextAt = typeof body.next_batch_at === 'string' && !Number.isNaN(Date.parse(body.next_batch_at))
+    ? { next_batch_at: new Date(body.next_batch_at).toISOString() }
+    : {}
+  return { state: 'first_batch_finished', outcome, ...num('sent'), ...num('failed'), ...num('deduped'), ...num('remaining'), ...nextAt }
+}
+
+/**
+ * Chama send-whatsapp / send-email com a service key, exatamente como o botão da UI
+ * (que usa o JWT do usuário). Espera só DISPATCH_WAIT_MS: erro de pré-condição chega
+ * rápido e vira ApiError; se o lote ainda está rodando, devolve 'in_progress'.
+ */
+async function invokeSendFunction(
+  channel: ActionRow['channel'],
+  payload: { campaign_id: string; step_id?: string },
+): Promise<DispatchSummary> {
+  const baseUrl = Deno.env.get('SUPABASE_URL') ?? ''
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+  if (!baseUrl || !serviceKey) {
+    console.error('[api-v1] SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY ausentes: não dá pra invocar a função de envio')
+    throw errors.upstream()
+  }
+  const fn = channel === 'email' ? 'send-email' : 'send-whatsapp'
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), DISPATCH_WAIT_MS)
+  try {
+    const res = await fetch(`${baseUrl}/functions/v1/${fn}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${serviceKey}` },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    })
+    const parsed: unknown = await res.json().catch(() => ({}))
+    const body = isRecord(parsed) ? parsed : {}
+    if (!res.ok) throw mapEdgeError(res.status, body)
+    return summarizeEdgeBody(body)
+  } catch (e) {
+    if (e instanceof ApiError) throw e
+    if (isAbort(e)) return { state: 'in_progress' }
+    console.error('[api-v1] falha ao chamar a função de envio:', e instanceof Error ? e.message : e)
+    throw errors.upstream()
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function readCurrentState(ctx: ApiContext, id: string): Promise<Record<string, unknown>> {
+  const row = unwrap(
+    await ctx.sb.from('campaigns').select('status,pause_reason,sent_count,failed_count,total_recipients')
+      .eq('id', id).eq('org_id', ctx.orgId).maybeSingle(),
+  ) as Record<string, unknown> | null
+  return row ?? {}
+}
+
+// ─── leitura ─────────────────────────────────────────────────────────────────
+
+function toDetail(row: Record<string, unknown>): Record<string, unknown> {
+  const { media_url: mediaUrl, interactive, ...rest } = row
+  const kind = isRecord(interactive) && typeof interactive.kind === 'string' ? interactive.kind : null
+  return { ...rest, has_media: Boolean(mediaUrl), interactive_kind: kind }
+}
+
+async function listCampaigns(ctx: ApiContext): Promise<ApiResult> {
+  const page = parsePage(ctx.query)
+  const filters = listFilterSchema.parse(pickParams(ctx.query, ['status', 'channel', 'campaign_type']))
+
+  let query = ctx.sb.from('campaigns').select(LIST_COLUMNS).eq('org_id', ctx.orgId)
+  if (filters.status) query = query.eq('status', filters.status)
+  if (filters.channel) query = query.eq('channel', filters.channel)
+  if (filters.campaign_type) query = query.eq('campaign_type', filters.campaign_type)
+  query = query.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(page.limit + 1)
+  if (page.cursor) query = query.or(keysetOrFilter(page.cursor))
+
+  const rows = unwrap(await query) as Array<{ id: string; created_at: string }>
+  const { items, nextCursor } = pageResult(rows, page.limit)
+  return list(items, { nextCursor })
+}
+
+async function getCampaign(ctx: ApiContext): Promise<ApiResult> {
+  const id = requireUuid(ctx.params.id, 'ID da campanha')
+  const row = unwrap(
+    await ctx.sb.from('campaigns').select(DETAIL_COLUMNS).eq('id', id).eq('org_id', ctx.orgId).maybeSingle(),
+  ) as Record<string, unknown> | null
+  if (!row) throw errors.notFound('Campanha')
+  const stats = unwrap(await ctx.sb.rpc('api_campaign_recipient_stats', { p_org_id: ctx.orgId, p_campaign_id: id }))
+  return ok({ ...toDetail(row), stats })
+}
+
+async function listRecipients(ctx: ApiContext): Promise<ApiResult> {
+  const id = requireUuid(ctx.params.id, 'ID da campanha')
+  const page = parsePage(ctx.query)
+  const filters = recipientFilterSchema.parse(pickParams(ctx.query, ['status', 'step_id']))
+
+  // campaign_recipients tem org_id (preenchido por trigger), mas o pai é verificado antes
+  // mesmo assim: 404 uniforme pra campanha de outra org, e a query filha filtra pelos DOIS.
+  const parent = unwrap(await ctx.sb.from('campaigns').select('id').eq('id', id).eq('org_id', ctx.orgId).maybeSingle())
+  if (!parent) throw errors.notFound('Campanha')
+
+  let query = ctx.sb.from('campaign_recipients').select(RECIPIENT_COLUMNS)
+    .eq('org_id', ctx.orgId).eq('campaign_id', id)
+  if (filters.status) query = query.eq('status', filters.status)
+  if (filters.step_id) query = query.eq('step_id', filters.step_id)
+  query = query.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(page.limit + 1)
+  if (page.cursor) query = query.or(keysetOrFilter(page.cursor))
+
+  const rows = unwrap(await query) as Array<{ id: string; created_at: string; error_msg?: unknown }>
+  const { items, nextCursor } = pageResult(rows, page.limit)
+  return list(items.map((r) => ({ ...r, error_msg: truncate(r.error_msg, MAX_ERROR_MSG_CHARS) })), { nextCursor })
+}
+
+// ─── controle ────────────────────────────────────────────────────────────────
+
+async function dispatchCampaign(ctx: ApiContext): Promise<ApiResult> {
+  const id = requireUuid(ctx.params.id, 'ID da campanha')
+  await requireOwnerOrAdmin(ctx, 'disparar')
+  const campaign = await loadActionRow(ctx, id)
+  assertDispatchable(ctx, campaign)
+  await assertSendReady(ctx, campaign)
+
+  // O JWT da UI faz o send-* gravar started_by (atribui a notificação de conclusão a quem
+  // disparou); com a service key essa gravação não acontece, então é feita aqui.
+  unwrap(await ctx.sb.from('campaigns').update({ started_by: ctx.userId }).eq('id', id).eq('org_id', ctx.orgId))
+
+  const dispatch = await invokeSendFunction(campaign.channel, { campaign_id: id })
+  const current = await readCurrentState(ctx, id)
+  ctx.audit({
+    action: 'campaign_dispatched',
+    entityName: campaign.name,
+    metadata: { campaign_id: id, previous_status: campaign.status, channel: campaign.channel, campaign_type: campaign.campaign_type },
+  })
+  return accepted({ id, ...current, dispatch })
+}
+
+async function pauseCampaign(ctx: ApiContext): Promise<ApiResult> {
+  const id = requireUuid(ctx.params.id, 'ID da campanha')
+  await requireOwnerOrAdmin(ctx, 'pausar')
+  const campaign = await loadActionRow(ctx, id)
+  if (!PAUSABLE_STATUSES.includes(campaign.status)) {
+    throw errors.conflict(`Só é possível pausar campanhas em envio ou agendadas (status atual: ${campaign.status}).`)
+  }
+  unwrap(await ctx.sb.rpc('api_campaign_pause', { p_org_id: ctx.orgId, p_actor_id: ctx.userId, p_campaign_id: id }))
+  ctx.audit({
+    action: 'campaign_paused',
+    entityName: campaign.name,
+    metadata: { campaign_id: id, previous_status: campaign.status },
+  })
+  return ok({ id, status: 'pausada', pause_reason: 'user' })
+}
+
+/** Como a UI: no pós-resume de uma sequência passa o step_id do próximo passo pendente (sem
+ *  ele o send-* só marca 'enviando' e espera o cron de 30 min). */
+async function nextPendingStepId(ctx: ApiContext, campaign: ActionRow): Promise<string | undefined> {
+  if (campaign.campaign_type !== 'sequence') return undefined
+  const step = unwrap(
+    await ctx.sb.from('campaign_steps').select('id')
+      .eq('campaign_id', campaign.id).eq('org_id', ctx.orgId).eq('status', 'pending')
+      .order('step_order', { ascending: true }).limit(1).maybeSingle(),
+  ) as { id: string } | null
+  return step?.id
+}
+
+async function resumeCampaign(ctx: ApiContext): Promise<ApiResult> {
+  const id = requireUuid(ctx.params.id, 'ID da campanha')
+  await requireOwnerOrAdmin(ctx, 'retomar')
+  const campaign = await loadActionRow(ctx, id)
+  if (campaign.status !== 'pausada') {
+    throw errors.conflict(`Campanha não está pausada (status atual: ${campaign.status}).`)
+  }
+  // Pré-checagem: a UI deixa a Edge Function falhar DEPOIS do RPC (campanha fica 'enviando'
+  // sem ninguém enviando). Aqui o erro vem antes de qualquer mudança de estado.
+  await assertSendReady(ctx, campaign)
+
+  unwrap(await ctx.sb.rpc('api_campaign_resume', { p_org_id: ctx.orgId, p_actor_id: ctx.userId, p_campaign_id: id }))
+  ctx.audit({
+    action: 'campaign_resumed',
+    entityName: campaign.name,
+    metadata: { campaign_id: id, previous_status: campaign.status },
+  })
+
+  // O estado JÁ mudou (RPC commitada): se o envio não pôde ser acionado agora, o cliente
+  // precisa saber (202 + dispatch.failed_to_start), não receber um erro que esconde a retomada.
+  const stepId = await nextPendingStepId(ctx, campaign)
+  let dispatch: DispatchSummary
+  try {
+    dispatch = await invokeSendFunction(campaign.channel, stepId ? { campaign_id: id, step_id: stepId } : { campaign_id: id })
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e
+    dispatch = { state: 'failed_to_start', error: { code: e.code, message: e.message } }
+  }
+  return accepted({ id, status: 'enviando', pause_reason: null, dispatch })
+}
+
+async function restartCampaign(ctx: ApiContext): Promise<ApiResult> {
+  const id = requireUuid(ctx.params.id, 'ID da campanha')
+  await requireOwnerOrAdmin(ctx, 'reiniciar')
+  const campaign = await loadActionRow(ctx, id)
+  if (!RESTARTABLE_STATUSES.includes(campaign.status)) {
+    throw errors.conflict(
+      campaign.status === 'enviando'
+        ? 'Pause a campanha antes de reiniciar.'
+        : `Só campanhas concluídas, pausadas ou com erro podem ser reiniciadas (status atual: ${campaign.status}).`,
+    )
+  }
+  const resetCount = unwrap(
+    await ctx.sb.rpc('api_campaign_restart', { p_org_id: ctx.orgId, p_actor_id: ctx.userId, p_campaign_id: id }),
+  ) as number
+  ctx.audit({
+    action: 'campaign_restarted',
+    entityName: campaign.name,
+    metadata: { campaign_id: id, previous_status: campaign.status, reset_recipients: resetCount },
+  })
+  return ok({ id, status: 'rascunho', reset_recipients: resetCount })
+}
+
+export const campaignRoutes: RouteDef[] = [
+  defineRoute({
+    method: 'GET',
+    path: '/campaigns',
+    scope: 'campaigns:read',
+    rateClass: 'read',
+    idempotency: 'none',
+    summary: 'Lista as campanhas da organização (filtros: status, channel, campaign_type)',
+    handler: listCampaigns,
+  }),
+
+  defineRoute({
+    method: 'GET',
+    path: '/campaigns/:id',
+    scope: 'campaigns:read',
+    rateClass: 'read',
+    idempotency: 'none',
+    summary: 'Detalhe de uma campanha, com conteúdo da mensagem e estatísticas de destinatários',
+    handler: getCampaign,
+  }),
+
+  defineRoute({
+    method: 'GET',
+    path: '/campaigns/:id/recipients',
+    scope: 'campaigns:read',
+    rateClass: 'read',
+    idempotency: 'none',
+    summary: 'Destinatários de uma campanha, paginados (filtros: status, step_id)',
+    handler: listRecipients,
+  }),
+
+  defineRoute({
+    method: 'POST',
+    path: '/campaigns/:id/dispatch',
+    scope: 'campaigns:send',
+    rateClass: 'send',
+    idempotency: 'required',
+    summary: 'Dispara uma campanha em rascunho (consome a cota de campanhas do plano, como no app)',
+    handler: dispatchCampaign,
+  }),
+
+  defineRoute({
+    method: 'POST',
+    path: '/campaigns/:id/pause',
+    scope: 'campaigns:send',
+    rateClass: 'write',
+    idempotency: 'optional',
+    summary: 'Pausa uma campanha em envio ou agendada',
+    handler: pauseCampaign,
+  }),
+
+  defineRoute({
+    method: 'POST',
+    path: '/campaigns/:id/resume',
+    scope: 'campaigns:send',
+    rateClass: 'write',
+    idempotency: 'optional',
+    summary: 'Retoma uma campanha pausada de onde parou',
+    handler: resumeCampaign,
+  }),
+
+  defineRoute({
+    method: 'POST',
+    path: '/campaigns/:id/restart',
+    scope: 'campaigns:send',
+    rateClass: 'write',
+    idempotency: 'optional',
+    summary: 'Reinicia do zero uma campanha concluída, pausada ou com erro (volta a rascunho; irreversível)',
+    handler: restartCampaign,
+  }),
+]

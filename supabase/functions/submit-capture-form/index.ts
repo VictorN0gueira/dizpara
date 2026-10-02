@@ -58,6 +58,19 @@ function isValidSlug(slug: string): boolean {
   return /^[a-z0-9-]{1,80}$/.test(slug)
 }
 
+// Comparação em tempo constante do X-Internal-Token (modo interno da API
+// pública). Inline de propósito: esta função é pública e o boot dela não deve
+// depender de mais um módulo _shared (CLAUDE.md: _shared não acompanha o index.ts).
+function constantTimeEquals(a: string, b: string): boolean {
+  const enc = new TextEncoder()
+  const x = enc.encode(a)
+  const y = enc.encode(b)
+  let diff = x.length ^ y.length
+  const len = Math.max(x.length, y.length)
+  for (let i = 0; i < len; i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0)
+  return diff === 0
+}
+
 // Sanitiza valor: trunca (teto cego, não-confiável) e remove caracteres de controle
 function sanitize(value: string): string {
   return value
@@ -180,9 +193,23 @@ Deno.serve(async (req) => {
   // (defesa contra flood concentrado num formulário específico de alta conversão).
   // Um botnet distribui requisições entre IPs, então o limite por IP sozinho não basta;
   // o limite por formulário cobre o caso em que cada bot manda apenas uma submissão.
-  const clientIp = req.headers.get('cf-connecting-ip')
-    ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-    ?? 'unknown'
+  // Modo interno: o gateway da API pública (api-v1, rota POST /forms/:slug/
+  // submissions) chama esta função do servidor, então TODA submissão via API
+  // chegaria com o mesmo IP -- dividindo o balde de 20/min entre todos os
+  // clientes da API. Quem prova ser interno (X-Internal-Token) pode informar uma
+  // chave de cliente estável (por token de API); ela vira a "identidade" do rate
+  // limit e do consent_ip. Sem o token válido o header é IGNORADO -- um visitante
+  // público não consegue forjar identidade nem escapar do limite por IP.
+  const expectedInternalToken = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
+  const isInternalApi = !!expectedInternalToken &&
+    constantTimeEquals(req.headers.get('x-internal-token') ?? '', expectedInternalToken)
+  const apiClientKey = isInternalApi
+    ? (req.headers.get('x-api-client-key') ?? '').replace(/[^A-Za-z0-9_:.-]/g, '').slice(0, 80)
+    : ''
+  const clientIp = apiClientKey
+    || req.headers.get('cf-connecting-ip')
+    || req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    || 'unknown'
 
   // Camada 1: 20 submissões/min por IP (barra bots automáticos de um único IP)
   const { data: rateIpOk } = await sb.rpc('check_rate_limit', {
@@ -405,6 +432,9 @@ Deno.serve(async (req) => {
 
   let createdLeadId: string | null = null
   let submitCounted = false
+  // true só quando ESTA requisição inseriu o lead (não em resubmissão nem na
+  // corrida 23505 em que a outra requisição criou) -- devolvido ao gateway.
+  let leadCreated = false
 
   if (!existing) {
     const custom_fields: Record<string, string> = {}
@@ -493,6 +523,7 @@ Deno.serve(async (req) => {
     } else {
       createdLeadId = insertedLead?.id ?? null
       submitCounted = true
+      leadCreated = true
       const { error: logErr } = await sb.rpc('log_org_event', {
         p_org_id:      form.org_id,
         p_actor_id:    null,
@@ -570,11 +601,32 @@ Deno.serve(async (req) => {
     }).then(({ error }) => {
       if (error) console.error('[submit-capture-form] falha ao notificar org sobre submissão:', error.message)
     })
+
+    // Webhook de saída da API pública (form.submitted). Nasce aqui -- e não num
+    // trigger de banco -- porque só esta função conhece o formulário e as
+    // respostas. `answers` contém só as chaves que o formulário declara (já
+    // filtradas acima); nunca IP/user-agent. enqueue_webhook_event nunca lança
+    // (um webhook não pode derrubar a submissão); erro de RPC só vira aviso.
+    const { error: webhookErr } = await sb.rpc('enqueue_webhook_event', {
+      p_org_id: form.org_id,
+      p_event_type: 'form.submitted',
+      p_data: {
+        form: { id: form.id, title: form.title ?? null, slug },
+        lead: { id: createdLeadId, name, email, phone },
+        lead_created: leadCreated,
+        answers: sanitizedFields,
+        consent_given: consentGiven,
+      },
+    })
+    if (webhookErr) console.warn('[submit-capture-form] enqueue_webhook_event falhou:', webhookErr.message)
   }
 
   return json({
     ok: true,
     confirmation_message: form.confirmation_message,
     redirect_url: form.redirect_url ?? null,
+    // Só para o gateway da API (X-Internal-Token válido): o visitante público
+    // nunca recebe o id do lead nem se ele foi criado ou já existia.
+    ...(isInternalApi ? { lead_id: createdLeadId, created: leadCreated } : {}),
   })
 })

@@ -1,0 +1,206 @@
+// Webhooks de saída pela API: o integrador registra o próprio endpoint,
+// escolhe os eventos e acompanha as entregas. Toda regra de negócio (limite do
+// plano, HTTPS obrigatório, segredo no Vault, auditoria) mora nas RPCs núcleo
+// da migration 569 -- aqui só se valida a entrada e se chama a RPC com a org e
+// o ator do TOKEN (nunca algo que o cliente enviou).
+
+import { accepted, created, deleted, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
+import { unwrap } from '../db-errors.ts'
+import { s } from '../validate.ts'
+import { defineRoute, errors, type RouteDef } from '../types.ts'
+
+/** Deve bater com `api_webhook_event_types()` (migration 568) -- há teste de paridade. */
+export const WEBHOOK_EVENTS = [
+  'lead.created',
+  'lead.updated',
+  'lead.status_changed',
+  'message.received',
+  'campaign.completed',
+  'form.submitted',
+] as const
+
+const createSchema = s.object({
+  name: s.string({ min: 1, max: 100 }),
+  url: s.url({ httpsOnly: true }),
+  events: s.array(s.enum(WEBHOOK_EVENTS), { min: 1, unique: true }),
+})
+
+const updateSchema = s.object({
+  name: s.string({ min: 1, max: 100 }).optional(),
+  url: s.url({ httpsOnly: true }).optional(),
+  events: s.array(s.enum(WEBHOOK_EVENTS), { min: 1, unique: true }).optional(),
+  status: s.enum(['active', 'paused'] as const).optional(),
+})
+
+const DELIVERY_COLUMNS = [
+  'id', 'endpoint_id', 'event_type', 'status', 'attempts', 'max_attempts', 'next_retry_at',
+  'last_attempt_at', 'response_code', 'response_snippet', 'last_error', 'created_at', 'delivered_at',
+].join(',')
+
+function requireUuid(value: string, what: string): string {
+  if (!isUuid(value)) throw errors.invalid(`${what} inválido.`)
+  return value
+}
+
+export const webhookRoutes: RouteDef[] = [
+  defineRoute({
+    method: 'GET',
+    path: '/webhooks/endpoints',
+    scope: 'webhooks:manage',
+    rateClass: 'read',
+    idempotency: 'none',
+    summary: 'Lista os endpoints de webhook da organização',
+    handler: async (ctx) => {
+      const rows = unwrap(await ctx.sb.rpc('api_webhook_list', { p_org_id: ctx.orgId })) as unknown[]
+      return ok(rows)
+    },
+  }),
+
+  defineRoute({
+    method: 'POST',
+    path: '/webhooks/endpoints',
+    scope: 'webhooks:manage',
+    rateClass: 'write',
+    idempotency: 'optional',
+    summary: 'Registra um endpoint de webhook (o segredo de assinatura é mostrado UMA vez)',
+    handler: async (ctx) => {
+      const body = createSchema.parse(await ctx.body())
+      const result = unwrap(await ctx.sb.rpc('api_webhook_create', {
+        p_org_id: ctx.orgId,
+        p_actor_id: ctx.userId,
+        p_name: body.name,
+        p_url: body.url,
+        p_events: body.events,
+      })) as { id: string; name: string }
+      // A RPC já registra 'api_webhook_registered' em org_activity_log.
+      return created(result)
+    },
+  }),
+
+  defineRoute({
+    method: 'PATCH',
+    path: '/webhooks/endpoints/:id',
+    scope: 'webhooks:manage',
+    rateClass: 'write',
+    idempotency: 'none',
+    summary: 'Altera nome, URL, eventos ou pausa/reativa um endpoint',
+    handler: async (ctx) => {
+      const id = requireUuid(ctx.params.id, 'ID do endpoint')
+      const body = updateSchema.parse(await ctx.body())
+      if (Object.keys(body).length === 0) throw errors.invalid('Envie ao menos um campo para alterar.')
+      unwrap(await ctx.sb.rpc('api_webhook_update', {
+        p_org_id: ctx.orgId,
+        p_actor_id: ctx.userId,
+        p_endpoint_id: id,
+        p_name: body.name ?? null,
+        p_url: body.url ?? null,
+        p_events: body.events ?? null,
+        p_status: body.status ?? null,
+      }))
+      const rows = unwrap(await ctx.sb.rpc('api_webhook_list', { p_org_id: ctx.orgId })) as Array<{ id: string }>
+      return ok(rows.find((r) => r.id === id) ?? { id })
+    },
+  }),
+
+  defineRoute({
+    method: 'DELETE',
+    path: '/webhooks/endpoints/:id',
+    scope: 'webhooks:manage',
+    rateClass: 'write',
+    idempotency: 'none',
+    summary: 'Remove um endpoint (e apaga o segredo e o histórico de entregas)',
+    handler: async (ctx) => {
+      const id = requireUuid(ctx.params.id, 'ID do endpoint')
+      unwrap(await ctx.sb.rpc('api_webhook_delete', { p_org_id: ctx.orgId, p_actor_id: ctx.userId, p_endpoint_id: id }))
+      return deleted(id)
+    },
+  }),
+
+  defineRoute({
+    method: 'POST',
+    path: '/webhooks/endpoints/:id/rotate-secret',
+    scope: 'webhooks:manage',
+    rateClass: 'write',
+    idempotency: 'none',
+    summary: 'Gera um novo segredo de assinatura (o anterior deixa de valer; o novo aparece UMA vez)',
+    handler: async (ctx) => {
+      const id = requireUuid(ctx.params.id, 'ID do endpoint')
+      const result = unwrap(await ctx.sb.rpc('api_webhook_rotate_secret', {
+        p_org_id: ctx.orgId, p_actor_id: ctx.userId, p_endpoint_id: id,
+      }))
+      return ok(result)
+    },
+  }),
+
+  defineRoute({
+    method: 'POST',
+    path: '/webhooks/endpoints/:id/ping',
+    scope: 'webhooks:manage',
+    rateClass: 'write',
+    idempotency: 'none',
+    summary: 'Envia um evento de teste (webhook.ping) para o endpoint',
+    handler: async (ctx) => {
+      const id = requireUuid(ctx.params.id, 'ID do endpoint')
+      const deliveryId = unwrap(await ctx.sb.rpc('api_webhook_ping', {
+        p_org_id: ctx.orgId, p_actor_id: ctx.userId, p_endpoint_id: id,
+      })) as string
+      return accepted({ delivery_id: deliveryId })
+    },
+  }),
+
+  defineRoute({
+    method: 'GET',
+    path: '/webhooks/endpoints/:id/deliveries',
+    scope: 'webhooks:manage',
+    rateClass: 'read',
+    idempotency: 'none',
+    summary: 'Histórico de entregas de um endpoint (mais recentes primeiro)',
+    handler: async (ctx) => {
+      const id = requireUuid(ctx.params.id, 'ID do endpoint')
+      const page = parsePage(ctx.query)
+
+      const endpoint = unwrap(await ctx.sb.from('api_webhook_endpoints').select('id').eq('id', id).eq('org_id', ctx.orgId).maybeSingle())
+      if (!endpoint) throw errors.notFound('Endpoint')
+
+      let query = ctx.sb.from('api_webhook_deliveries').select(DELIVERY_COLUMNS)
+        .eq('org_id', ctx.orgId).eq('endpoint_id', id)
+        .order('created_at', { ascending: false }).order('id', { ascending: false })
+        .limit(page.limit + 1)
+      if (page.cursor) query = query.or(keysetOrFilter(page.cursor))
+
+      const rows = unwrap(await query) as Array<{ id: string; created_at: string }>
+      const { items, nextCursor } = pageResult(rows, page.limit)
+      return list(items, { nextCursor })
+    },
+  }),
+
+  defineRoute({
+    method: 'GET',
+    path: '/webhooks/deliveries/:id',
+    scope: 'webhooks:manage',
+    rateClass: 'read',
+    idempotency: 'none',
+    summary: 'Detalhe de uma entrega, incluindo o payload enviado',
+    handler: async (ctx) => {
+      const id = requireUuid(ctx.params.id, 'ID da entrega')
+      const row = unwrap(await ctx.sb.rpc('api_webhook_get_delivery', { p_org_id: ctx.orgId, p_delivery_id: id }))
+      return ok(row)
+    },
+  }),
+
+  defineRoute({
+    method: 'POST',
+    path: '/webhooks/deliveries/:id/redeliver',
+    scope: 'webhooks:manage',
+    rateClass: 'write',
+    idempotency: 'none',
+    summary: 'Reenvia uma entrega já concluída ou esgotada (mesmo evento, nova tentativa)',
+    handler: async (ctx) => {
+      const id = requireUuid(ctx.params.id, 'ID da entrega')
+      const newId = unwrap(await ctx.sb.rpc('api_webhook_redeliver', {
+        p_org_id: ctx.orgId, p_actor_id: ctx.userId, p_delivery_id: id,
+      })) as string
+      return accepted({ delivery_id: newId })
+    },
+  }),
+]

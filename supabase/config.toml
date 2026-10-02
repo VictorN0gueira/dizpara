@@ -159,3 +159,15 @@ verify_jwt = false
 # Segurança: check_rate_limit por IP/slug + validação estrita de payload.
 [functions.submit-capture-form]
 verify_jwt = false
+
+# API pública REST (https://api.dizpara.com/v1 -> Cloudflare Transform Rule ->
+# /functions/v1/api-v1). Autenticação própria: token Bearer `dzp_live_...` validado no
+# banco (validate_api_token) + chave de borda x-app-key. Com verify_jwt=true o gateway
+# do Supabase bloquearia com 401 todo token de API (não é um JWT do GoTrue).
+[functions.api-v1]
+verify_jwt = false
+
+# Dispatcher de webhooks de saída: acordado pelo pg_cron (dispatch_api_webhooks,
+# migration 570) com apenas X-Internal-Token (sem JWT de usuário), fail-closed.
+[functions.api-webhook-dispatcher]
+verify_jwt = false
