@@ -56,6 +56,25 @@ import {
 
 const NIL_UUID = '00000000-0000-0000-0000-000000000000'
 
+/**
+ * 409 duplicate_lead, igual para o pré-check do POST /leads e para a corrida que o trigger do banco
+ * pega (migration 584). `duplicate` nulo = o vencedor já não é visível (apagado/anonimizado entre os
+ * dois passos): continua sendo duplicata, só sem apontar um id.
+ */
+function duplicateLeadError(duplicate: { id: string; visible: boolean } | null): ApiError {
+  if (duplicate && !duplicate.visible) {
+    // Oportunidade do Radar ainda não aceita (ou recusada): a tela e GET /leads/:id não a mostram, então
+    // apontar o id seria apontar pra um lead inacessível. Continua sendo duplicata (mesma regra do importador
+    // de CSV: aceitar depois geraria dois leads iguais), mas diz o motivo real.
+    return new ApiError(409, 'duplicate_lead',
+      'Já existe uma oportunidade do Radar com este telefone ou site (ainda não aceita ou recusada). Aceite-a no app em vez de criar de novo.', {
+        details: { reason: 'radar_opportunity' },
+      })
+  }
+  return new ApiError(409, 'duplicate_lead', 'Já existe um lead com este telefone ou site nesta organização.',
+    duplicate ? { details: { existing_lead_id: duplicate.id } } : {})
+}
+
 type ListFilters = ReturnType<typeof listQuerySchema.parse>
 
 /**
@@ -160,20 +179,7 @@ export const leadRoutes: RouteDef[] = [
       // Mesma regra do importador de CSV (find_existing_duplicate_keys): telefone
       // (só dígitos) ou domínio do site idênticos a um lead existente da org.
       const duplicate = await findDuplicateLead(ctx, { phone: body.phone, website: body.website })
-      if (duplicate?.visible) {
-        throw new ApiError(409, 'duplicate_lead', 'Já existe um lead com este telefone ou site nesta organização.', {
-          details: { existing_lead_id: duplicate.id },
-        })
-      }
-      if (duplicate) {
-        // Oportunidade do Radar ainda não aceita (ou recusada): a tela e GET /leads/:id não a mostram, então
-        // apontar o id seria apontar pra um lead inacessível. Continua sendo duplicata (mesma regra do importador
-        // de CSV: aceitar depois geraria dois leads iguais), mas diz o motivo real.
-        throw new ApiError(409, 'duplicate_lead',
-          'Já existe uma oportunidade do Radar com este telefone ou site (ainda não aceita ou recusada). Aceite-a no app em vez de criar de novo.', {
-            details: { reason: 'radar_opportunity' },
-          })
-      }
+      if (duplicate) throw duplicateLeadError(duplicate)
 
       const row = {
         ...toLeadColumns(body),
@@ -187,7 +193,16 @@ export const leadRoutes: RouteDef[] = [
       }
       // Sem .single(): o trigger de cota devolve NULL (descarta a linha, sem erro)
       // quando a base do plano está cheia -- o INSERT "passa" com 0 linhas.
-      const inserted = unwrap(await ctx.sb.from('leads').insert(row).select('id')) as Array<{ id: string }> | null
+      const insertRes = await ctx.sb.from('leads').insert(row).select('id')
+      if (insertRes.error?.code === '23505') {
+        // CORRIDA (migration 584): o pré-check acima é um SELECT e o INSERT é outra chamada; outra criação
+        // com o mesmo telefone/site pode ter commitado entre os dois. O trigger BEFORE INSERT de source='api'
+        // levanta 23505 (lead com source_id NULL fora do índice único, então só ele pode ser a origem).
+        // Reconsulta o vencedor e responde igual ao pré-check (QA ao vivo 2026-10-03: 10 POST simultâneos
+        // com o mesmo telefone criavam até 8 leads).
+        throw duplicateLeadError(await findDuplicateLead(ctx, { phone: body.phone, website: body.website }))
+      }
+      const inserted = unwrap(insertRes) as Array<{ id: string }> | null
       const id = inserted?.[0]?.id
       if (!id) {
         throw errors.planLimit(

@@ -7,7 +7,7 @@
 import { assertEquals, assertFalse, assertRejects } from 'https://deno.land/std@0.224.0/assert/mod.ts'
 import { redactDeliveryForNonExporter, webhookRoutes } from './webhooks.ts'
 import { ApiError, type RouteDef } from '../types.ts'
-import { makeFakeSb, makeTestContext, TEST_ORG, TEST_TOKEN, TEST_USER } from '../test-utils.ts'
+import { callsOn, makeFakeSb, makeTestContext, TEST_ORG, TEST_TOKEN, TEST_USER } from '../test-utils.ts'
 
 const DELIVERY = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 const ENDPOINT = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
@@ -114,6 +114,50 @@ Deno.test('POST /webhooks/endpoints: URL de host privado/interno -> 400 na cria�
   const res = await route('POST', '/webhooks/endpoints').handler(ctx)
   assertEquals(res.status, 201)
   assertEquals(fake.rpcCalls.length, 1)
+})
+
+// ─── LGPD: o detalhe de uma entrega não devolve dados de um lead JÁ EXCLUÍDO (QA 2026-10-03) ───────────────
+// Apagar/anonimizar um lead não limpa as entregas que o citam (ficam 7/30 dias no histórico); o detalhe
+// devolvia nome, e-mail e telefone de quem já tinha sido excluído.
+
+const LEAD_ID = '77777777-7777-4777-8777-777777777777'
+const LEAD_DELIVERY = {
+  ...PII_ROW,
+  payload: { id: 'evt_1', data: { lead: { id: LEAD_ID, name: 'Maria', phone: '5581999990000' } } },
+  response_snippet: 'eco: Maria',
+}
+const GONE = { redacted: true, reason: 'O lead deste evento foi excluído.' }
+
+Deno.test('GET /webhooks/deliveries/:id: lead do evento já excluído/anonimizado => payload e eco redigidos', async () => {
+  for (const leadRows of [[], null]) {
+    const fake = makeFakeSb({ rpc: { api_webhook_get_delivery: { data: LEAD_DELIVERY } }, tables: { leads: [{ data: leadRows }] } })
+    const { ctx } = makeTestContext({ fake, params: { id: DELIVERY } })
+    const data = (await route('GET', '/webhooks/deliveries/:id').handler(ctx)).data as Record<string, unknown>
+    assertEquals(data.payload, GONE)
+    assertEquals(data.response_snippet, null)
+    assertEquals(JSON.stringify(data).includes('5581999990000'), false)
+    assertEquals(data.event_type, 'lead.created') // metadados da entrega continuam visíveis
+  }
+})
+
+Deno.test('GET /webhooks/deliveries/:id: lead existente ou evento sem lead => payload intacto (a busca só vale para lead.*)', async () => {
+  const alive = makeFakeSb({ rpc: { api_webhook_get_delivery: { data: LEAD_DELIVERY } }, tables: { leads: [{ data: [{ id: LEAD_ID }] }] } })
+  const a = (await route('GET', '/webhooks/deliveries/:id').handler(makeTestContext({ fake: alive, params: { id: DELIVERY } }).ctx)).data as Record<string, unknown>
+  assertEquals(a.payload, LEAD_DELIVERY.payload)
+  // a consulta é escopada pela ORG do token e ignora lead anonimizado
+  const q = callsOn(alive, 'leads')[0]
+  assertEquals(q.ops.some((o) => o.op === 'eq' && o.args[0] === 'org_id' && o.args[1] === TEST_ORG), true)
+  assertEquals(q.ops.some((o) => o.op === 'is' && o.args[0] === 'lgpd_erased_at'), true)
+
+  const ping = makeFakeSb({ rpc: { api_webhook_get_delivery: { data: { ...PII_ROW, event_type: 'webhook.ping', payload: { id: 'evt_p', data: { message: 'x' } } } } } })
+  const p = (await route('GET', '/webhooks/deliveries/:id').handler(makeTestContext({ fake: ping, params: { id: DELIVERY } }).ctx)).data as Record<string, unknown>
+  assertEquals((p.payload as { id: string }).id, 'evt_p')
+  assertEquals(callsOn(ping, 'leads').length, 0, 'webhook.ping não consulta leads')
+
+  // id que não é UUID (payload adulterado) nunca vai para a consulta
+  const bad = makeFakeSb({ rpc: { api_webhook_get_delivery: { data: { ...LEAD_DELIVERY, payload: { data: { lead: { id: "x'; DROP" } } } } } } })
+  await route('GET', '/webhooks/deliveries/:id').handler(makeTestContext({ fake: bad, params: { id: DELIVERY } }).ctx)
+  assertEquals(callsOn(bad, 'leads').length, 0)
 })
 
 // ─── auditoria "via API" (migration 583) ─────────────────────────────────────────

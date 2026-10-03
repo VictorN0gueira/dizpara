@@ -19,6 +19,12 @@
 --     mas a listagem mostrava o endpoint "ativo" sem motivo. api_webhook_list passa a devolver
 --     delivery_blocked_reason = 'subscription_inactive' (a 1ª regra, como no enqueue).
 --
+--  D. LGPD no reenvio (LOW, mas dado pessoal): apagar um lead (ou anonimizá-lo) não limpa as entregas de
+--     webhook que o citam, e POST /webhooks/deliveries/:id/redeliver reenviava o payload com nome, e-mail e
+--     telefone de quem já tinha sido excluído. api_webhook_redeliver passa a recusar o reenvio quando o lead do
+--     evento não existe mais (ou foi anonimizado). A leitura do histórico é tratada no handler da API; o
+--     expurgo por idade (7/30 dias) segue como está.
+--
 -- Corpos colados INTEIROS das definições VIVAS (pg_get_functiondef em 2026-10-03); só os acréscimos
 -- "NOVO (583)" são novos. Aplicar ANTES de subir o api-v1 novo (o handler antigo segue valendo pelos defaults).
 
@@ -323,6 +329,16 @@ BEGIN
   -- andamento já tem retry próprio -- reenviar duplicaria.
   IF v_d.status NOT IN ('delivered', 'exhausted') THEN
     RAISE EXCEPTION 'Esta entrega ainda está em andamento';
+  END IF;
+
+  -- NOVO (583): um evento que cita um lead JÁ EXCLUÍDO (ou anonimizado por LGPD) não pode ser reenviado:
+  -- reenviar reexporta dados pessoais depois do pedido de exclusão (a entrega continua no histórico por
+  -- 7/30 dias). A busca é por chave primária (o id vem do payload montado por api_lead_payload).
+  IF (v_d.payload #>> '{data,lead,id}') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     AND NOT EXISTS (
+       SELECT 1 FROM public.leads l
+        WHERE l.id = (v_d.payload #>> '{data,lead,id}')::uuid AND l.org_id = p_org_id AND l.lgpd_erased_at IS NULL) THEN
+    RAISE EXCEPTION 'O lead deste evento foi excluído: o evento não pode ser reenviado';
   END IF;
 
   SELECT status, created_by INTO v_status, v_creator FROM public.api_webhook_endpoints WHERE id = v_d.endpoint_id;

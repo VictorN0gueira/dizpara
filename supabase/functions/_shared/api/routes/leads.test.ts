@@ -387,6 +387,40 @@ Deno.test('POST /leads: site de rede social (domínio genérico) não identifica
   assertFalse(o.fake.calls.some((c) => opsOf(c, 'ilike').length > 0))
 })
 
+Deno.test('POST /leads: CORRIDA de duplicata (o trigger do banco levanta 23505 no INSERT) -> o mesmo 409 duplicate_lead, com o id do lead vencedor', async () => {
+  // QA ao vivo 2026-10-03: 10 POST simultâneos com o mesmo telefone criavam várias linhas (o pré-check é
+  // um SELECT e o INSERT é outra chamada, sem índice único). Migration 584: trigger BEFORE INSERT só para
+  // source='api' que levanta 23505; aqui o handler o traduz como o pré-check faz, relendo o vencedor.
+  const o = await exec('POST', '/leads', {
+    body: { name: 'Acme', phone: '+55 (11) 99999-9999' },
+    script: {
+      tables: {
+        leads: [
+          { data: [] }, // pré-check por telefone: ninguém ainda
+          { data: null, error: { code: '23505', message: 'duplicate_lead', hint: 'api_duplicate_lead' } }, // INSERT perdeu a corrida
+          { data: [{ id: ID_B, radar_status: null }] }, // releitura: o lead que a outra requisição criou
+        ],
+      },
+    },
+  })
+  const error = failure(o, 409, 'duplicate_lead')
+  assertEquals(error.details, { existing_lead_id: ID_B })
+  assertEquals([o.events, o.audits], [[], []]) // nada de evento nem auditoria para a requisição perdedora
+})
+
+Deno.test('POST /leads: 23505 do trigger sem lead visível na releitura (já apagado) -> 409 duplicate_lead genérico, nunca 500', async () => {
+  const o = await exec('POST', '/leads', {
+    body: { name: 'Acme', phone: '+55 (11) 99999-9999' },
+    script: {
+      tables: {
+        leads: [{ data: [] }, { data: null, error: { code: '23505', message: 'duplicate_lead' } }, { data: [] }],
+      },
+    },
+  })
+  const error = failure(o, 409, 'duplicate_lead')
+  assertEquals(error.details, undefined)
+})
+
 Deno.test('POST /leads: base cheia (trigger devolve NULL -> INSERT sem linha) -> 402 plan_limit_reached, sem evento nem auditoria', async () => {
   const o = await exec('POST', '/leads', {
     body: { name: 'Acme' },

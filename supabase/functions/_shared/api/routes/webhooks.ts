@@ -7,7 +7,7 @@
 import { accepted, created, deleted, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
 import { unwrap } from '../db-errors.ts'
 import { s } from '../validate.ts'
-import { defineRoute, errors, type RouteDef } from '../types.ts'
+import { type ApiContext, defineRoute, errors, type RouteDef } from '../types.ts'
 
 /** Deve bater com `api_webhook_event_types()` (migration 568) -- há teste de paridade. */
 export const WEBHOOK_EVENTS = [
@@ -67,6 +67,32 @@ function toPublicDelivery(row: unknown, canExportLeads: boolean): Record<string,
     if (key in source) picked[key] = source[key]
   }
   return redactDeliveryForNonExporter(picked, canExportLeads)
+}
+
+/**
+ * LGPD: apagar ou anonimizar um lead não limpa as entregas de webhook que o citam (ficam 7/30 dias no
+ * histórico) e o detalhe devolvia nome, e-mail e telefone de quem já foi excluído (QA 2026-10-03).
+ * Eventos `lead.*` cujo lead não existe mais (ou foi anonimizado) saem com payload e eco redigidos.
+ * Uma busca por chave primária, só quando há id de lead no payload; o id vem do banco, mas só vira
+ * filtro se for UUID válido.
+ */
+async function redactDeletedLead(
+  ctx: ApiContext,
+  delivery: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (!String(delivery.event_type ?? '').startsWith('lead.')) return delivery
+  const payload = delivery.payload as { data?: { lead?: { id?: unknown } } } | null | undefined
+  const leadId = payload?.data?.lead?.id
+  if (typeof leadId !== 'string' || !isUuid(leadId)) return delivery
+  const rows = unwrap(
+    await ctx.sb.from('leads').select('id').eq('id', leadId).eq('org_id', ctx.orgId).is('lgpd_erased_at', null).limit(1),
+  ) as Array<{ id: string }> | null
+  if (rows && rows.length > 0) return delivery
+  return {
+    ...delivery,
+    response_snippet: null,
+    payload: { redacted: true, reason: 'O lead deste evento foi excluído.' },
+  }
 }
 
 /**
@@ -233,7 +259,8 @@ export const webhookRoutes: RouteDef[] = [
     handler: async (ctx) => {
       const id = requireUuid(ctx.params.id, 'ID da entrega')
       const row = unwrap(await ctx.sb.rpc('api_webhook_get_delivery', { p_org_id: ctx.orgId, p_delivery_id: id }))
-      return ok(toPublicDelivery(row, ctx.canExportLeads))
+      const delivery = toPublicDelivery(row, ctx.canExportLeads)
+      return ok(await redactDeletedLead(ctx, delivery))
     },
   }),
 
