@@ -1,6 +1,6 @@
 # API pública do DizPara
 
-API REST para integrar o DizPara a outros sistemas (Postman, N8N, Make, Zapier, scripts próprios): ler e criar leads, buscar leads no Google Maps, disparar campanhas, gerir formulários, grupos, tags e o funil — e receber **webhooks** quando algo acontece.
+API REST para integrar o DizPara a outros sistemas (Postman, N8N, Make, Zapier, scripts próprios): ler e criar leads, buscar leads no Google Maps, disparar campanhas, gerir formulários, grupos e tags, consultar o funil e mover leads de etapa — e receber **webhooks** quando algo acontece.
 
 - **Base URL:** `https://api.dizpara.com/v1`
 - **Formato:** JSON (UTF-8) em requisições e respostas
@@ -215,7 +215,7 @@ Toda resposta gerada pela API (sucesso ou erro) tem o mesmo envelope:
 
 ## Paginação
 
-Listas usam **cursor** (estável mesmo com dados mudando):
+As listagens de volume usam **cursor** (estável mesmo com dados mudando). Listas pequenas (`/tags`, `/pipeline/stages`, `/pipeline/summary`, `/whatsapp/instances`, `/webhooks/endpoints`) voltam inteiras e não aceitam `limit`/`cursor`; `/tags` traz `meta.truncated` se passar de 1000 itens e `/whatsapp/instances` é limitada a 100.
 
 ```
 GET /v1/leads?limit=50&cursor=<next_cursor>
@@ -265,7 +265,7 @@ A lista completa, com parâmetros, exemplos e erros de cada rota, está em **API
 ## Operação (equipe DizPara)
 
 - Publicação do domínio `api.dizpara.com/v1` no Cloudflare: [`cloudflare-setup.md`](./cloudflare-setup.md).
-- Código: gateway `supabase/functions/api-v1/` + `supabase/functions/_shared/api/`; webhooks `supabase/functions/api-webhook-dispatcher/`; banco: migrations 565–585 (577 = endurecimento pós-revisão adversarial: fila de webhooks com rodízio entre organizações, teto por transação, limite de plano em tokens/endpoints, LGPD nos payloads, assinatura ativa; 578–581 = paridade de cota/permissão com a tela e visibilidade no app; 582–585 = correções da QA ao vivo de 2026-10-03: `custom_fields` atômico, restart de campanha, tags exatas, score nos eventos, auditoria "via API", duplicata sob concorrência e notificação de auto-desativação).
+- Código: gateway `supabase/functions/api-v1/` + `supabase/functions/_shared/api/`; webhooks `supabase/functions/api-webhook-dispatcher/`; banco: migrations 565–587 (577 = endurecimento pós-revisão adversarial: fila de webhooks com rodízio entre organizações, teto por transação, limite de plano em tokens/endpoints, LGPD nos payloads, assinatura ativa; 578–581 = paridade de cota/permissão com a tela e visibilidade no app; 582–587 = correções da QA ao vivo de 2026-10-03: `custom_fields` atômico, restart de campanha, tags exatas, score nos eventos, auditoria "via API", duplicata sob concorrência, notificação de auto-desativação, apagamento LGPD que também limpa o `source_id` de formulário (586) e auto-desativação de webhook que exige uma série de falhas com duração, não só contagem (587)).
 - Variável de ambiente nova: **`API_EDGE_SECRET`** (container de Edge Functions) — chave de borda injetada só pelo Cloudflare. Não confundir com `APP_AUTH_SECRET` (que vai no bundle do frontend). Ver [`cloudflare-setup.md`](./cloudflare-setup.md) e [`docs/ENV.md`](../ENV.md).
 - Deploy: ver [`docs/runbooks/deploy-backend-vps.md`](../runbooks/deploy-backend-vps.md) — suba **todo** o `_shared/api/` antes dos `index.ts`.
 - Limite do runtime: cada requisição tem **60 s** de relógio (`workerTimeoutMs`); por isso operações longas (busca de leads) respondem `202 processing` em vez de esperar indefinidamente.

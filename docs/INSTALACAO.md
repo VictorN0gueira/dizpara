@@ -1,6 +1,6 @@
 # Instalação — do zero
 
-Guia completo pra subir uma instância nova do DizPara: Supabase self-hosted, as 453+ migrations, os 5 buckets de Storage, as 61 Edge Functions, e o frontend. Pensado tanto pra reproduzir produção (Easypanel) quanto pra rodar localmente via Docker Compose puro.
+Guia completo pra subir uma instância nova do DizPara: Supabase self-hosted, as migrations, os 5 buckets de Storage, as Edge Functions e o frontend. Pensado tanto pra reproduzir produção (Easypanel) quanto pra rodar localmente via Docker Compose puro.
 
 Pra **operar** uma instância já existente (deploy incremental, backup, incidente), use os runbooks em [docs/runbooks/](./runbooks/) — este documento é só o bootstrap inicial.
 
@@ -135,7 +135,7 @@ Deploy inicial. O Postgres inicializa do zero (~2-3 min). Acesse o Studio em `ht
 
 ---
 
-## 2. As migrations (453+ arquivos)
+## 2. As migrations
 
 Não existe pipeline `supabase db push` conectado a este projeto — toda aplicação de migration é manual (ver [docs/runbooks/deploy-backend-vps.md](./runbooks/deploy-backend-vps.md) pro fluxo do dia a dia, uma migration nova por vez). Pra um bootstrap do zero, aplique **todas em ordem numérica**, numa transação por arquivo:
 
@@ -153,7 +153,7 @@ done
 
 **Duas irregularidades conhecidas no histórico** (documentadas, não corrigidas por serem inofensivas depois de já aplicadas): existem dois arquivos `230_*.sql` com o mesmo prefixo numérico (`230_fix_self_hosted_urls.sql` e `230_flow_automations_plan_limit.sql`) — ambos precisam rodar, a ordem entre eles não importa. Ver [supabase/migrations/README.md](../supabase/migrations/README.md) pra convenção de numeração daqui pra frente.
 
-**Tempo estimado:** rodar 453 migrations sequenciais leva alguns minutos — a maioria é `ALTER TABLE`/`CREATE FUNCTION` instantâneo, sem dado legado pra migrar (projeto nasceu já nesse esquema incremental).
+**Tempo estimado:** rodar as centenas de migrations sequenciais leva alguns minutos — a maioria é `ALTER TABLE`/`CREATE FUNCTION` instantâneo, sem dado legado pra migrar (projeto nasceu já nesse esquema incremental).
 
 ---
 
@@ -181,7 +181,7 @@ Se algum bucket privado aparecer com `public=true`, **pare e investigue antes de
 
 ## 4. Edge Functions
 
-61 functions em `supabase/functions/`, todas em Deno, cada uma com um `index.ts` próprio (mais um `_shared/` com código comum).
+Dezenas de functions em `supabase/functions/` (uma pasta por function), todas em Deno, cada uma com um `index.ts` próprio (mais um `_shared/` com código comum).
 
 ### Variáveis de ambiente
 

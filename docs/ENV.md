@@ -27,8 +27,8 @@ Nenhuma delas vai em `.env.example` — são configuradas direto no ambiente do 
 
 | Variável | Usada em |
 |---|---|
-| `SUPABASE_URL` | ~60 de 61 functions |
-| `SUPABASE_SERVICE_ROLE_KEY` | ~59 de 61 functions |
+| `SUPABASE_URL` | quase todas as functions |
+| `SUPABASE_SERVICE_ROLE_KEY` | quase todas as functions |
 | `SUPABASE_ANON_KEY` | ~30 functions (auth-*, collect-leads, send-*, etc.) |
 
 ### Infra própria da plataforma
