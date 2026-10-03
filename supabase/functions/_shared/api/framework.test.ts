@@ -250,6 +250,39 @@ Deno.test('datetime: data inexistente, ano 0000 e fuso impossível -> invalid; d
   assertEquals(sch.parse({ d: '2026-10-02T14:30:00-03:00' }), { d: '2026-10-02T17:30:00.000Z' })
 })
 
+// ─── revisão independente 2026-10-03: contrato antigo (hora obrigatória) e o que o Postgres ainda recusava ───
+
+Deno.test('datetime: só a data (sem hora) é recusada, como sempre foi; com hora passa', () => {
+  const sch = s.object({ d: s.datetime() })
+  for (const bad of ['2026-10-01', '2026-10-01Z', '2026-10-01T', '2026-10-01 ']) {
+    assert(issuesOf(() => sch.parse({ d: bad })).length > 0, `deveria rejeitar ${bad}`)
+  }
+  assertEquals(sch.parse({ d: '2026-10-01T00:00:00Z' }), { d: '2026-10-01T00:00:00.000Z' })
+  assertEquals(sch.parse({ d: '2026-10-01T09:30' }).d.startsWith('2026-10-01T'), true) // sem segundos e sem fuso continua valendo
+})
+
+Deno.test('datetime: fuso acima de ±15:59 (o Postgres recusa com 22009) e ano 0/10000 depois de normalizar para UTC -> invalid', () => {
+  const sch = s.object({ d: s.datetime() })
+  for (const bad of [
+    '2026-10-01T10:00:00+16:00', '2026-10-01T10:00:00-23:59', '2026-10-01T10:00:00+23:00',
+    '0001-01-01T00:00:00+05:00', // vira 0000-12-31T19:00Z (ano 0)
+    '9999-12-31T23:59:59-05:00', // vira 10000-01-01T04:59:59Z
+  ]) {
+    assert(issuesOf(() => sch.parse({ d: bad })).length > 0, `deveria rejeitar ${bad}`)
+  }
+  for (const ok of ['2026-10-01T10:00:00+15:59', '2026-10-01T10:00:00-12:00', '2026-10-01T10:00:00+14:00', '0001-01-01T00:00:00Z', '9999-12-31T23:59:59Z']) {
+    assertEquals(typeof sch.parse({ d: ok }).d, 'string', `deveria aceitar ${ok}`) // parse não lança
+  }
+})
+
+Deno.test('decodeCursor: fuso impossível para o Postgres (+16:00, +23:59) -> 400, em vez de estourar 22009 no banco', () => {
+  const id = '5692ede7-f956-468f-8282-ef3e42ad6a06'
+  for (const bad of ['2026-10-02T14:30:00+16:00', '2026-10-02T14:30:00.123456+23:59']) {
+    assertThrows(() => decodeCursor(encodeCursor(bad, id)), ApiError, 'Cursor')
+  }
+  assertEquals(decodeCursor(encodeCursor('2026-10-02T14:30:00.123456-03:00', id)).id, id)
+})
+
 Deno.test('decodeCursor: cursor bem formado mas com data impossível -> 400', () => {
   const id = '5692ede7-f956-468f-8282-ef3e42ad6a06'
   for (const bad of ['0000-01-01T00:00:00Z', '2026-13-01T00:00:00Z', '2026-02-31T00:00:00Z', '2026-01-01T00:00:00+99:99']) {

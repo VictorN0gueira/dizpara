@@ -4,9 +4,9 @@
 // (CGNAT), `169.254.170.2`, `198.18.0.0/15`, multicast, `fec0::/10`, 6to4 etc.
 //
 // Opera sobre o hostname JÁ NORMALIZADO pelo WHATWG URL (grafias decimal/octal/
-// hex de IPv4 viram `a.b.c.d`; IPv6 vira hex minúsculo comprimido). Não resolve
-// DNS: a checagem do IP resolvido continua em isPublicHttpUrlResolved
-// (evolution.ts), chamada pela entrega logo antes do fetch.
+// hex de IPv4 viram `a.b.c.d`; IPv6 vira hex minúsculo comprimido). As funções
+// `isBlocked*` não resolvem DNS; a checagem com DNS é `classifyWebhookHost`
+// (no fim deste arquivo), a MESMA no cadastro e na entrega (webhook-delivery.ts).
 //
 // Fail-closed: qualquer coisa que não dê pra interpretar é considerada bloqueada.
 
@@ -75,6 +75,8 @@ function isReservedIpv6(g: number[]): boolean {
   if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) {
     return isReservedIpv4(embeddedIpv4(g[6], g[7])) // 64:ff9b::/96 (NAT64)
   }
+  if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1) return true // 64:ff9b:1::/48 (NAT64 de uso local, RFC 8215)
+  if (g.slice(0, 4).every((x) => x === 0) && g[4] === 0xffff && g[5] === 0) return true // ::ffff:0:0:0/96 (SIIT, RFC 2765)
   if (g[0] === 0x2002) return true // 2002::/16 (6to4): IPv4 embutido, ninguém legítimo usa pra webhook
   if (g[0] === 0x2001 && (g[1] === 0 || g[1] === 0x0db8)) return true // Teredo e documentação
   if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true // 100::/64 discard
@@ -130,8 +132,9 @@ export type HostClass = 'public' | 'blocked' | 'unresolved'
 
 const DNS_TIMEOUT_MS = 2000
 
-const denoResolver: DnsResolver = (hostname, type) =>
-  Deno.resolveDns(hostname, type, { signal: AbortSignal.timeout(DNS_TIMEOUT_MS) })
+// `async` para um throw síncrono do runtime (ex.: tipo de registro não suportado) virar rejeição, tratada em `settle`.
+const denoResolver: DnsResolver = async (hostname, type) =>
+  await Deno.resolveDns(hostname, type, { signal: AbortSignal.timeout(DNS_TIMEOUT_MS) })
 
 function isLiteralIp(host: string): boolean {
   return host.startsWith('[') || /^[\d.]+$/.test(host)

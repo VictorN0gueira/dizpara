@@ -140,7 +140,7 @@ Deno.test('GET /webhooks/deliveries/:id: lead do evento já excluído/anonimizad
   }
 })
 
-Deno.test('GET /webhooks/deliveries/:id: lead existente ou evento sem lead => payload intacto (a busca só vale para lead.*)', async () => {
+Deno.test('GET /webhooks/deliveries/:id: lead existente ou evento sem lead => payload intacto (só consulta leads quando o payload cita um)', async () => {
   const alive = makeFakeSb({ rpc: { api_webhook_get_delivery: { data: LEAD_DELIVERY } }, tables: { leads: [{ data: [{ id: LEAD_ID }] }] } })
   const a = (await route('GET', '/webhooks/deliveries/:id').handler(makeTestContext({ fake: alive, params: { id: DELIVERY } }).ctx)).data as Record<string, unknown>
   assertEquals(a.payload, LEAD_DELIVERY.payload)
@@ -158,6 +158,86 @@ Deno.test('GET /webhooks/deliveries/:id: lead existente ou evento sem lead => pa
   const bad = makeFakeSb({ rpc: { api_webhook_get_delivery: { data: { ...LEAD_DELIVERY, payload: { data: { lead: { id: "x'; DROP" } } } } } } })
   await route('GET', '/webhooks/deliveries/:id').handler(makeTestContext({ fake: bad, params: { id: DELIVERY } }).ctx)
   assertEquals(callsOn(bad, 'leads').length, 0)
+})
+
+// ─── revisão independente 2026-10-03: a redação vale para QUALQUER evento que cite um lead, e para a listagem ───
+
+Deno.test('GET /webhooks/deliveries/:id: message.received, form.submitted e lead.* de lead excluído são redigidos (não só lead.created)', async () => {
+  for (const event_type of ['message.received', 'form.submitted', 'lead.updated', 'lead.status_changed']) {
+    const row = {
+      ...LEAD_DELIVERY,
+      event_type,
+      payload: { id: 'evt', data: { lead: { id: LEAD_ID, name: 'Maria' }, message: { phone: '5581999990000', body: 'oi' }, answers: { x: 'y' } } },
+    }
+    const fake = makeFakeSb({ rpc: { api_webhook_get_delivery: { data: row } }, tables: { leads: [{ data: [] }] } })
+    const data = (await route('GET', '/webhooks/deliveries/:id').handler(makeTestContext({ fake, params: { id: DELIVERY } }).ctx)).data as Record<string, unknown>
+    assertEquals(data.payload, GONE, event_type)
+    assertEquals(data.response_snippet, null, event_type)
+    assertEquals(JSON.stringify(data).includes('5581999990000'), false, event_type)
+  }
+  // mensagem de número sem lead (data.lead nulo): nada a conferir, nenhuma consulta a leads
+  const orphan = { ...LEAD_DELIVERY, event_type: 'message.received', payload: { id: 'evt', data: { lead: null, message: { phone: '5581', body: 'oi' } } } }
+  const fake = makeFakeSb({ rpc: { api_webhook_get_delivery: { data: orphan } } })
+  const data = (await route('GET', '/webhooks/deliveries/:id').handler(makeTestContext({ fake, params: { id: DELIVERY } }).ctx)).data as Record<string, unknown>
+  assertEquals(data.payload, orphan.payload)
+  assertEquals(callsOn(fake, 'leads').length, 0)
+})
+
+const LIVE_LEAD = '88888888-8888-4888-8888-888888888888'
+const { payload: _listPayload, ...LIST_BASE } = PII_ROW
+
+Deno.test('GET /webhooks/endpoints/:id/deliveries: eco de lead excluído/anonimizado é limpo, o de lead vivo fica, lead_ref nunca sai', async () => {
+  const rows = [
+    { ...LIST_BASE, id: 'cccccccc-cccc-4ccc-8ccc-ccccccccc001', lead_ref: LIVE_LEAD, response_snippet: 'eco vivo' },
+    { ...LIST_BASE, id: 'cccccccc-cccc-4ccc-8ccc-ccccccccc002', lead_ref: LEAD_ID, response_snippet: 'eco Maria 5581999990000' },
+    { ...LIST_BASE, id: 'cccccccc-cccc-4ccc-8ccc-ccccccccc003', lead_ref: null, response_snippet: 'sem lead' },
+    { ...LIST_BASE, id: 'cccccccc-cccc-4ccc-8ccc-ccccccccc004', event_type: 'message.received', lead_ref: LEAD_ID, response_snippet: 'eco msg' },
+  ]
+  const fake = makeFakeSb({
+    tables: { api_webhook_endpoints: [{ data: { id: ENDPOINT } }], api_webhook_deliveries: [{ data: rows }], leads: [{ data: [{ id: LIVE_LEAD }] }] },
+  })
+  const { ctx } = makeTestContext({ fake, params: { id: ENDPOINT }, canExportLeads: true })
+  const items = (await route('GET', '/webhooks/endpoints/:id/deliveries').handler(ctx)).data as Array<Record<string, unknown>>
+
+  assertEquals(items.map((i) => i.response_snippet), ['eco vivo', null, 'sem lead', null])
+  assertEquals(items.some((i) => 'lead_ref' in i), false, 'o id interno do lead não faz parte do contrato')
+  assertEquals(JSON.stringify(items).includes('5581999990000'), false)
+  // a seleção pede o id do lead por JSON path (sem trazer o payload) e a busca de leads é escopada pela org
+  const select = callsOn(fake, 'api_webhook_deliveries')[0].ops.find((o) => o.op === 'select')?.args[0] as string
+  assertEquals(select.includes('lead_ref:payload->data->lead->>id'), true)
+  assertEquals(select.split(',').includes('payload'), false)
+  const [leads] = callsOn(fake, 'leads')
+  assertEquals(leads.ops.some((o) => o.op === 'eq' && o.args[0] === 'org_id' && o.args[1] === TEST_ORG), true)
+  assertEquals(leads.ops.some((o) => o.op === 'is' && o.args[0] === 'lgpd_erased_at'), true)
+  assertEquals(leads.ops.some((o) => o.op === 'in' && o.args[0] === 'id'), true)
+})
+
+Deno.test('GET /webhooks/endpoints/:id/deliveries: 120 leads distintos viram 3 consultas (lotes de 50), sem estourar a URL; ref que não é UUID é ignorada', async () => {
+  const ids = Array.from({ length: 120 }, (_, n) => `99999999-9999-4999-8999-${String(n).padStart(12, '0')}`)
+  const rows = [
+    ...ids.map((lead_ref, n) => ({ ...LIST_BASE, id: `cccccccc-cccc-4ccc-8ccc-${String(n).padStart(12, '0')}`, lead_ref, response_snippet: `eco ${n}` })),
+    { ...LIST_BASE, id: 'cccccccc-cccc-4ccc-8ccc-ffffffffffff', lead_ref: "x'; DROP TABLE leads", response_snippet: 'adulterada' },
+  ]
+  const fake = makeFakeSb({
+    tables: {
+      api_webhook_endpoints: [{ data: { id: ENDPOINT } }],
+      api_webhook_deliveries: [{ data: rows }],
+      leads: [{ data: ids.slice(0, 50).map((id) => ({ id })) }, { data: [] }, { data: [] }],
+    },
+  })
+  const { ctx } = makeTestContext({ fake, params: { id: ENDPOINT }, query: 'limit=200', canExportLeads: true })
+  const items = (await route('GET', '/webhooks/endpoints/:id/deliveries').handler(ctx)).data as Array<Record<string, unknown>>
+
+  const leadCalls = callsOn(fake, 'leads')
+  assertEquals(leadCalls.length, 3)
+  for (const call of leadCalls) {
+    const inList = call.ops.find((o) => o.op === 'in')?.args[1] as string[]
+    assertEquals(inList.length <= 50, true)
+    assertEquals(inList.every((v) => /^[0-9a-f-]{36}$/.test(v)), true, 'só UUID válido vira filtro')
+  }
+  assertEquals(items.slice(0, 50).every((i) => String(i.response_snippet).startsWith('eco ')), true) // vivos: eco intacto
+  assertEquals(items.slice(50, 120).every((i) => i.response_snippet === null), true) // sumiram: eco limpo
+  assertEquals(items[120].response_snippet, 'adulterada') // ref inválida não é consultada nem muda nada
 })
 
 // ─── auditoria "via API" (migration 583) ─────────────────────────────────────────

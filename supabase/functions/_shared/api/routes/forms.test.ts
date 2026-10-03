@@ -430,6 +430,8 @@ Deno.test('GET /forms/:id/submissions: leads do formulário na org, sem evidênc
   const [leads] = callsOn(fake, 'leads')
   assert(hasFilter(leads, 'eq', 'org_id', TEST_ORG) && hasFilter(leads, 'eq', 'source', 'form'))
   assert(hasFilter(leads, 'like', 'source_id', `form_${FORM_ID}_%`))
+  // lead anonimizado por LGPD é tratado como inexistente (mesmo recorte de GET /leads; revisão 2026-10-03)
+  assert(hasFilter(leads, 'is', 'lgpd_erased_at', null), 'a listagem tem de ignorar lead anonimizado')
   const select = leads.ops.find((o) => o.op === 'select')?.args[0] as string
   assert(!select.includes('*') && !select.includes('consent_ip') && !select.includes('consent_user_agent') && !select.includes('consent_notice_version'))
   assert(everyCallScopedToOrg(fake, TEST_ORG))
@@ -633,7 +635,7 @@ Deno.test('POST /forms/:slug/submissions: erros da função -- 400 (mensagem nos
   assertFalse(internal.message.includes('leads_org_source_dedup'))
 })
 
-Deno.test('POST /forms/:slug/submissions: 503 por base de leads cheia (migration 296) vira 402; sem cap atingido vira 502', async () => {
+Deno.test('POST /forms/:slug/submissions: 503 por base de leads cheia (migration 296) vira 402; sem cap atingido vira 503', async () => {
   const full = submitCtx({
     tables: { capture_forms: [formOfOrg], organizations: [{ data: { leads_storage_cap: 100, leads_stored: 100 } }] },
   })

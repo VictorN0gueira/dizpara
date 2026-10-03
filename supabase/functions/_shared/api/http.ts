@@ -122,7 +122,6 @@ export async function readBodyText(req: Request, maxBytes = MAX_BODY_BYTES): Pro
   return text + decoder.decode()
 }
 
-/** Corpo vazio -> {}. JSON inválido ou não-objeto (array, string, null...) -> 400. */
 // Teto de aninhamento do corpo. Nenhum campo da API passa de ~4 níveis; ~6000 níveis (36 KB) derrubavam
 // o handler com RangeError (recursão do validador/serializador) e voltavam como 500 (QA ao vivo, 2026-10-03).
 export const MAX_JSON_DEPTH = 32
@@ -159,6 +158,7 @@ function assertSafeJson(root: unknown): void {
   }
 }
 
+/** Corpo vazio -> {}. JSON inválido ou não-objeto (array, string, null...) -> 400. */
 export function parseJsonObject(raw: string): Record<string, unknown> {
   if (raw.trim() === '') return {}
   let parsed: unknown

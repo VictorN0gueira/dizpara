@@ -1,5 +1,4 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { formDedupKey, isLeadInsertRace } from '../_shared/form-dedup.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -57,6 +56,21 @@ function json(body: unknown, status = 200) {
 // Slug válido: apenas letras, números e hífens (sem traversal/injection)
 function isValidSlug(slug: string): boolean {
   return /^[a-z0-9-]{1,80}$/.test(slug)
+}
+
+// Regras de dedup e de corrida do envio. INLINE de propósito, como constantTimeEquals abaixo: esta função é
+// pública e o boot dela não deve depender de módulo _shared (um _shared faltando/atrasado no servidor
+// derruba TODO formulário público). A especificação testada é `_shared/form-dedup.ts`; o teste
+// `form-dedup.test.ts` confere que estes corpos não divergem dela.
+function formDedupKey(args: { email: string | null; phone: string | null; fieldsHash: string }): string {
+  const email = args.email?.trim().toLowerCase()
+  if (email) return email
+  if (args.phone) return args.phone
+  return args.fieldsHash
+}
+
+function isLeadInsertRace(code: string | null | undefined): boolean {
+  return code === '23505' || code === 'PGRST116'
 }
 
 // Comparação em tempo constante do X-Internal-Token (modo interno da API

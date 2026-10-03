@@ -36,6 +36,9 @@ Deno.test('IPv6 reservado é bloqueado, incluindo os que o guard antigo deixava 
     'https://[::ffff:10.0.0.1]/', 'https://[fe80::1]/', 'https://[fec0::1]/', 'https://[fc00::1]/', 'https://[fd12:3456::1]/',
     'https://[ff02::1]/', 'https://[2002:7f00:1::]/', 'https://[2002:a00:1::]/', 'https://[2001:db8::1]/', 'https://[2001::1]/',
     'https://[100::1]/',
+    'https://[64:ff9b:1::7f00:1]/', // NAT64 de uso local (RFC 8215), qualquer IPv4 embutido
+    'https://[64:ff9b:1::808:808]/',
+    'https://[::ffff:0:7f00:1]/', 'https://[::ffff:0:808:808]/', // SIIT (RFC 2765)
   ]
   for (const url of blocked) assertEquals(isBlockedWebhookUrl(url), true, `${url} deveria ser bloqueada`)
 })

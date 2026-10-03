@@ -52,6 +52,39 @@ Deno.test('os outros P0001 não regridem: validação continua 400 e "não encon
   assertEquals(embedded.status, 400)
 })
 
+// ─── revisão independente 2026-10-03 ──────────────────────────────────────────────────────────────
+
+Deno.test('classe 22 inteira (data exception) vira 400, não 500: 22008, 22009, 22P05, 22001, 22003...', () => {
+  for (const code of ['22008', '22009', '22P05', '22001', '22003', '22007', '22P02', '22021']) {
+    const err = mapRpcError({ code, message: 'date/time field value out of range: "0000-01-01"' })
+    assertEquals([err.status, err.code], [400, 'invalid_request'], code)
+    assert(!err.message.includes('0000-01-01'), 'a mensagem do banco não pode vazar')
+  }
+  assertEquals(mapRpcError({ code: '23505', message: 'x' }).status, 409) // fora da classe 22: segue como era
+})
+
+Deno.test('42501 e 54000 do PRÓPRIO Postgres não vazam texto interno (só a mensagem escrita por nós sai)', () => {
+  const nativeForbidden = mapRpcError({ code: '42501', message: 'permission denied for function api_secret_fn' })
+  assertEquals(nativeForbidden.status, 403)
+  assert(!nativeForbidden.message.includes('api_secret_fn'))
+  const nativeRls = mapRpcError({ code: '42501', message: 'new row violates row-level security policy for table "leads"' })
+  assert(!nativeRls.message.includes('leads'))
+  assertEquals(mapRpcError({ code: '42501', message: 'Você não tem permissão para exportar leads.' }).message, 'Você não tem permissão para exportar leads.')
+
+  // 54000 nativo ("index row size ... exceeds") não é limite de uso: 500 genérico, sem o nome do índice
+  const nativeLimit = mapRpcError({ code: '54000', message: 'index row size 3000 exceeds btree version 4 maximum for index "leads_name_idx"' })
+  assertEquals(nativeLimit.status, 500)
+  assert(!nativeLimit.message.includes('leads_name_idx'))
+  // as nossas continuam 429 (com e sem dica de espera)
+  assertEquals(mapRpcError({ code: '54000', message: 'Muitas tentativas. Aguarde um minuto.' }).status, 429)
+  assertEquals(mapRpcError({ code: '54000', message: 'x', hint: 'retry_after_seconds:12' }).status, 429)
+})
+
+Deno.test('reenvio de entrega de lead excluído (P0001) é conflito de estado: 409, não 400', () => {
+  const err = mapRpcError({ code: 'P0001', message: 'O lead deste evento foi excluído: o evento não pode ser reenviado' })
+  assertEquals([err.status, err.code], [409, 'conflict'])
+})
+
 Deno.test('o resto do mapeamento segue igual (limite de plano, permissão, erro desconhecido sem vazar detalhe)', () => {
   assertEquals(mapRpcError({ code: '23514', message: 'x', hint: 'plan_limit_exceeded:api_tokens' }).status, 402)
   assertEquals(mapRpcError({ code: '42501', message: 'sem permissão' }).status, 403)

@@ -496,7 +496,7 @@ Deno.test('dispatch: outros erros da Edge Function -> códigos coerentes e sem v
   }
 })
 
-Deno.test('dispatch: rede caiu -> 503; conexão ainda aberta após a espera (abort) -> 202 in_progress; env ausente -> 502 sem chamar', async () => {
+Deno.test('dispatch: rede caiu -> 503; conexão ainda aberta após a espera (abort) -> 202 in_progress; env ausente -> 503 sem chamar', async () => {
   const { ctx } = ctxFor(actionFake())
   const original = globalThis.fetch
   globalThis.fetch = (() => Promise.reject(new TypeError('connection refused'))) as typeof fetch

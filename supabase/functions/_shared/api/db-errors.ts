@@ -19,8 +19,19 @@ export interface PgError {
 /** Teto do limite manual de ping/redeliver por organização (check_rate_limit('api_webhook_manual:<org>', 20, 60)). */
 const WEBHOOK_MANUAL_LIMIT_PER_MINUTE = 20
 
-/** Mensagens P0001 de estado inválido das RPCs api_campaign_pause/resume/restart (migration 573). */
-const STATE_CONFLICT_MESSAGE = /^(Só é possível pausar|Campanha não está pausada|Pause a campanha antes)/i
+/**
+ * Mensagens P0001 de estado inválido das RPCs api_campaign_pause/resume/restart (migration 573) e do
+ * reenvio de entrega de lead já excluído (migration 583): são conflito de estado, não erro de entrada.
+ */
+const STATE_CONFLICT_MESSAGE = /^(Só é possível pausar|Campanha não está pausada|Pause a campanha antes|O lead deste evento foi excluído)/i
+
+/**
+ * 42501 e 54000 também são emitidos pelo PRÓPRIO Postgres, com texto em inglês que traz nome de função/
+ * índice/tabela ("permission denied for function X", "index row size ... exceeds"). Só a mensagem
+ * escrita por nós (RAISE das RPCs, em português) pode sair pela API.
+ */
+const NATIVE_FORBIDDEN_MESSAGE = /^(permission denied|new row violates|must be (owner|superuser))/i
+const OUR_LIMIT_MESSAGE = /^(Muitas tentativas|Máximo de )/
 
 export function mapRpcError(error: PgError, fallback = 'Não foi possível concluir a operação.'): ApiError {
   const code = error.code ?? ''
@@ -35,8 +46,13 @@ export function mapRpcError(error: PgError, fallback = 'Não foi possível concl
   }
 
   // Exceções levantadas de propósito pelas nossas RPCs.
-  if (code === '42501') return new ApiError(403, 'forbidden', message || 'Você não tem permissão para esta ação.')
-  if (code === '54000') {
+  if (code === '42501') {
+    const ours = message !== '' && !NATIVE_FORBIDDEN_MESSAGE.test(message)
+    return new ApiError(403, 'forbidden', ours ? message : 'Você não tem permissão para esta ação.')
+  }
+  // 54000 do próprio Postgres ("index row size exceeds...", "stack depth limit exceeded") não é limite de
+  // uso: cai no 500 genérico no fim da função, sem expor o texto.
+  if (code === '54000' && (hint.startsWith('retry_after_seconds:') || OUR_LIMIT_MESSAGE.test(message))) {
     // Limite manual de ping/redeliver (20/min por org): a RPC manda o tempo que falta em
     // HINT 'retry_after_seconds:N' (migration 583). Sem isso o 429 saía sem Retry-After e o
     // X-RateLimit-* do gateway mostrava o balde do TOKEN (400/min), o que enganava o cliente.
@@ -68,7 +84,10 @@ export function mapRpcError(error: PgError, fallback = 'Não foi possível concl
   if (code === '23505') return new ApiError(409, 'conflict', 'Já existe um registro com estes dados.')
   if (code === '23503') return new ApiError(422, 'unprocessable', 'Referência inválida: o registro relacionado não existe.')
   if (code === '23514') return new ApiError(400, 'invalid_request', 'Algum valor enviado não é permitido.')
-  if (code === '22P02' || code === '22007' || code === '22003') {
+  // Classe 22 inteira = "data exception" (22P02, 22007, 22008, 22009, 22003, 22P05, 22001...): o banco recusou o
+  // VALOR enviado, nunca é falha nossa. Antes só 3 códigos eram mapeados e o resto (ex.: 22008 de uma data
+  // fora do calendário) voltava 500 (QA ao vivo 2026-10-03).
+  if (code.startsWith('22')) {
     return new ApiError(400, 'invalid_request', 'Algum valor enviado tem formato inválido.')
   }
 

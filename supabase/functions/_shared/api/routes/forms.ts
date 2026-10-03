@@ -458,6 +458,7 @@ async function listSubmissions(ctx: ApiContext): Promise<ApiResult> {
     .eq('org_id', ctx.orgId)
     .eq('source', 'form')
     .like('source_id', `form_${id}_%`)
+    .is('lgpd_erased_at', null) // lead anonimizado por LGPD é tratado como inexistente (mesmo recorte de GET /leads)
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .limit(page.limit + 1)

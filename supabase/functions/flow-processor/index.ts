@@ -1787,13 +1787,17 @@ async function executeLeadOperation(
       // fluxo), mesclar em JS e regravar o objeto inteiro perdia as chaves gravadas por outra execução,
       // pela API ou pela tela entre a leitura e a escrita (lost update). Mesmo defeito achado no
       // PATCH /leads/:id da API (QA ao vivo 2026-10-03); a RPC é a mesma.
-      const { error: cfErr } = await supabase.rpc('api_merge_lead_custom_fields', {
+      // Valor ausente ou nulo REMOVE a chave (mesma regra da API e da tela: `null` = apagar o valor).
+      const shouldRemove = value === undefined || value === null
+      const { data: merged, error: cfErr } = await supabase.rpc('api_merge_lead_custom_fields', {
         p_lead_id: lead.id,
         p_org_id: lead.org_id,
-        p_set: { [key]: value ?? null },
-        p_remove: [],
+        p_set: shouldRemove ? {} : { [key]: value },
+        p_remove: shouldRemove ? [key] : [],
       })
       if (cfErr) throw new Error(`Falha ao atualizar custom_fields.${key}: ${cfErr.message}`)
+      // A RPC devolve NULL quando o lead não existe mais ou foi anonimizado (LGPD): isso não é sucesso.
+      if (merged == null) throw new Error(`Lead não encontrado ao atualizar custom_fields.${key} (excluído ou anonimizado).`)
     } else {
       if (!ALLOWED_LEAD_WRITE_FIELDS.has(field)) {
         throw new Error(`Campo não permitido para atualização direta: "${field}"`)

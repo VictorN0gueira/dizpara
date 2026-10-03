@@ -73,27 +73,56 @@ function toPublicDelivery(row: unknown, canExportLeads: boolean): Record<string,
 /**
  * LGPD: apagar ou anonimizar um lead não limpa as entregas de webhook que o citam (ficam 7/30 dias no
  * histórico) e o detalhe devolvia nome, e-mail e telefone de quem já foi excluído (QA 2026-10-03).
- * Eventos `lead.*` cujo lead não existe mais (ou foi anonimizado) saem com payload e eco redigidos.
- * Uma busca por chave primária, só quando há id de lead no payload; o id vem do banco, mas só vira
- * filtro se for UUID válido.
+ * QUALQUER evento cujo payload cite um lead (`data.lead.id`: lead.*, message.received e form.submitted levam
+ * nome/e-mail/telefone/mensagem/respostas) e cujo lead não existe mais (ou foi anonimizado) sai com payload e
+ * eco redigidos. Só vira filtro o id que for UUID válido, em lotes pequenos (a URL do PostgREST tem limite).
  */
+const LEAD_LOOKUP_CHUNK = 50
+
+function leadIdOf(payload: unknown): string | null {
+  const id = (payload as { data?: { lead?: { id?: unknown } } } | null | undefined)?.data?.lead?.id
+  return typeof id === 'string' && isUuid(id) ? id : null
+}
+
+/** Dos ids pedidos, os que ainda são leads vivos (da org do token e não anonimizados). */
+async function liveLeadIds(ctx: ApiContext, ids: readonly string[]): Promise<Set<string>> {
+  const live = new Set<string>()
+  for (let i = 0; i < ids.length; i += LEAD_LOOKUP_CHUNK) {
+    const rows = unwrap(
+      await ctx.sb.from('leads').select('id').in('id', ids.slice(i, i + LEAD_LOOKUP_CHUNK))
+        .eq('org_id', ctx.orgId).is('lgpd_erased_at', null),
+    ) as Array<{ id: string }> | null
+    for (const row of rows ?? []) live.add(row.id)
+  }
+  return live
+}
+
+const DELETED_LEAD_PAYLOAD = { redacted: true, reason: 'O lead deste evento foi excluído.' }
+
 async function redactDeletedLead(
   ctx: ApiContext,
   delivery: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
-  if (!String(delivery.event_type ?? '').startsWith('lead.')) return delivery
-  const payload = delivery.payload as { data?: { lead?: { id?: unknown } } } | null | undefined
-  const leadId = payload?.data?.lead?.id
-  if (typeof leadId !== 'string' || !isUuid(leadId)) return delivery
-  const rows = unwrap(
-    await ctx.sb.from('leads').select('id').eq('id', leadId).eq('org_id', ctx.orgId).is('lgpd_erased_at', null).limit(1),
-  ) as Array<{ id: string }> | null
-  if (rows && rows.length > 0) return delivery
-  return {
-    ...delivery,
-    response_snippet: null,
-    payload: { redacted: true, reason: 'O lead deste evento foi excluído.' },
-  }
+  const leadId = leadIdOf(delivery.payload)
+  if (!leadId) return delivery
+  if ((await liveLeadIds(ctx, [leadId])).has(leadId)) return delivery
+  return { ...delivery, response_snippet: null, payload: DELETED_LEAD_PAYLOAD }
+}
+
+/**
+ * Listagem: o `payload` não vem na seleção (só `lead_ref`, o id do lead extraído no banco), mas o eco do receptor
+ * (`response_snippet`) pode repetir o corpo enviado. Entrega de lead que não existe mais perde o eco.
+ */
+async function redactDeletedLeadEchoes(
+  ctx: ApiContext,
+  rows: Array<Record<string, unknown>>,
+): Promise<Array<Record<string, unknown>>> {
+  const refs = rows.map((row) => (typeof row.lead_ref === 'string' && isUuid(row.lead_ref) ? row.lead_ref : null))
+  const live = await liveLeadIds(ctx, [...new Set(refs.filter((ref): ref is string => ref !== null))])
+  return rows.map(({ lead_ref: _ref, ...row }, i) => {
+    const ref = refs[i]
+    return ref !== null && !live.has(ref) ? { ...row, response_snippet: null } : row
+  })
 }
 
 /**
@@ -254,7 +283,7 @@ export const webhookRoutes: RouteDef[] = [
       const endpoint = unwrap(await ctx.sb.from('api_webhook_endpoints').select('id').eq('id', id).eq('org_id', ctx.orgId).maybeSingle())
       if (!endpoint) throw errors.notFound('Endpoint')
 
-      let query = ctx.sb.from('api_webhook_deliveries').select(DELIVERY_COLUMNS)
+      let query = ctx.sb.from('api_webhook_deliveries').select(`${DELIVERY_COLUMNS},lead_ref:payload->data->lead->>id`)
         .eq('org_id', ctx.orgId).eq('endpoint_id', id)
         .order('created_at', { ascending: false }).order('id', { ascending: false })
         .limit(page.limit + 1)
@@ -262,7 +291,8 @@ export const webhookRoutes: RouteDef[] = [
 
       const rows = unwrap(await query) as Array<{ id: string; created_at: string; event_type: string }>
       const { items, nextCursor } = pageResult(rows, page.limit)
-      return list(items.map((item) => redactDeliveryForNonExporter(item, ctx.canExportLeads)), { nextCursor })
+      const withoutDeletedEchoes = await redactDeletedLeadEchoes(ctx, items)
+      return list(withoutDeletedEchoes.map((item) => redactDeliveryForNonExporter(item, ctx.canExportLeads)), { nextCursor })
     },
   }),
 
