@@ -2,7 +2,18 @@
   "name": "dizpara",
   "private": true,
   "version": "0.1.0",
+  "description": "DizPara — SaaS B2B de prospecção: captura de leads via Google Maps e campanhas de e-mail e WhatsApp, multi-tenant e self-hosted.",
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "DizPara / Victor Nogueira",
+  "homepage": "https://dizpara.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/VictorN0gueira/dizpara.git"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "packageManager": "pnpm@9.15.0",
   "scripts": {
     "dev": "vite",

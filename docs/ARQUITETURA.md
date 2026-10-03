@@ -43,7 +43,7 @@ Isolamento por organização (`organizations`), aplicado via **Row Level Securit
 - **`my_org_id()`** — devolve o `org_id` do usuário autenticado (via `profiles`). Acesso de `anon` revogado.
 - **`my_org_role()`** — devolve o `role` (`owner` / `admin` / `member`) do usuário na própria org.
 
-Uma policy típica: `USING (org_id = my_org_id())` pra SELECT, com variações mais restritas pra INSERT/UPDATE/DELETE conforme o `role` exigido pela ação. Convenção usada em centenas de policies pelas 453 migrations.
+Uma policy típica: `USING (org_id = my_org_id())` pra SELECT, com variações mais restritas pra INSERT/UPDATE/DELETE conforme o `role` exigido pela ação. Convenção usada em centenas de policies ao longo das migrations.
 
 **Invariantes de negócio relevantes:**
 - Uma org tem **no máximo um `owner`** — reforçado em `create_org_member`/`update_user_profile` (Edge Function `admin-actions`), não só na UI.
