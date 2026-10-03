@@ -113,7 +113,7 @@ function verifyDizParaSignature(string $rawBody, string $header, string $secret,
 
 - Responda **2xx em até 10 segundos**. Faça o trabalho pesado depois (fila) — responda rápido.
 - **Redirecionamentos (301/302/…) não são seguidos** e contam como falha definitiva: cadastre a URL final.
-- A URL precisa ser **HTTPS** e apontar para um endereço **público**: `localhost`, nomes internos (`.local`, `.internal`, host sem ponto) e IPs de rede local/reservados (privados, CGNAT `100.64.0.0/10`, link-local, multicast, IPv6 ULA/6to4 etc.) são recusados **ao cadastrar** (erro 400) e de novo **a cada entrega**.
+- A URL precisa ser **HTTPS** e apontar para um endereço **público**: `localhost`, nomes internos (`.local`, `.internal`, host sem ponto) e IPs de rede local/reservados (privados, CGNAT `100.64.0.0/10`, link-local, multicast, IPv6 ULA/6to4 etc.) são recusados **ao cadastrar** (erro 400) e de novo **a cada entrega**. A checagem vale também para nomes que **resolvem por DNS** para um endereço desses (por exemplo `127.0.0.1.nip.io` ou `localtest.me`): o cadastro é recusado com `400`, e como o DNS é consultado de novo em cada entrega, um domínio que passe a apontar para um IP interno depois do cadastro também é barrado. Um domínio que ainda não tem registro DNS é aceito (você pode configurá-lo depois).
 - As mensagens de erro de conexão no histórico são **por categoria** (certificado inválido, DNS, conexão recusada) — o DizPara não repassa o texto cru do erro.
 
 ## Reenvio automático
@@ -132,7 +132,7 @@ Qualquer resposta que não seja 2xx (ou timeout/erro de conexão) é repetida co
 Entregas esgotadas ficam no histórico por 30 dias (concluídas, por 7) e podem ser **reenviadas manualmente** (botão *Reenviar* ou `POST /v1/webhooks/deliveries/:id/redeliver`) — o evento sai com o mesmo `id`.
 
 ### Desativação automática
-Se um endpoint acumular **30 falhas seguidas e nenhum sucesso na última hora**, o DizPara o **desativa** (e registra no log de atividades) para não ficar insistindo num destino fora do ar. Corrija o destino e **reative** em *Webhooks → Reativar* (ou `PATCH /v1/webhooks/endpoints/:id` com `{"status":"active"}`) — o contador zera.
+Se um endpoint acumular **30 falhas seguidas e nenhum sucesso na última hora**, o DizPara o **desativa** para não ficar insistindo num destino fora do ar. Ele registra o fato no log de atividades **e avisa a organização** com uma notificação no sino (categoria *Sistema*, com link para *API e Integrações*) — sem esse aviso a integração pararia em silêncio. Corrija o destino e **reative** em *Webhooks → Reativar* (ou `PATCH /v1/webhooks/endpoints/:id` com `{"status":"active"}`) — o contador zera.
 
 Você também pode **pausar** um endpoint a qualquer momento sem apagá-lo.
 
@@ -140,7 +140,8 @@ Você também pode **pausar** um endpoint a qualquer momento sem apagá-lo.
 
 Os eventos nascem no banco, junto com a escrita que os causa. As regras abaixo valem para **todos** os caminhos (tela, API, formulário público, WhatsApp):
 
-- **Assinatura ativa:** organização suspensa, cancelada ou em atraso **não gera eventos** (a mesma regra que faz a API responder `403`).
+- **Assinatura ativa:** organização suspensa, cancelada ou em atraso **não gera eventos** (a mesma regra que faz a API responder `403`). Nesse período o endpoint continua com status `active`, mas a listagem traz `delivery_blocked_reason: "subscription_inactive"` explicando por que nada chega. Entregas que já estavam na fila antes da suspensão continuam sendo enviadas.
+- **Um evento por mudança.** Cada alteração gera o seu próprio `lead.updated`, e cada payload mostra o lead **naquele momento**: adicionar 3 tags com `POST /v1/leads/:id/tags` gera 3 eventos (o último traz a lista completa), e trocar as tags com `PUT` (remover 3, adicionar 1) gera 4. Trate os eventos como uma sequência e use `changed_fields` e a ordem de `created_at`, não a quantidade, para saber o que mudou. O `lead_score` do payload é o valor já recalculado, igual ao de `GET /v1/leads/:id`.
 - **Quem criou o endpoint ainda precisa pertencer à organização.** Se o administrador que o cadastrou sair ou for transferido, o endpoint para de receber dados (outro administrador pode recriá-lo).
 - **Eventos com dados de pessoas exigem a permissão "Exportar leads" de quem criou o endpoint** (`lead.created`, `lead.updated`, `lead.status_changed`, `message.received` e `form.submitted` — a mesma regra que libera a exportação de leads na tela). Sem ela, cadastrar ou editar o endpoint com esses eventos é recusado (`403`); se a permissão for retirada depois, o endpoint **para de receber** esses eventos na hora, inclusive as entregas que já estavam na fila (elas são encerradas como `exhausted`, com o motivo em `last_error`). `campaign.completed`, que só leva contagens, não exige nada. Owner e admin têm a permissão por padrão; membros não.
 - **Quem muda o destino passa a ser o responsável pelo endpoint.** Ao alterar a `url` ou os `events` de um endpoint, a pessoa (ou o dono do token) que fez a mudança vira o criador dele, e é a permissão dessa pessoa que vale daí em diante. Assim, um admin sem "Exportar leads" não consegue redirecionar o endpoint de quem exporta, e um admin que exporta consegue assumir um endpoint cujo criador perdeu a permissão.
@@ -150,6 +151,8 @@ Os eventos nascem no banco, junto com a escrita que os causa. As regras abaixo v
 - **Operações em massa:** para proteger a escrita do lead, uma única transação gera no máximo **1.500 entregas** por organização; acima disso os eventos individuais daquela operação são descartados (ex.: apagar uma tag usada em 10 mil leads). Se você depende de cada mudança, **reconcilie periodicamente** com `GET /v1/leads`.
 - **Evento muito grande** (acima de 256 KB, ex.: lead com anotações gigantes): o evento sai **reduzido** (`data.truncated: true`, `data.reason`, `data.lead_id`) — busque o detalhe com `GET /v1/leads/:id`.
 - **Exclusão LGPD:** ao apagar os dados de um lead, os eventos dele guardados no histórico (e as respostas idempotentes que o citam) também são apagados e **não podem mais ser reenviados**.
+- **Lead excluído (`DELETE /v1/leads/:id` ou pela tela):** o histórico de entregas dos eventos `lead.*` daquele lead fica guardado pelo prazo normal (7/30 dias), mas o detalhe da entrega passa a mostrar `payload: { "redacted": true, "reason": "O lead deste evento foi excluído." }` e `response_snippet` vazio, e o **reenvio é recusado**. O mesmo vale para um lead anonimizado.
+- **Ações manuais têm teto próprio:** `ping` e `redeliver` somam no máximo **20 por minuto por organização**. Acima disso a API responde `429 rate_limited` com `error.details.limited_by = "webhook_manual_actions"` e o header `Retry-After`.
 - **Justiça entre organizações:** a fila de envio é dividida em rodízio entre as organizações; uma organização com milhares de eventos pendentes não atrasa as outras.
 
 ## Histórico de entregas

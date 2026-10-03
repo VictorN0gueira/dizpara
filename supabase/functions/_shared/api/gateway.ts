@@ -3,7 +3,9 @@
 //
 // A ORDEM das etapas é a defesa -- cada uma só roda se a anterior passou, e as
 // baratas vêm antes das que tocam o banco:
-//   1. OPTIONS                     -> 204 (sem CORS: a API é server-to-server)
+//   1. OPTIONS                     -> 204 (o gateway não emite CORS: a API é server-to-server.
+//                                     Atenção: em api.dizpara.com o Kong responde o preflight antes daqui
+//                                     com `*`, porque o app usa o mesmo host — ver docs/api/cloudflare-setup.md)
 //   2. chave de borda (x-app-key)  -> 401  (só tráfego que passou pelo Cloudflare)
 //   3. rota existe? método ok?     -> 404 / 405  (SEM tocar no banco)
 //   4. Authorization: Bearer       -> 401  (formato conferido antes de ir ao banco)
@@ -42,7 +44,7 @@ export interface GatewayDeps {
   /** Cliente service_role. */
   sb: SupabaseLike
   routes: CompiledRoute[]
-  /** Valor esperado em `x-app-key` (APP_AUTH_SECRET). Vazio = nega tudo. */
+  /** Valor esperado em `x-app-key` (API_EDGE_SECRET, injetado só pelo Cloudflare). Vazio = nega tudo. */
   appSecret: string
 }
 

@@ -36,6 +36,8 @@ Authorization: Bearer dzp_live_<64 caracteres>
 
 **Não é preciso informar o ID da organização** — o token já pertence a uma organização. O ID aparece na tela "API e Integrações" e em `GET /v1/me` só como referência.
 
+> **Use sempre `https://`.** O token viaja no header `Authorization`: uma chamada em `http://` é redirecionada para `https://`, mas o token já terá saído em texto puro na primeira requisição. Configure `https://api.dizpara.com/v1` direto no Postman/N8N/Make.
+
 ### Postman
 Aba **Authorization** → Type **Bearer Token** → cole o token. Dica: guarde-o numa variável de ambiente (`{{dizpara_token}}`) e use `Bearer {{dizpara_token}}`.
 
@@ -63,10 +65,13 @@ curl "https://api.dizpara.com/v1/leads?limit=10" -H "Authorization: Bearer $DIZP
 ### Respostas de autenticação
 | Situação | HTTP | `error.code` |
 |---|---|---|
-| Header ausente/mal formado, token inexistente, revogado ou expirado | 401 | `unauthorized` (mesma mensagem para todos os casos — de propósito) |
+| Header `Authorization` ausente ou fora do formato `Bearer <token>` | 401 | `unauthorized` — "Envie o token no header Authorization: Bearer \<token\>." |
+| Token inexistente, revogado ou expirado | 401 | `unauthorized` — "Token inválido, expirado ou revogado." (mensagem **única** para os três casos, de propósito: quem não tem o token não descobre se ele existiu) |
 | Assinatura da organização inativa/suspensa/em atraso | 403 | `subscription_inactive` |
 | Token sem o escopo da rota | 403 | `insufficient_scope` |
 | Token válido, mas acima do limite de tokens do plano (após downgrade) | 402 | `plan_limit_reached` (`details.reason: api_tokens_over_plan_limit`) |
+
+Toda resposta `401` da API traz o header `WWW-Authenticate: Bearer realm="dizpara-api"`.
 
 ---
 
@@ -169,7 +174,7 @@ Rotas que gastam cota ou enviam mensagens **exigem** o header `Idempotency-Key` 
 
 ## Formato de resposta
 
-Toda resposta (sucesso ou erro) tem o mesmo envelope:
+Toda resposta gerada pela API (sucesso ou erro) tem o mesmo envelope:
 
 ```json
 { "data": { "...": "..." }, "error": null, "meta": { "request_id": "req_9f2c..." } }
@@ -179,8 +184,11 @@ Toda resposta (sucesso ou erro) tem o mesmo envelope:
 ```
 
 - `meta.request_id` também vem no header `X-Request-Id` — **informe-o ao suporte** se algo falhar.
-- Campos desconhecidos no corpo são **rejeitados** (`400`), para você descobrir um erro de digitação em vez de ele ser ignorado.
-- Datas em ISO 8601 UTC.
+- Campos desconhecidos no **corpo** são **rejeitados** (`400`), para você descobrir um erro de digitação em vez de ele ser ignorado. Já os parâmetros desconhecidos na **query string** só são rejeitados em `GET /v1/leads`; nas outras listas eles são **ignorados** em silêncio (um `?statuss=pausada` com erro de digitação devolve a lista sem filtro). Confira a grafia dos filtros.
+- Datas em ISO 8601 UTC. Os filtros `created_after`/`created_before` têm precisão de **milissegundos**: ao paginar por data com o `created_at` devolvido, microssegundos são descartados.
+- Limites de caracteres (por exemplo "de 1 a 200 caracteres") contam unidades **UTF-16**, como em JavaScript: a maioria dos caracteres vale 1, mas um emoji vale 2.
+- Strings com surrogate solitário (`\ud800` sem o par), JSON aninhado com mais de 32 níveis e datas que não existem no calendário (como `0000-01-01`) são recusados com `400`.
+- Pedidos que a borda (Cloudflare) recusa antes de chegar à API — por exemplo um caminho com percent-encoding inválido como `/v1/forms/%00` — voltam **fora do envelope**; o mesmo vale para `GET /v1` sem a barra final.
 
 ### Códigos de erro
 
@@ -193,8 +201,9 @@ Toda resposta (sucesso ou erro) tem o mesmo envelope:
 | 403 | `insufficient_scope` / `forbidden` / `subscription_inactive` | Escopo/permissão/assinatura |
 | 404 | `not_found` | Recurso inexistente (ou de outra organização) |
 | 405 | `method_not_allowed` | Método não permitido (veja `Allow`) |
-| 409 | `conflict` / `duplicate_lead` / `idempotency_in_progress` | Conflito de estado ou duplicidade |
+| 409 | `conflict` / `duplicate_lead` / `idempotency_in_progress` | Conflito de estado (inclui pausar uma campanha já pausada ou retomar uma que não está pausada) ou duplicidade. `duplicate_lead` vale para `POST /leads` e envios de formulário; `PATCH /leads/:id` não verifica duplicata |
 | 413 | `payload_too_large` | Corpo acima de 1 MB |
+| 414 | `invalid_request` | URL (caminho + query) acima de 4096 caracteres |
 | 422 | `unprocessable` / `idempotency_key_reused` | Regra de negócio não satisfeita |
 | 429 | `rate_limited` | Limite de uso (veja `Retry-After`) |
 | 500/503 | `internal_error` / `upstream_error` | Falha nossa (`upstream_error` = um serviço interno falhou) — tente de novo; informe o `request_id`. Um 502/504 sem JSON vem da borda (Cloudflare), não da API: trate como falha temporária |
