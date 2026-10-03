@@ -33,7 +33,7 @@
 CREATE OR REPLACE FUNCTION public._api_audit_meta(p_token_id uuid, p_request_id text)
 RETURNS jsonb
 LANGUAGE sql
-IMMUTABLE
+STABLE
 SET search_path TO 'public'
 AS $function$
   -- Mesmas chaves que o gateway grava em toda auditoria da API (effects.ts flushAudit). Sem token (a
@@ -46,7 +46,7 @@ REVOKE ALL ON FUNCTION public._api_audit_meta(uuid, text) FROM PUBLIC, anon, aut
 GRANT EXECUTE ON FUNCTION public._api_audit_meta(uuid, text) TO service_role;
 
 -- ── A. gestão de endpoint com contexto do token (DROP da assinatura antiga + REVOKE explícito) ──
-DROP FUNCTION public.api_webhook_create(uuid, uuid, text, text, text[]);
+DROP FUNCTION IF EXISTS public.api_webhook_create(uuid, uuid, text, text, text[]);
 CREATE OR REPLACE FUNCTION public.api_webhook_create(p_org_id uuid, p_actor_id uuid, p_name text, p_url text, p_events text[], p_token_id uuid DEFAULT NULL::uuid, p_request_id text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -106,7 +106,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.api_webhook_create(uuid, uuid, text, text, text[], uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.api_webhook_create(uuid, uuid, text, text, text[], uuid, text) TO service_role;
 
-DROP FUNCTION public.api_webhook_update(uuid, uuid, uuid, text, text, text[], text);
+DROP FUNCTION IF EXISTS public.api_webhook_update(uuid, uuid, uuid, text, text, text[], text);
 CREATE OR REPLACE FUNCTION public.api_webhook_update(p_org_id uuid, p_actor_id uuid, p_endpoint_id uuid, p_name text DEFAULT NULL::text, p_url text DEFAULT NULL::text, p_events text[] DEFAULT NULL::text[], p_status text DEFAULT NULL::text, p_token_id uuid DEFAULT NULL::uuid, p_request_id text DEFAULT NULL::text)
  RETURNS void
  LANGUAGE plpgsql
@@ -199,7 +199,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.api_webhook_update(uuid, uuid, uuid, text, text, text[], text, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.api_webhook_update(uuid, uuid, uuid, text, text, text[], text, uuid, text) TO service_role;
 
-DROP FUNCTION public.api_webhook_rotate_secret(uuid, uuid, uuid);
+DROP FUNCTION IF EXISTS public.api_webhook_rotate_secret(uuid, uuid, uuid);
 CREATE OR REPLACE FUNCTION public.api_webhook_rotate_secret(p_org_id uuid, p_actor_id uuid, p_endpoint_id uuid, p_token_id uuid DEFAULT NULL::uuid, p_request_id text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -230,7 +230,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.api_webhook_rotate_secret(uuid, uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.api_webhook_rotate_secret(uuid, uuid, uuid, uuid, text) TO service_role;
 
-DROP FUNCTION public.api_webhook_delete(uuid, uuid, uuid);
+DROP FUNCTION IF EXISTS public.api_webhook_delete(uuid, uuid, uuid);
 CREATE OR REPLACE FUNCTION public.api_webhook_delete(p_org_id uuid, p_actor_id uuid, p_endpoint_id uuid, p_token_id uuid DEFAULT NULL::uuid, p_request_id text DEFAULT NULL::text)
  RETURNS void
  LANGUAGE plpgsql

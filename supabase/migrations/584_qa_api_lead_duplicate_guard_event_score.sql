@@ -9,10 +9,14 @@
 --     importação e Radar) que levanta 23505 quando já existe lead da org com o mesmo telefone (só dígitos) ou
 --     o mesmo domínio de site: mesma regra de find_existing_duplicate_keys / findDuplicateLead (descartado
 --     e anonimizado não contam; domínio de rede social não identifica a empresa).
---     SERIALIZAÇÃO: pega o lock da linha da organização (FOR UPDATE), o padrão das migrations 231/493 --
---     sem seed de hash, então não colide com outro advisory lock. O trigger de cota
---     (trg_enforce_and_count_leads_insert, que dispara ANTES por ordem alfabética) já faz UPDATE nessa linha,
---     então as criações pela API já serializavam por org; o FOR UPDATE explícito não depende dessa ordem.
+--     SERIALIZAÇÃO: pega o lock da linha da organização com FOR NO KEY UPDATE -- e NÃO com FOR UPDATE (padrão das
+--     migrations 231/493 para triggers em tabelas de recurso): o FOR UPDATE conflita com o FOR KEY SHARE que toda FK
+--     para organizations toma (api_webhook_deliveries, notifications, org_activity_log...) e abria um ciclo de
+--     deadlock (revisão 2026-10-03): este trigger segura a org e precisa de KEY SHARE no endpoint (enqueue do
+--     webhook), enquanto record_webhook_delivery_result segura o endpoint e precisa de KEY SHARE na org (log e
+--     notificação da 585). NO KEY UPDATE continua conflitando com ele mesmo e com o UPDATE que o trigger de cota
+--     (trg_enforce_and_count_leads_insert, dispara ANTES por ordem alfabética) já faz nessa linha, então as
+--     criações pela API da mesma org seguem serializadas -- sem seed de hash, não colide com advisory lock.
 --     O RAISE desfaz o leads_stored + 1 do trigger de cota (mesma transação). A API traduz o 23505 no mesmo
 --     409 duplicate_lead do pré-check, apontando o lead vencedor.
 --
@@ -142,7 +146,7 @@ BEGIN
 
   -- Serializa as criações pela API DA ORG (e só elas): quem chega depois espera o commit de quem chegou antes
   -- e então ENXERGA a linha dele (READ COMMITTED: cada consulta abaixo toma um snapshot novo).
-  PERFORM 1 FROM public.organizations WHERE id = NEW.org_id FOR UPDATE;
+  PERFORM 1 FROM public.organizations WHERE id = NEW.org_id FOR NO KEY UPDATE;
 
   IF v_digits <> '' AND EXISTS (
     SELECT 1 FROM public.leads l
