@@ -18,9 +18,10 @@ async function expectWindowDidNotScroll(page: import('@playwright/test').Page, e
   }))
   expect(scrollY, `${etapa}: a janela não pode rolar (só o <main>)`).toBe(0)
   expect(docHeight, `${etapa}: o documento não pode ser mais alto que a tela`).toBeLessThanOrEqual(innerHeight)
-  // o cabeçalho do app continua inteiro no topo
-  const headerTop = await page.getByRole('heading', { name: 'API e Integrações' }).evaluate((el) => el.getBoundingClientRect().top)
-  expect(headerTop, `${etapa}: o cabeçalho da página não pode sair do topo`).toBeGreaterThanOrEqual(0)
+  // o cabeçalho do APP (barra superior, fora do <main>) continua inteiro no topo. O título da página fica DENTRO do <main>, que
+  // rola legitimamente ao selecionar um endpoint: não serve de medida.
+  const headerTop = await page.locator('header').first().evaluate((el) => el.getBoundingClientRect().top)
+  expect(headerTop, `${etapa}: o cabeçalho do app não pode sair do topo`).toBeGreaterThanOrEqual(0)
 }
 
 test('Referência: selecionar recurso e endpoint não rola a janela (sem barra branca embaixo)', async ({ page }) => {
