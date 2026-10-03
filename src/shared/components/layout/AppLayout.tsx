@@ -84,8 +84,12 @@ export default function AppLayout() {
           </div>
         )}
 
+        {/* `relative`: o <main> é o ÚNICO contêiner rolável do app (o shell é h-screen overflow-hidden). Sem ele, elementos
+            `position: absolute` dentro (ex.: os `sr-only`) têm a PÁGINA como bloco de contenção, escapam do recorte do
+            overflow e ampliam o documento: o `scrollIntoView` de qualquer tela passa a rolar a janela inteira (cabeçalho
+            some do topo e surge uma faixa branca embaixo -- Referência da API, 2026-10-03). */}
         <main className={[
-          'flex-1 bg-muted pb-16 md:pb-0 print:pb-0 print:bg-white print:!flex-none print:!h-auto print:!overflow-visible',
+          'relative flex-1 bg-muted pb-16 md:pb-0 print:pb-0 print:bg-white print:!flex-none print:!h-auto print:!overflow-visible',
           location.pathname === '/pipeline' ? 'overflow-hidden' : 'overflow-y-auto',
         ].join(' ')}>
           {location.pathname === '/pipeline' ? (
