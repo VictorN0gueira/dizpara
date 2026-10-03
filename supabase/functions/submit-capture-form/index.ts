@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { formDedupKey, isLeadInsertRace } from '../_shared/form-dedup.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -411,16 +412,15 @@ Deno.serve(async (req) => {
   // Fallback: hash SHA-256 dos campos sanitizados pra evitar duplicatas com
   // mesmo conteúdo quando email/phone estão ausentes (dois "João" diferentes
   // ainda colidem, mas é menos pior que UUID sempre único).
-  let dedupKey: string
-  if (email) {
-    dedupKey = email
-  } else if (phone) {
-    dedupKey = phone
-  } else {
+  // O hash só é calculado quando não há e-mail nem telefone (custo zero no caminho comum).
+  let fieldsHash = ''
+  if (!email && !phone) {
     const raw = JSON.stringify(sanitizedFields)
     const hashBuf = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw))
-    dedupKey = [...new Uint8Array(hashBuf)].map(b => b.toString(16).padStart(2, '0')).join('')
+    fieldsHash = [...new Uint8Array(hashBuf)].map(b => b.toString(16).padStart(2, '0')).join('')
   }
+  // E-mail sem diferenciar caixa: "Fulano@X.com" e "fulano@x.com" são a MESMA pessoa (QA 2026-10-03).
+  const dedupKey = formDedupKey({ email, phone, fieldsHash })
   const sourceId = `form_${form.id}_${dedupKey}`
 
   const { data: existing } = await sb
@@ -471,26 +471,28 @@ Deno.serve(async (req) => {
       consent_notice_version: consentGiven ? noticeVersion : null,
     }).select('id').single()
 
-    if (leadErr?.code === '23505') {
-      // Double-submit concorrente: duas requisições passaram pelo SELECT de dedup
-      // (linha ~275) antes de qualquer uma inserir, e a segunda esbarrou no índice
-      // único leads_org_source_dedup (org_id, source, source_id — migration 001).
-      // A OUTRA requisição já criou o lead com sucesso — reaproveita esse lead em
-      // vez de devolver 503 pro visitante por uma condição que na prática deu certo.
+    // Double-submit concorrente: duas requisições passaram pelo SELECT de dedup antes de qualquer
+    // uma inserir. A segunda perde de DUAS formas, conforme o momento: 23505 (índice único
+    // leads_org_source_dedup, a outra ainda não tinha commitado) ou PGRST116 (o trigger BEFORE
+    // INSERT devolveu NULL porque a outra já commitou -- 0 linhas no .single(); QA 2026-10-03).
+    // A OUTRA requisição já criou o lead: reaproveita-o em vez de devolver erro pro visitante por
+    // uma condição que na prática deu certo. Se a releitura NÃO achar nada, não é corrida (ex.: o
+    // trigger devolve NULL com a base no limite do plano) e cai no tratamento de erro abaixo.
+    let raceLeadId: string | null = null
+    if (leadErr && isLeadInsertRace(leadErr.code)) {
       const { data: raceLead } = await sb
         .from('leads')
         .select('id')
         .eq('org_id', form.org_id)
+        .eq('source', 'form')
         .eq('source_id', sourceId)
         .maybeSingle()
-      if (raceLead) {
-        createdLeadId = raceLead.id
-        submitCounted = true
-      } else {
-        // Não deveria acontecer (23505 implica que a linha existe), mas por
-        // segurança não finge sucesso se a releitura não encontrar nada.
-        return json({ error: 'Não foi possível processar sua solicitação agora. Tente novamente em alguns minutos.' }, 503)
-      }
+      raceLeadId = raceLead?.id ?? null
+    }
+
+    if (raceLeadId) {
+      createdLeadId = raceLeadId
+      submitCounted = true // envio bem-sucedido conta, como a resubmissão de lead existente
     } else if (leadErr) {
       console.error('[submit-capture-form] Erro ao criar lead:', leadErr.message)
 
@@ -550,8 +552,10 @@ Deno.serve(async (req) => {
 
     const triggerPromises: Promise<Response>[] = []
 
-    if (!existing) {
-      // lead_created só dispara em novos leads
+    if (leadCreated) {
+      // lead_created só dispara em lead criado POR ESTA requisição. Antes era `!existing`, que na
+      // corrida (a outra requisição criou) também era verdadeiro: a automação de "lead criado"
+      // (ex.: boas-vindas) disparava duas vezes para o mesmo lead.
       triggerPromises.push(
         fetch(triggerUrl, {
           ...triggerBase,
