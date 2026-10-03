@@ -292,9 +292,9 @@ Merge no GitHub não publica nada.
 ## Segurança
 
 - Isolamento entre organizações por RLS, e limites de plano aplicados no backend (triggers de banco `enforce_*_limit` e RPCs de cota), nunca só na interface.
-- Regra do projeto: nenhum segredo (senha, token, chave de API, IP de infraestrutura) em código ou documentação versionada; credenciais reais ficam fora do repositório. A varredura de CI é uma rede de proteção, não uma garantia.
+- Regra do projeto: nenhum segredo (senha, token, chave de API, IP de infraestrutura) em código ou documentação versionada; credenciais reais ficam fora do repositório. Mesmo ativa, a varredura de segredos da CI é só uma rede de proteção, não uma garantia.
 - Para reportar uma vulnerabilidade, veja [docs/SECURITY.md](docs/SECURITY.md).
-- A CI roda varredura de segredos (gitleaks) e `pnpm audit` a cada PR, a cada push na `main` e toda segunda-feira às 09:00 UTC ([.github/workflows/security.yml](.github/workflows/security.yml)).
+- Os workflows de CI estão em [.github/workflows/](.github/workflows/) (`ci.yml`: lint, build, testes e `deno test`; `security.yml`: gitleaks e `pnpm audit`), mas **estão desativados manualmente no GitHub** hoje. Enquanto estiverem assim, nada roda sozinho: rode `pnpm lint`, `pnpm build` e `pnpm test` localmente antes de mergear.
 
 ---
 
