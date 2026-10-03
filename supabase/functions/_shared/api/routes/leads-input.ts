@@ -66,7 +66,7 @@ const writableShape = {
     patternMessage: 'use a sigla do estado com 2 letras (ex.: SP).',
   }).nullable().optional(),
   website: s.url({ max: 500 }).nullable().optional(),
-  rating: s.number({ min: 0, max: 5 }).nullable().optional(),
+  rating: s.number({ min: 0, max: 5, maxDecimals: 1 }).nullable().optional(),
   cnpj: s.string({
     pattern: CNPJ_PATTERN,
     patternMessage: 'CNPJ inválido: informe 14 dígitos, com ou sem máscara.',

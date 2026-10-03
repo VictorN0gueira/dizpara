@@ -257,3 +257,29 @@ Deno.test('decodeCursor: cursor bem formado mas com data impossível -> 400', ()
   }
   assertEquals(decodeCursor(encodeCursor('2026-10-02T14:30:00.123456+00:00', id)).id, id)
 })
+
+// ─── number com limite de casas e url sem quebra de linha (QA ao vivo 2026-10-03) ─────────────────────────────
+
+Deno.test('number: maxDecimals recusa casas a mais em vez de arredondar em silêncio (rating 4.55 virava 4.6)', () => {
+  const sch = s.object({ rating: s.number({ min: 0, max: 5, maxDecimals: 1 }) })
+  for (const ok of [0, 4, 4.5, 5, 0.1, 3.0]) assertEquals(sch.parse({ rating: ok }), { rating: ok })
+  for (const bad of [4.55, 4.05, 0.01, 2.999]) {
+    assertEquals(issuesOf(() => sch.parse({ rating: bad })).map((i) => i.field), ['rating'], String(bad))
+    assert(issuesOf(() => sch.parse({ rating: bad }))[0].message.includes('1 casa decimal'), String(bad))
+  }
+  // sem a opção o comportamento antigo não muda
+  assertEquals(s.object({ n: s.number() }).parse({ n: 4.55 }), { n: 4.55 })
+  // com coerce (query string) o limite vale igual
+  assertEquals(issuesOf(() => s.object({ n: s.number({ coerce: true, maxDecimals: 1 }) }).parse({ n: '4.55' })).length, 1)
+})
+
+Deno.test('url: CR, LF e TAB embutidos são recusados (new URL() os descartaria mas o texto cru era gravado)', () => {
+  const sch = s.object({ u: s.url() })
+  for (const bad of ['https://exemplo.com/a\r\nSet-Cookie: x=1', 'https://exemplo.com/a\nb', 'https://exemplo.com/\tb', 'https://exemplo.com\r/x']) {
+    const issues = issuesOf(() => sch.parse({ u: bad }))
+    assertEquals(issues.map((i) => i.field), ['u'], JSON.stringify(bad))
+    assert(issues[0].message.includes('quebra de linha'), JSON.stringify(bad))
+  }
+  assertEquals(sch.parse({ u: 'https://exemplo.com/a?b=1#c' }), { u: 'https://exemplo.com/a?b=1#c' })
+  assertEquals(s.object({ u: s.url({ httpsOnly: true }) }).parse({ u: 'https://ok.com' }), { u: 'https://ok.com' })
+})

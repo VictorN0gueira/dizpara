@@ -100,6 +100,13 @@ function url(opts: { max?: number; httpsOnly?: boolean; publicHostOnly?: boolean
   return make<string>((value, path, issues) => {
     const text = base.run(value, path, issues)
     if (text === undefined) return undefined
+    // new URL() DESCARTA \t \r \n ao parsear, mas o texto cru é o que se grava (e vira href/Location):
+    // "https://x.com/a\r\nSet-Cookie: ..." passava (QA 2026-10-03). string() deixa passar \t\n\r de propósito
+    // (texto livre); numa URL nenhum deles é válido.
+    if (/[\t\r\n]/.test(text)) {
+      issues.push({ field: path, message: 'não pode conter quebra de linha nem tabulação.' })
+      return undefined
+    }
     try {
       const parsed = new URL(text)
       const protocolOk = opts.httpsOnly
@@ -135,6 +142,11 @@ export interface NumberOpts {
   max?: number
   /** true: aceita string numérica ("42") -- útil pra query string. */
   coerce?: boolean
+  /**
+   * Máximo de casas decimais. Recusa em vez de arredondar: `leads.rating` é numeric(2,1) e o Postgres
+   * arredondava 4.55 para 4.6 em silêncio (o valor gravado não era o enviado; QA 2026-10-03).
+   */
+  maxDecimals?: number
 }
 
 function number(opts: NumberOpts = {}): Schema<number> {
@@ -152,6 +164,13 @@ function number(opts: NumberOpts = {}): Schema<number> {
     }
     if (opts.max !== undefined && n > opts.max) {
       issues.push({ field: path, message: `deve ser no máximo ${opts.max}.` })
+      return undefined
+    }
+    if (opts.maxDecimals !== undefined && Math.abs(n * 10 ** opts.maxDecimals - Math.round(n * 10 ** opts.maxDecimals)) > 1e-9) {
+      issues.push({
+        field: path,
+        message: opts.maxDecimals === 1 ? 'deve ter no máximo 1 casa decimal.' : `deve ter no máximo ${opts.maxDecimals} casas decimais.`,
+      })
       return undefined
     }
     return n
