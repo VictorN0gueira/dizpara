@@ -953,7 +953,7 @@ const SECTIONS: Section[] = [
         keywords: ['faturamento', 'plano', 'pagamento', 'cartão', 'assinatura', 'cancelar', 'nota fiscal'],
         body: (
           <>
-            <P>A página de Faturamento exibe seu plano atual, próxima data de cobrança, histórico de pagamentos e permite fazer upgrade, downgrade ou cancelamento.</P>
+            <P>A página de Faturamento exibe seu plano atual, o valor da assinatura e quantos dias faltam para a próxima renovação, e permite fazer upgrade, downgrade ou cancelamento. Faturas, recibos e a troca de cartão ficam no Portal de cobrança.</P>
 
             <Screenshot src="/help/11-faturamento.png" alt="Página de faturamento do DizPara" caption="Faturamento — gerencie sua assinatura e histórico de pagamentos" />
 
@@ -961,9 +961,9 @@ const SECTIONS: Section[] = [
             <div className="space-y-3 my-4">
               {[
                 { title: 'Upgrade de plano', desc: 'Clique em "Alterar plano" e selecione o plano desejado. O novo plano entra em vigor imediatamente e o valor é prorateado.' },
-                { title: 'Downgrade de plano', desc: 'O downgrade entra em vigor no próximo ciclo de faturamento. Você mantém os benefícios do plano atual até o fim do período pago.' },
-                { title: 'Cancelamento', desc: 'Cancele a qualquer momento, sem multa. Na primeira vez, o cancelamento é imediato — sua conta já cai para o plano Básico na hora, com reembolso proporcional aos dias e à cota não utilizados (respeitada uma carência mínima de 2 dias após a renovação). A partir da segunda solicitação, o cancelamento é agendado para o fim do período já pago, sem reembolso, mantendo o acesso ao plano atual até lá.' },
-                { title: 'Histórico de cobranças', desc: 'Os recibos de cada cobrança ficam disponíveis para consulta na seção de histórico.' },
+                { title: 'Downgrade de plano', desc: 'O downgrade entra em vigor na hora: o plano novo passa a valer imediatamente, você recebe crédito proporcional na próxima fatura e os recursos que excederem os limites do plano novo (fluxos, automações, conexões) são desativados — não apagados — e podem ser reativados num upgrade.' },
+                { title: 'Cancelamento', desc: 'Cancele a qualquer momento, sem multa. Pelo Portal de cobrança, o cancelamento vale ao fim do período já pago: você mantém o acesso até essa data e não há nova cobrança. Pelo botão "Cancelar plano", enquanto o reembolso proporcional ainda não foi concedido à sua conta, o cancelamento é imediato — sua conta cai para o plano Básico na hora, com reembolso proporcional aos dias e à cota não utilizados (nos 2 primeiros dias do ciclo, logo após a renovação, não há reembolso proporcional). Depois que o reembolso proporcional foi concedido, o cancelamento é agendado para o fim do período já pago, sem reembolso, mantendo o acesso ao plano atual até lá.' },
+                { title: 'Histórico de cobranças', desc: 'Faturas e recibos de cada cobrança ficam disponíveis no Portal de cobrança (Planos & Faturamento → Portal de cobrança).' },
               ].map(i => (
                 <div key={i.title} className="p-4 rounded-xl bg-muted/30 border border-border/40">
                   <p className="text-sm font-semibold text-foreground mb-1">{i.title}</p>
@@ -973,7 +973,7 @@ const SECTIONS: Section[] = [
             </div>
 
             <H2>Pagamento</H2>
-            <P>O pagamento é processado via Stripe (cartão de crédito ou débito). Assinaturas podem ser mensais ou anuais (com desconto), renovadas automaticamente ao fim de cada ciclo. Não aceitamos boleto bancário no momento.</P>
+            <P>O pagamento é processado via Stripe (cartão de crédito ou débito). Assinaturas podem ser mensais ou anuais (com desconto), renovadas automaticamente ao fim de cada ciclo. Antes de cada renovação enviamos lembretes por e-mail (cerca de 7 dias e 1 dia antes da cobrança) ao responsável pela conta; para não ser cobrado, cancele antes da data de renovação. Não aceitamos boleto bancário no momento.</P>
 
             <H2>Recibo e nota fiscal</H2>
             <P>Após cada cobrança, o Stripe envia automaticamente um recibo de pagamento para o e-mail cadastrado na conta. O DizPara ainda não emite nota fiscal eletrônica de forma automática.</P>

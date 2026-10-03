@@ -54,11 +54,11 @@ Os riscos descritos acima (aquecimento, algoritmo de banimento, Modo Livre) dize
   },
   {
     title: '6. Planos e Pagamento',
-    body: `Os planos de assinatura são cobrados mensal ou anualmente (conforme o ciclo escolhido no ato da contratação) via cartão de crédito processado pelo Stripe. As cobranças são automáticas na data de renovação.
+    body: `Os planos de assinatura são cobrados mensal ou anualmente (conforme o ciclo escolhido no ato da contratação) via cartão de crédito processado pelo Stripe. A assinatura é renovada e cobrada automaticamente, no cartão cadastrado, na data de cada renovação, até que seja cancelada. Antes de cada renovação enviamos lembretes por e-mail ao responsável pela conta (cerca de 7 dias e 1 dia antes da cobrança); a falha no envio ou no recebimento desse lembrete não suspende a cobrança. Para não ser cobrado na renovação seguinte, cancele a assinatura antes da data de renovação.
 
-Ao cancelar, a primeira solicitação de cancelamento de cada organização gera reembolso proporcional aos dias e à cota do plano ainda não utilizados, respeitada uma carência mínima de 2 dias após o início do ciclo vigente — o cancelamento é imediato e a conta cai para o plano Básico na hora. Solicitações de cancelamento subsequentes da mesma organização são agendadas para o fim do período já pago, sem reembolso, mantendo o acesso ao plano atual até lá. O downgrade de plano entra em vigor no próximo ciclo. O upgrade é imediato com ajuste proporcional (pro-rata).
+Você pode cancelar a qualquer momento, sem multa e sem fidelidade, de duas formas: (a) pelo Portal de cobrança (Planos & Faturamento), em que o cancelamento vale ao fim do período já pago — você mantém o acesso ao plano atual até essa data e nenhuma nova cobrança é feita; ou (b) pelo botão "Cancelar plano" da mesma tela. Na forma (b), enquanto o reembolso proporcional ainda não tiver sido concedido à sua organização, o cancelamento é imediato: a conta cai para o plano Básico na hora, com reembolso proporcional aos dias e à cota do plano ainda não utilizados — que não é devido nos 2 primeiros dias do ciclo vigente. Esse reembolso é concedido uma única vez por organização (e por cartão, e-mail de cobrança, e-mail de login ou endereço de IP, para evitar uso repetido); depois disso, os cancelamentos pela forma (b) são agendados para o fim do período já pago, sem reembolso, mantendo o acesso ao plano atual até lá. Fora dessas hipóteses não há reembolso de períodos já cobrados, ressalvados os direitos previstos em lei que sejam aplicáveis ao seu caso. A troca para um plano inferior (downgrade) entra em vigor imediatamente, com crédito proporcional aplicado na próxima fatura, e os recursos que excederem os limites do novo plano são desativados (não apagados). O upgrade também é imediato, com ajuste proporcional (pro-rata).
 
-Os preços podem ser alterados com aviso de 30 dias. O uso continuado após a vigência do reajuste implica aceitação.`,
+Os preços podem ser alterados com aviso prévio de 30 dias. Assinaturas já ativas mantêm o valor contratado enquanto o plano não for alterado e a assinatura não for cancelada; qualquer reajuste que as alcance será comunicado com 30 dias de antecedência, e você pode cancelar antes de ele valer. O uso continuado após a vigência do reajuste implica aceitação.`,
   },
   {
     title: '7. Propriedade Intelectual',
@@ -80,7 +80,7 @@ Para os dados dos leads que você captura e contata, você é o controlador dos 
   },
   {
     title: '10. Rescisão',
-    body: `Cancelar a assinatura (painel de Faturamento) e excluir a conta são coisas diferentes: cancelar interrompe a cobrança e mantém seus dados. Na primeira solicitação de cancelamento, a conta é rebaixada ao plano Básico imediatamente, com reembolso proporcional (ver seção 6); em solicitações subsequentes, o acesso ao plano pago permanece ativo até o fim do período já pago, sem reembolso (ver seção 8 da Política de Privacidade para o tratamento dos dados nesse período).
+    body: `Cancelar a assinatura (painel de Faturamento) e excluir a conta são coisas diferentes: cancelar interrompe a cobrança e mantém seus dados. Pelo Portal de cobrança, o cancelamento vale ao fim do período já pago, sem nova cobrança; pelo botão "Cancelar plano", enquanto o reembolso proporcional ainda não foi concedido a você, a conta é rebaixada ao plano Básico imediatamente, com reembolso proporcional (ver seção 6); depois disso, o acesso ao plano pago permanece ativo até o fim do período já pago, sem reembolso (ver seção 8 da Política de Privacidade para o tratamento dos dados nesse período). Em geral, você recebe lembretes por e-mail antes de cada renovação, nos termos e com as ressalvas da seção 6.
 
 Já a opção "Excluir conta" (Configurações) apaga a organização e todos os dados vinculados de forma IMEDIATA e DEFINITIVA, sem período de carência e sem backup para recuperação posterior — não há como desfazer essa ação depois de confirmada. O DizPara também pode encerrar contas que violem estes termos, com ou sem aviso prévio.`,
   },
@@ -90,7 +90,7 @@ Já a opção "Excluir conta" (Configurações) apaga a organização e todos os
 
 Caso alguma disposição destes termos seja considerada inválida ou inexequível, as demais permanecem em plena vigência.
 
-Última atualização: 23 de setembro de 2026.`,
+Última atualização: 03 de outubro de 2026.`,
   },
 ]
 
@@ -118,7 +118,7 @@ export default function TermosPage() {
               <h1 className="text-3xl font-extrabold text-white">Termos de Uso</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 23 de setembro de 2026</p>
+          <p className="text-white/60">Última atualização: 03 de outubro de 2026</p>
         </div>
       </section>
 

@@ -1244,7 +1244,7 @@ export function renewalReminderTemplate(opts: {
       <strong>Está tudo certo?</strong> Então não precisa fazer nada — a renovação acontece sozinha e seu acesso continua sem interrupção.
     </p>
     <p style="color:#3f3f46;line-height:1.6;margin:16px 0 8px;font-size:14px">
-      <strong>Não quer renovar?</strong> Cancele antes de ${renewalDate} para não ser cobrado:
+      <strong>Não quer renovar?</strong> Cancele antes da cobrança de ${renewalDate} para não ser cobrado:
     </p>
     <ul style="color:#52525b;line-height:1.7;margin:0 0 20px;padding-left:20px;font-size:14px">
       <li>Em <strong>Planos &amp; Faturamento</strong>, abra o <strong>Portal de cobrança</strong> e cancele a assinatura: o cancelamento vale ao fim do período, você mantém o acesso até ${renewalDate} e nenhuma nova cobrança é feita.</li>

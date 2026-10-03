@@ -39,6 +39,9 @@ Deno.test('renewalReminder - explica como cancelar ANTES da cobrança e que o po
   const { html } = reminder(7, 'R$ 147,00/mês')
   assertStringIncludes(html, 'Portal de cobrança')
   assertStringIncludes(html, 'mantém o acesso até 04 de outubro de 2026')
+  // o prazo é "antes da cobrança" (que acontece na data), não "antes do dia": quem recebe o aviso
+  // de 1 dia ainda pode cancelar até a hora da cobrança
+  assertStringIncludes(html, 'Cancele antes da cobrança de 04 de outubro de 2026')
   assertStringIncludes(html, 'https://dizpara.com/billing')
 })
 

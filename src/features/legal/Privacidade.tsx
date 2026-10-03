@@ -46,7 +46,7 @@ Dados gerados pelo uso da plataforma e por agentes de IA:
   {
     title: '3. Para que usamos seus dados',
     body: `• Prestação do serviço: criar e gerenciar sua conta, processar pagamentos, armazenar leads e campanhas
-• Comunicações transacionais: confirmação de cadastro, faturas, alertas de limite de cota
+• Comunicações transacionais: confirmação de cadastro, faturas e recibos, lembretes de renovação da assinatura, avisos de pagamento recusado ou pendente de autenticação, confirmação de cancelamento e de reembolso, alertas de limite de cota. São e-mails de serviço, necessários à execução do contrato — não são comunicações de marketing e, por isso, não dependem de consentimento nem de opt-out
 • Segurança: detecção de fraudes, autenticação, auditoria de acesso
 • Melhoria do produto: análise de como a plataforma é usada, para priorizar funcionalidades (os registros de uso internos — seção 2 — são vinculados ao usuário que gerou a ação, para fins de auditoria e suporte; a análise de métricas do site via Google Analytics, essa sim, é agregada)
 • Comunicações de marketing: apenas com consentimento explícito (você pode cancelar a qualquer momento)`,
@@ -128,7 +128,7 @@ Para exercer seus direitos de forma automática (exclusão, correção, oposiç�
     title: '10. Alterações nesta política',
     body: `Podemos atualizar esta política periodicamente. Em caso de mudanças materiais, notificaremos por e-mail com 30 dias de antecedência. O uso continuado após a vigência constitui aceite.
 
-Última atualização: 23 de setembro de 2026.`,
+Última atualização: 03 de outubro de 2026.`,
   },
 ]
 
@@ -155,7 +155,7 @@ export default function PrivacidadePage() {
               <h1 className="text-3xl font-extrabold text-white">Política de Privacidade</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 23 de setembro de 2026</p>
+          <p className="text-white/60">Última atualização: 03 de outubro de 2026</p>
         </div>
       </section>
 

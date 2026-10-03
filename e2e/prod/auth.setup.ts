@@ -26,6 +26,20 @@ setup('autentica contra producao e salva sessao', async ({ page }) => {
   await page.locator('button[type="submit"]').click()
   await page.waitForURL(/\/dashboard|\/campaigns|\/leads/, { timeout: 15_000 })
 
+  // Re-aceite de termos (TERMS_VERSION nova): o TermsGate é um modal bloqueante
+  // (position fixed, z-index 9999) que cobre o app inteiro até o aceite — sem este
+  // passo, o 1º login depois de publicar uma versão nova faria TODO spec falhar com
+  // "element intercepts pointer events". Só age se o modal aparecer; é a mesma conta
+  // de teste de sempre (Admin da org "DizPara Admin"), e o aceite fica registrado
+  // normalmente em terms_acceptances pela RPC record_terms_acceptance.
+  const gateTitle = page.locator('#terms-gate-title')
+  const gateShown = await gateTitle.waitFor({ state: 'visible', timeout: 8_000 }).then(() => true, () => false)
+  if (gateShown) {
+    await page.getByRole('button', { name: /Li e concordo/ }).click()
+    await page.getByRole('button', { name: /Aceitar e entrar na plataforma/ }).click()
+    await gateTitle.waitFor({ state: 'hidden', timeout: 20_000 })
+  }
+
   // Achado real (2026-10-01): o banner "Cookies & privacidade"
   // (CookieNotice.tsx) cobre a faixa inferior esquerda da tela até o usuário
   // escolher -- em telas com pouca altura/poucos itens (ex: lista de
