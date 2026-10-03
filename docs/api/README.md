@@ -197,7 +197,7 @@ Toda resposta (sucesso ou erro) tem o mesmo envelope:
 | 413 | `payload_too_large` | Corpo acima de 1 MB |
 | 422 | `unprocessable` / `idempotency_key_reused` | Regra de negócio não satisfeita |
 | 429 | `rate_limited` | Limite de uso (veja `Retry-After`) |
-| 500/502/503/504 | `internal_error` / `upstream_error` | Falha nossa — tente de novo; informe o `request_id` |
+| 500/503 | `internal_error` / `upstream_error` | Falha nossa (`upstream_error` = um serviço interno falhou) — tente de novo; informe o `request_id`. Um 502/504 sem JSON vem da borda (Cloudflare), não da API: trate como falha temporária |
 
 ---
 

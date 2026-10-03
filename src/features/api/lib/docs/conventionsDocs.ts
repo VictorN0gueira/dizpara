@@ -165,14 +165,14 @@ export const ERRORS_SECTION: DocSection = {
         ['422', '`unprocessable`', 'O corpo está bem formado, mas a regra de negócio recusa (por exemplo, valor fora do permitido).'],
         ['422', '`idempotency_key_reused`', 'A `Idempotency-Key` já foi usada em outra requisição.'],
         ['429', '`rate_limited`', 'Muitas requisições por minuto. Respeite o header `Retry-After`.'],
-        ['502', '`upstream_error`', 'Um serviço interno falhou ao processar. Tente de novo.'],
+        ['503', '`upstream_error`', 'Um serviço interno falhou ao processar. Tente de novo.'],
         ['500/503', '`internal_error`', 'Erro inesperado. Tente de novo e, se persistir, informe o `request_id` ao suporte.'],
       ],
     },
     {
       type: 'callout',
       tone: 'tip',
-      text: 'Reenvie automaticamente só erros 429, 502 e 5xx (com espera crescente). Erros 4xx, exceto 429, não se resolvem repetindo a mesma requisição.',
+      text: 'Reenvie automaticamente só erros 429 e 5xx (com espera crescente). Erros 4xx, exceto 429, não se resolvem repetindo a mesma requisição.',
     },
   ],
 }

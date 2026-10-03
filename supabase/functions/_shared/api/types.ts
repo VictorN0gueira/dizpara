@@ -188,5 +188,5 @@ export const errors = {
   planLimit: (message: string, details?: unknown) =>
     new ApiError(402, 'plan_limit_reached', message, { details }),
   upstream: (message = 'Falha ao processar a solicitação em um serviço interno. Tente novamente.') =>
-    new ApiError(502, 'upstream_error', message),
+    new ApiError(503, 'upstream_error', message),
 }

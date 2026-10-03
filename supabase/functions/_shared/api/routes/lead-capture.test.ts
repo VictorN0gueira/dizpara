@@ -339,11 +339,11 @@ Deno.test('400 da collect-leads -> 400 invalid_request genérico', async () => {
   })
 })
 
-Deno.test('401/403/404/413/500 da collect-leads -> 502 upstream_error, detalhe só no log do servidor', async () => {
+Deno.test('401/403/404/413/500 da collect-leads -> 503 upstream_error, detalhe só no log do servidor', async () => {
   for (const status of [401, 403, 404, 413, 500, 503]) {
     await withCollectLeads(() => jsonResponse(status, { error: 'SEGREDO-INTERNO tabela leads' }), async ({ errorLogs }) => {
       const { ctx, audits } = search({ query: 'Dentista', location: 'Recife' })
-      const err = await expectApiError(route.handler(ctx), 502, 'upstream_error')
+      const err = await expectApiError(route.handler(ctx), 503, 'upstream_error')
       assertFalse(err.message.includes('SEGREDO-INTERNO'))
       assertEquals(audits.length, 0)
       assert(errorLogs.some((l) => l.includes(String(status)) && l.includes('SEGREDO-INTERNO')), `status ${status} deveria ser logado`)
@@ -369,21 +369,21 @@ Deno.test('timeout da chamada -> 202 processing (NÃO erro: a Idempotency-Key fi
   assert(COLLECT_LEADS_TIMEOUT_MS <= 50_000)
 })
 
-Deno.test('falha de rede -> 502 sem expor host/porta do erro', async () => {
+Deno.test('falha de rede -> 503 sem expor host/porta do erro', async () => {
   const boom = () => Promise.reject(new TypeError('error sending request for url (http://10.0.0.5:8000): ECONNREFUSED')) as unknown as Response
   await withCollectLeads(boom, async ({ errorLogs }) => {
     const { ctx } = search({ query: 'Dentista', location: 'Recife' })
-    const err = await expectApiError(route.handler(ctx), 502, 'upstream_error')
+    const err = await expectApiError(route.handler(ctx), 503, 'upstream_error')
     assertFalse(err.message.includes('ECONNREFUSED'))
     assertFalse(err.message.includes('10.0.0.5'))
     assert(errorLogs.some((l) => l.includes('ECONNREFUSED')))
   })
 })
 
-Deno.test('resposta que não é JSON (proxy devolvendo HTML), sem reserva aberta no ledger -> 502 (nada foi cobrado, o retry é seguro)', async () => {
+Deno.test('resposta que não é JSON (proxy devolvendo HTML), sem reserva aberta no ledger -> 503 (nada foi cobrado, o retry é seguro)', async () => {
   await withCollectLeads(() => new Response('<html>502 Bad Gateway</html>', { status: 502 }), async () => {
     const { ctx } = search({ query: 'Dentista', location: 'Recife' })
-    await expectApiError(route.handler(ctx), 502, 'upstream_error')
+    await expectApiError(route.handler(ctx), 503, 'upstream_error')
   })
 })
 
@@ -438,7 +438,7 @@ Deno.test('falha de rede COM reserva aberta no ledger -> 202 processing (o retry
   })
 })
 
-Deno.test('5xx sem {error} (Kong/runtime) COM reserva aberta -> 202; SEM reserva -> 502', async () => {
+Deno.test('5xx sem {error} (Kong/runtime) COM reserva aberta -> 202; SEM reserva -> 503', async () => {
   for (const status of [502, 504, 546]) {
     await withCollectLeads(() => new Response('<html>gateway</html>', { status }), async () => {
       const { ctx } = searchWithLedger(OPEN_RESERVATION)
@@ -446,15 +446,15 @@ Deno.test('5xx sem {error} (Kong/runtime) COM reserva aberta -> 202; SEM reserva
     })
     await withCollectLeads(() => new Response('<html>gateway</html>', { status }), async () => {
       const { ctx } = searchWithLedger({ tables: { lead_reservations: [{ data: [] }] } })
-      await expectApiError(route.handler(ctx), 502, 'upstream_error')
+      await expectApiError(route.handler(ctx), 503, 'upstream_error')
     })
   }
 })
 
-Deno.test('500 da collect-leads COM {error} (ela já estornou a reserva) -> 502 mesmo havendo reserva no ledger', async () => {
+Deno.test('500 da collect-leads COM {error} (ela já estornou a reserva) -> 503 mesmo havendo reserva no ledger', async () => {
   await withCollectLeads(() => jsonResponse(500, { error: 'falha interna' }), async () => {
     const { ctx, fake } = searchWithLedger(OPEN_RESERVATION)
-    await expectApiError(route.handler(ctx), 502, 'upstream_error')
+    await expectApiError(route.handler(ctx), 503, 'upstream_error')
     assertEquals(callsOn(fake, 'lead_reservations').length, 0)
   })
 })
@@ -467,11 +467,11 @@ Deno.test('ledger ilegível na dúvida -> 202 (nunca libera a chave sem ter cert
   })
 })
 
-Deno.test('variáveis de ambiente ausentes -> 502 sem chamar nada (fail-closed)', async () => {
+Deno.test('variáveis de ambiente ausentes -> 503 sem chamar nada (fail-closed)', async () => {
   for (const missing of Object.keys(TEST_ENV)) {
     await withCollectLeads(NEVER_CALLED, async ({ calls, errorLogs }) => {
       const { ctx } = search({ query: 'Dentista', location: 'Recife' })
-      await expectApiError(route.handler(ctx), 502, 'upstream_error')
+      await expectApiError(route.handler(ctx), 503, 'upstream_error')
       assertEquals(calls.length, 0)
       assert(errorLogs.some((l) => l.includes(missing)))
     }, { ...TEST_ENV, [missing]: undefined })

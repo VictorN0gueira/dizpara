@@ -629,7 +629,7 @@ Deno.test('POST /forms/:slug/submissions: erros da função -- 400 (mensagem nos
   assertEquals([inactive.status, inactive.code], [422, 'unprocessable'])
 
   const internal = await run(500, { error: 'duplicate key value violates "leads_org_source_dedup"' })
-  assertEquals([internal.status, internal.code], [502, 'upstream_error'])
+  assertEquals([internal.status, internal.code], [503, 'upstream_error'])
   assertFalse(internal.message.includes('leads_org_source_dedup'))
 })
 
@@ -649,7 +649,7 @@ Deno.test('POST /forms/:slug/submissions: 503 por base de leads cheia (migration
     tables: { capture_forms: [formOfOrg], organizations: [{ data: { leads_storage_cap: 100, leads_stored: 10 } }] },
   })
   await withSubmitFunction(() => jsonResponse({ error: 'x' }, 503), async () => {
-    await rejectsWith(findRoute('POST', '/forms/:slug/submissions').handler(room.ctx), 502, 'upstream_error')
+    await rejectsWith(findRoute('POST', '/forms/:slug/submissions').handler(room.ctx), 503, 'upstream_error')
   })
 })
 
@@ -673,22 +673,22 @@ Deno.test('POST /forms/:slug/submissions: timeout da função -> 202 processing 
   }
 })
 
-Deno.test('POST /forms/:slug/submissions: falha de rede que NÃO é timeout continua 502 (a função nem chegou a rodar)', async () => {
+Deno.test('POST /forms/:slug/submissions: falha de rede que NÃO é timeout continua 503 (a função nem chegou a rodar)', async () => {
   const { ctx } = submitCtx({ tables: { capture_forms: [formOfOrg] } })
   await withSubmitFunction(
     () => Promise.reject(new TypeError('connection refused')) as unknown as Response,
     async () => {
-      await rejectsWith(findRoute('POST', '/forms/:slug/submissions').handler(ctx), 502, 'upstream_error')
+      await rejectsWith(findRoute('POST', '/forms/:slug/submissions').handler(ctx), 503, 'upstream_error')
     },
   )
 })
 
-Deno.test('POST /forms/:slug/submissions: falha de rede para a função é 502 e não audita; resposta 200 sem ok:true também não conta', async () => {
+Deno.test('POST /forms/:slug/submissions: falha de rede para a função é 503 e não audita; resposta 200 sem ok:true também não conta', async () => {
   const net = submitCtx({ tables: { capture_forms: [formOfOrg] } })
   const original = globalThis.fetch
   globalThis.fetch = (() => Promise.reject(new Error('connection refused'))) as typeof fetch
   try {
-    await rejectsWith(findRoute('POST', '/forms/:slug/submissions').handler(net.ctx), 502, 'upstream_error')
+    await rejectsWith(findRoute('POST', '/forms/:slug/submissions').handler(net.ctx), 503, 'upstream_error')
   } finally {
     globalThis.fetch = original
   }
@@ -697,7 +697,7 @@ Deno.test('POST /forms/:slug/submissions: falha de rede para a função é 502 e
   // O honeypot da função devolve {ok:true}; qualquer 200 sem ok:true NÃO é sucesso.
   const odd = submitCtx({ tables: { capture_forms: [formOfOrg] } })
   await withSubmitFunction(() => jsonResponse({ algo: 'inesperado' }), async () => {
-    await rejectsWith(findRoute('POST', '/forms/:slug/submissions').handler(odd.ctx), 502, 'upstream_error')
+    await rejectsWith(findRoute('POST', '/forms/:slug/submissions').handler(odd.ctx), 503, 'upstream_error')
   })
   assertEquals(odd.audits.length, 0)
 })

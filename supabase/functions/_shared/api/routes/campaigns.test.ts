@@ -356,11 +356,11 @@ Deno.test('dispatch: trava anti-corrida -- 2º disparo da MESMA campanha na jane
   })
 })
 
-Deno.test('dispatch: falha ao tomar a trava (banco fora) -> 502 e nada é disparado (fail-closed: o disparo gasta cota)', async () => {
+Deno.test('dispatch: falha ao tomar a trava (banco fora) -> 503 e nada é disparado (fail-closed: o disparo gasta cota)', async () => {
   const fake = actionFake({ rpc: { check_rate_limit: { error: { message: 'db down' } } } })
   const { ctx } = ctxFor(fake)
   await withEdge(() => jsonResponse({}), async (calls) => {
-    assertEquals((await apiError(() => route('POST', '/campaigns/:id/dispatch').handler(ctx))).status, 502)
+    assertEquals((await apiError(() => route('POST', '/campaigns/:id/dispatch').handler(ctx))).status, 503)
     assertEquals(calls.length, 0)
   })
 })
@@ -483,8 +483,8 @@ Deno.test('dispatch: outros erros da Edge Function -> códigos coerentes e sem v
     [403, { error: 'Conta suspensa.', code: 'suspended' }, 403, 'subscription_inactive'],
     [400, { error: 'Instância WhatsApp não está conectada' }, 409, 'conflict'],
     [404, { error: 'Campanha não encontrada' }, 404, 'not_found'],
-    [500, { error: 'Failed to claim recipients; relation "campaign_recipients" exploded' }, 502, 'upstream_error'],
-    [503, { error: 'Erro ao verificar assinatura.' }, 502, 'upstream_error'],
+    [500, { error: 'Failed to claim recipients; relation "campaign_recipients" exploded' }, 503, 'upstream_error'],
+    [503, { error: 'Erro ao verificar assinatura.' }, 503, 'upstream_error'],
   ]
   for (const [edgeStatus, body, status, code] of cases) {
     const { ctx } = ctxFor(actionFake())
@@ -496,13 +496,13 @@ Deno.test('dispatch: outros erros da Edge Function -> códigos coerentes e sem v
   }
 })
 
-Deno.test('dispatch: rede caiu -> 502; conexão ainda aberta após a espera (abort) -> 202 in_progress; env ausente -> 502 sem chamar', async () => {
+Deno.test('dispatch: rede caiu -> 503; conexão ainda aberta após a espera (abort) -> 202 in_progress; env ausente -> 502 sem chamar', async () => {
   const { ctx } = ctxFor(actionFake())
   const original = globalThis.fetch
   globalThis.fetch = (() => Promise.reject(new TypeError('connection refused'))) as typeof fetch
   try {
     Object.entries(ENV).forEach(([k, v]) => Deno.env.set(k, v))
-    assertEquals((await apiError(() => route('POST', '/campaigns/:id/dispatch').handler(ctx))).status, 502)
+    assertEquals((await apiError(() => route('POST', '/campaigns/:id/dispatch').handler(ctx))).status, 503)
     const { ctx: slow } = ctxFor(actionFake())
     globalThis.fetch = (() => Promise.reject(new DOMException('aborted', 'AbortError'))) as typeof fetch
     const res = await route('POST', '/campaigns/:id/dispatch').handler(slow)
@@ -514,7 +514,7 @@ Deno.test('dispatch: rede caiu -> 502; conexão ainda aberta após a espera (abo
   }
   const { ctx: noEnv } = ctxFor(actionFake())
   await withEdge(() => jsonResponse({}), async (calls) => {
-    assertEquals((await apiError(() => route('POST', '/campaigns/:id/dispatch').handler(noEnv))).status, 502)
+    assertEquals((await apiError(() => route('POST', '/campaigns/:id/dispatch').handler(noEnv))).status, 503)
     assertEquals(calls.length, 0)
   }, {})
 })

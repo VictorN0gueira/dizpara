@@ -545,7 +545,7 @@ export const formsDoc: ApiResourceDoc = {
           when: 'Mais de 20 respostas por minuto pelo mesmo token (ou formulário sobrecarregado). Aguarde o `Retry-After` (60 segundos).',
         },
         {
-          status: 502,
+          status: 503,
           code: 'upstream_error',
           when: 'Não foi possível registrar a resposta agora. Tente de novo com a mesma `Idempotency-Key`.',
         },

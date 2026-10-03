@@ -382,7 +382,7 @@ export const campaignsDoc: ApiResourceDoc = {
           when: 'A campanha não tem destinatários, a conexão de WhatsApp dela foi removida ou nenhuma foi escolhida, falta o remetente de e-mail ou a sequência não tem passos.',
         },
         {
-          status: 502,
+          status: 503,
           code: 'upstream_error',
           when: 'O motor de envio não respondeu ou falhou ao ser acionado. Consulte `GET /campaigns/:id` antes de tentar de novo.',
         },

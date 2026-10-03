@@ -171,7 +171,7 @@ function quotaDetails(json: Record<string, unknown> | null): Record<string, unkn
  * Traduz uma resposta não-2xx da collect-leads. O texto de `error` dela NÃO é
  * repassado: 402 vira mensagem nossa (com os números da cota), 400 vira "parâmetros
  * inválidos" e todo o resto (401/403/404/413/5xx -- falha de configuração ou
- * erro interno) vira 502 genérico, com o detalhe só no log do servidor.
+ * erro interno) vira 503 genérico, com o detalhe só no log do servidor.
  */
 function mapCollectFailure(reply: CollectReply): ApiError {
   if (reply.status === 402) {

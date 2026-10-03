@@ -95,7 +95,7 @@ export const leadSearchDoc: ApiResourceDoc = {
           when: 'A base de leads do plano está cheia (`error.details.reason` é `storage_exhausted`): nada é buscado nem cobrado. Exclua leads ou faça upgrade.',
         },
         {
-          status: 502,
+          status: 503,
           code: 'upstream_error',
           when: 'Não foi possível concluir a busca agora. A cota reservada e não usada é devolvida automaticamente; a chave de idempotência fica livre, então você pode tentar de novo com a mesma `Idempotency-Key`.',
         },
