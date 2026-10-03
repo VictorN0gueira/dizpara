@@ -7,7 +7,10 @@ import { z } from 'zod'
 
 const timestamp = z.string()
 
-export const apiTokenStatusSchema = z.enum(['active', 'expired', 'revoked'])
+// `suspended` = o banco ainda guarda o token como ativo, mas a API o recusa: o dono saiu da
+// organização, perdeu a permissão de gerir tokens, ficou sem escopo efetivo ou o plano caiu
+// abaixo da quantidade de tokens (migration 581). Reverte sozinho se o motivo some.
+export const apiTokenStatusSchema = z.enum(['active', 'suspended', 'expired', 'revoked'])
 export type ApiTokenStatus = z.infer<typeof apiTokenStatusSchema>
 
 export const apiTokenSchema = z.object({
@@ -61,6 +64,9 @@ export const webhookEndpointSchema = z.object({
   created_by_name: z.string().nullable(),
   // bigint no Postgres: o PostgREST devolve número (contagem limitada a 1000).
   open_deliveries: z.number(),
+  // Endpoint "ativo" que não entrega nada: plan_limit | creator_missing | export_permission
+  // (migration 581). Opcional: respostas antigas/mockadas não trazem o campo.
+  delivery_blocked_reason: z.string().nullable().optional(),
 })
 export type WebhookEndpoint = z.infer<typeof webhookEndpointSchema>
 

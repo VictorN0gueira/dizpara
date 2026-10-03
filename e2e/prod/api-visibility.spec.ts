@@ -120,6 +120,35 @@ test.describe('Itens criados pela API aparecem nas telas (produção)', () => {
     await seeText(page, FORM_TITLE)
   })
 
+  // O inverso: item APAGADO pela API some da tela já aberta (DELETE do Realtime não aceita filtro).
+  for (const screen of [
+    { name: 'Leads', path: '/leads', search: 'Buscar por nome...', route: 'leads' },
+    { name: 'Grupos', path: '/groups', route: 'groups' },
+    { name: 'Formulários', path: '/forms', route: 'forms' },
+  ]) {
+    test(`Tela aberta (${screen.name}): item apagado pela API some sem recarregar`, async ({ page, request }) => {
+      const stamp = `${Date.now()}`
+      const name = `E2E Apagar ${screen.name} ${stamp}`
+      const payload =
+        screen.route === 'leads' ? { name, phone: `5581${stamp.slice(-9)}`, category: 'E2E' }
+          : screen.route === 'groups' ? { name }
+            : { title: name, slug: `e2e-apagar-${stamp}`, button_text: 'Enviar', fields: [{ key: 'name', type: 'text', label: 'Nome', required: true }, { key: 'email', type: 'email', label: 'E-mail', required: true }] }
+      const made = await call(request, 'POST', `/${screen.route}`, payload)
+      expect(made.status, JSON.stringify(made.error)).toBe(201)
+      try {
+        await page.goto(screen.path)
+        if (screen.search) await page.getByPlaceholder(screen.search).fill(name)
+        await seeText(page, name)
+        const started = Date.now()
+        await call(request, 'DELETE', `/${screen.route}/${made.data.id}`)
+        await expect(page.getByText(name).filter({ visible: true }), `"${name}" deveria sumir SEM recarregar a tela`).toHaveCount(0, { timeout: 45_000 })
+        console.log(`[tempo] ${screen.name}: sumiu sozinho em ${Date.now() - started} ms`)
+      } finally {
+        await call(request, 'DELETE', `/${screen.route}/${made.data.id}`)
+      }
+    })
+  }
+
   // Quem usa o N8N costuma deixar a tela JÁ ABERTA: o que a API cria precisa aparecer sozinho
   // (Realtime/polling), sem F5. Cada tela é medida e o tempo é registrado.
   for (const screen of [

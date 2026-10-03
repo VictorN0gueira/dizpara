@@ -172,8 +172,8 @@ function leadFieldParams(mode: 'create' | 'update'): ApiParamDoc[] {
       'status',
       'string',
       isUpdate
-        ? 'Nova etapa do funil: `novo`, `em_contato`, `qualificado`, `descartado`, `vendido` ou o código de uma etapa personalizada ativa (veja GET /pipeline/stages). Mudar a etapa dispara a automação "lead mudou de etapa" e o webhook `lead.status_changed`.'
-        : 'Etapa inicial do funil: `novo` (padrão), `em_contato`, `qualificado`, `descartado`, `vendido` ou o código de uma etapa personalizada ativa (veja GET /pipeline/stages).',
+        ? 'Nova etapa do funil: `novo`, `em_contato`, `qualificado`, `descartado`, `vendido` (só se a coluna Vendido estiver ativa no Kanban) ou o código de uma etapa personalizada ativa (veja GET /pipeline/stages). Mudar a etapa dispara a automação "lead mudou de etapa" e o webhook `lead.status_changed`.'
+        : 'Etapa inicial do funil: `novo` (padrão), `em_contato`, `qualificado`, `descartado`, `vendido` (só se a coluna Vendido estiver ativa no Kanban) ou o código de uma etapa personalizada ativa (veja GET /pipeline/stages).',
     ),
     bodyParam(
       'tags',
@@ -300,7 +300,7 @@ const createLead: ApiEndpointDoc = {
   idempotency: 'optional',
   summary: 'Cria um lead manualmente (conta na base de leads do plano; bloqueia duplicata por telefone/site)',
   description:
-    'Cria o lead com origem `api` e o devolve já com o score calculado. Ocupa 1 vaga na base de leads do plano, mas NÃO consome a cota mensal de captura (essa é só da busca no Google Maps). Antes de criar, procura um lead da organização com o mesmo telefone (só os dígitos) ou o mesmo domínio de site; se achar, responde 409 `duplicate_lead` com o ID dele em `error.details.existing_lead_id`. Leads em `descartado` não contam como duplicata, e sites de redes sociais e links genéricos (instagram.com, facebook.com, wa.me, linktr.ee, youtube.com...) também não. Dispara a automação "lead criado" e o webhook `lead.created`. Texto vazio (`""`) em e-mail, telefone, categoria, endereço, cidade, estado, site, CNPJ ou notas vira `null`; campos que o DizPara controla (como `source`, `lead_score`, `org_id`, descadastro e consentimento) dão 400.',
+    'Cria o lead com origem `api` e o devolve já com o score calculado. Ocupa 1 vaga na base de leads do plano, mas NÃO consome a cota mensal de captura (essa é só da busca no Google Maps). Antes de criar, procura um lead da organização com o mesmo telefone (só os dígitos) ou o mesmo domínio de site; se achar, responde 409 `duplicate_lead` com o ID dele em `error.details.existing_lead_id` (se for uma oportunidade do Radar ainda não aceita, que a tela não mostra, o 409 vem com `error.details.reason: "radar_opportunity"` e sem ID: aceite-a no app). Leads em `descartado` não contam como duplicata, e sites de redes sociais e links genéricos (instagram.com, facebook.com, wa.me, linktr.ee, youtube.com...) também não. Dispara a automação "lead criado" e o webhook `lead.created`. Texto vazio (`""`) em e-mail, telefone, categoria, endereço, cidade, estado, site, CNPJ ou notas vira `null`; campos que o DizPara controla (como `source`, `lead_score`, `org_id`, descadastro e consentimento) dão 400.',
   successStatus: 201,
   params: [
     idempotencyHeader('sem criar outro lead'),
@@ -337,7 +337,7 @@ const createLead: ApiEndpointDoc = {
     {
       status: 409,
       code: 'duplicate_lead',
-      when: 'Já existe lead com o mesmo telefone ou site. O ID dele vem em `error.details.existing_lead_id`.',
+      when: 'Já existe lead com o mesmo telefone ou site. O ID dele vem em `error.details.existing_lead_id`; se for uma oportunidade do Radar ainda não aceita, vem `error.details.reason: "radar_opportunity"` (sem ID).',
     },
   ],
   quotaNote: 'Ocupa 1 vaga na base de leads do plano (limite do plano; confira o saldo em `quotas.leads_storage` de GET /me). Não consome a cota mensal de captura.',
@@ -547,7 +547,7 @@ const moveStage: ApiEndpointDoc = {
     bodyParam(
       'status',
       'string',
-      'Etapa de destino: `novo`, `em_contato`, `qualificado`, `descartado`, `vendido` ou o código de uma etapa personalizada ativa da organização (veja GET /pipeline/stages).',
+      'Etapa de destino: `novo`, `em_contato`, `qualificado`, `descartado`, `vendido` (só se a coluna Vendido estiver ativa no Kanban) ou o código de uma etapa personalizada ativa da organização (veja GET /pipeline/stages).',
       true,
     ),
   ],

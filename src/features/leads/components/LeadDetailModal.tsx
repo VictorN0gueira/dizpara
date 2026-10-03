@@ -8,7 +8,7 @@ import {
   WhatsappLogo, PencilSimple, CircleNotch,
   CaretRight, MegaphoneSimple, FloppyDisk, CalendarBlank,
   UserPlus, UsersThree, CheckCircle,
-  Eye, CursorClick, GoogleLogo, FileCsv,
+  Eye, CursorClick, GoogleLogo, FileCsv, Code,
   ProhibitInset, ArrowCounterClockwise,
   FileText, Buildings, IdentificationCard, Sparkle, Prohibit, Robot,
 } from '@phosphor-icons/react'
@@ -556,9 +556,12 @@ export function LeadDetailModal({ lead, stages, onClose, onEdit }: {
         ? <FileCsv size={10} weight="fill" />
         : lead.source === 'form'
           ? <FileText size={10} weight="fill" />
-          : <UserPlus size={10} weight="fill" />
+          : lead.source === 'api'
+            ? <Code size={10} weight="fill" />
+            : <UserPlus size={10} weight="fill" />
     const sourceLabel = lead.source === 'google_maps' ? 'Via Google Maps'
       : lead.source === 'csv' ? 'Importado via CSV'
+      : lead.source === 'api' ? 'Criado via API'
       : lead.source === 'form'
         ? captureFormTitle ? `Via formulário: ${captureFormTitle}` : 'Via formulário de captura'
         : 'Cadastrado manualmente'
@@ -1444,9 +1447,12 @@ export function LeadDetailModal({ lead, stages, onClose, onEdit }: {
                 ? <GoogleLogo size={11} />
                 : lead.source === 'csv'
                   ? <FileCsv size={11} />
-                  : <MegaphoneSimple size={11} />}
+                  : lead.source === 'api'
+                    ? <Code size={11} />
+                    : <MegaphoneSimple size={11} />}
             {lead.source === 'google_maps' ? 'Capturado via Google Maps'
               : lead.source === 'csv' ? 'Importado via CSV'
+              : lead.source === 'api' ? 'Criado via API'
               : lead.source === 'form'
                 ? (captureFormTitle ? `Formulário: ${captureFormTitle}` : 'Formulário de captura')
                 : 'Cadastrado manualmente'}

@@ -15,6 +15,7 @@ import {
   Eye,
   CursorClick,
   ChatCircleDots,
+  Code,
 } from '@phosphor-icons/react'
 import type { DbLead, DbOrgMember, LeadStatus } from '@/shared/types/database'
 import { getStatusConfig, type PipelineStageLookup } from '@/shared/lib/leadStatusConfig'
@@ -186,6 +187,12 @@ function LeadRowImpl({
             <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-brand-blue/10 text-brand-blue dark:text-blue-400 flex-shrink-0 font-medium flex items-center gap-0.5" title="Lead capturado via formulário">
               <FileText size={9} weight="fill" />
               form
+            </span>
+          )}
+          {lead.source === 'api' && (
+            <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 flex-shrink-0 font-medium flex items-center gap-0.5" title="Lead criado pela API pública">
+              <Code size={9} weight="fill" />
+              API
             </span>
           )}
         </div>

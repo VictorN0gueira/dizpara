@@ -5,11 +5,12 @@ import { supabase } from '@/shared/lib/supabase'
 import {
   MegaphoneSimple, UsersThree, CreditCard, ClipboardText,
   Funnel, Gear, Clock, ArrowLeft, ArrowRight, Warning,
-  User, Broadcast,
+  User, Broadcast, Code,
 } from '@phosphor-icons/react'
 import { Button } from '@/shared/ui/button'
 import { CustomSelect } from '@/shared/ui/custom-select'
 import type { DbOrgMember } from '@/shared/types/database'
+import { apiEventDetail, apiEventLabel, isViaApi } from '../lib/activityEventLabels'
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 type LogEntry = {
@@ -57,16 +58,32 @@ const EVENT_CONFIG: Record<string, EventConf> = {
   radar_leads_accepted:  { label: 'Oportunidades aceitas',     badge: 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20',       icon: <Broadcast size={13} weight="bold" /> },
   radar_leads_archived:  { label: 'Oportunidades recusadas',   badge: 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20',       icon: <Broadcast size={13} weight="bold" /> },
   radar_monitors_paused_downgrade: { label: 'Monitores pausados (downgrade)', badge: 'bg-cyan-500/10 text-cyan-700 border-cyan-500/20', icon: <Broadcast size={13} weight="bold" /> },
+  extra_whatsapp_campaigns_purchased: { label: 'Campanhas WhatsApp extras compradas', badge: 'bg-violet-500/10 text-violet-700 border-violet-500/20', icon: <CreditCard size={13} weight="bold" /> },
+  whatsapp_campaign_quota_consumed:   { label: 'Vaga de campanha WhatsApp usada',     badge: 'bg-amber-500/10 text-amber-700 border-amber-500/20',     icon: <MegaphoneSimple size={13} weight="bold" /> },
+  whatsapp_campaign_quota_released:   { label: 'Vaga de campanha WhatsApp devolvida', badge: 'bg-green-500/10 text-green-700 border-green-500/20',     icon: <MegaphoneSimple size={13} weight="bold" /> },
 }
 
+// Eventos feitos pela API pública (`api_*`) e por tokens/webhooks: selo próprio, rótulo legível.
+const API_BADGE = 'bg-indigo-500/10 text-indigo-700 border-indigo-500/20'
+
+function eventConf(eventType: string): EventConf {
+  const known = EVENT_CONFIG[eventType]
+  if (known) return known
+  const apiLabel = apiEventLabel(eventType)
+  if (apiLabel) return { label: apiLabel, badge: API_BADGE, icon: <Code size={13} weight="bold" /> }
+  return { label: eventType, badge: 'bg-muted text-muted-foreground border-border', icon: <Gear size={13} /> }
+}
+
+// Os prefixos que NÃO incluíam `api_*` escondiam do filtro tudo o que a API faz (só "Todos os tipos" mostrava).
 const CATEGORIES = [
   { label: 'Todos os tipos', prefix: '' },
-  { label: 'Campanhas',      prefix: 'campaign' },
-  { label: 'Leads',          prefix: 'leads|lead' },
-  { label: 'Formulários',    prefix: 'form' },
+  { label: 'Campanhas',      prefix: 'campaign|api_campaign' },
+  { label: 'Leads',          prefix: 'leads|lead|api_lead|api_tag|api_group' },
+  { label: 'Formulários',    prefix: 'form|api_form' },
   { label: 'Radar',          prefix: 'radar' },
-  { label: 'Plano',          prefix: 'plan|extra' },
+  { label: 'Plano e cota',   prefix: 'plan|extra|whatsapp_campaign_quota' },
   { label: 'Equipe',         prefix: 'member' },
+  { label: 'API e integrações', prefix: 'api_' },
 ]
 
 const PERIODS = [
@@ -145,7 +162,13 @@ function renderDetail(entry: LogEntry): string {
     case 'member_role_changed':   return `${m.from} → ${m.to}`
     case 'member_transferred_out': return `Foi para outra org · ${m.campaigns_paused ?? 0} campanha(s) pausada(s)`
     case 'member_transferred_in':  return `Entrou como ${m.new_role}`
-    default:                      return ''
+    case 'whatsapp_campaign_quota_consumed': {
+      const origem = m.source === 'extra' ? 'pacote extra' : 'plano'
+      return m.limit != null ? `${origem} · ${m.used ?? '?'}/${m.limit} no ciclo` : origem
+    }
+    case 'whatsapp_campaign_quota_released':
+      return `Voltou pro ${m.source === 'extra' ? 'pacote extra' : 'plano'} · o envio não chegou a sair`
+    default:                      return apiEventDetail(entry.event_type, m)
   }
 }
 
@@ -235,7 +258,7 @@ export function ActivityLogSection() {
         <div>
           <h3 className="font-semibold text-sm">Histórico de Atividades</h3>
           <p className="text-[11px] text-muted-foreground mt-0.5">
-            Registros dos últimos 90 dias da sua organização
+            Registros recentes da sua organização, inclusive o que foi feito pela API
           </p>
         </div>
       </div>
@@ -329,11 +352,7 @@ export function ActivityLogSection() {
             </thead>
             <tbody className="divide-y divide-border/50">
               {rows.map(entry => {
-                const conf = EVENT_CONFIG[entry.event_type] ?? {
-                  label:  entry.event_type,
-                  badge:  'bg-muted text-muted-foreground border-border',
-                  icon:   <Gear size={13} />,
-                }
+                const conf = eventConf(entry.event_type)
                 const displayName = renderEntityName(entry)
                 const detail      = renderDetail(entry)
 
@@ -354,6 +373,14 @@ export function ActivityLogSection() {
                           <span className="text-xs truncate max-w-[120px]" title={entry.actor_name ?? ''}>
                             {entry.actor_name ?? 'Usuário'}
                           </span>
+                          {isViaApi(entry.metadata) && (
+                            <span
+                              className="shrink-0 rounded-md border border-indigo-500/20 bg-indigo-500/10 px-1 py-px text-[10px] font-semibold text-indigo-700"
+                              title="Feito por um token de API em nome deste usuário"
+                            >
+                              via API
+                            </span>
+                          )}
                         </div>
                       ) : (
                         <div className="flex items-center gap-1.5">

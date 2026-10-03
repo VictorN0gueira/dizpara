@@ -34,8 +34,20 @@ const GRAY: Pick<StatusMeta, 'badge' | 'dot'> = {
 
 export const TOKEN_STATUS_META: Record<ApiTokenStatus, StatusMeta> = {
   active: { label: 'Ativo', ...GREEN },
+  suspended: { label: 'Suspenso', ...AMBER },
   expired: { label: 'Expirado', ...AMBER },
   revoked: { label: 'Revogado', ...GRAY },
+}
+
+/** Por que um token "ativo" no banco é recusado pela API (mostrado no cartão do token suspenso). */
+export const TOKEN_SUSPENDED_HINT =
+  'A API recusa este token agora: o responsável por ele saiu da organização, perdeu a permissão de gerir tokens de API ou ficou sem nenhum escopo permitido, ou o plano atual comporta menos tokens do que existem. Ele volta a funcionar sozinho se isso for resolvido; se não for mais necessário, revogue.'
+
+/** Por que um webhook "ativo" não está entregando nada (migration 581: delivery_blocked_reason). */
+export const WEBHOOK_BLOCKED_REASON: Record<string, string> = {
+  plan_limit: 'O plano atual comporta menos endpoints do que existem, e este ficou de fora (só valem os mais antigos). Eventos não são entregues. Remova outro endpoint ou faça upgrade.',
+  creator_missing: 'Quem registrou este endpoint saiu da organização, então ele não recebe eventos. Para assumir a responsabilidade por ele, altere a URL ou os eventos (quem salva a alteração passa a ser o responsável) ou recrie o endpoint.',
+  export_permission: 'Este endpoint assina eventos com dados de lead, mas quem o registrou não tem mais a permissão de exportar leads. Altere a URL ou os eventos para assumi-lo (você passa a ser o responsável) ou devolva a permissão a essa pessoa.',
 }
 
 export const WEBHOOK_STATUS_META: Record<WebhookStatus, StatusMeta> = {

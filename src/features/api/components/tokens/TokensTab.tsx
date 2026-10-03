@@ -26,7 +26,8 @@ export function TokensTab() {
   const tokens = useApiTokens(showRevoked)
   const revoke = useRevokeApiToken()
   const limits = resolveApiLimits(org, plan)
-  const activeCount = (tokens.data ?? []).filter((token) => token.status === 'active').length
+  // Suspenso continua sem revogação e o trigger do banco o conta contra o limite do plano.
+  const activeCount = (tokens.data ?? []).filter((token) => token.status === 'active' || token.status === 'suspended').length
   const atLimit = activeCount >= limits.tokens
 
   function handleRevoke(token: ApiToken) {

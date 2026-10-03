@@ -17,7 +17,7 @@ export const pipelineDoc: ApiResourceDoc = {
       description:
         'Devolve as etapas ativas do funil, na mesma ordem em que aparecem no Kanban. O campo `key` é exatamente o valor aceito e devolvido no campo `status` dos leads. ' +
         '`kind` diz se a etapa é nativa (`system`) ou criada pela sua organização (`custom`), e `category` é o papel dela no funil (`entrada`, `em_andamento`, `ganho` ou `perda`; `null` se não definido). ' +
-        'A lista inteira vem de uma vez, sem paginação. Em `meta.system_status_keys` vêm os 5 status nativos (`novo`, `em_contato`, `qualificado`, `descartado`, `vendido`), que são sempre aceitos nos leads — `vendido` só aparece na lista quando a coluna Vendido está ativada no Kanban.',
+        'A lista inteira vem de uma vez, sem paginação. Em `meta.system_status_keys` vêm os 5 status nativos (`novo`, `em_contato`, `qualificado`, `descartado`, `vendido`), que existem em toda organização — mas `vendido` só pode ser usado em um lead (pela API ou pela tela) quando a coluna Vendido está ativada no Kanban, e só aparece na lista nesse caso; sem a coluna ativa o lead sumiria do funil, então a API responde 400.',
       successStatus: 200,
       params: [],
       responseExample: [

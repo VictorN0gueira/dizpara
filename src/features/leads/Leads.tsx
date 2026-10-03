@@ -929,6 +929,8 @@ export default function LeadsPage() {
         rtInvalidateRef.current = setTimeout(() => {
           qc.invalidateQueries({ predicate: q => isLeadsListQueryKey(q.queryKey) })
           qc.invalidateQueries({ queryKey: ['leads-score-stats', org.id] })
+          // tags novas (API, automação, outra aba) entram no seletor/filtro sem esperar o cache vencer
+          qc.invalidateQueries({ queryKey: ['leads-tags', org.id] })
         }, 400)
       })
       .subscribe()
@@ -1798,6 +1800,7 @@ export default function LeadsPage() {
                 { value: 'csv', label: 'CSV' },
                 { value: 'form', label: 'Formulário' },
                 { value: 'manual', label: 'Manual' },
+                { value: 'api', label: 'API' },
               ]}
               size="sm"
               className="w-36"

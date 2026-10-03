@@ -5,7 +5,7 @@ import { cn } from '@/shared/lib/utils'
 import type { ApiToken } from '../../lib/apiSchemas'
 import { expiryInfo, formatAbsolute, formatRelative, type ExpiryState } from '../../lib/format'
 import { getScopeDef } from '../../lib/apiScopes'
-import { TOKEN_STATUS_META } from '../../lib/statusMeta'
+import { TOKEN_STATUS_META, TOKEN_SUSPENDED_HINT } from '../../lib/statusMeta'
 
 const VISIBLE_SCOPES = 5
 
@@ -18,6 +18,7 @@ const EXPIRY_TEXT_CLASS: Record<ExpiryState, string> = {
 
 const TILE_CLASS: Record<ApiToken['status'], string> = {
   active: 'bg-gradient-brand text-white shadow-sm',
+  suspended: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
   expired: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
   revoked: 'bg-muted text-muted-foreground',
 }
@@ -93,6 +94,13 @@ export function TokenCard({ token, showCreator, onRevoke, isRevoking }: TokenCar
           </Button>
         )}
       </div>
+
+      {token.status === 'suspended' && (
+        <p role="status" className="mt-3.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-muted-foreground">
+          <span className="font-semibold text-foreground">Suspenso. </span>
+          {TOKEN_SUSPENDED_HINT}
+        </p>
+      )}
 
       <ul className="mt-3.5 flex flex-wrap gap-1.5" aria-label={`Escopos do token ${token.name}`}>
         {shown.map((scope) => <ScopeChip key={scope} id={scope} />)}

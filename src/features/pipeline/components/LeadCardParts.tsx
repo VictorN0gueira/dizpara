@@ -1,4 +1,4 @@
-import { MapPin, FileText, Clipboard, PencilLine, PencilSimple, Envelope, Phone, Robot, Star, WhatsappLogo, Eye, CheckSquare, Square } from '@phosphor-icons/react'
+import { Code, MapPin, FileText, Clipboard, PencilLine, PencilSimple, Envelope, Phone, Robot, Star, WhatsappLogo, Eye, CheckSquare, Square } from '@phosphor-icons/react'
 import { Badge } from '@/shared/ui/badge'
 import { Avatar, AvatarImage, AvatarFallback } from '@/shared/ui/avatar'
 import { getInitials, cn } from '@/shared/lib/utils'
@@ -22,6 +22,7 @@ export const SOURCE_CONFIG: Record<string, { Icon: React.ElementType; label: str
   csv:         { Icon: FileText,    label: 'CSV',         color: 'text-muted-foreground' },
   form:        { Icon: Clipboard,   label: 'Formulário',  color: 'text-brand-blue' },
   manual:      { Icon: PencilLine,  label: 'Manual',      color: 'text-muted-foreground' },
+  api:         { Icon: Code,        label: 'API',         color: 'text-indigo-600' },
 }
 
 export function SourceBadge({ source, iconSize = 10 }: { source: string; iconSize?: number }) {

@@ -113,7 +113,7 @@ export default function CampaignsPage() {
   }, [searchParams, setSearchParams])
 
 
-  const { data, isLoading } = useQuery<{ campaigns: DbCampaign[]; count: number }>({
+  const { data, isLoading, isError: campaignsError, refetch: refetchCampaigns } = useQuery<{ campaigns: DbCampaign[]; count: number }>({
     queryKey: ['campaigns', org?.id, page, hideOccurrences],
     queryFn: async () => {
       const from = page * PAGE_SIZE
@@ -847,7 +847,9 @@ export default function CampaignsPage() {
         <div className="flex items-center justify-between px-5 py-4 border-b gap-3">
           <h3 className="font-semibold text-sm">Todas as campanhas</h3>
           <div className="flex items-center gap-3">
-            {activeSchedulesCount > 0 && (
+            {/* Qualquer recorrência (não só as ATIVAS): uma recorrência pausada ou que se desativou sozinha
+                continua tendo ocorrências escondidas, e sem este controle a lista parecia vazia com a cota gasta. */}
+            {(scheduleBrief?.length ?? 0) > 0 && (
               <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -869,6 +871,25 @@ export default function CampaignsPage() {
         {isLoading ? (
           <div className="p-10 text-center">
             <div className="w-7 h-7 border-2 border-brand-blue border-t-transparent rounded-full animate-spin mx-auto" />
+          </div>
+        ) : campaignsError ? (
+          <div className="p-14 text-center">
+            <p className="font-semibold text-destructive">Não foi possível carregar as campanhas</p>
+            <p className="text-sm text-muted-foreground mt-1 mb-4">
+              Isso não significa que elas sumiram. Verifique a conexão e tente de novo.
+            </p>
+            <Button variant="outline" onClick={() => { void refetchCampaigns() }}>Tentar de novo</Button>
+          </div>
+        ) : campaigns.length === 0 && page === 0 && hideOccurrences && (fromSchedulesCount ?? 0) > 0 ? (
+          <div className="p-14 text-center">
+            <div className="w-14 h-14 rounded-2xl bg-brand-blue/10 flex items-center justify-center mx-auto mb-3">
+              <MegaphoneSimple size={26} className="text-brand-blue" />
+            </div>
+            <p className="font-semibold">Só há campanhas de recorrência</p>
+            <p className="text-sm text-muted-foreground mt-1 mb-4">
+              {fromSchedulesCount} campanha{fromSchedulesCount !== 1 ? 's geradas' : ' gerada'} por recorrências {fromSchedulesCount !== 1 ? 'estão ocultas' : 'está oculta'} nesta lista.
+            </p>
+            <Button variant="outline" onClick={() => toggleHideOccurrences(false)}>Mostrar campanhas de recorrência</Button>
           </div>
         ) : campaigns.length === 0 && page === 0 ? (
           <div className="p-14 text-center">
@@ -963,7 +984,7 @@ export default function CampaignsPage() {
                   scheduleName={c.schedule_id ? scheduleNames.get(c.schedule_id) : undefined}
                   onDelete={() => confirm({
                     title: `Excluir "${c.name}"?`,
-                    description: 'Esta ação não pode ser desfeita. Todos os destinatários e logs serão removidos.',
+                    description: `Esta ação não pode ser desfeita. Todos os destinatários e logs serão removidos.${c.channel === 'whatsapp' && c.status !== 'rascunho' ? ' A vaga da cota de campanhas de WhatsApp que ela já usou não é devolvida.' : ''}`,
                     confirmLabel: 'Excluir',
                     onConfirm: () => deleteMutation.mutate(c.id),
                   })}

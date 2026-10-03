@@ -460,7 +460,7 @@
           "Leads"
         ],
         "summary": "Cria um lead manualmente (conta na base de leads do plano; bloqueia duplicata por telefone/site)",
-        "description": "Cria o lead com origem `api` e o devolve já com o score calculado. Ocupa 1 vaga na base de leads do plano, mas NÃO consome a cota mensal de captura (essa é só da busca no Google Maps). Antes de criar, procura um lead da organização com o mesmo telefone (só os dígitos) ou o mesmo domínio de site; se achar, responde 409 `duplicate_lead` com o ID dele em `error.details.existing_lead_id`. Leads em `descartado` não contam como duplicata, e sites de redes sociais e links genéricos (instagram.com, facebook.com, wa.me, linktr.ee, youtube.com...) também não. Dispara a automação \"lead criado\" e o webhook `lead.created`. Texto vazio (`\"\"`) em e-mail, telefone, categoria, endereço, cidade, estado, site, CNPJ ou notas vira `null`; campos que o DizPara controla (como `source`, `lead_score`, `org_id`, descadastro e consentimento) dão 400.\n\nEscopo necessário: `leads:write`.\n\nOcupa 1 vaga na base de leads do plano (limite do plano; confira o saldo em `quotas.leads_storage` de GET /me). Não consome a cota mensal de captura.",
+        "description": "Cria o lead com origem `api` e o devolve já com o score calculado. Ocupa 1 vaga na base de leads do plano, mas NÃO consome a cota mensal de captura (essa é só da busca no Google Maps). Antes de criar, procura um lead da organização com o mesmo telefone (só os dígitos) ou o mesmo domínio de site; se achar, responde 409 `duplicate_lead` com o ID dele em `error.details.existing_lead_id` (se for uma oportunidade do Radar ainda não aceita, que a tela não mostra, o 409 vem com `error.details.reason: \"radar_opportunity\"` e sem ID: aceite-a no app). Leads em `descartado` não contam como duplicata, e sites de redes sociais e links genéricos (instagram.com, facebook.com, wa.me, linktr.ee, youtube.com...) também não. Dispara a automação \"lead criado\" e o webhook `lead.created`. Texto vazio (`\"\"`) em e-mail, telefone, categoria, endereço, cidade, estado, site, CNPJ ou notas vira `null`; campos que o DizPara controla (como `source`, `lead_score`, `org_id`, descadastro e consentimento) dão 400.\n\nEscopo necessário: `leads:write`.\n\nOcupa 1 vaga na base de leads do plano (limite do plano; confira o saldo em `quotas.leads_storage` de GET /me). Não consome a cota mensal de captura.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -548,7 +548,7 @@
                   },
                   "status": {
                     "type": "string",
-                    "description": "Etapa inicial do funil: `novo` (padrão), `em_contato`, `qualificado`, `descartado`, `vendido` ou o código de uma etapa personalizada ativa (veja GET /pipeline/stages)."
+                    "description": "Etapa inicial do funil: `novo` (padrão), `em_contato`, `qualificado`, `descartado`, `vendido` (só se a coluna Vendido estiver ativa no Kanban) ou o código de uma etapa personalizada ativa (veja GET /pipeline/stages)."
                   },
                   "tags": {
                     "type": "array",
@@ -731,7 +731,7 @@
             }
           },
           "409": {
-            "description": "`duplicate_lead` — Já existe lead com o mesmo telefone ou site. O ID dele vem em `error.details.existing_lead_id`.",
+            "description": "`duplicate_lead` — Já existe lead com o mesmo telefone ou site. O ID dele vem em `error.details.existing_lead_id`; se for uma oportunidade do Radar ainda não aceita, vem `error.details.reason: \"radar_opportunity\"` (sem ID).",
             "content": {
               "application/json": {
                 "schema": {
@@ -994,7 +994,7 @@
                   },
                   "status": {
                     "type": "string",
-                    "description": "Nova etapa do funil: `novo`, `em_contato`, `qualificado`, `descartado`, `vendido` ou o código de uma etapa personalizada ativa (veja GET /pipeline/stages). Mudar a etapa dispara a automação \"lead mudou de etapa\" e o webhook `lead.status_changed`."
+                    "description": "Nova etapa do funil: `novo`, `em_contato`, `qualificado`, `descartado`, `vendido` (só se a coluna Vendido estiver ativa no Kanban) ou o código de uma etapa personalizada ativa (veja GET /pipeline/stages). Mudar a etapa dispara a automação \"lead mudou de etapa\" e o webhook `lead.status_changed`."
                   },
                   "tags": {
                     "type": "array",
@@ -2177,7 +2177,7 @@
                 "properties": {
                   "status": {
                     "type": "string",
-                    "description": "Etapa de destino: `novo`, `em_contato`, `qualificado`, `descartado`, `vendido` ou o código de uma etapa personalizada ativa da organização (veja GET /pipeline/stages)."
+                    "description": "Etapa de destino: `novo`, `em_contato`, `qualificado`, `descartado`, `vendido` (só se a coluna Vendido estiver ativa no Kanban) ou o código de uma etapa personalizada ativa da organização (veja GET /pipeline/stages)."
                   }
                 },
                 "required": [
@@ -5000,7 +5000,7 @@
           "Funil (pipeline)"
         ],
         "summary": "Etapas do funil da organização (sistema + customizadas), na ordem do Kanban",
-        "description": "Devolve as etapas ativas do funil, na mesma ordem em que aparecem no Kanban. O campo `key` é exatamente o valor aceito e devolvido no campo `status` dos leads. `kind` diz se a etapa é nativa (`system`) ou criada pela sua organização (`custom`), e `category` é o papel dela no funil (`entrada`, `em_andamento`, `ganho` ou `perda`; `null` se não definido). A lista inteira vem de uma vez, sem paginação. Em `meta.system_status_keys` vêm os 5 status nativos (`novo`, `em_contato`, `qualificado`, `descartado`, `vendido`), que são sempre aceitos nos leads — `vendido` só aparece na lista quando a coluna Vendido está ativada no Kanban.\n\nEscopo necessário: `pipeline:read`.",
+        "description": "Devolve as etapas ativas do funil, na mesma ordem em que aparecem no Kanban. O campo `key` é exatamente o valor aceito e devolvido no campo `status` dos leads. `kind` diz se a etapa é nativa (`system`) ou criada pela sua organização (`custom`), e `category` é o papel dela no funil (`entrada`, `em_andamento`, `ganho` ou `perda`; `null` se não definido). A lista inteira vem de uma vez, sem paginação. Em `meta.system_status_keys` vêm os 5 status nativos (`novo`, `em_contato`, `qualificado`, `descartado`, `vendido`), que existem em toda organização — mas `vendido` só pode ser usado em um lead (pela API ou pela tela) quando a coluna Vendido está ativada no Kanban, e só aparece na lista nesse caso; sem a coluna ativa o lead sumiria do funil, então a API responde 400.\n\nEscopo necessário: `pipeline:read`.",
         "responses": {
           "200": {
             "description": "Sucesso.",
@@ -7583,7 +7583,7 @@
           "Webhooks de saída (gestão)"
         ],
         "summary": "Lista os endpoints de webhook da organização",
-        "description": "Devolve todos os endpoints cadastrados, do mais novo para o mais antigo, sem paginação. `status` é `active` (recebendo), `paused` (pausado por você) ou `disabled` (desativado pelo sistema após muitas falhas seguidas — `disabled_reason` explica o motivo). `consecutive_failures` conta as falhas seguidas desde o último sucesso e `open_deliveries` as entregas ainda na fila (até 1000). O segredo de assinatura **nunca** vem nesta lista.\n\nEscopo necessário: `webhooks:manage`.",
+        "description": "Devolve todos os endpoints cadastrados, do mais novo para o mais antigo, sem paginação. `status` é `active` (recebendo), `paused` (pausado por você) ou `disabled` (desativado pelo sistema após muitas falhas seguidas — `disabled_reason` explica o motivo). `consecutive_failures` conta as falhas seguidas desde o último sucesso e `open_deliveries` as entregas ainda na fila (até 1000). `delivery_blocked_reason` avisa quando um endpoint `active` **não está entregando nada**: `plan_limit` (o plano comporta menos endpoints do que existem e este ficou de fora — só valem os mais antigos), `creator_missing` (quem o registrou saiu da organização) ou `export_permission` (assina eventos com dados de lead e quem o registrou perdeu a permissão de exportar leads); `null` quando está tudo certo. O segredo de assinatura **nunca** vem nesta lista.\n\nEscopo necessário: `webhooks:manage`.",
         "responses": {
           "200": {
             "description": "Sucesso.",
@@ -7611,7 +7611,8 @@
                       "created_at": "2026-09-25T15:10:08.274Z",
                       "created_by": "9a4c2d10-6b1e-4f3a-8c57-2d9e0b7f1a44",
                       "created_by_name": "Mariana Albuquerque",
-                      "open_deliveries": 0
+                      "open_deliveries": 0,
+                      "delivery_blocked_reason": null
                     }
                   ],
                   "error": null,
@@ -7846,7 +7847,8 @@
                     "created_at": "2026-09-25T15:10:08.274Z",
                     "created_by": "9a4c2d10-6b1e-4f3a-8c57-2d9e0b7f1a44",
                     "created_by_name": "Mariana Albuquerque",
-                    "open_deliveries": 0
+                    "open_deliveries": 0,
+                    "delivery_blocked_reason": null
                   },
                   "error": null,
                   "meta": {

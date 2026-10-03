@@ -50,6 +50,7 @@ const ENUM_VALUES: Partial<Record<SmartListRule['field'], { value: string; label
     { value: 'google_maps', label: 'Google Maps' },
     { value: 'manual', label: 'Manual' },
     { value: 'csv', label: 'CSV' },
+    { value: 'api', label: 'API' },
   ],
 }
 

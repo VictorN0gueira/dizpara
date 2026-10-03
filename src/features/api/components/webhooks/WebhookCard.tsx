@@ -9,7 +9,7 @@ import { cn } from '@/shared/lib/utils'
 import type { WebhookEndpoint } from '../../lib/apiSchemas'
 import { eventLabel } from '../../lib/apiWebhookEvents'
 import { formatAbsolute, formatRelative } from '../../lib/format'
-import { WEBHOOK_STATUS_META } from '../../lib/statusMeta'
+import { WEBHOOK_BLOCKED_REASON, WEBHOOK_STATUS_META } from '../../lib/statusMeta'
 import { CopyButton } from '../CopyButton'
 
 export interface WebhookCardActions {
@@ -45,6 +45,22 @@ function DisabledBanner({ endpoint, onReactivate }: { endpoint: WebhookEndpoint;
         <Play size={13} weight="fill" aria-hidden="true" />
         Reativar
       </Button>
+    </div>
+  )
+}
+
+// Endpoint "Ativo" que a API não entrega (plano, responsável ou permissão): sem este aviso o
+// selo verde mentiria e o cliente ficaria esperando eventos que nunca chegam.
+function BlockedBanner({ reason }: { reason: string }) {
+  return (
+    <div role="alert" className="mt-4 flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5">
+      <WarningCircle size={18} weight="fill" className="mt-0.5 shrink-0 text-amber-500" aria-hidden="true" />
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="font-semibold">Não está entregando eventos</p>
+        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+          {WEBHOOK_BLOCKED_REASON[reason] ?? 'O sistema não está entregando os eventos deste endpoint no momento.'}
+        </p>
+      </div>
     </div>
   )
 }
@@ -134,6 +150,7 @@ export function WebhookCard({ endpoint, isBusy, ...actions }: WebhookCardProps) 
       </div>
 
       {endpoint.status === 'disabled' && <DisabledBanner endpoint={endpoint} onReactivate={() => actions.onSetStatus(endpoint, 'active')} />}
+      {isActive && endpoint.delivery_blocked_reason && <BlockedBanner reason={endpoint.delivery_blocked_reason} />}
 
       <ul className="mt-3.5 flex flex-wrap gap-1.5" aria-label={`Eventos do endpoint ${endpoint.name}`}>
         {endpoint.events.map((event) => (
