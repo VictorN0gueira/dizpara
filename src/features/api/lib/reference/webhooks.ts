@@ -256,7 +256,7 @@ export const webhooksDoc: ApiResourceDoc = {
       description:
         'Devolve uma entrega com todos os campos da listagem mais o `payload`: o evento completo exatamente como foi (ou será) enviado ao seu servidor, com `id` do evento, `event`, `created_at`, `organization_id` e `data`. No exemplo, o lead aparece resumido. ' +
         'Use para depurar: junto com `response_code`, `response_snippet` e `last_error`, mostra o que foi enviado e o que o seu servidor respondeu. ' +
-        'Em eventos com dados de pessoas (`lead.*`, `message.received`, `form.submitted`), o dono do token precisa ter a permissão **Exportar leads**: sem ela o `payload` vem como `{ "redacted": true, "reason": ... }` e o `response_snippet` vem `null`; os metadados continuam disponíveis. `campaign.completed` e o teste (`webhook.ping`) não são ocultados.',
+        'Em eventos com dados de pessoas (`lead.*`, `message.received`, `form.submitted`), o dono do token precisa ter a permissão **Exportar leads**: sem ela o `payload` vem como `{ "redacted": true, "reason": ... }` e o `response_snippet` vem `null`; os metadados continuam disponíveis. Se o lead do evento foi excluído ou anonimizado (qualquer evento cujo payload cite o lead), o `payload` vem `{ "redacted": true, "reason": "O lead deste evento foi excluído." }` e o `response_snippet` vem `null`; a listagem também limpa o `response_snippet` dessas entregas. `campaign.completed` e o teste (`webhook.ping`) não são ocultados.',
       successStatus: 200,
       params: [deliveryIdParam],
       responseExample: {
@@ -302,6 +302,7 @@ export const webhooksDoc: ApiResourceDoc = {
       errors: [
         { status: 400, code: 'invalid_request', when: 'ID inválido, entrega ainda em andamento (`pending`/`delivering`), endpoint pausado ou desativado (reative antes de reenviar) ou fila de entregas do endpoint cheia (10.000 pendentes).' },
         { status: 404, code: 'not_found', when: 'Não existe uma entrega com esse `id` na sua organização.' },
+        { status: 409, code: 'conflict', when: 'O lead do evento foi excluído ou anonimizado: a entrega não pode mais ser reenviada.' },
         { status: 429, code: 'rate_limited', when: 'Mais de 20 testes/reenvios manuais no último minuto na organização. Aguarde um minuto.' },
       ],
     },

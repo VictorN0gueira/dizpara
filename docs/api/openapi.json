@@ -907,7 +907,7 @@
           "Leads"
         ],
         "summary": "Atualiza parcialmente um lead (só os campos enviados; custom_fields faz merge)",
-        "description": "Altera só os campos que você enviar; o corpo precisa ter ao menos um. Para mudar `status` (a etapa do funil) o token também precisa do escopo `pipeline:write`, o mesmo de `PUT /leads/:id/stage`; sem ele a resposta é 403 `insufficient_scope`. `tags` e `notes` substituem o valor inteiro, enquanto `custom_fields` faz merge com os valores atuais. Mudar `status` dispara a automação \"lead mudou de etapa\" e o webhook `lead.status_changed`; tags novas disparam a automação \"tag adicionada\"; as demais mudanças geram o webhook `lead.updated` com `changed_fields`. Texto vazio (`\"\"`) nos campos de texto vira `null`. `is_favorite` marca ou desmarca o favorito do dono do token, sem mexer nos outros usuários. Diferente de `POST /leads`, o PATCH **não** verifica duplicata: trocar `phone` ou `website` para o valor de outro lead é aceito e não devolve 409.\n\nEscopo necessário: `leads:write`.",
+        "description": "Altera só os campos que você enviar; o corpo precisa ter ao menos um. Para mudar `status` (a etapa do funil) o token também precisa do escopo `pipeline:write`, o mesmo de `PUT /leads/:id/stage`; sem ele a resposta é 403 `insufficient_scope`. `tags` e `notes` substituem o valor inteiro, enquanto `custom_fields` faz merge com os valores atuais. Mudar `status` dispara a automação \"lead mudou de etapa\" e o webhook `lead.status_changed`; tags novas disparam a automação \"tag adicionada\"; as demais mudanças geram o webhook `lead.updated` com `changed_fields`. Texto vazio (`\"\"`) nos campos de texto vira `null`. `is_favorite` marca ou desmarca o favorito do dono do token, sem mexer nos outros usuários. Diferente de `POST /leads`, o PATCH **não** verifica duplicata: trocar `phone` ou `website` para o valor de outro lead é aceito e não devolve 409. Os campos comuns e o `custom_fields` são gravados em duas etapas: cada uma gera o seu webhook `lead.updated` e, se o lead for excluído entre elas, os campos comuns já ficam gravados e a resposta é 404.\n\nEscopo necessário: `leads:write`.",
         "parameters": [
           {
             "name": "id",
@@ -8397,7 +8397,7 @@
           "Webhooks de saída (gestão)"
         ],
         "summary": "Detalhe de uma entrega, incluindo o payload enviado",
-        "description": "Devolve uma entrega com todos os campos da listagem mais o `payload`: o evento completo exatamente como foi (ou será) enviado ao seu servidor, com `id` do evento, `event`, `created_at`, `organization_id` e `data`. No exemplo, o lead aparece resumido. Use para depurar: junto com `response_code`, `response_snippet` e `last_error`, mostra o que foi enviado e o que o seu servidor respondeu. Em eventos com dados de pessoas (`lead.*`, `message.received`, `form.submitted`), o dono do token precisa ter a permissão **Exportar leads**: sem ela o `payload` vem como `{ \"redacted\": true, \"reason\": ... }` e o `response_snippet` vem `null`; os metadados continuam disponíveis. `campaign.completed` e o teste (`webhook.ping`) não são ocultados.\n\nEscopo necessário: `webhooks:manage`.",
+        "description": "Devolve uma entrega com todos os campos da listagem mais o `payload`: o evento completo exatamente como foi (ou será) enviado ao seu servidor, com `id` do evento, `event`, `created_at`, `organization_id` e `data`. No exemplo, o lead aparece resumido. Use para depurar: junto com `response_code`, `response_snippet` e `last_error`, mostra o que foi enviado e o que o seu servidor respondeu. Em eventos com dados de pessoas (`lead.*`, `message.received`, `form.submitted`), o dono do token precisa ter a permissão **Exportar leads**: sem ela o `payload` vem como `{ \"redacted\": true, \"reason\": ... }` e o `response_snippet` vem `null`; os metadados continuam disponíveis. Se o lead do evento foi excluído ou anonimizado (qualquer evento cujo payload cite o lead), o `payload` vem `{ \"redacted\": true, \"reason\": \"O lead deste evento foi excluído.\" }` e o `response_snippet` vem `null`; a listagem também limpa o `response_snippet` dessas entregas. `campaign.completed` e o teste (`webhook.ping`) não são ocultados.\n\nEscopo necessário: `webhooks:manage`.",
         "parameters": [
           {
             "name": "id",
@@ -8594,6 +8594,26 @@
                   "data": null,
                   "error": {
                     "code": "not_found",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`conflict` — O lead do evento foi excluído ou anonimizado: a entrega não pode mais ser reenviada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "conflict",
                     "message": "..."
                   },
                   "meta": {
