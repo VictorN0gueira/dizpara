@@ -134,6 +134,17 @@ Deno.test('SSRF literal ampliado (CIDR completo): [::], CGNAT, 169.254.170.2, 19
   }
 })
 
+Deno.test('domínio LEGÍTIMO cujo nome começa com número (10.empresa.com.br) é entregue: o guard de prefixo não barra mais por nome', async () => {
+  // QA 2026-10-03: o regex de prefixo (^10\., ^127\., ^192\.168\.) valia para o HOSTNAME inteiro e dava falha
+  // permanente em domínios públicos normais; o bloqueio de IP agora vale para IP literal e para o IP RESOLVIDO.
+  for (const url of ['https://10.empresa.com.br/x', 'https://127.exemplo.com/x', 'https://172.16.exemplo.com/x']) {
+    const { fetchImpl, calls } = captureFetch(() => new Response('ok', { status: 200 }))
+    const out = await deliverOne(delivery({ url }), { ...publicDeps, fetchImpl })
+    assertEquals(out.success, true, url)
+    assertEquals(calls.length, 1, url)
+  }
+})
+
 Deno.test('falha de conexão: mensagem por CATEGORIA, nunca o texto cru do erro (que pode trazer IP/porta internos)', async () => {
   const cases: Array<[string, string, string[]]> = [
     ['invalid peer certificate: UnknownIssuer', 'certificado', ['UnknownIssuer']],

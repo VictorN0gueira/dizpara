@@ -14,8 +14,7 @@
 // antigo (ex.: > 5 min) -- o timestamp dentro da assinatura é o que impede
 // replay de uma captura antiga.
 
-import { isPublicHttpUrl, isPublicHttpUrlResolved } from '../evolution.ts'
-import { isBlockedWebhookUrl } from './url-guard.ts'
+import { classifyWebhookHost, isBlockedWebhookUrl } from './url-guard.ts'
 
 export interface ClaimedDelivery {
   delivery_id: string
@@ -40,7 +39,7 @@ export interface DeliveryOutcome {
 
 export interface DeliverDeps {
   fetchImpl?: typeof fetch
-  isLiteralPublic?: (url: string) => boolean
+  /** true = o host resolve só para IP público (padrão: classifyWebhookHost, a MESMA regra do cadastro). */
   isResolvedPublic?: (url: string) => Promise<boolean>
   nowSeconds?: () => number
   timeoutMs?: number
@@ -102,8 +101,7 @@ function failure(error: string, extra: Partial<DeliveryOutcome> = {}): DeliveryO
 
 export async function deliverOne(d: ClaimedDelivery, deps: DeliverDeps = {}): Promise<DeliveryOutcome> {
   const fetchImpl = deps.fetchImpl ?? fetch
-  const isLiteralPublic = deps.isLiteralPublic ?? isPublicHttpUrl
-  const isResolvedPublic = deps.isResolvedPublic ?? isPublicHttpUrlResolved
+  const isResolvedPublic = deps.isResolvedPublic ?? (async (url: string) => (await classifyWebhookHost(url)) === 'public')
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000))
 
   if (!d.secret) {
@@ -114,7 +112,9 @@ export async function deliverOne(d: ClaimedDelivery, deps: DeliverDeps = {}): Pr
   // alterado por fora -- a defesa é refeita AQUI, a cada entrega.
   // Dois guards: o de evolution.ts (compartilhado, injetável) e o url-guard.ts,
   // com CIDR completo (CGNAT, link-local inteiro, multicast, ULA, 6to4, nomes internos).
-  if (!d.url.toLowerCase().startsWith('https://') || !isLiteralPublic(d.url) || isBlockedWebhookUrl(d.url)) {
+  // (O guard de PREFIXO de evolution.ts foi retirado daqui: aplicado ao hostname inteiro, dava falha permanente em
+  // domínios legítimos como 10.empresa.com.br; o IP RESOLVIDO é conferido abaixo com o mesmo CIDR completo.)
+  if (!d.url.toLowerCase().startsWith('https://') || isBlockedWebhookUrl(d.url)) {
     return failure('URL do endpoint aponta para um endereço não público ou não-https; entrega bloqueada.', { permanent: true })
   }
   // DNS: resolve e confere cada IP imediatamente antes do fetch (rebinding). Falha

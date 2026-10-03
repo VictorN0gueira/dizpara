@@ -5,7 +5,7 @@
 // Rodar: deno test --allow-env --allow-read _shared/api/url-guard.test.ts
 
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { isBlockedWebhookHost, isBlockedWebhookUrl } from './url-guard.ts'
+import { classifyWebhookHost, type DnsResolver, isBlockedWebhookHost, isBlockedWebhookUrl } from './url-guard.ts'
 
 const host = (url: string) => new URL(url).hostname
 
@@ -67,4 +67,61 @@ Deno.test('entrada inválida é tratada como bloqueada (fail-closed)', () => {
   assertEquals(isBlockedWebhookUrl(''), true)
   assertEquals(isBlockedWebhookHost(''), true)
   assertEquals(isBlockedWebhookHost('[gggg::1]'), true)
+})
+
+// ─── classificador com DNS (cadastro e despacho usam a MESMA regra) ──────────────────────────────────────────
+// QA ao vivo 2026-10-03: o cadastro aceitava 127.0.0.1.nip.io (resolve a 127.0.0.1) e o despacho o recusava por
+// um regex de PREFIXO aplicado ao hostname inteiro, que também barrava domínios legítimos como 10.empresa.com.br.
+
+function fakeDns(table: Record<string, { A?: string[]; AAAA?: string[] }>): { resolve: DnsResolver; calls: string[] } {
+  const calls: string[] = []
+  const resolve: DnsResolver = (hostname, type) => {
+    calls.push(`${hostname}:${type}`)
+    return Promise.resolve(table[hostname]?.[type] ?? [])
+  }
+  return { resolve, calls }
+}
+
+Deno.test('classifyWebhookHost: domínio que resolve só para IP público => public (inclusive nome que COMEÇA com número)', async () => {
+  const dns = fakeDns({
+    'hooks.empresa.com.br': { A: ['93.184.216.34'] },
+    '10.empresa.com.br': { A: ['93.184.216.34'] },
+    '127.exemplo.com': { A: ['8.8.8.8'], AAAA: ['2606:4700:4700::1111'] },
+  })
+  for (const url of ['https://hooks.empresa.com.br/x', 'https://10.empresa.com.br/x', 'https://127.exemplo.com/x']) {
+    assertEquals(await classifyWebhookHost(url, dns.resolve), 'public', url)
+  }
+})
+
+Deno.test('classifyWebhookHost: domínio que resolve para IP interno/reservado => blocked (nip.io, CGNAT, link-local, ::1, misto)', async () => {
+  const dns = fakeDns({
+    '127.0.0.1.nip.io': { A: ['127.0.0.1'] },
+    'interno.cliente.com': { A: ['10.0.0.5'] },
+    'cgnat.cliente.com': { A: ['100.64.0.1'] },
+    'ecs.cliente.com': { A: ['169.254.170.2'] },
+    'v6.cliente.com': { AAAA: ['::1'] },
+    'misto.cliente.com': { A: ['93.184.216.34', '192.168.1.10'] },
+    'ula.cliente.com': { AAAA: ['fd00::1'] },
+  })
+  for (const host of ['127.0.0.1.nip.io', 'interno.cliente.com', 'cgnat.cliente.com', 'ecs.cliente.com', 'v6.cliente.com', 'misto.cliente.com', 'ula.cliente.com']) {
+    assertEquals(await classifyWebhookHost(`https://${host}/x`, dns.resolve), 'blocked', host)
+  }
+})
+
+Deno.test('classifyWebhookHost: sem registro DNS (ou resolvedor falhando) => unresolved, nunca blocked nem erro', async () => {
+  const dns = fakeDns({})
+  assertEquals(await classifyWebhookHost('https://ainda-nao-existe.cliente.com/x', dns.resolve), 'unresolved')
+  const boom: DnsResolver = () => Promise.reject(new Error('NotCapable'))
+  assertEquals(await classifyWebhookHost('https://qualquer.cliente.com/x', boom), 'unresolved')
+})
+
+Deno.test('classifyWebhookHost: IP literal e nome interno são decididos SEM consultar DNS', async () => {
+  const dns = fakeDns({})
+  assertEquals(await classifyWebhookHost('https://10.0.0.5/x', dns.resolve), 'blocked')
+  assertEquals(await classifyWebhookHost('https://[::1]/x', dns.resolve), 'blocked')
+  assertEquals(await classifyWebhookHost('https://meta.google.internal/x', dns.resolve), 'blocked')
+  assertEquals(await classifyWebhookHost('https://kong/x', dns.resolve), 'blocked')
+  assertEquals(await classifyWebhookHost('https://8.8.8.8/x', dns.resolve), 'public')
+  assertEquals(await classifyWebhookHost('not a url', dns.resolve), 'blocked')
+  assertEquals(dns.calls, [], 'nenhuma consulta DNS para literal/nome interno')
 })

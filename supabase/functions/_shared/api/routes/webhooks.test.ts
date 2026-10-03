@@ -188,6 +188,51 @@ Deno.test('rotas de gestão de endpoint passam token_id e request_id para a RPC 
   }
 })
 
+// ─── cadastro: domínio que RESOLVE para IP interno é recusado (mesma regra do despacho) ───────────────────────
+// QA ao vivo 2026-10-03: `127.0.0.1.nip.io` era aceito (201) e TODA entrega esgotava na hora: o endpoint nascia
+// morto sem aviso. O despacho segue sendo a defesa (DNS pode mudar depois); o cadastro só avisa cedo.
+
+async function withDns<T>(table: Record<string, string[]>, fn: () => Promise<T>): Promise<T> {
+  const original = Deno.resolveDns
+  // deno-lint-ignore no-explicit-any
+  ;(Deno as any).resolveDns = (host: string, type: string) => Promise.resolve(type === 'A' ? (table[host] ?? []) : [])
+  try {
+    return await fn()
+  } finally {
+    // deno-lint-ignore no-explicit-any
+    ;(Deno as any).resolveDns = original
+  }
+}
+
+Deno.test('POST/PATCH endpoint: domínio que resolve para IP interno -> 400 sem chamar a RPC; público ou sem DNS -> aceito', async () => {
+  await withDns({ '127.0.0.1.nip.io': ['127.0.0.1'], 'interno.cliente.com': ['10.0.0.5'], 'ok.cliente.com': ['93.184.216.34'] }, async () => {
+    for (const url of ['https://127.0.0.1.nip.io/hook', 'https://interno.cliente.com/hook']) {
+      const post = makeFakeSb()
+      const c1 = makeTestContext({ fake: post, body: { name: 'x', url, events: ['lead.created'] } })
+      const e1 = await assertRejects(() => route('POST', '/webhooks/endpoints').handler(c1.ctx), ApiError)
+      assertEquals(e1.status, 400, url)
+      assertEquals(post.rpcCalls.length, 0, `POST não pode chamar a RPC para ${url}`)
+
+      const patch = makeFakeSb()
+      const c2 = makeTestContext({ fake: patch, params: { id: EP }, body: { url } })
+      const e2 = await assertRejects(() => route('PATCH', '/webhooks/endpoints/:id').handler(c2.ctx), ApiError)
+      assertEquals(e2.status, 400, url)
+      assertEquals(patch.rpcCalls.length, 0, `PATCH não pode chamar a RPC para ${url}`)
+    }
+    // público resolvido e domínio SEM registro DNS (pode ser configurado depois) são aceitos
+    for (const url of ['https://ok.cliente.com/hook', 'https://ainda-sem-dns.cliente.com/hook']) {
+      const fake = makeFakeSb({ rpc: { api_webhook_create: { data: { id: EP, name: 'x' } } } })
+      const { ctx } = makeTestContext({ fake, body: { name: 'x', url, events: ['lead.created'] } })
+      assertEquals((await route('POST', '/webhooks/endpoints').handler(ctx)).status, 201, url)
+      assertEquals(fake.rpcCalls.length, 1, url)
+    }
+    // PATCH sem url não consulta DNS nem muda de comportamento
+    const noUrl = makeFakeSb({ rpc: { api_webhook_update: { data: null }, api_webhook_list: { data: [{ id: EP }] } } })
+    await route('PATCH', '/webhooks/endpoints/:id').handler(makeTestContext({ fake: noUrl, params: { id: EP }, body: { name: 'novo' } }).ctx)
+    assertEquals(noUrl.rpcCalls.some((r) => r.name === 'api_webhook_update'), true)
+  })
+})
+
 Deno.test('PATCH /webhooks/endpoints/:id: trocar a URL por host privado/interno -> 400', async () => {
   for (const url of PRIVATE_URLS) {
     const fake = makeFakeSb()

@@ -117,3 +117,40 @@ export function isBlockedWebhookUrl(url: string): boolean {
     return true
   }
 }
+
+// ─── classificador com DNS: a MESMA regra no cadastro e no despacho ────────────────────────────────────────────
+//
+// QA ao vivo (2026-10-03): o cadastro aceitava `127.0.0.1.nip.io` (resolve a 127.0.0.1) e o despacho o recusava
+// por um regex de PREFIXO (^10\., ^127\., ...) aplicado ao hostname INTEIRO -- que também barrava domínios
+// legítimos como `10.empresa.com.br`. Agora: literal/nome interno => blocked (sem DNS); domínio => resolve A e AAAA
+// e TODO IP resolvido tem de ser público; sem registro => unresolved (o DNS pode ser configurado depois).
+
+export type DnsResolver = (hostname: string, type: 'A' | 'AAAA') => Promise<string[]>
+export type HostClass = 'public' | 'blocked' | 'unresolved'
+
+const DNS_TIMEOUT_MS = 2000
+
+const denoResolver: DnsResolver = (hostname, type) =>
+  Deno.resolveDns(hostname, type, { signal: AbortSignal.timeout(DNS_TIMEOUT_MS) })
+
+function isLiteralIp(host: string): boolean {
+  return host.startsWith('[') || /^[\d.]+$/.test(host)
+}
+
+export async function classifyWebhookHost(url: string, resolve: DnsResolver = denoResolver): Promise<HostClass> {
+  let host: string
+  try {
+    host = new URL(url).hostname.toLowerCase().replace(/\.$/, '')
+  } catch {
+    return 'blocked'
+  }
+  if (isBlockedWebhookHost(host)) return 'blocked'
+  if (isLiteralIp(host)) return 'public'
+
+  const settle = (type: 'A' | 'AAAA') => resolve(host, type).catch(() => [] as string[])
+  const [v4, v6] = await Promise.all([settle('A'), settle('AAAA')])
+  const ips = [...v4, ...v6]
+  if (ips.length === 0) return 'unresolved'
+  const anyBlocked = ips.some((ip) => isBlockedWebhookHost(ip.includes(':') ? `[${ip}]` : ip))
+  return anyBlocked ? 'blocked' : 'public'
+}

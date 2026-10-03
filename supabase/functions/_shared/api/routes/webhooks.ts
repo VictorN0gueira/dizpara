@@ -7,6 +7,7 @@
 import { accepted, created, deleted, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
 import { unwrap } from '../db-errors.ts'
 import { s } from '../validate.ts'
+import { classifyWebhookHost } from '../url-guard.ts'
 import { type ApiContext, defineRoute, errors, type RouteDef } from '../types.ts'
 
 /** Deve bater com `api_webhook_event_types()` (migration 568) -- há teste de paridade. */
@@ -96,6 +97,20 @@ async function redactDeletedLead(
 }
 
 /**
+ * Recusa já no cadastro o domínio que RESOLVE para IP interno/reservado (ex.: 127.0.0.1.nip.io): o despacho o
+ * recusaria em toda entrega e o endpoint nasceria morto, sem aviso (QA 2026-10-03). Mesma regra do despacho
+ * (classifyWebhookHost). Domínio sem registro DNS ainda é aceito: pode ser configurado depois, e o despacho
+ * confere de novo a cada entrega (rebinding).
+ */
+async function assertUrlResolvesPublic(url: string): Promise<void> {
+  if ((await classifyWebhookHost(url)) === 'blocked') {
+    throw errors.invalid(
+      'O endereço do webhook resolve para um IP privado, interno ou reservado: use um domínio público acessível pela internet.',
+    )
+  }
+}
+
+/**
  * Contexto do token para a auditoria que as RPCs de gestão gravam (api_webhook_create/update/
  * rotate_secret/delete). O log é feito DENTRO delas porque a tela usa as mesmas funções; sem estes dois
  * parâmetros o evento saía sem `via='api'`, `token_id` e `request_id` (QA ao vivo 2026-10-03).
@@ -136,6 +151,7 @@ export const webhookRoutes: RouteDef[] = [
     summary: 'Registra um endpoint de webhook (o segredo de assinatura é mostrado UMA vez)',
     handler: async (ctx) => {
       const body = createSchema.parse(await ctx.body())
+      await assertUrlResolvesPublic(body.url)
       const result = unwrap(await ctx.sb.rpc('api_webhook_create', {
         p_org_id: ctx.orgId,
         p_actor_id: ctx.userId,
@@ -160,6 +176,7 @@ export const webhookRoutes: RouteDef[] = [
       const id = requireUuid(ctx.params.id, 'ID do endpoint')
       const body = updateSchema.parse(await ctx.body())
       if (Object.keys(body).length === 0) throw errors.invalid('Envie ao menos um campo para alterar.')
+      if (body.url !== undefined) await assertUrlResolvesPublic(body.url)
       unwrap(await ctx.sb.rpc('api_webhook_update', {
         p_org_id: ctx.orgId,
         p_actor_id: ctx.userId,
