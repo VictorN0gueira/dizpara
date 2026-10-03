@@ -189,6 +189,7 @@ Toda resposta gerada pela API (sucesso ou erro) tem o mesmo envelope:
 - Limites de caracteres (por exemplo "de 1 a 200 caracteres") contam unidades **UTF-16**, como em JavaScript: a maioria dos caracteres vale 1, mas um emoji vale 2.
 - Strings com surrogate solitário (`\ud800` sem o par), JSON aninhado com mais de 32 níveis e datas que não existem no calendário (como `0000-01-01`) são recusados com `400`.
 - Pedidos que a borda (Cloudflare) recusa antes de chegar à API — por exemplo um caminho com percent-encoding inválido como `/v1/forms/%00` — voltam **fora do envelope**; o mesmo vale para `GET /v1` sem a barra final.
+- Corpo muito acima de **1 MB** recebe `413 payload_too_large`. Em casos raros (medido: 1 em 15 envios de 2 a 5 MB) a conexão é fechada com o envio ainda em andamento e o Cloudflare devolve um `502` em HTML antes do JSON da API: trate como falha temporária e mantenha o corpo abaixo de 1 MB.
 
 ### Códigos de erro
 
