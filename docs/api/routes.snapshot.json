@@ -293,7 +293,7 @@
     "scope": "pipeline:read",
     "rateClass": "read",
     "idempotency": "none",
-    "summary": "Quantidade de leads em cada etapa do funil (mesma contagem das colunas do Kanban)"
+    "summary": "Quantidade de leads em cada etapa do funil (mesma contagem de GET /leads?status=; não conta leads anonimizados por LGPD)"
   },
   {
     "method": "GET",

@@ -415,6 +415,8 @@ Deno.test('GET /groups/:id/members: devolve leads (LEAD_SELECT) filtrando víncu
   const members = callsOn(fake, 'lead_group_members')[0]
   assert(hasFilter(members, 'eq', 'org_id', TEST_ORG) && hasFilter(members, 'eq', 'group_id', GROUP_ID))
   assert(hasFilter(members, 'eq', 'leads.org_id', TEST_ORG))
+  // LGPD (QA 2026-10-03): lead anonimizado não aparece como membro (GET /leads já o esconde)
+  assert(hasFilter(members, 'is', 'leads.lgpd_erased_at', null))
   const select = String(members.ops.find((o) => o.op === 'select')?.args[0])
   assertStringIncludes(select, 'leads!inner(id,name,email')
   assert(!select.includes('ai_notes') && !select.includes('consent_ip'), 'colunas internas ficam de fora')
@@ -528,6 +530,21 @@ Deno.test('POST /groups/:id/members: lead de outra org/inexistente -> 404 com os
   })
   assertEquals(callsOn(fake, 'lead_group_members').length, 0)
   assertEquals(events.length, 0)
+})
+
+Deno.test('POST /groups/:id/members: a checagem de existência ignora lead anonimizado por LGPD (vira 404, como GET /leads/:id)', async () => {
+  // o filtro vai NA CONSULTA: um lead com lgpd_erased_at não volta nas linhas, então cai no 404 tudo-ou-nada
+  const { def, ctx, fake } = run('POST', '/groups/:id/members', {
+    params: { id: GROUP_ID }, body: { lead_ids: [leadId(1)] },
+    script: addScript({ leads: [], inserted: [] }),
+  })
+  await withCapturedEvents(async () => {
+    const err = await expectApiError(def.handler(ctx), 404, 'not_found')
+    assertEquals(err.details, { lead_ids: [leadId(1)] })
+  })
+  const check = callsOn(fake, 'leads')[0]
+  assert(hasFilter(check, 'is', 'lgpd_erased_at', null))
+  assertEquals(callsOn(fake, 'lead_group_members').length, 0)
 })
 
 Deno.test('POST /groups/:id/members: oportunidade do Radar não aceita -> 422 e NADA é inserido', async () => {

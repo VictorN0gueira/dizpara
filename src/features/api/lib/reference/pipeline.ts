@@ -36,7 +36,7 @@ export const pipelineDoc: ApiResourceDoc = {
       scope: 'pipeline:read',
       rateClass: 'read',
       idempotency: 'none',
-      summary: 'Quantidade de leads em cada etapa do funil (mesma contagem das colunas do Kanban)',
+      summary: 'Quantidade de leads em cada etapa do funil (mesma contagem de GET /leads?status=; não conta leads anonimizados por LGPD)',
       description:
         'Devolve, para cada etapa ativa do funil e na ordem do Kanban, quantos leads estão nela (`lead_count`) — o mesmo número que aparece no topo de cada coluna. ' +
         'Oportunidades do Radar ainda pendentes ou recusadas não contam, porque ainda não são leads de verdade. `meta.total_leads` é a soma de todas as etapas listadas; leads em uma etapa que não aparece na lista (por exemplo `vendido`, com a coluna desativada) ficam de fora dessa soma.',

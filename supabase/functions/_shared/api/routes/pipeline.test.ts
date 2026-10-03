@@ -158,6 +158,8 @@ Deno.test('GET /pipeline/summary: uma contagem por etapa (sem trazer linhas), to
   for (const call of leadCalls) {
     assert(hasFilter(call, 'eq', 'org_id', TEST_ORG))
     assert(hasFilter(call, 'or', 'radar_status.is.null,radar_status.eq.aceito'))
+    // LGPD (QA 2026-10-03): a contagem tem que bater com GET /leads?status=, que esconde o anonimizado
+    assert(hasFilter(call, 'is', 'lgpd_erased_at', null))
     const select = call.ops.find((o) => o.op === 'select')
     assertEquals(select?.args[0], 'id')
     assertEquals(select?.args[1], { count: 'exact', head: true })

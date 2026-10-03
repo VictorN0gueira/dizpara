@@ -236,6 +236,8 @@ function matchingLeads(
     .eq('org_id', ctx.orgId)
     .neq('status', 'descartado')
     .or(RADAR_GUARD)
+    // LGPD: lead anonimizado não entra na lista (GET /leads já o esconde; antes a contagem e a lista o incluíam).
+    .is('lgpd_erased_at', null)
   return applySmartListRules(base, rules, favoriteIds)
 }
 

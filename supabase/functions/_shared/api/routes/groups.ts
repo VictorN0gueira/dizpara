@@ -209,7 +209,8 @@ async function assertLeadsGroupable(ctx: ApiContext, leadIds: readonly string[])
   const radarById = new Map<string, string | null>()
   for (const part of chunk(leadIds, LEAD_ID_CHUNK)) {
     const rows = unwrap(
-      await ctx.sb.from('leads').select('id,radar_status').in('id', part).eq('org_id', ctx.orgId),
+      // Lead anonimizado por LGPD é tratado como inexistente (404), como em GET /leads/:id.
+      await ctx.sb.from('leads').select('id,radar_status').in('id', part).eq('org_id', ctx.orgId).is('lgpd_erased_at', null),
     ) as Array<{ id: string; radar_status: string | null }> | null
     for (const row of rows ?? []) radarById.set(row.id, row.radar_status ?? null)
   }
@@ -402,6 +403,8 @@ export const groupRoutes: RouteDef[] = [
         .select(`id,lead_id,added_at,leads!inner(${LEAD_SELECT})`)
         .eq('org_id', ctx.orgId).eq('group_id', id)
         .eq('leads.org_id', ctx.orgId)
+        // LGPD: lead anonimizado não aparece como membro (GET /leads já o esconde).
+        .is('leads.lgpd_erased_at', null)
         .order('added_at', { ascending: false }).order('id', { ascending: false })
         .limit(page.limit + 1)
       if (page.cursor) query = query.or(memberKeysetFilter(page.cursor))

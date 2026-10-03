@@ -242,6 +242,8 @@ Deno.test('GET /smart-lists/:id/leads: aplica recorte da UI + regras, colunas de
   assert(hasFilter(call, 'eq', 'org_id', TEST_ORG))
   assert(hasFilter(call, 'neq', 'status', 'descartado'))
   assertEquals(opsNamed(call, 'or'), [['radar_status.is.null,radar_status.eq.aceito']])
+  // LGPD (QA 2026-10-03): lead anonimizado não entra na lista, como já não entra em GET /leads
+  assert(hasFilter(call, 'is', 'lgpd_erased_at', null))
   assert(hasFilter(call, 'eq', 'status', 'novo'))
   assert(hasFilter(call, 'gte', 'lead_score', 50))
   assert(hasFilter(call, 'ilike', 'city', '%São Paulo%'))

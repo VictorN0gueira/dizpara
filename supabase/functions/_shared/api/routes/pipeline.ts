@@ -96,6 +96,8 @@ async function countLeadsInStage(sb: SupabaseLike, orgId: string, stageKey: stri
     .eq('org_id', orgId)
     .eq('status', stageKey)
     .or(RADAR_GUARD)
+    // LGPD: a contagem bate com GET /leads?status=, que esconde o anonimizado (o Kanban do app ainda o conta).
+    .is('lgpd_erased_at', null)
   if (res.error) throw mapRpcError(res.error)
   return Number(res.count ?? 0)
 }
@@ -120,7 +122,7 @@ export const pipelineRoutes: RouteDef[] = [
     scope: 'pipeline:read',
     rateClass: 'read',
     idempotency: 'none',
-    summary: 'Quantidade de leads em cada etapa do funil (mesma contagem das colunas do Kanban)',
+    summary: 'Quantidade de leads em cada etapa do funil (mesma contagem de GET /leads?status=; não conta leads anonimizados por LGPD)',
     handler: async (ctx) => {
       const stages = await fetchActiveStages(ctx.sb, ctx.orgId)
       // No máximo ~20 consultas de contagem em paralelo (teto de 15 etapas
