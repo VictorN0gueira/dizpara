@@ -24,9 +24,14 @@ interface Created {
   formId?: string
 }
 
+// Cada rota devolve um corpo diferente; este spec só lê o `id` das criações.
+interface ApiData {
+  id: string
+}
+
 interface ApiResult {
   status: number
-  data: any
+  data: ApiData
   error?: { code: string; message: string }
 }
 
@@ -37,8 +42,8 @@ async function call(request: APIRequestContext, method: 'POST' | 'PUT' | 'GET' |
     data: data === undefined ? undefined : JSON.stringify(data),
   })
   const text = await res.text()
-  const body = text ? (JSON.parse(text) as { data?: any; error?: { code: string; message: string } }) : {}
-  return { status: res.status(), data: body.data, error: body.error }
+  const body = text ? (JSON.parse(text) as { data?: ApiData; error?: { code: string; message: string } }) : {}
+  return { status: res.status(), data: body.data as ApiData, error: body.error }
 }
 
 async function seeText(page: Page, text: string): Promise<void> {
