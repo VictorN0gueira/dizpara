@@ -5,6 +5,7 @@ import { logError } from '../_shared/log-error.ts'
 import { PLAN_LIMITS, WHATSAPP_CAMPAIGN_LIMITS, disableExcessFlows, disableExcessOfficialAutomations, disableExcessWhatsappInstances } from '../_shared/plan-limits.ts'
 import { isActivatableSubscriptionStatus, isCheckoutSessionPaid } from '../_shared/stripe-payment-gates.ts'
 import { PRICE_TO_PLAN } from '../_shared/stripe-prices.ts'
+import { subscriptionPriceFields } from '../_shared/subscription-price.ts'
 
 // Tipo concreto do client criado abaixo (createClient(url, key), sem schema
 // genérico). `ReturnType<typeof createClient>` parece equivalente mas NÃO é:
@@ -91,13 +92,20 @@ function gracePeriodEnd(): string {
 // disableExcessFlows: movida pra _shared/plan-limits.ts (Fase 28.4) — admin-actions
 // (updateOrgPlan) reusa a mesma lógica em vez de duplicar.
 
+// Teto do envio de e-mail: o runtime mata a requisição do webhook aos 60 s, e um
+// send-transactional-email lento (SMTP travado) não pode segurar o processamento
+// de um evento de cobrança — principalmente o de reembolso, que revoga acesso.
+const EMAIL_FETCH_TIMEOUT_MS = 15_000
+
 // Dispara email transacional. Roda em background — webhook responde
 // 200 pro Stripe mesmo se o email falhar (Stripe nao deve retry por
-// falha de email).
+// falha de email). Devolve se o envio foi aceito pela função (2xx), pra quem
+// deduplica poder liberar a chave e tentar de novo num próximo evento.
 async function sendTransactionalEmail(
-  type: 'purchase' | 'renewal' | 'cancellation' | 'topup_purchase' | 'ai_topup_purchase' | 'whatsapp_campaign_topup_purchase' | 'ai_quota_exhausted' | 'plan_change',
+  type: 'purchase' | 'renewal' | 'cancellation' | 'topup_purchase' | 'ai_topup_purchase' | 'whatsapp_campaign_topup_purchase' | 'ai_quota_exhausted' | 'plan_change'
+    | 'payment_failed' | 'payment_action_required' | 'cancellation_scheduled' | 'refund_processed',
   payload: Record<string, unknown>,
-): Promise<void> {
+): Promise<boolean> {
   const url = Deno.env.get('SUPABASE_URL')!
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
   const internalToken = Deno.env.get('INTERNAL_FUNCTION_TOKEN') ?? ''
@@ -110,13 +118,119 @@ async function sendTransactionalEmail(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ type, ...payload }),
+      signal: AbortSignal.timeout(EMAIL_FETCH_TIMEOUT_MS),
     })
     if (!res.ok) {
       const txt = await res.text().catch(() => '')
       console.error(`[stripe-webhook] email ${type} falhou: HTTP ${res.status} ${txt}`)
+      return false
     }
+    return true
   } catch (e) {
     console.error(`[stripe-webhook] email ${type} erro:`, e)
+    return false
+  }
+}
+
+// E-mail de cobrança no máximo UMA vez por chave (ex.: tipo + fatura, ou o id do
+// reembolso), na tabela stripe_processed_events — mesmo padrão INSERT +
+// unique_violation do 'refund_topup:<charge.id>' mais abaixo. Antes o aviso de
+// pagamento recusado dependia de grace_period_end estar vazio: um grace já
+// preenchido (ou o outro evento da mesma falha, 3D Secure) calava o cliente.
+// Se o envio falha, a chave é liberada pra uma próxima retentativa do Stripe
+// (que reemite o evento da mesma fatura) poder avisar de novo.
+async function sendBillingEmailOnce(
+  supabase: DbClient,
+  dedupKey: string,
+  type: Parameters<typeof sendTransactionalEmail>[0],
+  payload: Record<string, unknown>,
+): Promise<void> {
+  const { error: claimErr } = await supabase
+    .from('stripe_processed_events')
+    .insert({ event_key: dedupKey, metadata: { kind: 'billing_email', type, org_id: payload.org_id ?? null } })
+  if (claimErr) {
+    if (claimErr.code === '23505') {
+      console.log(`[stripe-webhook] e-mail ${type} já enviado (${dedupKey}) — ignorando`)
+      return
+    }
+    // Falha inesperada do banco: avisar (e arriscar uma duplicata) é melhor que calar o cliente.
+    console.error(`[stripe-webhook] dedup do e-mail ${type} falhou (${dedupKey}):`, claimErr)
+  }
+  const sent = await sendTransactionalEmail(type, payload)
+  if (!sent && !claimErr) {
+    const { error: releaseErr } = await supabase.from('stripe_processed_events').delete().eq('event_key', dedupKey)
+    if (releaseErr) console.error(`[stripe-webhook] liberar chave ${dedupKey} falhou:`, releaseErr)
+  }
+}
+
+// O PaymentIntent da fatura está esperando o cliente autenticar no banco (3D
+// Secure)? Nesse caso o e-mail certo é o de "confirme com seu banco"
+// (invoice.payment_action_required), não o de "pagamento não aprovado" — o Stripe
+// costuma emitir os dois eventos pra mesma falha. Falha da consulta = false: na
+// dúvida, avisa.
+async function invoiceAwaitsAuthentication(stripe: Stripe, invoice: Stripe.Invoice): Promise<boolean> {
+  try {
+    const pi = invoice.payment_intent
+    const piId = typeof pi === 'string' ? pi : pi?.id
+    if (!piId) return false
+    const intent = typeof pi === 'object' && pi ? pi : await stripe.paymentIntents.retrieve(piId)
+    return intent.status === 'requires_action' || intent.last_payment_error?.code === 'authentication_required'
+  } catch (e) {
+    console.error('[stripe-webhook] invoiceAwaitsAuthentication falhou (ignorado):', e)
+    return false
+  }
+}
+
+// Mesmo valor de REFUND_SOURCE_TAG em cancel-subscription/index.ts: reembolso
+// criado pelo próprio app. Esse não gera o e-mail "reembolso processado" — o de
+// cancelamento já informa o valor, e duplicar confundiria o cliente.
+const APP_REFUND_SOURCE_TAG = 'cancel_subscription_anti_abuse'
+
+// Quantos reembolsos recentes da mesma cobrança este evento avisa, no máximo.
+// Limita o tempo do webhook (cada envio pode levar até EMAIL_FETCH_TIMEOUT_MS) —
+// reembolsos de uma única fatura são, na prática, 1 ou 2.
+const MAX_REFUND_EMAILS_PER_EVENT = 2
+
+// Avisa o cliente de reembolso de FATURA DE ASSINATURA feito fora do app (painel
+// do Stripe). Cada reembolso é avisado UMA vez, pelo id dele: um evento
+// charge.refunded pode ser processado depois de outro reembolso da mesma cobrança
+// (ex.: R$100 e depois R$47), e pegar só "o mais recente" perderia um e repetiria
+// o outro. Best-effort: qualquer falha só loga, nunca derruba o webhook nem altera
+// a lógica de downgrade do handler de charge.refunded.
+async function notifyRefundProcessed(
+  supabase: DbClient,
+  stripe: Stripe,
+  charge: Stripe.Charge,
+): Promise<void> {
+  try {
+    if (!charge.invoice) return // top-ups têm fluxo próprio
+    const invoice = await stripe.invoices.retrieve(charge.invoice as string)
+    if (!invoice.subscription) return
+
+    const { data: existing } = await supabase
+      .from('subscriptions')
+      .select('org_id')
+      .eq('stripe_subscription_id', invoice.subscription as string)
+      .maybeSingle()
+    if (!existing) return
+
+    const refunds = await stripe.refunds.list({ charge: charge.id, limit: 10 })
+    const candidates = (refunds.data as Stripe.Refund[])
+      .filter((r: Stripe.Refund) => r.amount > 0 && r.status !== 'failed' && r.status !== 'canceled')
+      .filter((r: Stripe.Refund) => r.metadata?.source !== APP_REFUND_SOURCE_TAG)
+      .sort((a: Stripe.Refund, b: Stripe.Refund) => a.created - b.created)
+      .slice(-MAX_REFUND_EMAILS_PER_EVENT)
+
+    for (const refund of candidates) {
+      await sendBillingEmailOnce(supabase, `billing_email:refund_processed:${refund.id}`, 'refund_processed', {
+        org_id: existing.org_id,
+        refund_amount_brl: refund.amount / 100,
+        // "parcial" = este reembolso é menor que a cobrança original
+        partial: refund.amount < charge.amount,
+      })
+    }
+  } catch (e) {
+    console.error('[stripe-webhook] notifyRefundProcessed falhou (ignorado):', e)
   }
 }
 
@@ -388,6 +502,7 @@ async function activateSubscriptionFromCheckoutSession(
     current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
     grace_period_end: null,
     cancel_at_period_end: sub.cancel_at_period_end,
+    ...subscriptionPriceFields(sub),
   }, { onConflict: 'org_id' })
   if (subErr) {
     console.error('[stripe-webhook] Falha ao upsert subscription:', subErr)
@@ -637,13 +752,23 @@ Deno.serve(async (req) => {
       if (!existing) break
 
       // Limpa inadimplência e atualiza período
-      await supabase.from('subscriptions').update({
+      const { error: renewalUpdateErr } = await supabase.from('subscriptions').update({
         status: 'active',
         plan,
         current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
         grace_period_end: null,
         cancel_at_period_end: sub.cancel_at_period_end,
+        ...subscriptionPriceFields(sub),
       }).eq('stripe_subscription_id', subscriptionId)
+      // Antes o erro deste UPDATE era ignorado: a renovação paga seguia (e-mail
+      // "renovação confirmada" incluso) com status/período/carência SEM gravar, e
+      // quem estava em past_due continuava bloqueado mesmo tendo pago. 500 faz o
+      // Stripe reentregar (como customer.subscription.updated já faz) em vez de
+      // falhar calado.
+      if (renewalUpdateErr) {
+        console.error('[stripe-webhook] invoice.payment_succeeded: erro ao atualizar subscriptions:', renewalUpdateErr)
+        return new Response('Database error', { status: 500 })
+      }
 
       await supabase.from('organizations').update({
         plan,
@@ -701,12 +826,37 @@ Deno.serve(async (req) => {
 
       // Só inicia o grace period se ainda não estiver contando
       const alreadyInGrace = existing.grace_period_end != null
+      const newGraceEnd = alreadyInGrace ? null : gracePeriodEnd()
 
       await supabase.from('subscriptions').update({
         status: 'past_due',
         // grace_period_end: preserva o original se já existir (não estende a cada retry)
-        ...(alreadyInGrace ? {} : { grace_period_end: gracePeriodEnd() }),
+        ...(newGraceEnd ? { grace_period_end: newGraceEnd } : {}),
       }).eq('stripe_subscription_id', subscriptionId)
+
+      // Avisa o cliente NA HORA da falha (antes só havia o aviso de "suspensão
+      // amanhã", 24h antes do fim da carência). Condições:
+      //  - só fatura de RENOVAÇÃO ('subscription_cycle'): uma cobrança de upgrade
+      //    recusada também dispara este evento, e o texto ("renovação... conta será
+      //    suspensa") seria falso pra quem continua ativo no plano atual;
+      //  - não quando o banco pede 3D Secure: o e-mail certo é o de
+      //    payment_action_required (link da fatura), e o Stripe costuma emitir os dois;
+      //  - UM e-mail por fatura (dedup por invoice.id), não por grace_period_end:
+      //    o Stripe repete invoice.payment_failed a cada retentativa, e um grace
+      //    já preenchido por outro caminho (admin, disputa) não pode calar o aviso;
+      //  - só se a carência ainda está no futuro (o e-mail pede "atualize até <data>").
+      const graceEndForEmail = newGraceEnd ?? existing.grace_period_end
+      if (
+        invoice.billing_reason === 'subscription_cycle'
+        && graceEndForEmail
+        && new Date(graceEndForEmail) > new Date()
+        && !(await invoiceAwaitsAuthentication(stripe, invoice))
+      ) {
+        await sendBillingEmailOnce(supabase, `billing_email:payment_failed:${invoice.id}`, 'payment_failed', {
+          org_id: existing.org_id,
+          grace_end_date: graceEndForEmail,
+        })
+      }
 
       break
     }
@@ -734,6 +884,18 @@ Deno.serve(async (req) => {
         status: 'past_due',
         ...(alreadyInGrace ? {} : { grace_period_end: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString() }),
       }).eq('stripe_subscription_id', subscriptionId)
+
+      // Avisa o cliente que o banco pede autenticação (3D Secure) pra concluir a
+      // cobrança, com o link da fatura hospedada do Stripe. Mesmas regras do
+      // payment_failed: só fatura de renovação (o texto fala em "renovação") e UM
+      // e-mail por fatura — não dependente de grace_period_end, que o outro evento
+      // da mesma falha (payment_failed) pode ter preenchido um instante antes.
+      if (invoice.billing_reason === 'subscription_cycle') {
+        await sendBillingEmailOnce(supabase, `billing_email:payment_action_required:${invoice.id}`, 'payment_action_required', {
+          org_id: existing.org_id,
+          action_url: invoice.hosted_invoice_url ?? undefined,
+        })
+      }
 
       console.log(`[stripe-webhook] 3DS required for subscription ${subscriptionId}`)
       break
@@ -773,6 +935,7 @@ Deno.serve(async (req) => {
         plan,
         current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
         cancel_at_period_end: sub.cancel_at_period_end,
+        ...subscriptionPriceFields(sub),
       }
 
       // Limpa grace_period_end quando plano mudou OU quando assinatura voltou a 'active'
@@ -809,6 +972,19 @@ Deno.serve(async (req) => {
           console.error(`[stripe-webhook] customer.subscription.updated: erro ao atualizar organizations:`, orgUpdateErr)
           return new Response('Database error', { status: 500 })
         }
+      }
+
+      // Cancelamento AGENDADO (cancel_at_period_end false → true): cobre tanto o
+      // agendamento feito pelo app (reincidente) quanto o do Portal do Stripe.
+      // Compara com previous_attributes (e não com o valor lido do banco, que
+      // acabou de ser regravado acima) pra disparar uma única vez, na transição.
+      // O e-mail de cancelamento definitivo continua saindo no subscription.deleted.
+      if (prevAttr?.cancel_at_period_end === false && sub.cancel_at_period_end === true && hasAccess) {
+        await sendTransactionalEmail('cancellation_scheduled', {
+          org_id: existing.org_id,
+          plan,
+          current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
+        })
       }
 
       // Email de troca de plano (upgrade/downgrade) — só quando o plano mudou de fato
@@ -952,6 +1128,7 @@ Deno.serve(async (req) => {
         current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
         grace_period_end: null,
         cancel_at_period_end: sub.cancel_at_period_end,
+        ...subscriptionPriceFields(sub),
       }).eq('stripe_subscription_id', sub.id)
 
       await supabase.from('organizations').update({
@@ -967,6 +1144,11 @@ Deno.serve(async (req) => {
     // Reembolso manual via painel Stripe — remove acesso imediatamente se total
     case 'charge.refunded': {
       const charge = event.data.object as Stripe.Charge
+
+      // Avisa o cliente do reembolso feito no painel do Stripe (total OU parcial),
+      // ANTES da lógica abaixo, que ignora os parciais. Só informa — não muda a
+      // regra de downgrade. Best-effort: nunca derruba o webhook.
+      await notifyRefundProcessed(supabase, stripe, charge)
 
       // Ignora reembolsos parciais (admin pode reembolsar taxa de conveniência etc.)
       if (charge.amount_refunded < charge.amount) {

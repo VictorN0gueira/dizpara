@@ -803,10 +803,54 @@ export default function BillingPage() {
     aiQuotaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [scrollToAiQuota, navigate])
 
+  // Voltar (botão do navegador) do portal/checkout do Stripe pode restaurar esta
+  // página do bfcache com o botão ainda travado em "Abrindo…" — o redirect é na
+  // mesma aba e o state do React sobrevive no cache. Destrava ao reexibir.
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (!e.persisted) return
+      setPortalLoading(false)
+      setCheckoutLoading(false)
+    }
+    window.addEventListener('pageshow', onPageShow)
+    return () => window.removeEventListener('pageshow', onPageShow)
+  }, [])
+
   // Calcula reembolso proporcional estimado (client-side, para exibição no modal)
-  // Precos mensais e anuais 2026
+  // Precos mensais e anuais 2026 — SÓ fallback de venda. O valor que a assinatura
+  // realmente paga vem de subscription.price_amount_cents (migration 588); quem
+  // assinou num price legado (ex.: Starter a R$147) paga menos que estes mapas.
   const monthlyPriceMap: Record<string, number> = { basico: 87, inicial: 187, pro: 547, business: 0 }
   const annualPriceMap: Record<string, number> = { basico: 936, inicial: 2016, pro: 5904, business: 0 }
+  // Só vale pra assinatura Stripe REAL e viva: depois de cancelar, ou numa
+  // concessão/trial do admin, a linha pode guardar o preço de uma assinatura antiga
+  // (nada limpa as colunas price_*) e o banner mostraria "Básico · R$147/mês".
+  const hasLiveStripeSub =
+    !!subscription?.stripe_subscription_id &&
+    !subscription.stripe_subscription_id.startsWith('admin_trial_') &&
+    !subscription.stripe_subscription_id.startsWith('admin_grant_') &&
+    ['active', 'past_due', 'trialing'].includes(subscription.status ?? '')
+  // Preço real recorrente (em reais) e se é anual; null = ainda não gravado pelo
+  // webhook, com cupom de desconto, ou sem assinatura viva (usa o mapa de venda acima).
+  const realPrice = hasLiveStripeSub && subscription?.price_amount_cents != null && subscription.price_amount_cents > 0
+    && (!subscription.price_currency || subscription.price_currency.toLowerCase() === 'brl')
+    ? subscription.price_amount_cents / 100
+    : null
+  const realIsAnnual = subscription?.price_interval === 'year'
+  // current_period_start NÃO existe na tabela (nenhuma migration a cria e o webhook
+  // não a grava): sem este derivado, o ramo da carência de 2 dias abaixo nunca
+  // executava e o modal estimava reembolso nos 2 primeiros dias do ciclo, em que o
+  // backend devolve R$0. Com o intervalo real (price_interval) dá pra derivar o
+  // início: fim do período − 1 mês/ano (aproximado em fim de mês; o backend decide).
+  const periodStartRaw = (() => {
+    if (subscription?.current_period_start) return subscription.current_period_start
+    if (!subscription?.current_period_end || !hasLiveStripeSub) return null
+    const start = new Date(subscription.current_period_end)
+    if (subscription.price_interval === 'month') start.setMonth(start.getMonth() - 1)
+    else if (subscription.price_interval === 'year') start.setFullYear(start.getFullYear() - 1)
+    else return null
+    return start.toISOString()
+  })()
   // Deve ficar em sync com MIN_WINDOW_DAYS em supabase/functions/cancel-subscription/index.ts —
   // achado 6.5 (Ultimate Code Review): sem essa checagem, o modal prometia reembolso proporcional
   // mesmo dentro da carência de 2 dias, em que o backend nunca reembolsa.
@@ -816,7 +860,6 @@ export default function BillingPage() {
     const periodEnd = new Date(subscription.current_period_end).getTime()
     const now = Date.now()
     const remainingMs = Math.max(0, periodEnd - now)
-    const periodStartRaw = subscription.current_period_start
     let timeFraction = 0
     let price = 0
     if (periodStartRaw) {
@@ -826,12 +869,14 @@ export default function BillingPage() {
       const totalMs = periodEnd - periodStart
       timeFraction = totalMs > 0 ? remainingMs / totalMs : 0
       const isAnnual = totalMs > 32 * 24 * 60 * 60 * 1000
-      price = (isAnnual ? annualPriceMap[plan] : monthlyPriceMap[plan]) ?? 0
+      price = realPrice ?? ((isAnnual ? annualPriceMap[plan] : monthlyPriceMap[plan]) ?? 0)
     } else {
-      // Sem period_start: heurística — >32 dias restantes indica plano anual
+      // Sem period_start: com o preço real gravado, o intervalo (month/year) diz
+      // se é anual; sem ele, heurística — >32 dias restantes indica plano anual
       const daysRemaining = remainingMs / (1000 * 60 * 60 * 24)
-      timeFraction = daysRemaining > 32 ? daysRemaining / 365 : daysRemaining / 30
-      price = (daysRemaining > 32 ? annualPriceMap[plan] : monthlyPriceMap[plan]) ?? 0
+      const isAnnual = realPrice != null ? realIsAnnual : daysRemaining > 32
+      timeFraction = isAnnual ? daysRemaining / 365 : daysRemaining / 30
+      price = realPrice ?? ((isAnnual ? annualPriceMap[plan] : monthlyPriceMap[plan]) ?? 0)
     }
     // Mesma fórmula do backend (cancel-subscription): MIN(tempo restante, cota
     // não usada) — o valor real de fato debitado/reembolsado só é confirmado
@@ -951,6 +996,12 @@ export default function BillingPage() {
     pro: 'R$547',
     business: 'Sob consulta',
   }
+  // Valor que ESTA assinatura realmente paga ("R$147/mês"), do preço gravado pelo
+  // webhook. Sem ele (null), o banner cai no preço de venda do plano acima.
+  const realPriceLabel = realPrice != null
+    ? `R$${realPrice.toLocaleString('pt-BR', { minimumFractionDigits: Number.isInteger(realPrice) ? 0 : 2, maximumFractionDigits: 2 })}`
+      + (realIsAnnual ? '/ano' : subscription?.price_interval === 'month' ? '/mês' : '')
+    : null
 
   const subStatusConfig: Record<string, { label: string; dot: string; text: string }> = {
     active:     { label: 'Ativo',               dot: '#22c55e', text: 'text-green-400' },
@@ -1081,12 +1132,14 @@ export default function BillingPage() {
                 </>
               ) : (
                 <>
-                  {planPrices[plan]}/mês
+                  {realPriceLabel ?? `${planPrices[plan]}/mês`}
                   {extraLeads > 0 && (
                     <> · <strong className="text-brand-blue font-semibold">+{extraLeads.toLocaleString('pt-BR')} leads extras</strong> acumulados</>
                   )}
                   {daysLeft !== null && (
-                    <> · Renova em <strong className="text-foreground font-semibold">{daysLeft} dias</strong></>
+                    // Com cancelamento agendado a assinatura NÃO renova: "Renova em N dias"
+                    // contradiria o card "Cancelamento agendado" logo abaixo.
+                    <> · {subscription?.cancel_at_period_end ? 'Encerra' : 'Renova'} em <strong className="text-foreground font-semibold">{daysLeft} dias</strong></>
                   )}
                 </>
               )}
@@ -1578,34 +1631,43 @@ export default function BillingPage() {
             <button
               disabled={portalLoading}
               onClick={async () => {
-                // Abre a aba ANTES dos awaits — alguns navegadores bloqueiam
-                // window.open() chamado depois de operações assíncronas,
-                // pois o gesto do usuário já não está mais no topo da pilha.
-                const portalWindow = window.open('', '_blank', 'noopener,noreferrer')
+                // Mesma aba, igual ao Checkout (redirectToCheckout): o portal do
+                // Stripe devolve o cliente pra /billing sozinho (return_url em
+                // create-portal-session). A versão anterior abria uma aba vazia
+                // com window.open('', '_blank', 'noopener,noreferrer') ANTES do
+                // fetch, mas com 'noopener' o window.open devolve SEMPRE null
+                // (spec do HTML) — então o botão caía em "Pop-up bloqueado" mesmo
+                // sem bloqueio nenhum e deixava uma aba em branco. Sem window.open
+                // não há pop-up pra bloquear.
+                if (portalLoading) return
+                // setPortalLoading ANTES de qualquer await: fecha a janela de
+                // duplo-clique (mesma razão dos comentários em redirectToCheckout).
                 setPortalLoading(true)
+                let toastId: string | number | undefined
                 try {
+                  // getSession dentro do try: se rejeitar, o catch destrava o botão
+                  // (antes ele ficava preso em "Abrindo portal..." até recarregar).
                   const { data: { session } } = await supabase.auth.getSession()
                   if (!session) {
-                    portalWindow?.close()
+                    setPortalLoading(false)
                     toast.error('Sessão expirada. Faça login novamente.')
                     return
                   }
+                  toastId = toast.loading('Abrindo portal de cobrança...')
                   const res = await fetch(
                     `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/create-portal-session`,
                     { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` } },
                   )
                   const json = await res.json()
                   if (!res.ok || !json.url) throw new Error(json.error ?? 'Erro ao abrir portal')
-                  if (portalWindow) {
-                    portalWindow.location.href = json.url
-                  } else {
-                    toast.error('Pop-up bloqueado. Permita pop-ups para este site e tente novamente.')
-                  }
+                  toast.dismiss(toastId)
+                  // Sem setPortalLoading(false) no sucesso: a página navega embora
+                  // (igual ao Checkout) e o botão fica travado até lá.
+                  window.location.href = json.url
                 } catch (err) {
-                  portalWindow?.close()
-                  toast.error('Erro ao abrir portal', { description: err instanceof Error ? err.message : 'Tente novamente.' })
-                } finally {
+                  if (toastId !== undefined) toast.dismiss(toastId)
                   setPortalLoading(false)
+                  toast.error('Erro ao abrir portal', { description: err instanceof Error ? err.message : 'Tente novamente.' })
                 }
               }}
               className="mt-auto inline-flex items-center gap-2 text-sm font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"

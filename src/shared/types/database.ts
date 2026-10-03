@@ -209,6 +209,14 @@ export interface DbSubscription {
   current_period_end: string | null
   grace_period_end: string | null
   cancel_at_period_end: boolean
+  // Preço RECORRENTE real da assinatura (migration 588), gravado pelo stripe-webhook
+  // a partir do price no Stripe. Opcionais/null: antes do primeiro evento do webhook
+  // a tela cai no mapa de preços de venda do plano. Fonte única do valor mostrado
+  // em "Plano atual" e na estimativa de reembolso (quem assinou num price legado
+  // paga menos que o preço de venda atual).
+  price_amount_cents?: number | null
+  price_currency?: string | null
+  price_interval?: string | null
   created_at: string
   updated_at: string
 }

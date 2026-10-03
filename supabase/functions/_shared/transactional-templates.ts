@@ -1200,3 +1200,264 @@ export function gracePeriodWarningTemplate(opts: {
     }),
   }
 }
+
+// ─── 7. LEMBRETE DE RENOVAÇÃO (em N dias / amanhã / hoje) ──────────
+// Enviado pelo cron trigger_renewal_reminders (migration 588) 7 dias e 1 dia
+// antes da cobrança. daysUntil vem em DIAS DE CALENDÁRIO (fuso de Brasília):
+// 2–7 → "em N dias", 1 → "amanhã", 0 → "hoje".
+//
+// priceLabel (ex.: "R$ 147,00/mês") vem do preço REAL gravado em
+// subscriptions.price_amount_cents. Ausente = o e-mail NÃO mostra valor: nunca
+// cai em PLAN_PRICES, que é o preço de VENDA atual (R$187) e erraria pra quem
+// assinou num price legado (R$147).
+export function renewalReminderTemplate(opts: {
+  userName: string
+  plan: string
+  currentPeriodEnd: string
+  daysUntil: number
+  priceLabel?: string
+}): { subject: string; html: string } {
+  const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
+  const renewalDate = formatBrazilianDate(opts.currentPeriodEnd)
+  const when = opts.daysUntil <= 0
+    ? 'hoje'
+    : opts.daysUntil === 1
+      ? 'amanhã'
+      : `em ${opts.daysUntil} dias`
+  const isUrgent = opts.daysUntil <= 1
+  const planLine = opts.priceLabel
+    ? `Plano ${planLabel} · ${escapeHtml(opts.priceLabel)}`
+    : `Plano ${planLabel}`
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>! Passando para avisar que sua assinatura DizPara será <strong>renovada automaticamente ${when}</strong>, na forma de pagamento cadastrada.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f4f4f5;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#71717a;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Próxima cobrança</p>
+        <p style="margin:0;color:#0A0A93;font-size:20px;font-weight:800">${renewalDate}</p>
+        <p style="margin:8px 0 0;color:#52525b;font-size:13px">${planLine}</p>
+      </td></tr>
+    </table>
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 8px;font-size:14px">
+      <strong>Está tudo certo?</strong> Então não precisa fazer nada — a renovação acontece sozinha e seu acesso continua sem interrupção.
+    </p>
+    <p style="color:#3f3f46;line-height:1.6;margin:16px 0 8px;font-size:14px">
+      <strong>Não quer renovar?</strong> Cancele antes de ${renewalDate} para não ser cobrado:
+    </p>
+    <ul style="color:#52525b;line-height:1.7;margin:0 0 20px;padding-left:20px;font-size:14px">
+      <li>Em <strong>Planos &amp; Faturamento</strong>, abra o <strong>Portal de cobrança</strong> e cancele a assinatura: o cancelamento vale ao fim do período, você mantém o acesso até ${renewalDate} e nenhuma nova cobrança é feita.</li>
+      <li>O botão <strong>Cancelar plano</strong>, na própria tela, encerra o acesso ao plano pago de imediato ou agenda o encerramento para o fim do período, com reembolso proporcional quando aplicável — conforme os Termos de Uso.</li>
+    </ul>
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
+      Precisa trocar o cartão? Também dá para fazer pelo Portal de cobrança.
+    </p>
+  `
+
+  return {
+    subject: `Sua assinatura DizPara renova ${when} (${renewalDate})`,
+    html: wrap({
+      preheader: `Renovação automática ${when}. Veja como cancelar antes da cobrança, se preferir.`,
+      heading: `Sua assinatura renova ${when}`,
+      bodyHtml: body,
+      ctaLabel: 'Gerenciar assinatura',
+      ctaUrl: `${APP_URL}/billing`,
+      accent: isUrgent ? 'amber' : 'blue',
+    }),
+  }
+}
+
+// ─── 8. PAGAMENTO RECUSADO (na hora da falha) ──────────────────────
+// Primeiro aviso, logo que a renovação falha. O aviso "suspensão amanhã"
+// (gracePeriodWarningTemplate, migration 032) continua sendo o segundo.
+export function paymentFailedTemplate(opts: {
+  userName: string
+  plan: string
+  graceEndDate: string
+}): { subject: string; html: string } {
+  const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
+  const graceEnd = formatBrazilianDate(opts.graceEndDate)
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>. Tentamos cobrar a renovação da sua assinatura DizPara (plano <strong>${planLabel}</strong>), mas o pagamento <strong>não foi aprovado</strong> pelo banco.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#92400e;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Ação necessária</p>
+        <p style="margin:0;color:#78350f;font-size:15px;font-weight:700;line-height:1.4">
+          Atualize seu método de pagamento até ${graceEnd}
+        </p>
+        <p style="margin:8px 0 0;color:#92400e;font-size:13px;line-height:1.5">
+          Seu acesso continua normal até essa data. Se o pagamento não for regularizado, a conta será suspensa.
+        </p>
+      </td></tr>
+    </table>
+    <p style="color:#52525b;line-height:1.6;margin:0 0 8px;font-size:14px">
+      <strong>Possíveis motivos da recusa:</strong>
+    </p>
+    <ul style="color:#52525b;line-height:1.7;margin:0 0 20px;padding-left:20px;font-size:14px">
+      <li>Cartão vencido ou com limite indisponível</li>
+      <li>Banco bloqueou a cobrança recorrente</li>
+      <li>Dados de cobrança desatualizados</li>
+    </ul>
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
+      Em <strong>Planos &amp; Faturamento</strong>, o Portal de cobrança permite trocar o cartão em menos de 1 minuto.
+    </p>
+  `
+
+  return {
+    subject: `Não conseguimos cobrar sua assinatura DizPara — atualize o pagamento`,
+    html: wrap({
+      preheader: `O pagamento da renovação não foi aprovado. Atualize o cartão até ${graceEnd} para manter o acesso.`,
+      heading: `Pagamento não aprovado`,
+      bodyHtml: body,
+      ctaLabel: 'Atualizar pagamento',
+      ctaUrl: `${APP_URL}/billing`,
+      accent: 'amber',
+    }),
+  }
+}
+
+// ─── 9. AÇÃO NECESSÁRIA NO PAGAMENTO (3D Secure) ───────────────────
+// actionUrl = hosted_invoice_url do Stripe (página onde o banco autentica a
+// cobrança). Só vira botão se for https E de um host *.stripe.com; qualquer outra
+// coisa cai em /billing. Usa url.href (já percentual-codificado) — o wrap() injeta
+// o href sem escapar, e uma URL com aspas fecharia o atributo.
+function safeStripeUrl(raw?: string): string | null {
+  if (!raw) return null
+  try {
+    const u = new URL(raw)
+    if (u.protocol !== 'https:') return null
+    if (u.hostname !== 'stripe.com' && !u.hostname.endsWith('.stripe.com')) return null
+    return u.href
+  } catch {
+    return null
+  }
+}
+
+export function paymentActionRequiredTemplate(opts: {
+  userName: string
+  plan: string
+  actionUrl?: string
+}): { subject: string; html: string } {
+  const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
+  const safeUrl = safeStripeUrl(opts.actionUrl)
+  const hasSafeUrl = safeUrl !== null
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>. Para concluir a renovação da sua assinatura DizPara (plano <strong>${planLabel}</strong>), o seu banco pede uma <strong>confirmação adicional</strong> do pagamento.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#92400e;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Ação necessária</p>
+        <p style="margin:0;color:#78350f;font-size:15px;font-weight:700;line-height:1.4">
+          Autorize a cobrança para manter o plano ativo
+        </p>
+        <p style="margin:8px 0 0;color:#92400e;font-size:13px;line-height:1.5">
+          Isso é uma exigência de segurança do banco (autenticação 3D Secure). Leva menos de 1 minuto.
+        </p>
+      </td></tr>
+    </table>
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
+      Clique no botão abaixo para abrir a página segura de pagamento do Stripe e confirmar com o seu banco.
+    </p>
+  `
+
+  return {
+    subject: `Confirme o pagamento da sua assinatura DizPara`,
+    html: wrap({
+      preheader: `Seu banco pede uma confirmação para concluir a renovação do plano ${planLabel}.`,
+      heading: `Confirme o pagamento com seu banco`,
+      bodyHtml: body,
+      ctaLabel: hasSafeUrl ? 'Confirmar pagamento' : 'Abrir faturamento',
+      ctaUrl: safeUrl ?? `${APP_URL}/billing`,
+      accent: 'amber',
+    }),
+  }
+}
+
+// ─── 10. CANCELAMENTO AGENDADO (fim do período) ────────────────────
+// Disparado quando cancel_at_period_end passa de false para true (cancelamento
+// pelo app de quem já usou o reembolso, ou pelo Portal do Stripe). O e-mail de
+// cancelamento definitivo (cancellationTemplate) continua saindo quando a
+// assinatura de fato encerra.
+export function cancellationScheduledTemplate(opts: {
+  userName: string
+  plan: string
+  accessUntil: string
+}): { subject: string; html: string } {
+  const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
+  const until = formatBrazilianDate(opts.accessUntil)
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>. Recebemos o pedido de cancelamento da sua assinatura do plano <strong>${planLabel}</strong>.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#92400e;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Cancelamento agendado</p>
+        <p style="margin:0;color:#78350f;font-size:18px;font-weight:800">Acesso completo até ${until}</p>
+        <p style="margin:8px 0 0;color:#92400e;font-size:13px;line-height:1.5">
+          Nenhuma nova cobrança será feita. Depois dessa data a assinatura encerra e a conta passa ao plano Básico — seus leads e dados ficam preservados.
+        </p>
+      </td></tr>
+    </table>
+    <p style="color:#3f3f46;line-height:1.6;margin:0;font-size:14px">
+      Mudou de ideia? Reative a assinatura antes de ${until} em <strong>Planos &amp; Faturamento</strong> e a renovação segue normalmente, sem perder nada.
+    </p>
+  `
+
+  return {
+    subject: `Cancelamento agendado — acesso até ${until}`,
+    html: wrap({
+      preheader: `Sua assinatura ${planLabel} termina em ${until}. Nenhuma nova cobrança será feita.`,
+      heading: `Cancelamento agendado`,
+      bodyHtml: body,
+      ctaLabel: 'Reativar assinatura',
+      ctaUrl: `${APP_URL}/billing`,
+      accent: 'amber',
+    }),
+  }
+}
+
+// ─── 11. REEMBOLSO PROCESSADO ──────────────────────────────────────
+// Reembolso feito direto no painel do Stripe (o do app já é informado no
+// e-mail de cancelamento). amountBrl em reais.
+export function refundProcessedTemplate(opts: {
+  userName: string
+  amountBrl: number
+  partial: boolean
+}): { subject: string; html: string } {
+  const amount = opts.amountBrl.toLocaleString('pt-BR', { minimumFractionDigits: 2 })
+  const kind = opts.partial ? 'parcial' : 'total'
+
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>. Processamos um reembolso ${kind} referente à sua assinatura DizPara.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0;color:#166534;font-size:16px;font-weight:800">Reembolso ${kind}: R$ ${amount}</p>
+        <p style="margin:4px 0 0;color:#15803d;font-size:12px">O valor volta para o seu cartão em 5 a 10 dias úteis, conforme o banco.</p>
+      </td></tr>
+    </table>
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
+      Ficou com alguma dúvida sobre este reembolso? É só responder este e-mail.
+    </p>
+  `
+
+  return {
+    subject: `Reembolso ${kind} processado — DizPara`,
+    html: wrap({
+      preheader: `Reembolso ${kind} de R$ ${amount} processado. O valor volta ao cartão em 5 a 10 dias úteis.`,
+      heading: `Reembolso processado`,
+      bodyHtml: body,
+      ctaLabel: 'Ver minha assinatura',
+      ctaUrl: `${APP_URL}/billing`,
+      accent: 'lime',
+    }),
+  }
+}

@@ -31,6 +31,11 @@ import {
   accountReactivatedTemplate,
   dataSubjectConfirmationTemplate,
   passwordResetByAdminTemplate,
+  renewalReminderTemplate,
+  paymentFailedTemplate,
+  paymentActionRequiredTemplate,
+  cancellationScheduledTemplate,
+  refundProcessedTemplate,
   htmlToPlainText,
 } from '../_shared/transactional-templates.ts'
 
@@ -52,7 +57,17 @@ const SMTP_PASS = Deno.env.get('TRANSACTIONAL_SMTP_PASSWORD') ?? Deno.env.get('S
 const FROM_NAME = Deno.env.get('TRANSACTIONAL_SMTP_FROM_NAME') ?? 'DizPara'
 const FROM_EMAIL = Deno.env.get('TRANSACTIONAL_SMTP_FROM_EMAIL') ?? Deno.env.get('SMTP_FROM_EMAIL') ?? 'noreply@dizpara.com'
 
-type EmailType = 'purchase' | 'renewal' | 'cancellation' | 'grace_warning' | 'topup_purchase' | 'ai_topup_purchase' | 'whatsapp_campaign_topup_purchase' | 'ai_quota_exhausted' | 'whatsapp_campaign_quota_exhausted' | 'lead_storage_exhausted' | 'cleanup_warning' | 'plan_change' | 'account_deletion' | 'account_suspended' | 'account_reactivated' | 'data_subject_confirmation' | 'password_reset_by_admin' | 'platform_admin_change'
+// Fonte única dos tipos aceitos: o union e a validação de body derivam daqui
+// (antes eram duas listas escritas à mão, que podiam divergir em silêncio).
+const EMAIL_TYPES = [
+  'purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'ai_topup_purchase',
+  'whatsapp_campaign_topup_purchase', 'ai_quota_exhausted', 'whatsapp_campaign_quota_exhausted',
+  'lead_storage_exhausted', 'cleanup_warning', 'plan_change', 'account_deletion', 'account_suspended',
+  'account_reactivated', 'data_subject_confirmation', 'password_reset_by_admin', 'platform_admin_change',
+  // Ciclo de cobrança (migration 588 + stripe-webhook)
+  'renewal_reminder', 'payment_failed', 'payment_action_required', 'cancellation_scheduled', 'refund_processed',
+] as const
+type EmailType = typeof EMAIL_TYPES[number]
 
 interface Payload {
   type: EmailType
@@ -62,6 +77,12 @@ interface Payload {
   current_period_end?: string
   grace_end_date?: string
   amount_paid_brl?: string
+  // renewal_reminder specific: dias de calendário (fuso de Brasília) até a cobrança
+  days_until?: number
+  // payment_action_required specific: hosted_invoice_url do Stripe (3D Secure)
+  action_url?: string
+  // refund_processed specific (valor em reais, reaproveita refund_amount_brl abaixo)
+  partial?: boolean
   // Lead top-up specific
   leads_added?: number
   cycle_end_date?: string
@@ -101,6 +122,20 @@ interface Payload {
   request_type?: string
 }
 
+// Preço REAL da assinatura (subscriptions.price_*) já formatado em reais, com
+// o intervalo do Stripe ("/mês" ou "/ano"). Sem valor gravado, em outra moeda
+// ou inválido → undefined, e o template omite o preço em vez de chutar um.
+function formatSubscriptionPrice(
+  sub: { price_amount_cents: number | null; price_currency: string | null; price_interval: string | null } | null,
+): string | undefined {
+  if (!sub || !sub.price_amount_cents || sub.price_amount_cents <= 0) return undefined
+  if (sub.price_currency && sub.price_currency.toLowerCase() !== 'brl') return undefined
+  const amount = `R$ ${(sub.price_amount_cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+  if (sub.price_interval === 'year') return `${amount}/ano`
+  if (sub.price_interval === 'month') return `${amount}/mês`
+  return amount
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
@@ -130,7 +165,7 @@ Deno.serve(async (req) => {
   if (!type || (!org_id && type !== 'data_subject_confirmation' && type !== 'platform_admin_change')) {
     return jsonResponse({ error: 'Campos obrigatórios: type, org_id' }, 400)
   }
-  if (!['purchase', 'renewal', 'cancellation', 'grace_warning', 'topup_purchase', 'ai_topup_purchase', 'whatsapp_campaign_topup_purchase', 'ai_quota_exhausted', 'whatsapp_campaign_quota_exhausted', 'lead_storage_exhausted', 'cleanup_warning', 'plan_change', 'account_deletion', 'account_suspended', 'account_reactivated', 'data_subject_confirmation', 'password_reset_by_admin', 'platform_admin_change'].includes(type)) {
+  if (!(EMAIL_TYPES as readonly string[]).includes(type)) {
     return jsonResponse({ error: `type invalido: ${type}` }, 400)
   }
   if ((type === 'data_subject_confirmation' || type === 'platform_admin_change') && !body.to_email) {
@@ -164,12 +199,24 @@ Deno.serve(async (req) => {
       .limit(1)
       .maybeSingle()
 
+    // Sem destinatário não há envio, mas a falha PRECISA aparecer no painel
+    // /admin/sistema (card "E-mail"): quem chama via pg_cron (lembrete de renovação)
+    // dispara por pg_net, assíncrono, e o cron mostra "Sucesso" mesmo quando a
+    // entrega falha depois — sem esta linha o lembrete se perderia sem rastro.
     if (!owner) {
+      await logTransactionalSend(supabase, {
+        channel: 'email', sendType: type, orgId: org_id ?? null, recipient: null,
+        status: 'failed', errorMessage: 'Owner da org nao encontrado',
+      })
       return jsonResponse({ error: 'Owner da org nao encontrado' }, 404)
     }
 
     const { data: { user: ownerUser }, error: userErr } = await supabase.auth.admin.getUserById(owner.id)
     if (userErr || !ownerUser?.email) {
+      await logTransactionalSend(supabase, {
+        channel: 'email', sendType: type, orgId: org_id ?? null, recipient: null,
+        status: 'failed', errorMessage: 'Email do owner nao encontrado',
+      })
       return jsonResponse({ error: 'Email do owner nao encontrado' }, 404)
     }
     recipientEmail = ownerUser.email
@@ -327,6 +374,60 @@ Deno.serve(async (req) => {
         return jsonResponse({ error: 'data_subject_confirmation requer confirm_url' }, 400)
       }
       rendered = dataSubjectConfirmationTemplate({ confirmUrl: body.confirm_url, requestType: body.request_type })
+      break
+    // ── Ciclo de cobrança (migration 588 + stripe-webhook) ──────────────────
+    case 'renewal_reminder': {
+      // O preço vem do que a assinatura REALMENTE paga (price_* gravado pelo
+      // webhook). Sem valor gravado o template omite o preço — nunca usa o mapa
+      // de venda, que erraria pra quem assinou num price legado.
+      const { data: priceRow } = await supabase
+        .from('subscriptions')
+        .select('price_amount_cents, price_currency, price_interval')
+        .eq('org_id', org_id)
+        .maybeSingle()
+      const periodEnd = currentPeriodEnd ?? new Date().toISOString()
+      const daysUntil = typeof body.days_until === 'number' && Number.isFinite(body.days_until)
+        ? body.days_until
+        : Math.max(0, Math.round((new Date(periodEnd).getTime() - Date.now()) / 86_400_000))
+      rendered = renewalReminderTemplate({
+        userName,
+        plan: plan ?? 'inicial',
+        currentPeriodEnd: periodEnd,
+        daysUntil,
+        priceLabel: formatSubscriptionPrice(priceRow),
+      })
+      break
+    }
+    case 'payment_failed':
+      rendered = paymentFailedTemplate({
+        userName,
+        plan: plan ?? 'inicial',
+        graceEndDate: body.grace_end_date ?? currentPeriodEnd ?? new Date().toISOString(),
+      })
+      break
+    case 'payment_action_required':
+      rendered = paymentActionRequiredTemplate({
+        userName,
+        plan: plan ?? 'inicial',
+        actionUrl: body.action_url,
+      })
+      break
+    case 'cancellation_scheduled':
+      rendered = cancellationScheduledTemplate({
+        userName,
+        plan: plan ?? 'inicial',
+        accessUntil: currentPeriodEnd ?? new Date().toISOString(),
+      })
+      break
+    case 'refund_processed':
+      if (typeof body.refund_amount_brl !== 'number' || !(body.refund_amount_brl > 0)) {
+        return jsonResponse({ error: 'refund_processed requer refund_amount_brl > 0' }, 400)
+      }
+      rendered = refundProcessedTemplate({
+        userName,
+        amountBrl: body.refund_amount_brl,
+        partial: body.partial === true,
+      })
       break
   }
 
