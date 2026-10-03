@@ -5,6 +5,7 @@
 //   sucesso: { "data": <qualquer>, "error": null,  "meta": { "request_id": "...", ... } }
 //   erro:    { "data": null, "error": { "code": "...", "message": "...", "details"?: ... }, "meta": { "request_id": "..." } }
 
+import { isRealIsoTimestamp } from './timestamps.ts'
 import { ApiError, type ApiResult } from './types.ts'
 
 /** Teto do corpo de qualquer request (1 MB). Lido em stream: não confia em Content-Length. */
@@ -122,6 +123,42 @@ export async function readBodyText(req: Request, maxBytes = MAX_BODY_BYTES): Pro
 }
 
 /** Corpo vazio -> {}. JSON inválido ou não-objeto (array, string, null...) -> 400. */
+// Teto de aninhamento do corpo. Nenhum campo da API passa de ~4 níveis; ~6000 níveis (36 KB) derrubavam
+// o handler com RangeError (recursão do validador/serializador) e voltavam como 500 (QA ao vivo, 2026-10-03).
+export const MAX_JSON_DEPTH = 32
+
+// Surrogate UTF-16 SOLTO (\ud800 sem par): JSON.parse aceita, o Postgres recusa em text/jsonb (22P05) e
+// o erro voltava como 500. Par válido (emoji) passa.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+
+/** Percorre o JSON já parseado SEM recursão (pilha explícita) e recusa aninhamento demais e Unicode inválido. */
+function assertSafeJson(root: unknown): void {
+  const stack: Array<[unknown, number]> = [[root, 1]]
+  while (stack.length > 0) {
+    const [node, depth] = stack.pop() as [unknown, number]
+    if (typeof node === 'string') {
+      if (LONE_SURROGATE.test(node)) {
+        throw new ApiError(400, 'invalid_request', 'O corpo contém texto Unicode inválido (surrogate UTF-16 solto).')
+      }
+      continue
+    }
+    if (node === null || typeof node !== 'object') continue
+    if (depth > MAX_JSON_DEPTH) {
+      throw new ApiError(400, 'invalid_request', `O corpo está aninhado demais (máximo ${MAX_JSON_DEPTH} níveis).`)
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) stack.push([item, depth + 1])
+      continue
+    }
+    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+      if (LONE_SURROGATE.test(key)) {
+        throw new ApiError(400, 'invalid_request', 'O corpo contém texto Unicode inválido (surrogate UTF-16 solto).')
+      }
+      stack.push([value, depth + 1])
+    }
+  }
+}
+
 export function parseJsonObject(raw: string): Record<string, unknown> {
   if (raw.trim() === '') return {}
   let parsed: unknown
@@ -133,6 +170,7 @@ export function parseJsonObject(raw: string): Record<string, unknown> {
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new ApiError(400, 'invalid_request', 'O corpo da requisição deve ser um objeto JSON.')
   }
+  assertSafeJson(parsed)
   return parsed as Record<string, unknown>
 }
 
@@ -177,7 +215,10 @@ export function encodeCursor(createdAt: string, id: string): string {
 export function decodeCursor(raw: string): PageCursor {
   try {
     const parsed = JSON.parse(b64urlDecode(raw)) as { c?: unknown; i?: unknown }
-    if (typeof parsed.c === 'string' && typeof parsed.i === 'string' && TS_RE.test(parsed.c) && UUID_RE.test(parsed.i)) {
+    if (
+      typeof parsed.c === 'string' && typeof parsed.i === 'string' && TS_RE.test(parsed.c) &&
+      isRealIsoTimestamp(parsed.c) && UUID_RE.test(parsed.i)
+    ) {
       return { createdAt: parsed.c, id: parsed.i }
     }
   } catch {

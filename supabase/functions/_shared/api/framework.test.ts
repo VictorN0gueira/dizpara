@@ -208,3 +208,52 @@ Deno.test('pageResult: limit+1 linhas -> corta e gera next_cursor; menos -> sem 
   const fim = pageResult(rows.slice(0, 2), 2)
   assertEquals(fim.nextCursor, null)
 })
+
+// ─── entrada inválida nunca vira 5xx (QA ao vivo de 2026-10-03) ───────────────
+
+Deno.test('parseJsonObject: surrogate UTF-16 solto (valor ou chave) -> 400, par válido (emoji) passa', () => {
+  // O Postgres recusa surrogate solto em text/jsonb (22P05): sem essa barreira vira 500.
+  assertThrows(() => parseJsonObject('{"name":"abc\ud800"}'), ApiError, 'Unicode')
+  assertThrows(() => parseJsonObject('{"name":"\udc00abc"}'), ApiError, 'Unicode')
+  assertThrows(() => parseJsonObject('{"a":{"b":["x","\ud83d"]}}'), ApiError, 'Unicode')
+  assertThrows(() => parseJsonObject('{"\ud800":1}'), ApiError, 'Unicode')
+  assertEquals(parseJsonObject('{"name":"ok \ud83d\ude00 fim"}'), { name: 'ok 😀 fim' })
+  assertEquals(parseJsonObject('{"name":"ação — çãõ"}'), { name: 'ação — çãõ' })
+})
+
+Deno.test('parseJsonObject: aninhamento acima do limite -> 400 (sem RangeError), abaixo passa', () => {
+  const nested = (n: number) => '{"a":' + '['.repeat(n) + ']'.repeat(n) + '}'
+  assertThrows(() => parseJsonObject(nested(6000)), ApiError, 'aninhado')
+  assertThrows(() => parseJsonObject(nested(40)), ApiError, 'aninhado')
+  assertEquals(Object.keys(parseJsonObject(nested(20))), ['a'])
+  // objetos aninhados contam do mesmo jeito
+  const objs = (n: number) => '{"a":'.repeat(n) + '1' + '}'.repeat(n)
+  assertThrows(() => parseJsonObject(objs(40)), ApiError, 'aninhado')
+  assertEquals(Object.keys(parseJsonObject(objs(20))), ['a'])
+})
+
+Deno.test('datetime: data inexistente, ano 0000 e fuso impossível -> invalid; data real passa', () => {
+  const sch = s.object({ d: s.datetime() })
+  for (const bad of [
+    '0000-01-01T00:00:00Z',
+    '2026-02-30T00:00:00Z',
+    '2026-13-01T00:00:00Z',
+    '2026-04-31T00:00:00Z',
+    '2025-02-29T00:00:00Z',
+    '2026-01-01T00:00:00+99:99',
+    '2026-01-01T25:00:00Z',
+    '2026-01-01T00:61:00Z',
+  ]) {
+    assert(issuesOf(() => sch.parse({ d: bad })).length > 0, `deveria rejeitar ${bad}`)
+  }
+  assertEquals(sch.parse({ d: '2024-02-29T10:00:00Z' }), { d: '2024-02-29T10:00:00.000Z' })
+  assertEquals(sch.parse({ d: '2026-10-02T14:30:00-03:00' }), { d: '2026-10-02T17:30:00.000Z' })
+})
+
+Deno.test('decodeCursor: cursor bem formado mas com data impossível -> 400', () => {
+  const id = '5692ede7-f956-468f-8282-ef3e42ad6a06'
+  for (const bad of ['0000-01-01T00:00:00Z', '2026-13-01T00:00:00Z', '2026-02-31T00:00:00Z', '2026-01-01T00:00:00+99:99']) {
+    assertThrows(() => decodeCursor(encodeCursor(bad, id)), ApiError, 'Cursor')
+  }
+  assertEquals(decodeCursor(encodeCursor('2026-10-02T14:30:00.123456+00:00', id)).id, id)
+})

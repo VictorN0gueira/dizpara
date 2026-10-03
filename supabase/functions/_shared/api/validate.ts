@@ -12,6 +12,7 @@
 //     `{ trim: false }`).
 
 import { ApiError } from './types.ts'
+import { isRealIsoTimestamp } from './timestamps.ts'
 import { isBlockedWebhookUrl } from './url-guard.ts'
 
 export interface Issue {
@@ -185,7 +186,7 @@ function datetime(): Schema<string> {
   return make<string>((value, path, issues) => {
     const text = base.run(value, path, issues)
     if (text === undefined) return undefined
-    if (!/^\d{4}-\d{2}-\d{2}(T|\s)/.test(text) || Number.isNaN(Date.parse(text))) {
+    if (!isRealIsoTimestamp(text)) {
       issues.push({ field: path, message: 'deve ser uma data/hora ISO 8601 válida (ex.: 2026-10-02T14:30:00Z).' })
       return undefined
     }
