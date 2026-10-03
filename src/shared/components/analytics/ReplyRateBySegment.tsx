@@ -25,6 +25,7 @@ const SOURCE_LABELS: Record<string, string> = {
   form: 'Formulário',
   manual: 'Manual',
   rdap: 'CNPJ/RDAP',
+  api: 'API',
 }
 
 function displayValue(dimension: ReplyRateRow['dimension'], value: string): string {

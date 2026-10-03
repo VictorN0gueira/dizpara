@@ -217,6 +217,9 @@ export default function LeadsPage() {
   const [search, setSearch] = useState(() => urlParams.get('q') ?? '')            // valor no queryKey (debounced 350ms)
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const rtInvalidateRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // 'leads-tags' pagina TODOS os leads com tag (fetchAllOrgTags): só vale refazer quando uma tag mudou de verdade,
+  // não a cada UPDATE de lead (enriquecimento em background, resposta de WhatsApp, automação...).
+  const rtTagsDirtyRef = useRef(false)
   const [statusFilter, setStatusFilter] = useState<LeadStatus | 'all'>(
     () => (urlParams.get('status') as LeadStatus | 'all' | null) ?? 'all'
   )
@@ -922,6 +925,11 @@ export default function LeadsPage() {
             return { ...prev, ...updated }
           })
         }
+        const tagsOf = (row: unknown): string => JSON.stringify((row as { tags?: string[] | null } | null)?.tags ?? [])
+        if (tagsOf(payload.old) !== '[]' || tagsOf(payload.new) !== '[]') {
+          // `payload.old` completo (leads tem REPLICA IDENTITY FULL); sem ele o 1º lado vira '[]' e o UPDATE conta como mudança.
+          if (payload.eventType !== 'UPDATE' || tagsOf(payload.old) !== tagsOf(payload.new)) rtTagsDirtyRef.current = true
+        }
         // Debounce: a inserção de 23 leads dispara 23 eventos em rajada.
         // Sem debounce, cada evento cancela o refetch anterior, criando uma
         // cascata que pode deixar o cache em estado intermediário (0 leads).
@@ -930,7 +938,10 @@ export default function LeadsPage() {
           qc.invalidateQueries({ predicate: q => isLeadsListQueryKey(q.queryKey) })
           qc.invalidateQueries({ queryKey: ['leads-score-stats', org.id] })
           // tags novas (API, automação, outra aba) entram no seletor/filtro sem esperar o cache vencer
-          qc.invalidateQueries({ queryKey: ['leads-tags', org.id] })
+          if (rtTagsDirtyRef.current) {
+            rtTagsDirtyRef.current = false
+            qc.invalidateQueries({ queryKey: ['leads-tags', org.id] })
+          }
         }, 400)
       })
       .subscribe()

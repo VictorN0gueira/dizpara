@@ -212,12 +212,13 @@ export default function CampaignsPage() {
   const concluidas = allStats?.concluidas ?? 0
   const totalEnviados = allStats?.totalEnviados ?? 0
   const totalFailed = allStats?.totalFailed ?? 0
+  // Achado 16.6: campo ainda não existe na RPC campaign_stats -- fora de escopo
+  // desta tarefa alterá-la. Fica `null` até a RPC ganhar o campo (o estado vazio da lista
+  // não depende dele: usa `total`).
+  const fromSchedulesCount = allStats?.fromSchedulesCount ?? null
   const deliveryRate = totalEnviados + totalFailed > 0
     ? Math.round((totalEnviados / (totalEnviados + totalFailed)) * 100)
     : 0
-  // Achado 16.6: campo ainda não existe na RPC campaign_stats -- fora de escopo
-  // desta tarefa alterá-la. Fica `null` até a RPC ganhar o campo.
-  const fromSchedulesCount = allStats?.fromSchedulesCount ?? null
 
   // Achado 16.5: agrupa ocorrências de uma mesma recorrência no comparativo.
   // Quando groupOccurrences === false (ou não há nenhuma recorrência nos dados),
@@ -872,7 +873,7 @@ export default function CampaignsPage() {
           <div className="p-10 text-center">
             <div className="w-7 h-7 border-2 border-brand-blue border-t-transparent rounded-full animate-spin mx-auto" />
           </div>
-        ) : campaignsError ? (
+        ) : campaignsError && !data ? (
           <div className="p-14 text-center">
             <p className="font-semibold text-destructive">Não foi possível carregar as campanhas</p>
             <p className="text-sm text-muted-foreground mt-1 mb-4">
@@ -880,14 +881,16 @@ export default function CampaignsPage() {
             </p>
             <Button variant="outline" onClick={() => { void refetchCampaigns() }}>Tentar de novo</Button>
           </div>
-        ) : campaigns.length === 0 && page === 0 && hideOccurrences && (fromSchedulesCount ?? 0) > 0 ? (
+        ) : campaigns.length === 0 && page === 0 && hideOccurrences && total > 0 ? (
+          // O único filtro da lista é "ocultar ocorrências"; vazia com `total` > 0 (campaign_stats conta
+          // todas as campanhas) significa que tudo o que existe veio de recorrência.
           <div className="p-14 text-center">
             <div className="w-14 h-14 rounded-2xl bg-brand-blue/10 flex items-center justify-center mx-auto mb-3">
               <MegaphoneSimple size={26} className="text-brand-blue" />
             </div>
             <p className="font-semibold">Só há campanhas de recorrência</p>
             <p className="text-sm text-muted-foreground mt-1 mb-4">
-              {fromSchedulesCount} campanha{fromSchedulesCount !== 1 ? 's geradas' : ' gerada'} por recorrências {fromSchedulesCount !== 1 ? 'estão ocultas' : 'está oculta'} nesta lista.
+              {total} campanha{total !== 1 ? 's geradas' : ' gerada'} por recorrências {total !== 1 ? 'estão ocultas' : 'está oculta'} nesta lista.
             </p>
             <Button variant="outline" onClick={() => toggleHideOccurrences(false)}>Mostrar campanhas de recorrência</Button>
           </div>
@@ -984,7 +987,7 @@ export default function CampaignsPage() {
                   scheduleName={c.schedule_id ? scheduleNames.get(c.schedule_id) : undefined}
                   onDelete={() => confirm({
                     title: `Excluir "${c.name}"?`,
-                    description: `Esta ação não pode ser desfeita. Todos os destinatários e logs serão removidos.${c.channel === 'whatsapp' && c.status !== 'rascunho' ? ' A vaga da cota de campanhas de WhatsApp que ela já usou não é devolvida.' : ''}`,
+                    description: `Esta ação não pode ser desfeita. Todos os destinatários e logs serão removidos.${c.channel === 'whatsapp' && c.status !== 'rascunho' && c.status !== 'agendada' ? ' A vaga da cota de campanhas de WhatsApp que ela já usou não é devolvida.' : ''}`,
                     confirmLabel: 'Excluir',
                     onConfirm: () => deleteMutation.mutate(c.id),
                   })}

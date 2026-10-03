@@ -53,7 +53,7 @@ function DisabledBanner({ endpoint, onReactivate }: { endpoint: WebhookEndpoint;
 // selo verde mentiria e o cliente ficaria esperando eventos que nunca chegam.
 function BlockedBanner({ reason }: { reason: string }) {
   return (
-    <div role="alert" className="mt-4 flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5">
+    <div role="status" className="mt-4 flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5">
       <WarningCircle size={18} weight="fill" className="mt-0.5 shrink-0 text-amber-500" aria-hidden="true" />
       <div className="min-w-0 flex-1 text-sm">
         <p className="font-semibold">Não está entregando eventos</p>

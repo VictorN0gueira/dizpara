@@ -26,6 +26,7 @@ const SOURCE_LABELS: Record<string, string> = {
   form:        'Formulário',
   manual:      'Manual',
   rdap:        'CNPJ/RDAP',
+  api:         'API',
 }
 
 const COLORS = ['#008BFE', '#09C0E0', '#f59e0b', '#10b981', '#8b5cf6', '#6b7280']
