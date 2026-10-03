@@ -91,7 +91,7 @@ export const webhooksDoc: ApiResourceDoc = {
       description:
         'Devolve todos os endpoints cadastrados, do mais novo para o mais antigo, sem paginação. `status` é `active` (recebendo), `paused` (pausado por você) ou `disabled` (desativado pelo sistema após muitas falhas seguidas — `disabled_reason` explica o motivo). ' +
         '`consecutive_failures` conta as falhas seguidas desde o último sucesso e `open_deliveries` as entregas ainda na fila (até 1000). ' +
-        '`delivery_blocked_reason` avisa quando um endpoint `active` **não está entregando nada**: `plan_limit` (o plano comporta menos endpoints do que existem e este ficou de fora — só valem os mais antigos), `creator_missing` (quem o registrou saiu da organização) ou `export_permission` (assina eventos com dados de lead e quem o registrou perdeu a permissão de exportar leads); `null` quando está tudo certo. ' +
+        '`delivery_blocked_reason` avisa quando um endpoint `active` **não está entregando nada**: `subscription_inactive` (a assinatura da organização está cancelada, em atraso ou suspensa: nenhum endpoint recebe eventos), `plan_limit` (o plano comporta menos endpoints do que existem e este ficou de fora — só valem os mais antigos), `creator_missing` (quem o registrou saiu da organização) ou `export_permission` (assina eventos com dados de lead e quem o registrou perdeu a permissão de exportar leads); `null` quando está tudo certo. ' +
         'O segredo de assinatura **nunca** vem nesta lista.',
       successStatus: 200,
       params: [],

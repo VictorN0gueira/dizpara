@@ -7,7 +7,7 @@
 import { assertEquals, assertFalse, assertRejects } from 'https://deno.land/std@0.224.0/assert/mod.ts'
 import { redactDeliveryForNonExporter, webhookRoutes } from './webhooks.ts'
 import { ApiError, type RouteDef } from '../types.ts'
-import { makeFakeSb, makeTestContext, TEST_ORG } from '../test-utils.ts'
+import { makeFakeSb, makeTestContext, TEST_ORG, TEST_TOKEN, TEST_USER } from '../test-utils.ts'
 
 const DELIVERY = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 const ENDPOINT = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
@@ -114,6 +114,34 @@ Deno.test('POST /webhooks/endpoints: URL de host privado/interno -> 400 na cria�
   const res = await route('POST', '/webhooks/endpoints').handler(ctx)
   assertEquals(res.status, 201)
   assertEquals(fake.rpcCalls.length, 1)
+})
+
+// ─── auditoria "via API" (migration 583) ─────────────────────────────────────────
+// QA ao vivo 2026-10-03: as 4 ações de gestão (criar, alterar, girar segredo, apagar) gravavam o log de
+// atividades SEM via/token_id/request_id (0 de 91 eventos), então a tela não mostrava "via API" e o admin
+// não descobria qual token agiu. O log é gravado DENTRO das RPCs (a tela usa as mesmas): o handler passa
+// o contexto do token e a RPC o acrescenta ao metadata.
+const AUDIT_CTX = { p_token_id: TEST_TOKEN, p_request_id: 'req_test' }
+
+Deno.test('rotas de gestão de endpoint passam token_id e request_id para a RPC que grava a auditoria', async () => {
+  const cases: Array<{ method: string; path: string; rpc: string; body?: Record<string, unknown>; data: unknown }> = [
+    { method: 'POST', path: '/webhooks/endpoints', rpc: 'api_webhook_create',
+      body: { name: 'x', url: 'https://hooks.zapier.com/catch/1/abc', events: ['lead.created'] }, data: { id: EP, name: 'x' } },
+    { method: 'PATCH', path: '/webhooks/endpoints/:id', rpc: 'api_webhook_update', body: { name: 'novo' }, data: null },
+    { method: 'DELETE', path: '/webhooks/endpoints/:id', rpc: 'api_webhook_delete', data: null },
+    { method: 'POST', path: '/webhooks/endpoints/:id/rotate-secret', rpc: 'api_webhook_rotate_secret', data: { id: EP, secret: 'whsec_x' } },
+  ]
+  for (const c of cases) {
+    const fake = makeFakeSb({ rpc: { [c.rpc]: { data: c.data }, api_webhook_list: { data: [{ id: EP }] } } })
+    const { ctx } = makeTestContext({ fake, params: { id: EP }, body: c.body })
+    await route(c.method, c.path).handler(ctx)
+    const call = fake.rpcCalls.find((r) => r.name === c.rpc)
+    assertEquals(call?.args.p_token_id, AUDIT_CTX.p_token_id, `${c.rpc}: p_token_id`)
+    assertEquals(call?.args.p_request_id, AUDIT_CTX.p_request_id, `${c.rpc}: p_request_id`)
+    // o resto dos argumentos continua igual (org e ator explícitos)
+    assertEquals(call?.args.p_org_id, TEST_ORG, c.rpc)
+    assertEquals(call?.args.p_actor_id, TEST_USER, c.rpc)
+  }
 })
 
 Deno.test('PATCH /webhooks/endpoints/:id: trocar a URL por host privado/interno -> 400', async () => {

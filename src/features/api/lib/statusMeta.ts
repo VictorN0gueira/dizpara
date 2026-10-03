@@ -45,6 +45,7 @@ export const TOKEN_SUSPENDED_HINT =
 
 /** Por que um webhook "ativo" não está entregando nada (migration 581: delivery_blocked_reason). */
 export const WEBHOOK_BLOCKED_REASON: Record<string, string> = {
+  subscription_inactive: 'A assinatura da organização está inativa (cancelada, em atraso ou suspensa), então nenhum evento é entregue a nenhum endpoint. Regularize em Configurações → Planos: ao voltar a ficar ativa, as entregas retomam sozinhas.',
   plan_limit: 'O plano atual comporta menos endpoints do que existem, e este ficou de fora (só valem os mais antigos, contando também os pausados e desativados). Eventos não são entregues. Remova um endpoint mais antigo ou faça upgrade.',
   creator_missing: 'Quem registrou este endpoint saiu da organização, então ele não recebe eventos. Para assumir a responsabilidade por ele, altere a URL ou os eventos (quem salva a alteração passa a ser o responsável; exige que você tenha a permissão de exportar leads) ou recrie o endpoint.',
   export_permission: 'Este endpoint assina eventos com dados de lead, mas quem o registrou não tem mais a permissão de exportar leads. Quem tem essa permissão pode assumi-lo alterando a URL ou os eventos (passa a ser o responsável), ou devolva a permissão a essa pessoa.',

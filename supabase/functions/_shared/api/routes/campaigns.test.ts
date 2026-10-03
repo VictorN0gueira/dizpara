@@ -566,11 +566,14 @@ Deno.test('pause/resume/restart: 404 de outra org e 403 de membro, sem RPC', asy
   }
 })
 
-Deno.test('pause: erros da RPC são mapeados (42501 -> 403, "não encontrada" -> 404, outra mensagem -> 400)', async () => {
+Deno.test('pause: erros da RPC são mapeados (42501 -> 403, "não encontrada" -> 404, estado mudou na corrida -> 409, outra mensagem -> 400)', async () => {
   const cases: Array<[{ code: string; message: string }, number]> = [
     [{ code: '42501', message: 'Apenas administradores podem pausar campanhas' }, 403],
     [{ code: 'P0001', message: 'Campanha não encontrada' }, 404],
-    [{ code: 'P0001', message: 'Só é possível pausar campanhas em envio ou agendadas (atual: rascunho)' }, 400],
+    // a RPC só devolve esta mensagem quando OUTRA requisição mudou o estado entre a checagem do handler
+    // e o FOR UPDATE: antes saía 400, agora 409 como o caminho sequencial (QA 2026-10-03)
+    [{ code: 'P0001', message: 'Só é possível pausar campanhas em envio ou agendadas (atual: pausada)' }, 409],
+    [{ code: 'P0001', message: 'Mensagem de validação qualquer' }, 400],
   ]
   for (const [error, status] of cases) {
     const fake = actionFake({ campaign: campaignRow({ status: 'enviando' }), rpc: { api_campaign_pause: { error } } })

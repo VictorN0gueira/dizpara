@@ -69,6 +69,15 @@ function toPublicDelivery(row: unknown, canExportLeads: boolean): Record<string,
   return redactDeliveryForNonExporter(picked, canExportLeads)
 }
 
+/**
+ * Contexto do token para a auditoria que as RPCs de gestão gravam (api_webhook_create/update/
+ * rotate_secret/delete). O log é feito DENTRO delas porque a tela usa as mesmas funções; sem estes dois
+ * parâmetros o evento saía sem `via='api'`, `token_id` e `request_id` (QA ao vivo 2026-10-03).
+ */
+function auditContext(ctx: { tokenId: string; requestId: string }): { p_token_id: string; p_request_id: string } {
+  return { p_token_id: ctx.tokenId, p_request_id: ctx.requestId }
+}
+
 function requireUuid(value: string, what: string): string {
   if (!isUuid(value)) throw errors.invalid(`${what} inválido.`)
   return value
@@ -107,8 +116,9 @@ export const webhookRoutes: RouteDef[] = [
         p_name: body.name,
         p_url: body.url,
         p_events: body.events,
+        ...auditContext(ctx),
       })) as { id: string; name: string }
-      // A RPC já registra 'api_webhook_registered' em org_activity_log.
+      // A RPC já registra 'api_webhook_registered' em org_activity_log (com via/token_id/request_id).
       return created(result)
     },
   }),
@@ -132,6 +142,7 @@ export const webhookRoutes: RouteDef[] = [
         p_url: body.url ?? null,
         p_events: body.events ?? null,
         p_status: body.status ?? null,
+        ...auditContext(ctx),
       }))
       const rows = unwrap(await ctx.sb.rpc('api_webhook_list', { p_org_id: ctx.orgId })) as Array<{ id: string }>
       return ok(rows.find((r) => r.id === id) ?? { id })
@@ -147,7 +158,9 @@ export const webhookRoutes: RouteDef[] = [
     summary: 'Remove um endpoint (e apaga o segredo e o histórico de entregas)',
     handler: async (ctx) => {
       const id = requireUuid(ctx.params.id, 'ID do endpoint')
-      unwrap(await ctx.sb.rpc('api_webhook_delete', { p_org_id: ctx.orgId, p_actor_id: ctx.userId, p_endpoint_id: id }))
+      unwrap(await ctx.sb.rpc('api_webhook_delete', {
+        p_org_id: ctx.orgId, p_actor_id: ctx.userId, p_endpoint_id: id, ...auditContext(ctx),
+      }))
       return deleted(id)
     },
   }),
@@ -162,7 +175,7 @@ export const webhookRoutes: RouteDef[] = [
     handler: async (ctx) => {
       const id = requireUuid(ctx.params.id, 'ID do endpoint')
       const result = unwrap(await ctx.sb.rpc('api_webhook_rotate_secret', {
-        p_org_id: ctx.orgId, p_actor_id: ctx.userId, p_endpoint_id: id,
+        p_org_id: ctx.orgId, p_actor_id: ctx.userId, p_endpoint_id: id, ...auditContext(ctx),
       }))
       return ok(result)
     },

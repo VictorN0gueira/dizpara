@@ -16,6 +16,12 @@ export interface PgError {
   details?: string | null
 }
 
+/** Teto do limite manual de ping/redeliver por organização (check_rate_limit('api_webhook_manual:<org>', 20, 60)). */
+const WEBHOOK_MANUAL_LIMIT_PER_MINUTE = 20
+
+/** Mensagens P0001 de estado inválido das RPCs api_campaign_pause/resume/restart (migration 573). */
+const STATE_CONFLICT_MESSAGE = /^(Só é possível pausar|Campanha não está pausada|Pause a campanha antes)/i
+
 export function mapRpcError(error: PgError, fallback = 'Não foi possível concluir a operação.'): ApiError {
   const code = error.code ?? ''
   const message = (error.message ?? '').trim()
@@ -30,9 +36,32 @@ export function mapRpcError(error: PgError, fallback = 'Não foi possível concl
 
   // Exceções levantadas de propósito pelas nossas RPCs.
   if (code === '42501') return new ApiError(403, 'forbidden', message || 'Você não tem permissão para esta ação.')
-  if (code === '54000') return new ApiError(429, 'rate_limited', message || 'Muitas tentativas. Aguarde um pouco.')
+  if (code === '54000') {
+    // Limite manual de ping/redeliver (20/min por org): a RPC manda o tempo que falta em
+    // HINT 'retry_after_seconds:N' (migration 583). Sem isso o 429 saía sem Retry-After e o
+    // X-RateLimit-* do gateway mostrava o balde do TOKEN (400/min), o que enganava o cliente.
+    const wait = /^retry_after_seconds:(\d{1,4})$/.exec(hint)
+    const retryAfter = wait ? Number(wait[1]) : 0
+    if (retryAfter > 0) {
+      return new ApiError(429, 'rate_limited', message || 'Muitas tentativas. Aguarde um pouco.', {
+        details: { limited_by: 'webhook_manual_actions', retry_after_seconds: retryAfter },
+        headers: {
+          'Retry-After': String(retryAfter),
+          'X-RateLimit-Limit': String(WEBHOOK_MANUAL_LIMIT_PER_MINUTE),
+          'X-RateLimit-Remaining': '0',
+          'X-RateLimit-Reset': String(retryAfter),
+        },
+      })
+    }
+    return new ApiError(429, 'rate_limited', message || 'Muitas tentativas. Aguarde um pouco.')
+  }
   if (code === 'P0001' && message) {
     if (/não encontrad[oa]/i.test(message)) return new ApiError(404, 'not_found', message)
+    // Corrida de estado: o handler já devolve 409 quando o estado errado é visto ANTES da RPC; quando
+    // outra requisição muda o estado entre a checagem e o FOR UPDATE da RPC (api_campaign_pause/
+    // resume/restart, migration 573), a perdedora chegava aqui como 400 (QA 2026-10-03). Ancorado no
+    // começo da mensagem para não capturar outro P0001 que só contenha a frase.
+    if (STATE_CONFLICT_MESSAGE.test(message)) return new ApiError(409, 'conflict', message)
     return new ApiError(400, 'invalid_request', message)
   }
 
