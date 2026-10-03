@@ -524,7 +524,8 @@ Deno.test('POST /forms/:slug/submissions: reusa submit-capture-form com chave de
       assertEquals(calls[0].headers['cf-connecting-ip'], undefined)
       assertEquals(calls[0].headers['Authorization'], 'Bearer anon-test-key')
       assertEquals(calls[0].headers['User-Agent'], 'DizPara-API-v1')
-      assertEquals(calls[0].body, { slug: SLUG, fields: submitBody.fields, consent_given: true })
+      // session_id por requisição: sem ele o envio pela API não entra em "Envios"/conversão do app
+      assertEquals(calls[0].body, { slug: SLUG, fields: submitBody.fields, consent_given: true, session_id: 'api-req_test' })
       assertFalse('_hp' in calls[0].body)
     },
   )

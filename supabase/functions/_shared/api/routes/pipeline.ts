@@ -13,10 +13,11 @@
 // o mesmo. Conjunto PEQUENO por design (teto de 15 etapas ativas por org +
 // os de sistema, migration 549) -- por isso devolve tudo, sem paginação.
 //
-// `vendido` é um status de sistema SEMPRE aceito nos leads (trigger
+// `vendido` é um status de sistema que o BANCO aceita sempre (trigger
 // validate_lead_status, migration 547), mas só aparece na lista quando a org
-// ativou a coluna "Vendido" no Kanban. `meta.system_status_keys` lista os 5
-// slugs de sistema pra quem integra saber o que é válido de qualquer jeito.
+// ativou a coluna "Vendido" no Kanban -- e a API só o aceita num lead com a coluna
+// ativa (assertStatusAllowed): sem ela nenhuma coluna mostraria o lead e ele sumiria
+// do funil. `meta.system_status_keys` lista os 5 slugs de sistema que existem.
 //
 // Colunas de `pipeline_stages` que NÃO saem: `org_id` (a org já é a do token) e
 // `deleted_at` (só estágios ativos são devolvidos).

@@ -10,6 +10,7 @@ import { isUuid } from '../http.ts'
 import { LEAD_SELECT } from '../lead-fields.ts'
 import { type ApiContext, errors } from '../types.ts'
 import { isAllowedLeadStatus } from '../../pipeline-stages.ts'
+import { fetchActiveStages } from './pipeline.ts'
 import {
   applyCustomFieldChanges,
   type CustomFieldDef,
@@ -125,6 +126,14 @@ export async function readPublicLead(ctx: ApiContext, id: string): Promise<Publi
 
 /** Estágio de sistema ou estágio customizado ATIVO da org (mesmo helper dos motores de automação). */
 export async function assertStatusAllowed(ctx: ApiContext, status: string): Promise<void> {
+  // `vendido` é de sistema mas OPCIONAL no Kanban: o banco aceita sempre, só que sem a coluna
+  // ativa nenhuma coluna mostra o status e o lead SOME do funil (só reaparece em Leads > Todos).
+  // A tela só oferece as etapas ativas; a API segue a mesma regra (achado da revisão de visibilidade).
+  if (status === 'vendido') {
+    const active = await fetchActiveStages(ctx.sb, ctx.orgId)
+    if (active.some((stage) => stage.key === 'vendido')) return
+    throw invalidField('status', 'a etapa "vendido" não está ativa no funil desta organização (ative a coluna Vendido no Kanban; consulte GET /pipeline/stages).')
+  }
   if (await isAllowedLeadStatus(ctx.sb, ctx.orgId, status)) return
   throw invalidField('status', 'estágio inexistente nesta organização (consulte GET /pipeline/stages).')
 }
@@ -185,19 +194,28 @@ export async function assertCanAssign(
 
 // ─── duplicata ───────────────────────────────────────────────────────────────
 
-async function findByPhone(ctx: ApiContext, phone: string | null | undefined): Promise<string | null> {
+/** Lead que já existe com a mesma chave; `visible=false` = oportunidade do Radar ainda não aceita (a tela não a mostra). */
+export interface DuplicateLead {
+  id: string
+  visible: boolean
+}
+
+const isRadarVisible = (radarStatus: string | null | undefined): boolean => radarStatus == null || radarStatus === 'aceito'
+
+async function findByPhone(ctx: ApiContext, phone: string | null | undefined): Promise<DuplicateLead | null> {
   const digits = phone ? normalizePhoneDigits(phone) : ''
   if (digits === '') return null
   const rows = unwrap(
-    await ctx.sb.from('leads').select('id')
+    await ctx.sb.from('leads').select('id,radar_status')
       .eq('org_id', ctx.orgId).eq('phone_digits', digits)
       .neq('status', 'descartado').is('lgpd_erased_at', null)
       .limit(1),
-  ) as Array<{ id: string }> | null
-  return rows?.[0]?.id ?? null
+  ) as Array<{ id: string; radar_status?: string | null }> | null
+  const row = rows?.[0]
+  return row ? { id: row.id, visible: isRadarVisible(row.radar_status) } : null
 }
 
-async function findByDomain(ctx: ApiContext, website: string | null | undefined): Promise<string | null> {
+async function findByDomain(ctx: ApiContext, website: string | null | undefined): Promise<DuplicateLead | null> {
   const domain = website ? normalizeDomain(website) : ''
   if (!isQueryableDomain(domain) || GENERIC_DOMAINS.has(domain)) return null
   // O ILIKE só PRÉ-FILTRA candidatos (o domínio já passou pelo alfabeto de
@@ -205,14 +223,14 @@ async function findByDomain(ctx: ApiContext, website: string | null | undefined)
   // é conferida em código -- um padrão por variação de esquema/www/caminho seria
   // 10 consultas.
   const rows = unwrap(
-    await ctx.sb.from('leads').select('id,website')
+    await ctx.sb.from('leads').select('id,website,radar_status')
       .eq('org_id', ctx.orgId)
       .neq('status', 'descartado').is('lgpd_erased_at', null)
       .ilike('website', `%${domain}%`)
       .limit(200),
-  ) as Array<{ id: string; website: string | null }> | null
+  ) as Array<{ id: string; website: string | null; radar_status?: string | null }> | null
   const match = (rows ?? []).find((r) => r.website !== null && normalizeDomain(r.website) === domain)
-  return match?.id ?? null
+  return match ? { id: match.id, visible: isRadarVisible(match.radar_status) } : null
 }
 
 /**
@@ -221,10 +239,10 @@ async function findByDomain(ctx: ApiContext, website: string | null | undefined)
  * não roda aqui (usa my_org_id(), NULL com service_role). Leads 'descartado'
  * não contam, como lá.
  */
-export async function findDuplicateLeadId(
+export async function findDuplicateLead(
   ctx: ApiContext,
   keys: { phone?: string | null; website?: string | null },
-): Promise<string | null> {
+): Promise<DuplicateLead | null> {
   const [byPhone, byDomain] = await Promise.all([
     findByPhone(ctx, keys.phone),
     findByDomain(ctx, keys.website),

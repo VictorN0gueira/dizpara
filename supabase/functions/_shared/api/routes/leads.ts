@@ -23,7 +23,7 @@ import { fireAutomationEvent } from '../effects.ts'
 import {
   assertCanAssign,
   assertStatusAllowed,
-  findDuplicateLeadId,
+  findDuplicateLead,
   fireStatusChangedEvent,
   fireTagAddedEvents,
   leadIdParam,
@@ -157,11 +157,20 @@ export const leadRoutes: RouteDef[] = [
 
       // Mesma regra do importador de CSV (find_existing_duplicate_keys): telefone
       // (só dígitos) ou domínio do site idênticos a um lead existente da org.
-      const duplicateId = await findDuplicateLeadId(ctx, { phone: body.phone, website: body.website })
-      if (duplicateId) {
+      const duplicate = await findDuplicateLead(ctx, { phone: body.phone, website: body.website })
+      if (duplicate?.visible) {
         throw new ApiError(409, 'duplicate_lead', 'Já existe um lead com este telefone ou site nesta organização.', {
-          details: { existing_lead_id: duplicateId },
+          details: { existing_lead_id: duplicate.id },
         })
+      }
+      if (duplicate) {
+        // Oportunidade do Radar ainda não aceita (ou recusada): a tela e GET /leads/:id não a mostram, então
+        // apontar o id seria apontar pra um lead inacessível. Continua sendo duplicata (mesma regra do importador
+        // de CSV: aceitar depois geraria dois leads iguais), mas diz o motivo real.
+        throw new ApiError(409, 'duplicate_lead',
+          'Já existe uma oportunidade do Radar com este telefone ou site (ainda não aceita ou recusada). Aceite-a no app em vez de criar de novo.', {
+            details: { reason: 'radar_opportunity' },
+          })
       }
 
       const row = {

@@ -616,6 +616,10 @@ async function submitAnswer(ctx: ApiContext): Promise<ApiResult> {
     slug,
     fields: answers,
     consent_given: true,
+    // Sem session_id o `form_events.submit` nascia com session NULL e o modal de respostas do app
+    // (que conta "Envios" por sessão distinta) ignorava os envios pela API: o lead aparecia na lista,
+    // mas o número de envios e a conversão não. Um id por requisição (a função corta em 100 caracteres).
+    session_id: `api-${ctx.requestId}`,
     ...(body.consent_notice_version ? { consent_notice_version: body.consent_notice_version } : {}),
   })
   if (outcome.timedOut) {

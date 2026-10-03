@@ -434,7 +434,19 @@ async function dispatchCampaign(ctx: ApiContext): Promise<ApiResult> {
   // disparou); com a service key essa gravação não acontece, então é feita aqui.
   unwrap(await ctx.sb.from('campaigns').update({ started_by: ctx.userId }).eq('id', id).eq('org_id', ctx.orgId))
 
-  const dispatch = await invokeSendFunction(campaign.channel, { campaign_id: id })
+  let dispatch: DispatchSummary
+  try {
+    dispatch = await invokeSendFunction(campaign.channel, { campaign_id: id })
+  } catch (e) {
+    // started_by foi gravado ANTES do envio: se o disparo falhou (402 de cota, conexão caída, 5xx) e a
+    // campanha continua em rascunho, a tela não pode seguir mostrando "disparada por <token>".
+    if (e instanceof ApiError) {
+      const { error } = await ctx.sb.from('campaigns').update({ started_by: null })
+        .eq('id', id).eq('org_id', ctx.orgId).eq('status', 'rascunho')
+      if (error) console.error('[api-v1] não consegui desfazer started_by após disparo falho:', error.message)
+    }
+    throw e
+  }
   const current = await readCurrentState(ctx, id)
   ctx.audit({
     action: 'campaign_dispatched',

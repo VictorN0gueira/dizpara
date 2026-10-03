@@ -324,6 +324,45 @@ Deno.test('POST /leads: DUPLICATA por telefone (só dígitos, na org, ignorando 
   assertIsolated(o)
 })
 
+Deno.test('POST /leads: duplicata que é OPORTUNIDADE DO RADAR não aceita -> 409 sem apontar um id que a tela/GET /leads/:id não mostram', async () => {
+  for (const radar_status of ['pendente', 'arquivado']) {
+    const o = await exec('POST', '/leads', {
+      body: { name: 'Acme', phone: '+55 (11) 99999-9999' },
+      script: { tables: { leads: [{ data: [{ id: ID_B, radar_status }] }] } },
+    })
+    const error = failure(o, 409, 'duplicate_lead')
+    assertEquals(error.details, { reason: 'radar_opportunity' }, radar_status)
+    assertEquals(JSON.stringify(error).includes(ID_B), false, 'o id do lead invisível não pode vazar')
+  }
+  // Radar já aceito (ou sem radar_status) é lead de verdade: segue apontando o id
+  const aceito = await exec('POST', '/leads', {
+    body: { name: 'Acme', phone: '+55 (11) 99999-9999' },
+    script: { tables: { leads: [{ data: [{ id: ID_B, radar_status: 'aceito' }] }] } },
+  })
+  assertEquals(failure(aceito, 409, 'duplicate_lead').details, { existing_lead_id: ID_B })
+})
+
+Deno.test('POST /leads: status "vendido" só vale com a coluna Vendido ATIVA no funil (senão o lead some do Kanban)', async () => {
+  const ativo = await exec('POST', '/leads', {
+    body: { name: 'A', status: 'vendido' },
+    script: {
+      tables: {
+        pipeline_stages: [{ data: [{ status: 'novo', label: 'Novo', color: '#000', position: 0, is_system: true, kind: 'entrada' }, { status: 'vendido', label: 'Vendido', color: '#0f0', position: 5, is_system: true, kind: 'ganho' }] }],
+        leads: [{ data: [{ id: ID_A }] }, { data: row(ID_A) }],
+      },
+    },
+  })
+  assertEquals(success(ativo).status, 201)
+  assertEquals(insertedRow(ativo).status, 'vendido')
+
+  const inativo = await exec('POST', '/leads', {
+    body: { name: 'A', status: 'vendido' },
+    script: { tables: { pipeline_stages: [{ data: [{ status: 'novo', label: 'Novo', color: '#000', position: 0, is_system: true, kind: 'entrada' }] }] } },
+  })
+  assertEquals(invalidFields(inativo), ['status'])
+  assertEquals(callsOn(inativo.fake, 'leads').length, 0) // nada gravado
+})
+
 Deno.test('POST /leads: DUPLICATA por domínio do site (igualdade exata normalizada); domínio parecido NÃO é duplicata', async () => {
   const dup = await exec('POST', '/leads', {
     body: { name: 'Acme', website: 'https://www.acme.com.br/contato' },
