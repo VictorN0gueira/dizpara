@@ -607,26 +607,77 @@ Deno.test('PATCH /leads/:id: lead de outra org / inexistente -> 404; sumiu entre
   assertEquals([raced.events, raced.audits], [[], []])
 })
 
-Deno.test('PATCH /leads/:id: custom_fields faz MERGE (null/"" remove a chave) validando contra as definições da org', async () => {
-  const defs = [
-    { key: 'a', field_type: 'number', options: null },
-    { key: 'b', field_type: 'number', options: null },
-    { key: 'c', field_type: 'text', options: null },
-  ]
+const CF_DEFS = [
+  { key: 'a', field_type: 'number', options: null },
+  { key: 'b', field_type: 'number', options: null },
+  { key: 'c', field_type: 'text', options: null },
+]
+
+Deno.test('PATCH /leads/:id: custom_fields faz MERGE ATÔMICO no banco (RPC), nunca regrava o objeto lido (lost update)', async () => {
+  // QA ao vivo 2026-10-03: 10 PATCH simultâneos com chaves diferentes deixavam só 1-4 chaves: o
+  // handler lia o objeto, mesclava em JS e gravava tudo (o último UPDATE vencia). Agora a mescla
+  // acontece no UPDATE do banco (api_merge_lead_custom_fields), validada contra as definições da org.
   const o = await exec('PATCH', '/leads/:id', {
     params: { id: ID_A },
     body: { custom_fields: { b: null, c: 'x' } },
     script: {
-      tables: {
-        lead_custom_field_definitions: [{ data: defs }],
-        leads: [{ data: BEFORE }, { data: [{ id: ID_A }] }, { data: row(ID_A) }],
-      },
+      tables: { lead_custom_field_definitions: [{ data: CF_DEFS }], leads: [{ data: BEFORE }, { data: row(ID_A) }] },
+      rpc: { api_merge_lead_custom_fields: { data: { a: 1, c: 'x' } } },
     },
   })
   success(o)
-  assertEquals(updateArgs(o), { custom_fields: { a: 1, c: 'x' } })
+  assertEquals(o.fake.rpcCalls, [{
+    name: 'api_merge_lead_custom_fields',
+    args: { p_lead_id: ID_A, p_org_id: TEST_ORG, p_set: { c: 'x' }, p_remove: ['b'] },
+  }])
+  // nenhuma escrita direta de custom_fields na tabela (só a RPC toca nessa coluna)
+  assertEquals(callsOn(o.fake, 'leads').filter((c) => opsOf(c, 'update').length > 0).length, 0)
   assertEquals(BEFORE.custom_fields, { a: 1, b: 2 }) // entrada não foi mutada
   assertIsolated(o)
+})
+
+Deno.test('PATCH /leads/:id: custom_fields junto de outros campos -> UPDATE sem custom_fields + RPC; RPC sem linha -> 404', async () => {
+  const mixed = await exec('PATCH', '/leads/:id', {
+    params: { id: ID_A },
+    body: { city: 'Campinas', custom_fields: { c: 'y' } },
+    script: {
+      tables: { lead_custom_field_definitions: [{ data: CF_DEFS }], leads: [{ data: BEFORE }, { data: [{ id: ID_A }] }, { data: row(ID_A) }] },
+      rpc: { api_merge_lead_custom_fields: { data: { a: 1, b: 2, c: 'y' } } },
+    },
+  })
+  success(mixed)
+  assertEquals(updateArgs(mixed), { city: 'Campinas' })
+  assertEquals(mixed.fake.rpcCalls.length, 1)
+
+  // o lead sumiu (ou foi anonimizado) entre a leitura e a mescla: a RPC não encontra a linha
+  const gone = await exec('PATCH', '/leads/:id', {
+    params: { id: ID_A },
+    body: { custom_fields: { c: 'y' } },
+    script: {
+      tables: { lead_custom_field_definitions: [{ data: CF_DEFS }], leads: [{ data: BEFORE }] },
+      rpc: { api_merge_lead_custom_fields: { data: null } },
+    },
+  })
+  failure(gone, 404, 'not_found')
+})
+
+Deno.test('PATCH /leads/:id: custom_fields {} não escreve nada (antes regravava o valor lido e clobrava); chave desconhecida -> 400 sem RPC', async () => {
+  const empty = await exec('PATCH', '/leads/:id', {
+    params: { id: ID_A },
+    body: { custom_fields: {} },
+    script: { tables: { leads: [{ data: BEFORE }, { data: row(ID_A) }] } },
+  })
+  success(empty)
+  assertEquals(empty.fake.rpcCalls, [])
+  assertEquals(callsOn(empty.fake, 'leads').filter((c) => opsOf(c, 'update').length > 0).length, 0)
+
+  const unknown = await exec('PATCH', '/leads/:id', {
+    params: { id: ID_A },
+    body: { custom_fields: { zzz: 1 } },
+    script: { tables: { lead_custom_field_definitions: [{ data: CF_DEFS }], leads: [{ data: BEFORE }] } },
+  })
+  assertEquals(invalidFields(unknown), ['custom_fields.zzz'])
+  assertEquals(unknown.fake.rpcCalls, [])
 })
 
 Deno.test('PATCH /leads/:id: assigned_to -- mesma org obrigatória; vendedor só pega lead SEM dono para si', async () => {

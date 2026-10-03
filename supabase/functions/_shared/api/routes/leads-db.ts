@@ -13,6 +13,7 @@ import { isAllowedLeadStatus } from '../../pipeline-stages.ts'
 import { fetchActiveStages } from './pipeline.ts'
 import {
   applyCustomFieldChanges,
+  type CustomFieldChanges,
   type CustomFieldDef,
   GENERIC_DOMAINS,
   invalidField,
@@ -161,6 +162,35 @@ export async function resolveCustomFields(
   if (Object.keys(input).length === 0) return current
   const changes = validateCustomFields(input, await loadCustomFieldDefs(ctx))
   return applyCustomFieldChanges(current, changes)
+}
+
+/**
+ * Valida `custom_fields` do PATCH SEM mesclar: devolve só o que muda (`set`/`remove`) ou `undefined`
+ * quando não há nada a aplicar (campo ausente ou `{}`). A mescla acontece NO BANCO
+ * (applyLeadCustomFieldChanges): ler o objeto, mesclar em JS e regravar perdia chaves quando duas
+ * requisições chegavam juntas (QA ao vivo 2026-10-03: 10 PATCH paralelos deixavam 1-4 chaves).
+ */
+export async function resolveCustomFieldChanges(
+  ctx: ApiContext,
+  input: Record<string, unknown> | undefined,
+): Promise<CustomFieldChanges | undefined> {
+  if (input === undefined || Object.keys(input).length === 0) return undefined
+  return validateCustomFields(input, await loadCustomFieldDefs(ctx))
+}
+
+/** Aplica `set`/`remove` ao custom_fields do lead de forma atômica (um UPDATE no banco). 404 se o lead sumiu/foi anonimizado. */
+export async function applyLeadCustomFieldChanges(ctx: ApiContext, leadId: string, changes: CustomFieldChanges): Promise<void> {
+  if (Object.keys(changes.set).length === 0 && changes.remove.length === 0) return
+  const merged = unwrap(
+    await ctx.sb.rpc('api_merge_lead_custom_fields', {
+      p_lead_id: leadId,
+      p_org_id: ctx.orgId,
+      p_set: changes.set,
+      p_remove: changes.remove,
+    }),
+  )
+  // A RPC devolve o objeto final; null = nenhuma linha (lead de outra org, apagado ou anonimizado).
+  if (merged === null || merged === undefined) throw errors.notFound('Lead')
 }
 
 /**

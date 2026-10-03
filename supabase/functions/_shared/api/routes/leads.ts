@@ -32,7 +32,9 @@ import {
   type PublicLead,
   RADAR_VISIBLE_FILTER,
   readPublicLead,
+  applyLeadCustomFieldChanges,
   removeLeadPhoto,
+  resolveCustomFieldChanges,
   resolveCustomFields,
   setUserFavorite,
   withUserFavorites,
@@ -225,9 +227,8 @@ export const leadRoutes: RouteDef[] = [
         name: string
         status: string
         tags: string[] | null
-        custom_fields: Record<string, unknown> | null
         assigned_to: string | null
-      }>(ctx, id, 'id,name,status,tags,custom_fields,assigned_to')
+      }>(ctx, id, 'id,name,status,tags,assigned_to')
 
       const columns: Record<string, unknown> = toLeadColumns(body)
       if (body.status !== undefined) {
@@ -236,8 +237,8 @@ export const leadRoutes: RouteDef[] = [
       }
       if (body.assigned_to !== undefined) await assertCanAssign(ctx, body.assigned_to, before.assigned_to)
       if (body.tags !== undefined) columns.tags = uniqueTagsCI(body.tags)
-      const customFields = await resolveCustomFields(ctx, body.custom_fields, before.custom_fields ?? {})
-      if (customFields !== undefined) columns.custom_fields = customFields
+      // custom_fields NÃO entra em `columns`: a mescla é atômica no banco (veja abaixo).
+      const customFieldChanges = await resolveCustomFieldChanges(ctx, body.custom_fields)
 
       if (Object.keys(columns).length > 0) {
         const updated = unwrap(
@@ -247,6 +248,7 @@ export const leadRoutes: RouteDef[] = [
         ) as Array<{ id: string }> | null
         if (!updated || updated.length === 0) throw errors.notFound('Lead')
       }
+      if (customFieldChanges) await applyLeadCustomFieldChanges(ctx, id, customFieldChanges)
       if (body.is_favorite !== undefined) await setUserFavorite(ctx, id, body.is_favorite)
 
       // Lê DEPOIS: triggers AFTER UPDATE (score) e BEFORE UPDATE (tag 'cliente'

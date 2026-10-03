@@ -1783,8 +1783,17 @@ async function executeLeadOperation(
     if (field.startsWith('custom_fields.')) {
       const key = field.replace('custom_fields.', '').trim()
       if (!key) throw new Error('Chave de custom_field inválida')
-      const currentCf = ((lead.custom_fields ?? {}) as Record<string, unknown>)
-      await supabase.from('leads').update({ custom_fields: { ...currentCf, [key]: value } }).eq('id', lead.id).eq('org_id', lead.org_id)
+      // Mescla ATÔMICA no banco (migration 582): ler `lead.custom_fields` (cópia em memória do início do
+      // fluxo), mesclar em JS e regravar o objeto inteiro perdia as chaves gravadas por outra execução,
+      // pela API ou pela tela entre a leitura e a escrita (lost update). Mesmo defeito achado no
+      // PATCH /leads/:id da API (QA ao vivo 2026-10-03); a RPC é a mesma.
+      const { error: cfErr } = await supabase.rpc('api_merge_lead_custom_fields', {
+        p_lead_id: lead.id,
+        p_org_id: lead.org_id,
+        p_set: { [key]: value ?? null },
+        p_remove: [],
+      })
+      if (cfErr) throw new Error(`Falha ao atualizar custom_fields.${key}: ${cfErr.message}`)
     } else {
       if (!ALLOWED_LEAD_WRITE_FIELDS.has(field)) {
         throw new Error(`Campo não permitido para atualização direta: "${field}"`)
