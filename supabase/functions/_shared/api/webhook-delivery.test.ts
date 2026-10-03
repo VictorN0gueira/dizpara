@@ -212,6 +212,17 @@ Deno.test('o que vem do servidor do cliente é sanitizado: NUL/controles removid
   assertStringIncludes(out.snippet!, 'ok')
 })
 
+Deno.test('o corte do snippet não parte um emoji ao meio (surrogate solto derrubaria o registro do resultado no banco)', async () => {
+  // 999 caracteres + emoji (2 unidades UTF-16): o corte em 1000 cairia entre o substituto alto e o baixo
+  const body = 'a'.repeat(999) + '😀' + 'zzz'
+  const { fetchImpl } = captureFetch(() => new Response(body, { status: 500 }))
+  const out = await deliverOne(delivery(), { ...publicDeps, fetchImpl })
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+  assertFalse(lone.test(out.snippet!), 'o snippet não pode terminar com metade de um par de substitutos')
+  assert(out.snippet!.startsWith('a'.repeat(999)))
+  assert(out.snippet!.length <= 1000)
+})
+
 Deno.test('event_type com lixo no header é sanitizado (sem quebra de linha / injeção de header)', async () => {
   const { fetchImpl, calls } = captureFetch(() => new Response('ok'))
   await deliverOne(delivery({ event_type: 'lead.created\u0001X-Evil: 1' }), { ...publicDeps, fetchImpl })

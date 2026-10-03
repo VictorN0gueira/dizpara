@@ -74,7 +74,10 @@ export function signatureHeader(timestamp: number, hexSignature: string): string
 
 /** NUL e controles derrubam INSERT em coluna text -- o texto vem de um servidor que NÃO controlamos. */
 function clean(text: string, max: number): string {
-  return text.replace(CONTROL_CHARS, ' ').slice(0, max)
+  const cut = text.replace(CONTROL_CHARS, ' ').slice(0, max)
+  // `.slice` por unidades UTF-16 pode partir um emoji ao meio: sobra um substituto ALTO solto no fim, que o Postgres recusa
+  // (22P05) e derruba o registro do resultado -- a entrega ficaria em `delivering` e seria repostada ao cliente (revisão 2026-10-03).
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
 }
 
 async function readSnippet(res: Response): Promise<string> {

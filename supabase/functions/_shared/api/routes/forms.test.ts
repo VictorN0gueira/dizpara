@@ -66,7 +66,8 @@ function ctxFor(
   opts: { params?: Record<string, string>; body?: Record<string, unknown>; query?: string; canExportLeads?: boolean } = {},
 ) {
   const fake = makeFakeSb(script)
-  const scopes = method === 'GET' ? ['forms:read'] : ['forms:write', 'forms:submit']
+  // GET: além de forms:read, a listagem de respostas (leads em massa) exige leads:read no token
+  const scopes = method === 'GET' ? ['forms:read', 'leads:read'] : ['forms:write', 'forms:submit']
   return makeTestContext({ fake, method, path, scopes, ...opts })
 }
 
@@ -696,12 +697,55 @@ Deno.test('POST /forms/:slug/submissions: falha de rede para a função é 503 e
   }
   assertEquals(net.audits.length, 0)
 
-  // O honeypot da função devolve {ok:true}; qualquer 200 sem ok:true NÃO é sucesso.
+  // O honeypot da função devolve {ok:true}; qualquer 200 sem ok:true NÃO é sucesso (e é AMBÍGUO: ver o teste abaixo).
   const odd = submitCtx({ tables: { capture_forms: [formOfOrg] } })
   await withSubmitFunction(() => jsonResponse({ algo: 'inesperado' }), async () => {
-    await rejectsWith(findRoute('POST', '/forms/:slug/submissions').handler(odd.ctx), 503, 'upstream_error')
+    const res = await findRoute('POST', '/forms/:slug/submissions').handler(odd.ctx)
+    assertEquals(res.status, 202)
+    assertEquals((res.data as Record<string, unknown>).submitted, false)
   })
-  assertEquals(odd.audits.length, 0)
+})
+
+// ─── resposta AMBÍGUA (revisão independente 2026-10-03) ──────────────────────────────────────────────────────
+// Se a função pode ter rodado (conexão caída no meio, 5xx do Kong/runtime sem {error}, 200 ilegível), devolver 5xx libera a
+// Idempotency-Key e o retry reexecuta `form_submitted` (a dedup reaproveita o lead, mas automação/notificação/webhook disparam
+// de novo). 202 grava a chave. Só "conexão recusada"/DNS (a função nem recebeu o pedido) continua 503.
+
+Deno.test('POST /forms/:slug/submissions: resposta ambígua (conexão caída, 5xx sem {error}, 200 sem ok) => 202 processing, nunca 5xx', async () => {
+  const cases: Array<[string, () => Response]> = [
+    ['conexão fechada no meio', () => Promise.reject(new TypeError('connection closed before message completed')) as unknown as Response],
+    ['502 do Kong', () => new Response('<html>Bad Gateway</html>', { status: 502 })],
+    ['546 do runtime', () => new Response('worker limit', { status: 546 })],
+    ['500 sem {error}', () => jsonResponse({ msg: 'boom' }, 500)],
+    ['200 sem ok:true', () => jsonResponse({ algo: 'inesperado' })],
+  ]
+  for (const [label, respond] of cases) {
+    const { ctx, audits } = submitCtx({ tables: { capture_forms: [formOfOrg] } })
+    await withSubmitFunction(respond, async () => {
+      const res = await findRoute('POST', '/forms/:slug/submissions').handler(ctx)
+      assertEquals(res.status, 202, label)
+      const data = res.data as Record<string, unknown>
+      assertEquals([data.submitted, data.status, data.lead_id], [false, 'processing', null], label)
+      assert(String(data.message).includes('Não repita'), label)
+    })
+    assertEquals(audits.map((a) => a.action), ['form_submitted'], label)
+    assertEquals(audits[0].metadata?.ambiguous, true, label)
+  }
+})
+
+Deno.test('POST /forms/:slug/submissions: conexão recusada/DNS (a função nem recebeu o pedido) e erro COM {error} continuam 5xx (repetir é seguro)', async () => {
+  for (const message of ['connection refused', 'error trying to connect: dns error: failed to lookup address information']) {
+    const { ctx, audits } = submitCtx({ tables: { capture_forms: [formOfOrg] } })
+    await withSubmitFunction(() => Promise.reject(new TypeError(message)) as unknown as Response, async () => {
+      await rejectsWith(findRoute('POST', '/forms/:slug/submissions').handler(ctx), 503, 'upstream_error')
+    })
+    assertEquals(audits.length, 0, message)
+  }
+  // a função respondeu 500 COM {error:string}: ela mesma falhou e já tratou o estado (não é ambíguo)
+  const known = submitCtx({ tables: { capture_forms: [formOfOrg] } })
+  await withSubmitFunction(() => jsonResponse({ error: 'falhou' }, 500), async () => {
+    await rejectsWith(findRoute('POST', '/forms/:slug/submissions').handler(known.ctx), 503, 'upstream_error')
+  })
 })
 
 // Garante que o tipo de retorno dos handlers segue o contrato do framework.

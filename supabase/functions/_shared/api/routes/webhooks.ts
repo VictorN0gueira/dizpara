@@ -43,6 +43,21 @@ const DELIVERY_COLUMNS = DELIVERY_FIELDS.join(',')
 const NON_PII_EVENTS: readonly string[] = ['campaign.completed', 'webhook.ping']
 
 /**
+ * Menor privilégio (revisão independente 2026-10-03): `webhooks:manage` sozinho não pode virar um canal de exportação de leads.
+ * Assinar evento com dados de pessoas, mudar o destino de um endpoint, ler o payload de uma entrega e reenviá-la exigem TAMBÉM
+ * `leads:read` no token; `campaign.completed` (só contagens) e pausar/renomear continuam só com `webhooks:manage`.
+ */
+const carriesPeople = (event: string): boolean => !NON_PII_EVENTS.includes(event)
+
+function assertTokenReadsLeads(ctx: Pick<ApiContext, 'scopes'>): void {
+  if (!ctx.scopes.has('leads:read')) throw errors.insufficientScope('leads:read')
+}
+
+/** Quem pode ver dados de pessoas nas entregas: o DONO exporta leads E o TOKEN lê leads. */
+const canSeePeople = (ctx: Pick<ApiContext, 'canExportLeads' | 'scopes'>): boolean =>
+  ctx.canExportLeads && ctx.scopes.has('leads:read')
+
+/**
  * O payload guarda o lead, a mensagem ou a resposta de formulário COMPLETOS (até 30 dias) e o
  * `response_snippet` pode ecoar o corpo enviado: quem não pode exportar leads (migrations
  * 579/580) vê só os metadados da entrega -- mesma regra do wrapper SQL da tela.
@@ -180,6 +195,7 @@ export const webhookRoutes: RouteDef[] = [
     summary: 'Registra um endpoint de webhook (o segredo de assinatura é mostrado UMA vez)',
     handler: async (ctx) => {
       const body = createSchema.parse(await ctx.body())
+      if (body.events.some(carriesPeople)) assertTokenReadsLeads(ctx)
       await assertUrlResolvesPublic(body.url)
       const result = unwrap(await ctx.sb.rpc('api_webhook_create', {
         p_org_id: ctx.orgId,
@@ -205,6 +221,8 @@ export const webhookRoutes: RouteDef[] = [
       const id = requireUuid(ctx.params.id, 'ID do endpoint')
       const body = updateSchema.parse(await ctx.body())
       if (Object.keys(body).length === 0) throw errors.invalid('Envie ao menos um campo para alterar.')
+      // trocar o destino (a URL) de um endpoint que pode ter eventos de pessoas, ou assinar um desses eventos, exige leads:read
+      if (body.url !== undefined || (body.events?.some(carriesPeople) ?? false)) assertTokenReadsLeads(ctx)
       if (body.url !== undefined) await assertUrlResolvesPublic(body.url)
       unwrap(await ctx.sb.rpc('api_webhook_update', {
         p_org_id: ctx.orgId,
@@ -292,7 +310,7 @@ export const webhookRoutes: RouteDef[] = [
       const rows = unwrap(await query) as Array<{ id: string; created_at: string; event_type: string }>
       const { items, nextCursor } = pageResult(rows, page.limit)
       const withoutDeletedEchoes = await redactDeletedLeadEchoes(ctx, items)
-      return list(withoutDeletedEchoes.map((item) => redactDeliveryForNonExporter(item, ctx.canExportLeads)), { nextCursor })
+      return list(withoutDeletedEchoes.map((item) => redactDeliveryForNonExporter(item, canSeePeople(ctx))), { nextCursor })
     },
   }),
 
@@ -306,7 +324,7 @@ export const webhookRoutes: RouteDef[] = [
     handler: async (ctx) => {
       const id = requireUuid(ctx.params.id, 'ID da entrega')
       const row = unwrap(await ctx.sb.rpc('api_webhook_get_delivery', { p_org_id: ctx.orgId, p_delivery_id: id }))
-      const delivery = toPublicDelivery(row, ctx.canExportLeads)
+      const delivery = toPublicDelivery(row, canSeePeople(ctx))
       return ok(await redactDeletedLead(ctx, delivery))
     },
   }),
@@ -320,6 +338,13 @@ export const webhookRoutes: RouteDef[] = [
     summary: 'Reenvia uma entrega já concluída ou esgotada (mesmo evento, nova tentativa)',
     handler: async (ctx) => {
       const id = requireUuid(ctx.params.id, 'ID da entrega')
+      // reenviar um evento com dados de pessoas exige leads:read no token (a RPC checa a permissão do DONO e a do criador)
+      if (!ctx.scopes.has('leads:read')) {
+        const row = unwrap(
+          await ctx.sb.from('api_webhook_deliveries').select('event_type').eq('id', id).eq('org_id', ctx.orgId).maybeSingle(),
+        ) as { event_type?: string } | null
+        if (row && carriesPeople(String(row.event_type))) throw errors.insufficientScope('leads:read')
+      }
       const newId = unwrap(await ctx.sb.rpc('api_webhook_redeliver', {
         p_org_id: ctx.orgId, p_actor_id: ctx.userId, p_delivery_id: id,
       })) as string

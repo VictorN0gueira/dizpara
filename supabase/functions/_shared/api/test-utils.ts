@@ -136,7 +136,9 @@ export function makeTestContext(opts: TestContextOptions = {}): { ctx: ApiContex
     userId: TEST_USER,
     tokenId: TEST_TOKEN,
     plan: opts.plan ?? 'pro',
-    scopes: new Set(opts.scopes ?? []),
+    // Padrão = token que também lê leads (as listagens em massa exigem `leads:read` além do escopo da rota); os testes de
+    // menor privilégio passam `scopes` explícitos.
+    scopes: new Set(opts.scopes ?? ['leads:read']),
     canExportLeads: opts.canExportLeads ?? true,
     sb: fake.sb,
     req: new Request(url, { method: opts.method ?? 'GET' }),

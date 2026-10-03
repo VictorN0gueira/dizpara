@@ -23,7 +23,7 @@
 //     alargaria o resultado). A UI só grava regras válidas; isso só aparece se alguém
 //     escreveu `filters` direto na tabela;
 //   - o filtro `is_favorite` é POR USUÁRIO (tabela `lead_favorites`): a API usa os
-//     favoritos do DONO DO TOKEN. Acima de 500 favoritos o filtro não é avaliado (422),
+//     favoritos do DONO DO TOKEN. Acima de 150 favoritos o filtro não é avaliado (422),
 //     pra não montar uma URL gigante (a UI tem o mesmo problema: erro 414 no Kong).
 //
 // R1: `lead_favorites` não tem `org_id` -- a consulta é escopada por `user_id` (o dono
@@ -58,7 +58,9 @@ const NIL_UUID = '00000000-0000-0000-0000-000000000000'
 
 const MAX_RULES = 20
 const MAX_RULE_VALUE_LENGTH = 200
-export const MAX_FAVORITE_IDS = 500
+// Mesmo teto de `GET /leads?is_favorite=` (leads-db.ts, 150): os ids vão para um `.in()` na URL do PostgREST e `,`/`(` saem
+// codificados (~39 caracteres por id) -- com 500 ids a URL passava de ~19 KB e o Kong respondia 414 (revisão 2026-10-03).
+export const MAX_FAVORITE_IDS = 150
 
 type RuleField =
   | 'status' | 'lead_score' | 'tags' | 'city' | 'state' | 'source'

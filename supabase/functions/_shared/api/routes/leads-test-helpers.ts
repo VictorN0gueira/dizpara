@@ -63,7 +63,7 @@ export async function exec(method: string, path: string, opts: RunOptions = {}):
   opts.setup?.(fake)
   const { ctx, audits } = makeTestContext({
     fake, method, path, params: opts.params, query: opts.query, body: opts.body,
-    scopes: opts.scopes ?? ['leads:write', 'pipeline:write'],
+    scopes: opts.scopes ?? ['leads:read', 'leads:write', 'pipeline:write'],
     canExportLeads: opts.canExportLeads,
   })
   const events: AutomationBody[] = []

@@ -154,7 +154,7 @@ export class ApiError extends Error {
  * tem a exportação negada não baixa a base; pela API vale a mesma regra (migration
  * 579). Consulta de UM lead que o integrador já conhece não passa por aqui.
  */
-export function assertCanExportLeads(ctx: Pick<ApiContext, 'canExportLeads'>): void {
+export function assertCanExportLeads(ctx: Pick<ApiContext, 'canExportLeads' | 'scopes'>): void {
   if (!ctx.canExportLeads) {
     throw new ApiError(
       403,
@@ -163,6 +163,9 @@ export function assertCanExportLeads(ctx: Pick<ApiContext, 'canExportLeads'>): v
       { details: { required_permission: 'can_export_leads' } },
     )
   }
+  // Menor privilégio (revisão 2026-10-03): quem lista leads em massa pelo escopo "vizinho" (groups:read, smartlists:read,
+  // forms:read, campaigns:read) também precisa do `leads:read` -- senão um token de leitura de grupos pagina a base inteira.
+  if (!ctx.scopes.has('leads:read')) throw errors.insufficientScope('leads:read')
 }
 
 // Atalhos pros erros mais comuns -- mensagens em português (o público é BR) e

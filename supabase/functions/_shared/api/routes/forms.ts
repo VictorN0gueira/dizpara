@@ -495,10 +495,26 @@ interface SubmitOutcome {
   data: Row
   /** true = nossa espera acabou; a submit-capture-form segue rodando e conclui sozinha. */
   timedOut?: boolean
+  /** true = não dá para saber se a função rodou (conexão caída no meio da chamada). */
+  ambiguous?: boolean
+}
+
+/** A conexão nem chegou à função (recusada/DNS): repetir é seguro. Qualquer outra falha de rede é AMBÍGUA. */
+const NEVER_REACHED_FUNCTION = /connection refused|econnrefused|os error 111|dns error|failed to lookup|name resolution|getaddrinfo/i
+
+/**
+ * A resposta não prova que a função NÃO rodou: conexão caída no meio, 5xx do Kong/runtime (a função sempre responde
+ * `{error: string}` quando ela mesma falha) ou 200 sem `ok:true`. Devolver 5xx aí liberaria a Idempotency-Key e o retry
+ * reexecutaria `form_submitted` (automação, notificação e webhook disparam de novo): vira 202, como o timeout.
+ */
+function isAmbiguousOutcome(outcome: SubmitOutcome): boolean {
+  if (outcome.ambiguous === true) return true
+  if (outcome.status >= 500 && typeof outcome.data.error !== 'string') return true
+  return outcome.status === 200 && outcome.data.ok !== true
 }
 
 const PROCESSING_MESSAGE =
-  'A resposta está demorando mais que o limite de espera desta chamada e continua sendo processada em segundo plano. ' +
+  'Não foi possível confirmar o resultado dentro desta chamada (demora ou falha de comunicação): a resposta pode já ter sido registrada ou continuar sendo processada em segundo plano. ' +
   'Não repita o envio: repetir dispara de novo as automações, notificações e webhooks deste formulário. ' +
   'Confira o lead em GET /forms/{id}/submissions em alguns minutos.'
 
@@ -549,8 +565,10 @@ async function callCaptureFunction(ctx: ApiContext, payload: Row): Promise<Submi
     if (e instanceof DOMException && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
       return { status: 0, data: {}, timedOut: true }
     }
-    console.error('[api-v1] falha ao chamar submit-capture-form:', e instanceof Error ? e.message : e)
-    throw errors.upstream()
+    const reason = e instanceof Error ? e.message : String(e)
+    console.error('[api-v1] falha ao chamar submit-capture-form:', reason)
+    if (NEVER_REACHED_FUNCTION.test(reason)) throw errors.upstream()
+    return { status: 0, data: {}, ambiguous: true }
   }
 }
 
@@ -623,12 +641,17 @@ async function submitAnswer(ctx: ApiContext): Promise<ApiResult> {
     session_id: `api-${ctx.requestId}`,
     ...(body.consent_notice_version ? { consent_notice_version: body.consent_notice_version } : {}),
   })
-  if (outcome.timedOut) {
+  if (outcome.timedOut || isAmbiguousOutcome(outcome)) {
     // 202 (e NÃO erro) é deliberado: o gateway libera a Idempotency-Key em erro, e o
     // retry reexecutaria `form_submitted` (a dedup reaproveita o lead, mas a
     // automação, a notificação e o webhook disparam sempre). Com 202 gravado, o
-    // replay devolve esta resposta sem executar nada.
-    ctx.audit({ action: 'form_submitted', entityName: form.title, metadata: { form_id: form.id, timed_out: true } })
+    // replay devolve esta resposta sem executar nada. Vale para o timeout e para a
+    // resposta AMBÍGUA (conexão caída, 5xx sem {error}, 200 sem ok): a função pode ter rodado.
+    ctx.audit({
+      action: 'form_submitted',
+      entityName: form.title,
+      metadata: { form_id: form.id, ...(outcome.timedOut ? { timed_out: true } : { ambiguous: true }) },
+    })
     return accepted({
       submitted: false,
       status: 'processing',
