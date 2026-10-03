@@ -60,7 +60,7 @@ export const API_SCOPE_GROUPS: readonly ApiScopeGroupDef[] = [
 const QUOTA_BASE = 'Cada lead criado conta na base de leads do plano, igual à tela de Leads.'
 
 export const API_SCOPE_DEFS: readonly ApiScopeDef[] = [
-  { id: 'leads:read', group: 'leads', kind: 'read', label: 'Ler leads', description: 'Listar, filtrar e consultar leads. Listar em massa exige que você possa exportar leads.' },
+  { id: 'leads:read', group: 'leads', kind: 'read', label: 'Ler leads', description: 'Listar, filtrar e consultar leads. Listar em massa exige que você possa exportar leads. Também é exigido para listar leads por grupos, Smart Lists, formulários e campanhas, e para assinar webhooks com dados de pessoas.' },
   {
     id: 'leads:write', group: 'leads', kind: 'write', label: 'Criar e editar leads',
     description: 'Criar leads e alterar dados, tags, notas e score.', consumesQuota: QUOTA_BASE,
@@ -74,13 +74,13 @@ export const API_SCOPE_DEFS: readonly ApiScopeDef[] = [
     description: 'Dispara a busca por categoria e cidade e salva os resultados na base.',
     consumesQuota: 'Consome a cota mensal de captura de leads, a mesma da tela de Busca.',
   },
-  { id: 'campaigns:read', group: 'campaigns', kind: 'read', label: 'Ler campanhas', description: 'Consultar campanhas, status e destinatários (a lista de destinatários exige poder exportar leads).' },
+  { id: 'campaigns:read', group: 'campaigns', kind: 'read', label: 'Ler campanhas', description: 'Consultar campanhas, status e destinatários (a lista de destinatários exige poder exportar leads e também o escopo Ler leads).' },
   {
     id: 'campaigns:send', group: 'campaigns', kind: 'action', label: 'Disparar e controlar campanhas',
     description: 'Disparar, pausar, retomar e reiniciar campanhas.',
     consumesQuota: 'Cada campanha de WhatsApp disparada debita a cota de campanhas do plano (e-mail é ilimitado).',
   },
-  { id: 'forms:read', group: 'forms', kind: 'read', label: 'Ler formulários', description: 'Consultar formulários e as respostas recebidas (as respostas exigem poder exportar leads).' },
+  { id: 'forms:read', group: 'forms', kind: 'read', label: 'Ler formulários', description: 'Consultar formulários e as respostas recebidas (as respostas exigem poder exportar leads e também o escopo Ler leads).' },
   { id: 'forms:write', group: 'forms', kind: 'write', label: 'Criar e editar formulários', description: 'Criar, alterar e excluir formulários de captura.' },
   {
     id: 'forms:submit', group: 'forms', kind: 'action', label: 'Enviar respostas de formulário',
@@ -89,9 +89,9 @@ export const API_SCOPE_DEFS: readonly ApiScopeDef[] = [
   },
   { id: 'pipeline:read', group: 'pipeline', kind: 'read', label: 'Ler o pipeline', description: 'Consultar etapas e a contagem de leads por etapa.' },
   { id: 'pipeline:write', group: 'pipeline', kind: 'write', label: 'Mover leads no pipeline', description: 'Mudar o lead de etapa, como arrastar no Kanban.' },
-  { id: 'groups:read', group: 'groups', kind: 'read', label: 'Ler grupos', description: 'Consultar grupos de leads e seus membros (listar os membros exige poder exportar leads).' },
+  { id: 'groups:read', group: 'groups', kind: 'read', label: 'Ler grupos', description: 'Consultar grupos de leads e seus membros (listar os membros exige poder exportar leads e também o escopo Ler leads).' },
   { id: 'groups:write', group: 'groups', kind: 'write', label: 'Gerenciar grupos', description: 'Criar, alterar e excluir grupos; adicionar e remover leads.' },
-  { id: 'smartlists:read', group: 'smartlists', kind: 'read', label: 'Ler Smart Lists', description: 'Consultar segmentos e os leads que casam com eles (listar os leads exige poder exportar leads).' },
+  { id: 'smartlists:read', group: 'smartlists', kind: 'read', label: 'Ler Smart Lists', description: 'Consultar segmentos e os leads que casam com eles (listar os leads exige poder exportar leads e também o escopo Ler leads).' },
   { id: 'tags:read', group: 'tags', kind: 'read', label: 'Ler tags', description: 'Listar as tags da organização.' },
   { id: 'tags:write', group: 'tags', kind: 'write', label: 'Gerenciar tags', description: 'Cadastrar e remover tags da organização (somente owner/admin).' },
   { id: 'whatsapp:read', group: 'whatsapp', kind: 'read', label: 'Ler conexões de WhatsApp', description: 'Consultar status e qualidade das conexões, sem credenciais.' },
@@ -99,7 +99,7 @@ export const API_SCOPE_DEFS: readonly ApiScopeDef[] = [
   { id: 'org:read', group: 'org', kind: 'read', label: 'Ler dados da organização', description: 'Consultar a organização, as cotas restantes e os limites de uso.' },
   {
     id: 'webhooks:manage', group: 'webhooks', kind: 'admin', label: 'Gerenciar webhooks',
-    description: 'Registrar, alterar e remover endpoints de webhook (somente owner/admin).',
+    description: 'Registrar, alterar e remover endpoints de webhook (somente owner/admin). Eventos com dados de pessoas (todos, menos campanha concluída) exigem também o escopo Ler leads.',
   },
 ]
 

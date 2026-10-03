@@ -81,7 +81,7 @@ Cada token recebe só os escopos que você marcar (menor privilégio). Um escopo
 
 | Escopo | Permite | Exige do usuário |
 |---|---|---|
-| `leads:read` | Listar e ler leads | listar em massa (`GET /leads`) exige "Exportar leads" — veja abaixo |
+| `leads:read` | Listar e ler leads | listar em massa (`GET /leads`) exige "Exportar leads" — veja abaixo. Também é **exigido junto** com os escopos `groups:read`, `smartlists:read`, `forms:read` e `campaigns:read` nas listagens que devolvem leads, e com `webhooks:manage` para eventos com dados de pessoas |
 | `leads:write` | Criar/editar leads, notas, score, tags | — |
 | `leads:delete` | Excluir leads | permissão "Excluir leads" |
 | `leads:capture` | Buscar leads no Google Maps (**gasta cota de captura**) | — |
@@ -107,6 +107,8 @@ Regra de produto: a API não oferece um caminho de exportação mais fácil que 
 - `GET /v1/groups/:id/members`
 - `GET /v1/smart-lists/:id/leads`
 - `GET /v1/forms/:id/submissions`
+
+Além da permissão do dono, o **token** precisa ter o escopo `leads:read` em todas elas: quem tem só `groups:read`, `smartlists:read`, `forms:read` ou `campaigns:read` recebe `403 insufficient_scope` (menor privilégio: um token de "ler grupos" não pagina a base inteira). O mesmo vale para webhooks: **assinar** eventos com dados de pessoas (todos, menos `campaign.completed`), **trocar a URL** de um endpoint, **ler o payload** de uma entrega e **reenviá-la** exigem `leads:read` além de `webhooks:manage`; pausar, renomear e `campaign.completed` não.
 
 A permissão é a do **dono do token**, conferida a cada requisição (retirá-la bloqueia na hora, sem trocar o token). `GET /v1/me` mostra o valor em `token.can_export_leads`. Consultar **um** lead pelo ID (`GET /v1/leads/:id`) continua liberado, e os webhooks com dados de pessoas seguem a mesma regra (veja [webhooks.md](webhooks.md)). Owner e admin têm a permissão por padrão; membros não.
 

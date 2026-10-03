@@ -162,7 +162,7 @@
           "Leads"
         ],
         "summary": "Lista os leads da organização (paginação por cursor, com filtros). Exige que o dono do token possa exportar leads",
-        "description": "Devolve os leads do mais recente para o mais antigo, em páginas: ajuste `limit` e envie `meta.next_cursor` no parâmetro `cursor` até `meta.has_more` ser `false`. Os filtros se combinam (todos precisam valer ao mesmo tempo). Parâmetro que não existe na lista abaixo é recusado com 400, para você achar um erro de digitação em vez de ele ser ignorado em silêncio. Leads anonimizados por LGPD e oportunidades do Radar ainda em triagem ou recusadas não aparecem, igual à tela de Leads; `is_favorite` em cada lead é o do dono do token. Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. Consultar UM lead pelo ID (`GET /leads/:id`) continua liberado.\n\nEscopo necessário: `leads:read`.",
+        "description": "Devolve os leads do mais recente para o mais antigo, em páginas: ajuste `limit` e envie `meta.next_cursor` no parâmetro `cursor` até `meta.has_more` ser `false`. Os filtros se combinam (todos precisam valer ao mesmo tempo). Parâmetro que não existe na lista abaixo é recusado com 400, para você achar um erro de digitação em vez de ele ser ignorado em silêncio. Leads anonimizados por LGPD e oportunidades do Radar ainda em triagem ou recusadas não aparecem, igual à tela de Leads; `is_favorite` em cada lead é o do dono do token. Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. O token também precisa do escopo `leads:read`: quem tem só o escopo da rota (por exemplo `groups:read`, `smartlists:read`, `forms:read` ou `campaigns:read`) recebe 403 `insufficient_scope`. Consultar UM lead pelo ID (`GET /leads/:id`) continua liberado.\n\nEscopo necessário: `leads:read`.",
         "parameters": [
           {
             "name": "limit",
@@ -2813,7 +2813,7 @@
           "Campanhas"
         ],
         "summary": "Destinatários de uma campanha, paginados (filtros: status, step_id). Exige que o dono do token possa exportar leads",
-        "description": "Lista os destinatários da campanha, do mais recente para o mais antigo, com a situação de cada envio (`status`, `sent_at`, `delivered_at`, `read_at`, `replied_at`) e o motivo da falha (`error_kind` e `error_msg`, este cortado em 300 caracteres). `recipient_type` é `lead` ou `wa_group` (grupo de WhatsApp, que traz `group_jid` e `group_name` e não tem `lead_id`). `step_id` só vem preenchido em campanhas de sequência. Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. Aqui vem o `lead_id` de cada destinatário, e com ele o detalhe de qualquer lead seria consultável, por isso a mesma trava vale. O resumo da campanha (`GET /campaigns/:id`) com os contadores continua liberado.\n\nEscopo necessário: `campaigns:read`.",
+        "description": "Lista os destinatários da campanha, do mais recente para o mais antigo, com a situação de cada envio (`status`, `sent_at`, `delivered_at`, `read_at`, `replied_at`) e o motivo da falha (`error_kind` e `error_msg`, este cortado em 300 caracteres). `recipient_type` é `lead` ou `wa_group` (grupo de WhatsApp, que traz `group_jid` e `group_name` e não tem `lead_id`). `step_id` só vem preenchido em campanhas de sequência. Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. O token também precisa do escopo `leads:read`: quem tem só o escopo da rota (por exemplo `groups:read`, `smartlists:read`, `forms:read` ou `campaigns:read`) recebe 403 `insufficient_scope`. Aqui vem o `lead_id` de cada destinatário, e com ele o detalhe de qualquer lead seria consultável, por isso a mesma trava vale. O resumo da campanha (`GET /campaigns/:id`) com os contadores continua liberado.\n\nEscopo necessário: `campaigns:read`.",
         "parameters": [
           {
             "name": "id",
@@ -4629,7 +4629,7 @@
           "Formulários de captura"
         ],
         "summary": "Respostas recebidas por um formulário (os leads gerados), mais recentes primeiro. Exige que o dono do token possa exportar leads",
-        "description": "Lista as respostas do formulário. Cada item é o lead que a resposta gerou: nome, e-mail, telefone, status, o aceite de consentimento e as demais respostas em `custom_fields`. Quem envia de novo o mesmo e-mail (ou telefone) ao mesmo formulário não ganha uma nova linha, então a lista pode ter menos itens que `submit_count`. `custom_fields` mostra o lead como ele está hoje, inclusive com edições feitas depois. IP e navegador do aceite (evidência do titular) não são expostos. Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. Consultar UM lead pelo ID (`GET /leads/:id`) continua liberado.\n\nEscopo necessário: `forms:read`.",
+        "description": "Lista as respostas do formulário. Cada item é o lead que a resposta gerou: nome, e-mail, telefone, status, o aceite de consentimento e as demais respostas em `custom_fields`. Quem envia de novo o mesmo e-mail (ou telefone) ao mesmo formulário não ganha uma nova linha, então a lista pode ter menos itens que `submit_count`. `custom_fields` mostra o lead como ele está hoje, inclusive com edições feitas depois. IP e navegador do aceite (evidência do titular) não são expostos. Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. O token também precisa do escopo `leads:read`: quem tem só o escopo da rota (por exemplo `groups:read`, `smartlists:read`, `forms:read` ou `campaigns:read`) recebe 403 `insufficient_scope`. Consultar UM lead pelo ID (`GET /leads/:id`) continua liberado.\n\nEscopo necessário: `forms:read`.",
         "parameters": [
           {
             "name": "id",
@@ -5813,7 +5813,7 @@
           "Grupos de leads"
         ],
         "summary": "Leads de um grupo (mais recentemente adicionados primeiro), paginado por cursor. Exige que o dono do token possa exportar leads",
-        "description": "Lista os leads do grupo, do que entrou há menos tempo para o mais antigo. Cada item traz `lead_id`, o instante em que entrou no grupo (`added_at`) e o lead completo em `lead`, com os mesmos campos de `GET /leads`. Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. Consultar UM lead pelo ID (`GET /leads/:id`) continua liberado.\n\nEscopo necessário: `groups:read`.",
+        "description": "Lista os leads do grupo, do que entrou há menos tempo para o mais antigo. Cada item traz `lead_id`, o instante em que entrou no grupo (`added_at`) e o lead completo em `lead`, com os mesmos campos de `GET /leads`. Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. O token também precisa do escopo `leads:read`: quem tem só o escopo da rota (por exemplo `groups:read`, `smartlists:read`, `forms:read` ou `campaigns:read`) recebe 403 `insufficient_scope`. Consultar UM lead pelo ID (`GET /leads/:id`) continua liberado.\n\nEscopo necessário: `groups:read`.",
         "parameters": [
           {
             "name": "id",
@@ -6540,7 +6540,7 @@
           "Listas inteligentes"
         ],
         "summary": "Leads que casam com as regras da smart list (mais recentes primeiro, paginado). Exige que o dono do token possa exportar leads",
-        "description": "Devolve os leads que casam com **todas** as regras da lista, do mais recente para o mais antigo. Cada lead tem os mesmos campos de `GET /leads`, exceto `is_favorite`, que não vem nesta rota. Leads com status `descartado` e oportunidades do Radar ainda pendentes ou recusadas nunca entram, mesmo que uma regra os peça. Campos e operadores aceitos nas regras: `status` e `source` (`eq`, `neq`); `lead_score` (`gte`, `lte`, com valor numérico); `tags` (`contains`, `not_contains`); `city` e `state` (`contains`, `eq`, sem diferenciar maiúsculas de minúsculas); `has_email`, `has_phone`, `is_favorite`, `unsubscribed_email` e `unsubscribed_whatsapp` (`eq`, com valor `true` ou `false`; `is_favorite` usa os favoritos do dono do token). Uma lista sem regras devolve resultado vazio (nunca a base inteira). A API é mais rigorosa que o app: regra que ela não sabe avaliar (campo ou operador desconhecido, valor vazio ou com mais de 200 caracteres, mais de 20 regras, operador de combinação diferente de E) gera 422 em vez de ser ignorada, porque ignorar alargaria o resultado. Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. Consultar UM lead pelo ID (`GET /leads/:id`) continua liberado.\n\nEscopo necessário: `smartlists:read`.",
+        "description": "Devolve os leads que casam com **todas** as regras da lista, do mais recente para o mais antigo. Cada lead tem os mesmos campos de `GET /leads`, exceto `is_favorite`, que não vem nesta rota. Leads com status `descartado` e oportunidades do Radar ainda pendentes ou recusadas nunca entram, mesmo que uma regra os peça. Campos e operadores aceitos nas regras: `status` e `source` (`eq`, `neq`); `lead_score` (`gte`, `lte`, com valor numérico); `tags` (`contains`, `not_contains`); `city` e `state` (`contains`, `eq`, sem diferenciar maiúsculas de minúsculas); `has_email`, `has_phone`, `is_favorite`, `unsubscribed_email` e `unsubscribed_whatsapp` (`eq`, com valor `true` ou `false`; `is_favorite` usa os favoritos do dono do token). Uma lista sem regras devolve resultado vazio (nunca a base inteira). A API é mais rigorosa que o app: regra que ela não sabe avaliar (campo ou operador desconhecido, valor vazio ou com mais de 200 caracteres, mais de 20 regras, operador de combinação diferente de E) gera 422 em vez de ser ignorada, porque ignorar alargaria o resultado. Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. O token também precisa do escopo `leads:read`: quem tem só o escopo da rota (por exemplo `groups:read`, `smartlists:read`, `forms:read` ou `campaigns:read`) recebe 403 `insufficient_scope`. Consultar UM lead pelo ID (`GET /leads/:id`) continua liberado.\n\nEscopo necessário: `smartlists:read`.",
         "parameters": [
           {
             "name": "id",
@@ -6701,7 +6701,7 @@
             }
           },
           "422": {
-            "description": "`unprocessable` — A lista tem uma regra que a API não consegue avaliar (`error.details.rule` traz o número da regra, a partir de 1) ou usa o filtro `is_favorite` com mais de 500 favoritos.",
+            "description": "`unprocessable` — A lista tem uma regra que a API não consegue avaliar (`error.details.rule` traz o número da regra, a partir de 1) ou usa o filtro `is_favorite` com mais de 150 favoritos.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7695,7 +7695,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "description": "Eventos que este endpoint recebe, pelo menos um (repetidos são ignorados). Valores aceitos: `lead.created`, `lead.updated`, `lead.status_changed`, `message.received`, `campaign.completed` e `form.submitted`."
+                    "description": "Eventos que este endpoint recebe, pelo menos um (repetidos são ignorados). Valores aceitos: `lead.created`, `lead.updated`, `lead.status_changed`, `message.received`, `campaign.completed` e `form.submitted`. Todos, menos `campaign.completed` (só contagens), levam dados de pessoas: assiná-los exige que o token tenha também o escopo `leads:read` (senão 403 `insufficient_scope`)."
                   }
                 },
                 "required": [
@@ -7838,7 +7838,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "description": "Nova lista completa de eventos, pelo menos um. Valores aceitos: `lead.created`, `lead.updated`, `lead.status_changed`, `message.received`, `campaign.completed` e `form.submitted`."
+                    "description": "Nova lista completa de eventos, pelo menos um. Valores aceitos: `lead.created`, `lead.updated`, `lead.status_changed`, `message.received`, `campaign.completed` e `form.submitted`. Todos, menos `campaign.completed` (só contagens), levam dados de pessoas: assiná-los exige que o token tenha também o escopo `leads:read` (senão 403 `insufficient_scope`)."
                   },
                   "status": {
                     "type": "string",

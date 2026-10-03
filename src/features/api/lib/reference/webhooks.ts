@@ -72,7 +72,7 @@ const deliveryIdParam: ApiParamDoc = {
 }
 
 const EVENTS_HINT =
-  'Valores aceitos: `lead.created`, `lead.updated`, `lead.status_changed`, `message.received`, `campaign.completed` e `form.submitted`.'
+  'Valores aceitos: `lead.created`, `lead.updated`, `lead.status_changed`, `message.received`, `campaign.completed` e `form.submitted`. Todos, menos `campaign.completed` (só contagens), levam dados de pessoas: assiná-los exige que o token tenha também o escopo `leads:read` (senão 403 `insufficient_scope`).'
 
 export const webhooksDoc: ApiResourceDoc = {
   id: 'webhooks',

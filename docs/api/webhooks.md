@@ -62,7 +62,7 @@ Nunca vão nos eventos: dados internos de pontuação, anotações da IA, IP/use
 
 Qualquer um pode fazer um `POST` na sua URL — **só aceite requisições com assinatura válida**.
 
-O header `X-DizPara-Signature` tem a forma `t=<unix segundos>,v1=<hex>`, onde `v1 = HMAC-SHA256(segredo, "<t>.<corpo bruto>")`. O **segredo** (`whsec_…`) aparece **uma única vez**, ao criar o endpoint (ou ao girar o segredo).
+O header `X-DizPara-Signature` tem a forma `t=<unix segundos>,v1=<hex>`, onde `v1 = HMAC-SHA256(segredo, "<t>.<corpo bruto>")`. O **segredo** (`whsec_…`) aparece **uma única vez**, ao criar o endpoint (ou ao girar o segredo). A **chave do HMAC é a string inteira** `whsec_…`, em UTF-8, **incluindo o prefixo `whsec_`** — não remova o prefixo nem decodifique base64 (quem usa bibliotecas Svix/Standard Webhooks costuma decodificar; aqui não).
 
 1. Leia o **corpo bruto** (os bytes exatos recebidos — não reserialize o JSON).
 2. Calcule `HMAC-SHA256(segredo, t + "." + corpo)` em hexadecimal.
@@ -132,7 +132,7 @@ Qualquer resposta que não seja 2xx (ou timeout/erro de conexão) é repetida co
 Entregas esgotadas ficam no histórico por 30 dias (concluídas, por 7) e podem ser **reenviadas manualmente** (botão *Reenviar* ou `POST /v1/webhooks/deliveries/:id/redeliver`) — o evento sai com o mesmo `id`.
 
 ### Desativação automática
-Se um endpoint acumular **30 falhas seguidas e nenhum sucesso na última hora**, o DizPara o **desativa** para não ficar insistindo num destino fora do ar. Ele registra o fato no log de atividades **e avisa a organização** com uma notificação no sino (categoria *Sistema*, com link para *API e Integrações*) — sem esse aviso a integração pararia em silêncio. Corrija o destino e **reative** em *Webhooks → Reativar* (ou `PATCH /v1/webhooks/endpoints/:id` com `{"status":"active"}`) — o contador zera.
+Se um endpoint acumular **30 falhas seguidas, nenhum sucesso na última hora e a série de falhas durar mais de 1 hora**, o DizPara o **desativa** para não ficar insistindo num destino fora do ar. Ele registra o fato no log de atividades **e avisa a organização** com uma notificação no sino (categoria *Sistema*, com link para *API e Integrações*) — sem esse aviso a integração pararia em silêncio. Corrija o destino e **reative** em *Webhooks → Reativar* (ou `PATCH /v1/webhooks/endpoints/:id` com `{"status":"active"}`) — o contador zera.
 
 Você também pode **pausar** um endpoint a qualquer momento sem apagá-lo.
 

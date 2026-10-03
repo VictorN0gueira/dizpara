@@ -12,7 +12,7 @@ export const EXPORT_SUMMARY_SUFFIX = '. Exige que o dono do token possa exportar
 
 /** Frase pro fim da `description` dessas rotas. */
 export const EXPORT_DESCRIPTION_NOTE =
-  ' Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. Consultar UM lead pelo ID (`GET /leads/:id`) continua liberado.'
+  ' Esta listagem em massa exige que o dono do token tenha a permissão **Exportar leads** (a mesma que libera a exportação na tela), conferida a cada requisição: se ela for retirada, o token passa a receber 403 `forbidden` aqui, sem precisar trocar o token. O token também precisa do escopo `leads:read`: quem tem só o escopo da rota (por exemplo `groups:read`, `smartlists:read`, `forms:read` ou `campaigns:read`) recebe 403 `insufficient_scope`. Consultar UM lead pelo ID (`GET /leads/:id`) continua liberado.'
 
 export const EXPORT_PERMISSION_ERROR: ApiErrorDoc = {
   status: 403,

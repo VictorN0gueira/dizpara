@@ -154,7 +154,7 @@ export const smartListsDoc: ApiResourceDoc = {
         {
           status: 422,
           code: 'unprocessable',
-          when: 'A lista tem uma regra que a API não consegue avaliar (`error.details.rule` traz o número da regra, a partir de 1) ou usa o filtro `is_favorite` com mais de 500 favoritos.',
+          when: 'A lista tem uma regra que a API não consegue avaliar (`error.details.rule` traz o número da regra, a partir de 1) ou usa o filtro `is_favorite` com mais de 150 favoritos.',
         },
       ],
     },
