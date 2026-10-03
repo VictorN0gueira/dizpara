@@ -711,16 +711,13 @@ Deno.test('POST /forms/:slug/submissions: falha de rede para a função é 503 e
 // Idempotency-Key e o retry reexecuta `form_submitted` (a dedup reaproveita o lead, mas automação/notificação/webhook disparam
 // de novo). 202 grava a chave. Só "conexão recusada"/DNS (a função nem recebeu o pedido) continua 503.
 
-Deno.test('POST /forms/:slug/submissions: resposta ambígua (conexão caída, 5xx sem {error}, 200 sem ok) => 202 processing, nunca 5xx', async () => {
+Deno.test('POST /forms/:slug/submissions: conexão caída no meio e 200 sem ok => 202 processing (a função pode ter rodado), sem consultar o ledger', async () => {
   const cases: Array<[string, () => Response]> = [
     ['conexão fechada no meio', () => Promise.reject(new TypeError('connection closed before message completed')) as unknown as Response],
-    ['502 do Kong', () => new Response('<html>Bad Gateway</html>', { status: 502 })],
-    ['546 do runtime', () => new Response('worker limit', { status: 546 })],
-    ['500 sem {error}', () => jsonResponse({ msg: 'boom' }, 500)],
     ['200 sem ok:true', () => jsonResponse({ algo: 'inesperado' })],
   ]
   for (const [label, respond] of cases) {
-    const { ctx, audits } = submitCtx({ tables: { capture_forms: [formOfOrg] } })
+    const { ctx, audits, fake } = submitCtx({ tables: { capture_forms: [formOfOrg] } })
     await withSubmitFunction(respond, async () => {
       const res = await findRoute('POST', '/forms/:slug/submissions').handler(ctx)
       assertEquals(res.status, 202, label)
@@ -730,11 +727,53 @@ Deno.test('POST /forms/:slug/submissions: resposta ambígua (conexão caída, 5x
     })
     assertEquals(audits.map((a) => a.action), ['form_submitted'], label)
     assertEquals(audits[0].metadata?.ambiguous, true, label)
+    assertEquals(callsOn(fake, 'form_events').length, 0, `${label}: não precisa do ledger`)
   }
 })
 
+// 5xx SEM {error} (Kong/runtime, ex.: "worker boot error"): a função pode NEM TER RODADO. O ledger decide: a submit-capture-form
+// grava `form_events` (submit, session_id `api-<request_id>`) DEPOIS do lead e das automações, inclusive para lead deduplicado.
+// Com evento = rodou até o fim => 202; sem evento = não rodou => 503 (repetir é seguro) em vez de 202 que gravaria a chave
+// e perderia a resposta em silêncio.
+Deno.test('POST /forms/:slug/submissions: 5xx do Kong/runtime sem {error} consulta o ledger: com evento 202, sem evento 503', async () => {
+  const gateways: Array<[string, () => Response]> = [
+    ['502 do Kong', () => new Response('<html>Bad Gateway</html>', { status: 502 })],
+    ['546 do runtime', () => new Response('worker limit', { status: 546 })],
+    ['500 sem {error}', () => jsonResponse({ msg: 'worker boot error' }, 500)],
+  ]
+  for (const [label, respond] of gateways) {
+    const ran = submitCtx({ tables: { capture_forms: [formOfOrg], form_events: [{ data: [{ id: 'ev1' }] }] } })
+    await withSubmitFunction(respond, async () => {
+      const res = await findRoute('POST', '/forms/:slug/submissions').handler(ran.ctx)
+      assertEquals(res.status, 202, `${label}: evento gravado => rodou`)
+    })
+    assertEquals(ran.audits[0]?.metadata?.ambiguous, true, label)
+    // a consulta é escopada pela org e pela sessão desta requisição
+    const [q] = callsOn(ran.fake, 'form_events')
+    assert(hasFilter(q, 'eq', 'org_id', TEST_ORG) && hasFilter(q, 'eq', 'form_id', FORM_ID), label)
+    assert(q.ops.some((o) => o.op === 'eq' && o.args[0] === 'session_id' && String(o.args[1]).startsWith('api-')), label)
+
+    const notRun = submitCtx({ tables: { capture_forms: [formOfOrg], form_events: [{ data: [] }] } })
+    await withSubmitFunction(respond, async () => {
+      await rejectsWith(findRoute('POST', '/forms/:slug/submissions').handler(notRun.ctx), 503, 'upstream_error')
+    })
+    assertEquals(notRun.audits.length, 0, `${label}: sem evento não audita nem grava chave de sucesso`)
+  }
+  // ledger ilegível: na dúvida trata como "rodou" (errar para esse lado só custa um 202; o outro custaria automação em dobro)
+  const broken = submitCtx({ tables: { capture_forms: [formOfOrg], form_events: [{ error: { message: 'boom' } }] } })
+  await withSubmitFunction(() => new Response('bad gateway', { status: 502 }), async () => {
+    const res = await findRoute('POST', '/forms/:slug/submissions').handler(broken.ctx)
+    assertEquals(res.status, 202)
+  })
+})
+
 Deno.test('POST /forms/:slug/submissions: conexão recusada/DNS (a função nem recebeu o pedido) e erro COM {error} continuam 5xx (repetir é seguro)', async () => {
-  for (const message of ['connection refused', 'error trying to connect: dns error: failed to lookup address information']) {
+  for (const message of [
+    'connection refused',
+    'error trying to connect: dns error: failed to lookup address information',
+    'error sending request for url (http://kong:8000/functions/v1/submit-capture-form): client error (Connect): tcp connect error: No route to host (os error 113)',
+    'error sending request for url (http://kong:8000/x): client error (Connect): tcp connect error: Network is unreachable (os error 101)',
+  ]) {
     const { ctx, audits } = submitCtx({ tables: { capture_forms: [formOfOrg] } })
     await withSubmitFunction(() => Promise.reject(new TypeError(message)) as unknown as Response, async () => {
       await rejectsWith(findRoute('POST', '/forms/:slug/submissions').handler(ctx), 503, 'upstream_error')

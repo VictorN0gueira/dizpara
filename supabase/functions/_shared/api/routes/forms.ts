@@ -500,17 +500,41 @@ interface SubmitOutcome {
 }
 
 /** A conexão nem chegou à função (recusada/DNS): repetir é seguro. Qualquer outra falha de rede é AMBÍGUA. */
-const NEVER_REACHED_FUNCTION = /connection refused|econnrefused|os error 111|dns error|failed to lookup|name resolution|getaddrinfo/i
+// Toda falha da FASE DE CONEXÃO do fetch do Deno ("client error (Connect): tcp connect error: ...": recusada, sem rota, rede
+// inalcançável, timeout de conexão) e de DNS significa que a requisição NUNCA chegou à função.
+const NEVER_REACHED_FUNCTION =
+  /client error \(connect\)|tcp connect error|connection refused|econnrefused|os error 11[0135]|dns error|failed to lookup|name resolution|getaddrinfo/i
 
 /**
- * A resposta não prova que a função NÃO rodou: conexão caída no meio, 5xx do Kong/runtime (a função sempre responde
- * `{error: string}` quando ela mesma falha) ou 200 sem `ok:true`. Devolver 5xx aí liberaria a Idempotency-Key e o retry
- * reexecutaria `form_submitted` (automação, notificação e webhook disparam de novo): vira 202, como o timeout.
+ * A resposta não prova que a função NÃO rodou: conexão caída no meio ou 200 sem `ok:true` (ela rodou, ou pode estar
+ * rodando) e 5xx do Kong/runtime (a função sempre responde `{error: string}` quando ela mesma falha). Devolver 5xx nos
+ * dois primeiros liberaria a Idempotency-Key e o retry reexecutaria `form_submitted` (automação, notificação e webhook
+ * disparam de novo): vira 202, como o timeout. O 5xx de Kong/runtime é decidido pelo ledger (`functionRecordedSubmit`).
  */
 function isAmbiguousOutcome(outcome: SubmitOutcome): boolean {
   if (outcome.ambiguous === true) return true
-  if (outcome.status >= 500 && typeof outcome.data.error !== 'string') return true
+  if (isGatewayFailure(outcome)) return true
   return outcome.status === 200 && outcome.data.ok !== true
+}
+
+/** 5xx que NÃO veio da submit-capture-form (ela responde `{error: string}` quando falha): Kong/runtime, ex.: "worker boot error". */
+function isGatewayFailure(outcome: SubmitOutcome): boolean {
+  return outcome.status >= 500 && typeof outcome.data.error !== 'string'
+}
+
+/**
+ * A submit-capture-form grava `form_events` (submit, com o session_id desta requisição) DEPOIS do lead e das automações, também
+ * para lead deduplicado: com a linha, a função rodou até o fim. Sem ela, num 5xx de Kong/runtime, ela não rodou -- repetir é
+ * seguro. Na dúvida (ledger ilegível) assume que rodou: errar para esse lado custa um 202; o outro custaria automação em dobro.
+ */
+async function functionRecordedSubmit(ctx: ApiContext, formId: string, sessionId: string): Promise<boolean> {
+  const { data, error } = await ctx.sb.from('form_events').select('id')
+    .eq('org_id', ctx.orgId).eq('form_id', formId).eq('event_type', 'submit').eq('session_id', sessionId).limit(1)
+  if (error) {
+    console.error('[api-v1] POST /forms/:slug/submissions: ledger form_events ilegível:', error.message)
+    return true
+  }
+  return Array.isArray(data) && data.length > 0
 }
 
 const PROCESSING_MESSAGE =
@@ -631,6 +655,7 @@ async function submitAnswer(ctx: ApiContext): Promise<ApiResult> {
   if (!form) throw errors.notFound('Formulário')
   if (!form.active) throw errors.unprocessable('O formulário está inativo e não aceita respostas.')
 
+  const sessionId = `api-${ctx.requestId}`
   const outcome = await callCaptureFunction(ctx, {
     slug,
     fields: answers,
@@ -638,10 +663,15 @@ async function submitAnswer(ctx: ApiContext): Promise<ApiResult> {
     // Sem session_id o `form_events.submit` nascia com session NULL e o modal de respostas do app
     // (que conta "Envios" por sessão distinta) ignorava os envios pela API: o lead aparecia na lista,
     // mas o número de envios e a conversão não. Um id por requisição (a função corta em 100 caracteres).
-    session_id: `api-${ctx.requestId}`,
+    session_id: sessionId,
     ...(body.consent_notice_version ? { consent_notice_version: body.consent_notice_version } : {}),
   })
   if (outcome.timedOut || isAmbiguousOutcome(outcome)) {
+    // 5xx de Kong/runtime ("worker boot error"): se o ledger não tem o envio desta requisição, a função NÃO rodou e nada foi
+    // salvo -- 202 gravaria a Idempotency-Key e a resposta se perderia em silêncio; erro comum deixa o integrador repetir.
+    if (!outcome.timedOut && isGatewayFailure(outcome) && !(await functionRecordedSubmit(ctx, form.id, sessionId))) {
+      throw await mapSubmitFailure(ctx, outcome)
+    }
     // 202 (e NÃO erro) é deliberado: o gateway libera a Idempotency-Key em erro, e o
     // retry reexecutaria `form_submitted` (a dedup reaproveita o lead, mas a
     // automação, a notificação e o webhook disparam sempre). Com 202 gravado, o
