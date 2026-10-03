@@ -49,6 +49,11 @@ export interface ApiEndpointDoc {
   requestExample?: unknown
   /** Conteúdo de `data` na resposta de sucesso (o envelope é montado pela UI). */
   responseExample: unknown
+  /**
+   * Chaves extras de `meta` da resposta de sucesso, além de `request_id` (e de `has_more`/`next_cursor`, que
+   * as rotas com parâmetro `cursor` já ganham sozinhas): ex. `truncated`, `system_status_keys`, `total_leads`.
+   */
+  responseMeta?: Record<string, unknown>
   errors: ApiErrorDoc[]
   /** Ex.: "Consome 1 captura da cota mensal de leads do plano." */
   quotaNote?: string

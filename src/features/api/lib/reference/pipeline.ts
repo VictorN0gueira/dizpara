@@ -27,6 +27,7 @@ export const pipelineDoc: ApiResourceDoc = {
         { key: 'qualificado', label: 'Qualificado', color: '#22c55e', kind: 'system', category: 'ganho', position: 3 },
         { key: 'descartado', label: 'Descartado', color: '#a1a1aa', kind: 'system', category: 'perda', position: 4 },
       ],
+      responseMeta: { system_status_keys: ['novo', 'em_contato', 'qualificado', 'descartado', 'vendido'] },
       errors: [],
     },
     {
@@ -38,7 +39,7 @@ export const pipelineDoc: ApiResourceDoc = {
       idempotency: 'none',
       summary: 'Quantidade de leads em cada etapa do funil (mesma contagem de GET /leads?status=; não conta leads anonimizados por LGPD)',
       description:
-        'Devolve, para cada etapa ativa do funil e na ordem do Kanban, quantos leads estão nela (`lead_count`) — o mesmo número que aparece no topo de cada coluna. ' +
+        'Devolve, para cada etapa ativa do funil e na ordem do Kanban, quantos leads estão nela (`lead_count`) — o mesmo número que o topo de cada coluna do Kanban mostra, com uma exceção: aqui os leads anonimizados por LGPD **não** entram (a contagem bate com `GET /leads?status=`), e o Kanban do app ainda pode contá-los, então o número da tela pode ser um pouco maior. ' +
         'Oportunidades do Radar ainda pendentes ou recusadas não contam, porque ainda não são leads de verdade. `meta.total_leads` é a soma de todas as etapas listadas; leads em uma etapa que não aparece na lista (por exemplo `vendido`, com a coluna desativada) ficam de fora dessa soma.',
       successStatus: 200,
       params: [],
@@ -49,6 +50,7 @@ export const pipelineDoc: ApiResourceDoc = {
         { key: 'qualificado', label: 'Qualificado', position: 3, lead_count: 31 },
         { key: 'descartado', label: 'Descartado', position: 4, lead_count: 12 },
       ],
+      responseMeta: { total_leads: 244 },
       errors: [],
     },
   ],

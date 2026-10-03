@@ -125,7 +125,7 @@ function ErrorsTable({ errors }: { errors: ApiEndpointDoc['errors'] }) {
 /** Documentação completa de UM endpoint (cabeçalho, parâmetros, exemplos, resposta, erros, cota). */
 export function EndpointDoc({ endpoint }: { endpoint: ApiEndpointDoc }) {
   const request = useMemo(() => sampleFromEndpoint(endpoint), [endpoint])
-  const response = useMemo(() => prettyJson(buildResponseEnvelope(endpoint.responseExample)), [endpoint.responseExample])
+  const response = useMemo(() => prettyJson(buildResponseEnvelope(endpoint.responseExample, endpoint)), [endpoint])
   const idempotency = IDEMPOTENCY_LABEL[endpoint.idempotency]
   const groups = PARAM_GROUP_ORDER.map((location) => ({
     location,

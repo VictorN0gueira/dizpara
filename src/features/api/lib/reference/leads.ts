@@ -166,7 +166,7 @@ function leadFieldParams(mode: 'create' | 'update'): ApiParamDoc[] {
     bodyParam('city', 'string | null', 'Cidade (até 100 caracteres).'),
     bodyParam('state', 'string | null', 'Sigla do estado com 2 letras, ex.: `PE`. É guardada em maiúsculas.'),
     bodyParam('website', 'string | null', 'Site, com `http://` ou `https://` (até 500 caracteres, sem usuário e senha).'),
-    bodyParam('rating', 'number | null', 'Nota de 0 a 5 (por exemplo, a avaliação do negócio no Google).'),
+    bodyParam('rating', 'number | null', 'Nota de 0 a 5, com no máximo 1 casa decimal (por exemplo, `4.7`, a avaliação do negócio no Google). Mais casas decimais dão 400.'),
     bodyParam('cnpj', 'string | null', 'CNPJ com 14 dígitos, com ou sem máscara. É guardado no formato `00.000.000/0001-00`.'),
     bodyParam(
       'status',
@@ -352,7 +352,7 @@ const updateLead: ApiEndpointDoc = {
   idempotency: 'none',
   summary: 'Atualiza parcialmente um lead (só os campos enviados; custom_fields faz merge)',
   description:
-    'Altera só os campos que você enviar; o corpo precisa ter ao menos um. Para mudar `status` (a etapa do funil) o token também precisa do escopo `pipeline:write`, o mesmo de `PUT /leads/:id/stage`; sem ele a resposta é 403 `insufficient_scope`. `tags` e `notes` substituem o valor inteiro, enquanto `custom_fields` faz merge com os valores atuais. Mudar `status` dispara a automação "lead mudou de etapa" e o webhook `lead.status_changed`; tags novas disparam a automação "tag adicionada"; as demais mudanças geram o webhook `lead.updated` com `changed_fields`. Texto vazio (`""`) nos campos de texto vira `null`. `is_favorite` marca ou desmarca o favorito do dono do token, sem mexer nos outros usuários.',
+    'Altera só os campos que você enviar; o corpo precisa ter ao menos um. Para mudar `status` (a etapa do funil) o token também precisa do escopo `pipeline:write`, o mesmo de `PUT /leads/:id/stage`; sem ele a resposta é 403 `insufficient_scope`. `tags` e `notes` substituem o valor inteiro, enquanto `custom_fields` faz merge com os valores atuais. Mudar `status` dispara a automação "lead mudou de etapa" e o webhook `lead.status_changed`; tags novas disparam a automação "tag adicionada"; as demais mudanças geram o webhook `lead.updated` com `changed_fields`. Texto vazio (`""`) nos campos de texto vira `null`. `is_favorite` marca ou desmarca o favorito do dono do token, sem mexer nos outros usuários. Diferente de `POST /leads`, o PATCH **não** verifica duplicata: trocar `phone` ou `website` para o valor de outro lead é aceito e não devolve 409.',
   successStatus: 200,
   params: [
     LEAD_ID_PARAM,
@@ -445,7 +445,7 @@ const setScore: ApiEndpointDoc = {
   idempotency: 'optional',
   summary: 'Ajusta o score do lead: define um valor, aumenta ou diminui (sempre entre 0 e 100)',
   description:
-    'Com `operation` `set`, `delta` é o novo score; com `increment` ou `decrement`, é a quantidade somada ou subtraída (lead sem score parte de 50). O resultado sempre fica entre 0 e 100. A operação é atômica: dois ajustes simultâneos não se perdem. Atenção: o DizPara recalcula o score sozinho quando você altera dados que pesam na pontuação (e-mail, telefone, site, avaliação, categoria, tags, endereço, cidade, estado ou nome), e nesse caso um valor definido aqui é substituído pelo cálculo automático (só o ganho por engajamento, como abertura de e-mail e resposta no WhatsApp, é mantido). Ajustes de score não geram webhook. Em `increment`/`decrement`, use `Idempotency-Key` para uma repetição não somar duas vezes.',
+    'Com `operation` `set`, `delta` é o novo score; com `increment` ou `decrement`, é a quantidade somada ou subtraída (lead sem score parte de 50). O resultado sempre fica entre 0 e 100. A operação é atômica: dois ajustes simultâneos não se perdem. Atenção: o DizPara recalcula o score sozinho quando você altera dados que pesam na pontuação (e-mail, telefone, site, avaliação, categoria, tags, endereço, cidade, estado ou nome). O ajuste feito aqui **não se perde**: ele é guardado como uma diferença somada ao cálculo automático, então o score definido pela API acompanha o novo cálculo (por exemplo, preencher o e-mail do lead muda o resultado final) em vez de ficar fixo. Essa diferença é limitada a ±50 pontos em relação ao cálculo automático: um `set` que exija mais que isso vale na hora, mas é reduzido a esse limite no próximo sinal de engajamento (abertura de e-mail, resposta no WhatsApp). Ajustes de score não geram webhook. Em `increment`/`decrement`, use `Idempotency-Key` para uma repetição não somar duas vezes.',
   successStatus: 200,
   params: [
     LEAD_ID_PARAM,
@@ -470,7 +470,7 @@ const addTags: ApiEndpointDoc = {
   idempotency: 'none',
   summary: 'Adiciona uma tag ({ "tag": "..." }) ou várias ({ "tags": [...] }) ao lead',
   description:
-    'Adiciona só as tags que o lead ainda não tem, sem mexer nas outras. A comparação ignora maiúsculas e minúsculas: `VIP` não entra se já existe `vip`. Envie `tag` ou `tags` (ou os dois, que se somam). Cada tag realmente nova dispara a automação "tag adicionada" e conta no webhook `lead.updated`; repetir a chamada é seguro, pois tags que já existem são ignoradas. Devolve o lead atualizado.',
+    'Adiciona só as tags que o lead ainda não tem, sem mexer nas outras. A comparação ignora maiúsculas e minúsculas: `VIP` não entra se já existe `vip`. Envie `tag` ou `tags` (ou os dois, que se somam). Cada tag realmente nova dispara a automação "tag adicionada" e gera um webhook `lead.updated` próprio (3 tags novas = 3 eventos, e cada um mostra o lead só até aquela tag; o último traz a lista completa); repetir a chamada é seguro, pois tags que já existem são ignoradas. Devolve o lead atualizado.',
   successStatus: 200,
   params: [
     LEAD_ID_PARAM,
@@ -495,7 +495,7 @@ const replaceTags: ApiEndpointDoc = {
   idempotency: 'none',
   summary: 'Substitui TODAS as tags do lead pela lista enviada ({ "tags": [...] })',
   description:
-    'Deixa o lead com exatamente as tags da lista: remove as que sobram e adiciona as que faltam; `[]` limpa todas. A comparação para decidir o que sai e o que entra é exata, então trocar `vip` por `VIP` remove uma e adiciona a outra. Duplicatas na lista (ignorando maiúsculas) são unificadas. Só as tags realmente novas disparam a automação "tag adicionada". Devolve o lead atualizado.',
+    'Deixa o lead com exatamente as tags da lista: remove as que sobram e adiciona as que faltam; `[]` limpa todas. A comparação para decidir o que sai e o que entra é exata, então trocar `vip` por `VIP` remove uma e adiciona a outra. Duplicatas na lista (ignorando maiúsculas) são unificadas. Só as tags realmente novas disparam a automação "tag adicionada". O webhook `lead.updated` sai uma vez para cada tag removida ou adicionada (remover 3 e adicionar 1 gera 4 eventos). Devolve o lead atualizado.',
   successStatus: 200,
   params: [
     LEAD_ID_PARAM,

@@ -377,7 +377,9 @@
                   ],
                   "error": null,
                   "meta": {
-                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "has_more": true,
+                    "next_cursor": "eyJjIjoiMjAyNi0xMC0wMlQxNDowMzoxMS40ODJaIiwiaSI6IjNmMmExZTVhLTk3YzAtNGQ0Zi04MDI5LTFhYjJjM2Q0ZTVmNiJ9"
                   }
                 }
               }
@@ -537,7 +539,7 @@
                       "number",
                       "null"
                     ],
-                    "description": "Nota de 0 a 5 (por exemplo, a avaliação do negócio no Google)."
+                    "description": "Nota de 0 a 5, com no máximo 1 casa decimal (por exemplo, `4.7`, a avaliação do negócio no Google). Mais casas decimais dão 400."
                   },
                   "cnpj": {
                     "type": [
@@ -905,7 +907,7 @@
           "Leads"
         ],
         "summary": "Atualiza parcialmente um lead (só os campos enviados; custom_fields faz merge)",
-        "description": "Altera só os campos que você enviar; o corpo precisa ter ao menos um. Para mudar `status` (a etapa do funil) o token também precisa do escopo `pipeline:write`, o mesmo de `PUT /leads/:id/stage`; sem ele a resposta é 403 `insufficient_scope`. `tags` e `notes` substituem o valor inteiro, enquanto `custom_fields` faz merge com os valores atuais. Mudar `status` dispara a automação \"lead mudou de etapa\" e o webhook `lead.status_changed`; tags novas disparam a automação \"tag adicionada\"; as demais mudanças geram o webhook `lead.updated` com `changed_fields`. Texto vazio (`\"\"`) nos campos de texto vira `null`. `is_favorite` marca ou desmarca o favorito do dono do token, sem mexer nos outros usuários.\n\nEscopo necessário: `leads:write`.",
+        "description": "Altera só os campos que você enviar; o corpo precisa ter ao menos um. Para mudar `status` (a etapa do funil) o token também precisa do escopo `pipeline:write`, o mesmo de `PUT /leads/:id/stage`; sem ele a resposta é 403 `insufficient_scope`. `tags` e `notes` substituem o valor inteiro, enquanto `custom_fields` faz merge com os valores atuais. Mudar `status` dispara a automação \"lead mudou de etapa\" e o webhook `lead.status_changed`; tags novas disparam a automação \"tag adicionada\"; as demais mudanças geram o webhook `lead.updated` com `changed_fields`. Texto vazio (`\"\"`) nos campos de texto vira `null`. `is_favorite` marca ou desmarca o favorito do dono do token, sem mexer nos outros usuários. Diferente de `POST /leads`, o PATCH **não** verifica duplicata: trocar `phone` ou `website` para o valor de outro lead é aceito e não devolve 409.\n\nEscopo necessário: `leads:write`.",
         "parameters": [
           {
             "name": "id",
@@ -983,7 +985,7 @@
                       "number",
                       "null"
                     ],
-                    "description": "Nota de 0 a 5 (por exemplo, a avaliação do negócio no Google)."
+                    "description": "Nota de 0 a 5, com no máximo 1 casa decimal (por exemplo, `4.7`, a avaliação do negócio no Google). Mais casas decimais dão 400."
                   },
                   "cnpj": {
                     "type": [
@@ -1469,7 +1471,7 @@
           "Leads"
         ],
         "summary": "Ajusta o score do lead: define um valor, aumenta ou diminui (sempre entre 0 e 100)",
-        "description": "Com `operation` `set`, `delta` é o novo score; com `increment` ou `decrement`, é a quantidade somada ou subtraída (lead sem score parte de 50). O resultado sempre fica entre 0 e 100. A operação é atômica: dois ajustes simultâneos não se perdem. Atenção: o DizPara recalcula o score sozinho quando você altera dados que pesam na pontuação (e-mail, telefone, site, avaliação, categoria, tags, endereço, cidade, estado ou nome), e nesse caso um valor definido aqui é substituído pelo cálculo automático (só o ganho por engajamento, como abertura de e-mail e resposta no WhatsApp, é mantido). Ajustes de score não geram webhook. Em `increment`/`decrement`, use `Idempotency-Key` para uma repetição não somar duas vezes.\n\nEscopo necessário: `leads:write`.",
+        "description": "Com `operation` `set`, `delta` é o novo score; com `increment` ou `decrement`, é a quantidade somada ou subtraída (lead sem score parte de 50). O resultado sempre fica entre 0 e 100. A operação é atômica: dois ajustes simultâneos não se perdem. Atenção: o DizPara recalcula o score sozinho quando você altera dados que pesam na pontuação (e-mail, telefone, site, avaliação, categoria, tags, endereço, cidade, estado ou nome). O ajuste feito aqui **não se perde**: ele é guardado como uma diferença somada ao cálculo automático, então o score definido pela API acompanha o novo cálculo (por exemplo, preencher o e-mail do lead muda o resultado final) em vez de ficar fixo. Essa diferença é limitada a ±50 pontos em relação ao cálculo automático: um `set` que exija mais que isso vale na hora, mas é reduzido a esse limite no próximo sinal de engajamento (abertura de e-mail, resposta no WhatsApp). Ajustes de score não geram webhook. Em `increment`/`decrement`, use `Idempotency-Key` para uma repetição não somar duas vezes.\n\nEscopo necessário: `leads:write`.",
         "parameters": [
           {
             "name": "id",
@@ -1647,7 +1649,7 @@
           "Leads"
         ],
         "summary": "Adiciona uma tag ({ \"tag\": \"...\" }) ou várias ({ \"tags\": [...] }) ao lead",
-        "description": "Adiciona só as tags que o lead ainda não tem, sem mexer nas outras. A comparação ignora maiúsculas e minúsculas: `VIP` não entra se já existe `vip`. Envie `tag` ou `tags` (ou os dois, que se somam). Cada tag realmente nova dispara a automação \"tag adicionada\" e conta no webhook `lead.updated`; repetir a chamada é seguro, pois tags que já existem são ignoradas. Devolve o lead atualizado.\n\nEscopo necessário: `leads:write`.",
+        "description": "Adiciona só as tags que o lead ainda não tem, sem mexer nas outras. A comparação ignora maiúsculas e minúsculas: `VIP` não entra se já existe `vip`. Envie `tag` ou `tags` (ou os dois, que se somam). Cada tag realmente nova dispara a automação \"tag adicionada\" e gera um webhook `lead.updated` próprio (3 tags novas = 3 eventos, e cada um mostra o lead só até aquela tag; o último traz a lista completa); repetir a chamada é seguro, pois tags que já existem são ignoradas. Devolve o lead atualizado.\n\nEscopo necessário: `leads:write`.",
         "parameters": [
           {
             "name": "id",
@@ -1837,7 +1839,7 @@
           "Leads"
         ],
         "summary": "Substitui TODAS as tags do lead pela lista enviada ({ \"tags\": [...] })",
-        "description": "Deixa o lead com exatamente as tags da lista: remove as que sobram e adiciona as que faltam; `[]` limpa todas. A comparação para decidir o que sai e o que entra é exata, então trocar `vip` por `VIP` remove uma e adiciona a outra. Duplicatas na lista (ignorando maiúsculas) são unificadas. Só as tags realmente novas disparam a automação \"tag adicionada\". Devolve o lead atualizado.\n\nEscopo necessário: `leads:write`.",
+        "description": "Deixa o lead com exatamente as tags da lista: remove as que sobram e adiciona as que faltam; `[]` limpa todas. A comparação para decidir o que sai e o que entra é exata, então trocar `vip` por `VIP` remove uma e adiciona a outra. Duplicatas na lista (ignorando maiúsculas) são unificadas. Só as tags realmente novas disparam a automação \"tag adicionada\". O webhook `lead.updated` sai uma vez para cada tag removida ou adicionada (remover 3 e adicionar 1 gera 4 eventos). Devolve o lead atualizado.\n\nEscopo necessário: `leads:write`.",
         "parameters": [
           {
             "name": "id",
@@ -2465,7 +2467,7 @@
           "429": {
             "$ref": "#/components/responses/RateLimited"
           },
-          "502": {
+          "503": {
             "description": "`upstream_error` — Não foi possível concluir a busca agora. A cota reservada e não usada é devolvida automaticamente; a chave de idempotência fica livre, então você pode tentar de novo com a mesma `Idempotency-Key`.",
             "content": {
               "application/json": {
@@ -2619,7 +2621,9 @@
                   ],
                   "error": null,
                   "meta": {
-                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "has_more": true,
+                    "next_cursor": "eyJjIjoiMjAyNi0xMC0wMlQxNDowMzoxMS40ODJaIiwiaSI6IjNmMmExZTVhLTk3YzAtNGQ0Zi04MDI5LTFhYjJjM2Q0ZTVmNiJ9"
                   }
                 }
               }
@@ -2912,7 +2916,9 @@
                   ],
                   "error": null,
                   "meta": {
-                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "has_more": true,
+                    "next_cursor": "eyJjIjoiMjAyNi0xMC0wMlQxNDowMzoxMS40ODJaIiwiaSI6IjNmMmExZTVhLTk3YzAtNGQ0Zi04MDI5LTFhYjJjM2Q0ZTVmNiJ9"
                   }
                 }
               }
@@ -3178,7 +3184,7 @@
           "429": {
             "$ref": "#/components/responses/RateLimited"
           },
-          "502": {
+          "503": {
             "description": "`upstream_error` — O motor de envio não respondeu ou falhou ao ser acionado. Consulte `GET /campaigns/:id` antes de tentar de novo.",
             "content": {
               "application/json": {
@@ -3795,7 +3801,9 @@
                   ],
                   "error": null,
                   "meta": {
-                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "has_more": true,
+                    "next_cursor": "eyJjIjoiMjAyNi0xMC0wMlQxNDowMzoxMS40ODJaIiwiaSI6IjNmMmExZTVhLTk3YzAtNGQ0Zi04MDI5LTFhYjJjM2Q0ZTVmNiJ9"
                   }
                 }
               }
@@ -4692,7 +4700,9 @@
                   ],
                   "error": null,
                   "meta": {
-                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "has_more": true,
+                    "next_cursor": "eyJjIjoiMjAyNi0xMC0wMlQxNDowMzoxMS40ODJaIiwiaSI6IjNmMmExZTVhLTk3YzAtNGQ0Zi04MDI5LTFhYjJjM2Q0ZTVmNiJ9"
                   }
                 }
               }
@@ -4967,7 +4977,7 @@
               }
             }
           },
-          "502": {
+          "503": {
             "description": "`upstream_error` — Não foi possível registrar a resposta agora. Tente de novo com a mesma `Idempotency-Key`.",
             "content": {
               "application/json": {
@@ -5054,7 +5064,14 @@
                   ],
                   "error": null,
                   "meta": {
-                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "system_status_keys": [
+                      "novo",
+                      "em_contato",
+                      "qualificado",
+                      "descartado",
+                      "vendido"
+                    ]
                   }
                 }
               }
@@ -5081,8 +5098,8 @@
         "tags": [
           "Funil (pipeline)"
         ],
-        "summary": "Quantidade de leads em cada etapa do funil (mesma contagem das colunas do Kanban)",
-        "description": "Devolve, para cada etapa ativa do funil e na ordem do Kanban, quantos leads estão nela (`lead_count`) — o mesmo número que aparece no topo de cada coluna. Oportunidades do Radar ainda pendentes ou recusadas não contam, porque ainda não são leads de verdade. `meta.total_leads` é a soma de todas as etapas listadas; leads em uma etapa que não aparece na lista (por exemplo `vendido`, com a coluna desativada) ficam de fora dessa soma.\n\nEscopo necessário: `pipeline:read`.",
+        "summary": "Quantidade de leads em cada etapa do funil (mesma contagem de GET /leads?status=; não conta leads anonimizados por LGPD)",
+        "description": "Devolve, para cada etapa ativa do funil e na ordem do Kanban, quantos leads estão nela (`lead_count`) — o mesmo número que o topo de cada coluna do Kanban mostra, com uma exceção: aqui os leads anonimizados por LGPD **não** entram (a contagem bate com `GET /leads?status=`), e o Kanban do app ainda pode contá-los, então o número da tela pode ser um pouco maior. Oportunidades do Radar ainda pendentes ou recusadas não contam, porque ainda não são leads de verdade. `meta.total_leads` é a soma de todas as etapas listadas; leads em uma etapa que não aparece na lista (por exemplo `vendido`, com a coluna desativada) ficam de fora dessa soma.\n\nEscopo necessário: `pipeline:read`.",
         "responses": {
           "200": {
             "description": "Sucesso.",
@@ -5126,7 +5143,8 @@
                   ],
                   "error": null,
                   "meta": {
-                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "total_leads": 244
                   }
                 }
               }
@@ -5217,7 +5235,9 @@
                   ],
                   "error": null,
                   "meta": {
-                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "has_more": true,
+                    "next_cursor": "eyJjIjoiMjAyNi0xMC0wMlQxNDowMzoxMS40ODJaIiwiaSI6IjNmMmExZTVhLTk3YzAtNGQ0Zi04MDI5LTFhYjJjM2Q0ZTVmNiJ9"
                   }
                 }
               }
@@ -5934,7 +5954,9 @@
                   ],
                   "error": null,
                   "meta": {
-                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "has_more": true,
+                    "next_cursor": "eyJjIjoiMjAyNi0xMC0wMlQxNDowMzoxMS40ODJaIiwiaSI6IjNmMmExZTVhLTk3YzAtNGQ0Zi04MDI5LTFhYjJjM2Q0ZTVmNiJ9"
                   }
                 }
               }
@@ -6347,7 +6369,9 @@
                   ],
                   "error": null,
                   "meta": {
-                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "has_more": true,
+                    "next_cursor": "eyJjIjoiMjAyNi0xMC0wMlQxNDowMzoxMS40ODJaIiwiaSI6IjNmMmExZTVhLTk3YzAtNGQ0Zi04MDI5LTFhYjJjM2Q0ZTVmNiJ9"
                   }
                 }
               }
@@ -6605,7 +6629,9 @@
                   ],
                   "error": null,
                   "meta": {
-                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "has_more": true,
+                    "next_cursor": "eyJjIjoiMjAyNi0xMC0wMlQxNDowMzoxMS40ODJaIiwiaSI6IjNmMmExZTVhLTk3YzAtNGQ0Zi04MDI5LTFhYjJjM2Q0ZTVmNiJ9"
                   }
                 }
               }
@@ -6742,7 +6768,8 @@
                   ],
                   "error": null,
                   "meta": {
-                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "truncated": false
                   }
                 }
               }
@@ -7076,7 +7103,9 @@
                   ],
                   "error": null,
                   "meta": {
-                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "has_more": false,
+                    "next_cursor": null
                   }
                 }
               }
@@ -7387,7 +7416,9 @@
                   ],
                   "error": null,
                   "meta": {
-                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "has_more": true,
+                    "next_cursor": "eyJjIjoiMjAyNi0xMC0wMlQxNDowMzoxMS40ODJaIiwiaSI6IjNmMmExZTVhLTk3YzAtNGQ0Zi04MDI5LTFhYjJjM2Q0ZTVmNiJ9"
                   }
                 }
               }
@@ -7583,7 +7614,7 @@
           "Webhooks de saída (gestão)"
         ],
         "summary": "Lista os endpoints de webhook da organização",
-        "description": "Devolve todos os endpoints cadastrados, do mais novo para o mais antigo, sem paginação. `status` é `active` (recebendo), `paused` (pausado por você) ou `disabled` (desativado pelo sistema após muitas falhas seguidas — `disabled_reason` explica o motivo). `consecutive_failures` conta as falhas seguidas desde o último sucesso e `open_deliveries` as entregas ainda na fila (até 1000). `delivery_blocked_reason` avisa quando um endpoint `active` **não está entregando nada**: `plan_limit` (o plano comporta menos endpoints do que existem e este ficou de fora — só valem os mais antigos), `creator_missing` (quem o registrou saiu da organização) ou `export_permission` (assina eventos com dados de lead e quem o registrou perdeu a permissão de exportar leads); `null` quando está tudo certo. O segredo de assinatura **nunca** vem nesta lista.\n\nEscopo necessário: `webhooks:manage`.",
+        "description": "Devolve todos os endpoints cadastrados, do mais novo para o mais antigo, sem paginação. `status` é `active` (recebendo), `paused` (pausado por você) ou `disabled` (desativado pelo sistema após muitas falhas seguidas — `disabled_reason` explica o motivo). `consecutive_failures` conta as falhas seguidas desde o último sucesso e `open_deliveries` as entregas ainda na fila (até 1000). `delivery_blocked_reason` avisa quando um endpoint `active` **não está entregando nada**: `subscription_inactive` (a assinatura da organização está cancelada, em atraso ou suspensa: nenhum endpoint recebe eventos), `plan_limit` (o plano comporta menos endpoints do que existem e este ficou de fora — só valem os mais antigos), `creator_missing` (quem o registrou saiu da organização) ou `export_permission` (assina eventos com dados de lead e quem o registrou perdeu a permissão de exportar leads); `null` quando está tudo certo. O segredo de assinatura **nunca** vem nesta lista.\n\nEscopo necessário: `webhooks:manage`.",
         "responses": {
           "200": {
             "description": "Sucesso.",
@@ -8296,7 +8327,9 @@
                   ],
                   "error": null,
                   "meta": {
-                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "has_more": true,
+                    "next_cursor": "eyJjIjoiMjAyNi0xMC0wMlQxNDowMzoxMS40ODJaIiwiaSI6IjNmMmExZTVhLTk3YzAtNGQ0Zi04MDI5LTFhYjJjM2Q0ZTVmNiJ9"
                   }
                 }
               }
@@ -8624,6 +8657,21 @@
               "null"
             ],
             "description": "Cursor da próxima página (listas paginadas)."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Só em `GET /tags`: `true` se a organização tem mais de 1000 tags e a lista foi cortada."
+          },
+          "system_status_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Só em `GET /pipeline/stages`: os 5 status nativos do funil (`novo`, `em_contato`, `qualificado`, `descartado`, `vendido`)."
+          },
+          "total_leads": {
+            "type": "integer",
+            "description": "Só em `GET /pipeline/summary`: soma dos leads de todas as etapas listadas."
           }
         },
         "required": [
@@ -8688,7 +8736,16 @@
     },
     "responses": {
       "Unauthorized": {
-        "description": "`unauthorized` — token ausente, inválido, expirado ou revogado.",
+        "description": "`unauthorized` — header `Authorization` ausente ou fora do formato `Bearer <token>` (\"Envie o token no header Authorization: Bearer <token>.\"), ou token inexistente, expirado ou revogado (os três com a mesma mensagem, de propósito).",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string",
+              "example": "Bearer realm=\"dizpara-api\""
+            },
+            "description": "Esquema de autenticação esperado."
+          }
+        },
         "content": {
           "application/json": {
             "schema": {
@@ -8698,7 +8755,7 @@
               "data": null,
               "error": {
                 "code": "unauthorized",
-                "message": "Token inválido ou revogado."
+                "message": "Token inválido, expirado ou revogado."
               },
               "meta": {
                 "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"

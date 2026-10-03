@@ -92,6 +92,7 @@ export const whatsappInstancesDoc: ApiResourceDoc = {
         },
       ],
       responseExample: instanceExamples,
+      responseMeta: { has_more: false, next_cursor: null },
       errors: [
         {
           status: 400,

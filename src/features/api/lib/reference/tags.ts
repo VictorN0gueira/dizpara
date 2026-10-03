@@ -25,6 +25,7 @@ export const tagsDoc: ApiResourceDoc = {
         { id: '4b9c1e7a-2d58-4f13-8a6c-9e0d3b5f7a21', name: 'Reunião marcada', lead_count: 17, created_at: '2026-09-12T13:20:45.118Z' },
         { id: 'c7d4a0e9-5b21-4c68-b3f7-1a8e6d2c9f04', name: 'Feira 2026', lead_count: 0, created_at: '2026-10-01T08:02:11.904Z' },
       ],
+      responseMeta: { truncated: false },
       errors: [],
     },
     {

@@ -1,5 +1,6 @@
 import { API_BASE_URL, TOKEN_PLACEHOLDER } from './apiConstants'
 import type { ApiEndpointDoc, ApiParamDoc, ApiResourceDoc } from './apiReference.types'
+import { exampleMeta } from './exampleMeta'
 
 // Gera o documento OpenAPI 3.1 da API pública A PARTIR da mesma referência tipada
 // (lib/reference/*) que alimenta a aba "Referência" -- uma fonte só, então o
@@ -132,7 +133,7 @@ function buildResponses(endpoint: ApiEndpointDoc): Record<string, unknown> {
       content: envelopeContent('#/components/schemas/SuccessEnvelope', {
         data: endpoint.responseExample,
         error: null,
-        meta: { request_id: REQUEST_ID_EXAMPLE },
+        meta: exampleMeta(endpoint, REQUEST_ID_EXAMPLE),
       }),
     },
     '401': { $ref: '#/components/responses/Unauthorized' },
@@ -200,6 +201,13 @@ const COMPONENTS = {
         request_id: { type: 'string', description: 'Identificador da requisição (cite-o ao falar com o suporte).' },
         has_more: { type: 'boolean', description: 'Há mais páginas (listas paginadas).' },
         next_cursor: { type: ['string', 'null'], description: 'Cursor da próxima página (listas paginadas).' },
+        truncated: { type: 'boolean', description: 'Só em `GET /tags`: `true` se a organização tem mais de 1000 tags e a lista foi cortada.' },
+        system_status_keys: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Só em `GET /pipeline/stages`: os 5 status nativos do funil (`novo`, `em_contato`, `qualificado`, `descartado`, `vendido`).',
+        },
+        total_leads: { type: 'integer', description: 'Só em `GET /pipeline/summary`: soma dos leads de todas as etapas listadas.' },
       },
       required: ['request_id'],
     },
@@ -232,10 +240,14 @@ const COMPONENTS = {
   },
   responses: {
     Unauthorized: {
-      description: '`unauthorized` — token ausente, inválido, expirado ou revogado.',
+      description:
+        '`unauthorized` — header `Authorization` ausente ou fora do formato `Bearer <token>` ("Envie o token no header Authorization: Bearer <token>."), ou token inexistente, expirado ou revogado (os três com a mesma mensagem, de propósito).',
+      headers: {
+        'WWW-Authenticate': { schema: { type: 'string', example: 'Bearer realm="dizpara-api"' }, description: 'Esquema de autenticação esperado.' },
+      },
       content: envelopeContent('#/components/schemas/ErrorEnvelope', {
         data: null,
-        error: { code: 'unauthorized', message: 'Token inválido ou revogado.' },
+        error: { code: 'unauthorized', message: 'Token inválido, expirado ou revogado.' },
         meta: { request_id: REQUEST_ID_EXAMPLE },
       }),
     },
