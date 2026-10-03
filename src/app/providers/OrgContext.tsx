@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/shared/lib/supabase'
 import { useAuth } from './AuthContext'
 import { Sentry } from '@/shared/lib/sentry'
-import { TERMS_VERSION } from '@/shared/lib/termsVersion'
+import { TERMS_VERSION, isTermsVersionAccepted } from '@/shared/lib/termsVersion'
 import type { DbOrganization, DbProfile, DbSubscription, OrgRole, Plan, PermissionKey } from '@/shared/types/database'
 
 const PLAN_LIMITS: Record<Plan, number> = {
@@ -490,7 +490,8 @@ export function OrgProvider({ children }: { children: ReactNode }) {
 
   // TERMS_VERSION (ex: '2026-07-accept') = aceite explícito pelo usuário
   // '<ano>-<mes>' (sem sufixo '-accept') = backfill retroativo da migration 093 — exige aceite
-  const termsAccepted = !loading && profile?.terms_version === TERMS_VERSION
+  // Igualdade OU versão mais nova: ver isTermsVersionAccepted (aba desatualizada não pode pedir aceite de novo)
+  const termsAccepted = !loading && isTermsVersionAccepted(profile?.terms_version)
 
   function dismissPlanChangeEvent() {
     setPlanChangeEvent(null)
