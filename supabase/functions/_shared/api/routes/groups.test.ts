@@ -119,7 +119,7 @@ Deno.test('rotas: o roteador compila (sem path duplicado/malformado)', () => {
 })
 
 Deno.test('ícones: GROUP_ICONS (API) == GROUP_ICONS de LeadGroups.tsx (UI)', async () => {
-  const tsx = await Deno.readTextFile(new URL('../../../../../src/features/leads/LeadGroups.tsx', import.meta.url))
+  const tsx = await Deno.readTextFile(new URL('../../../../../frontend/src/features/leads/LeadGroups.tsx', import.meta.url))
   const block = tsx.slice(tsx.indexOf('export const GROUP_ICONS'), tsx.indexOf('export const ICON_MAP'))
   const uiIcons = Array.from(block.matchAll(/name:\s*'([A-Za-z]+)'/g), (m) => m[1])
   assertEquals([...GROUP_ICONS].sort(), uiIcons.sort())
