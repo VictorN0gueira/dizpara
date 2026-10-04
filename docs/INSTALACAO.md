@@ -202,12 +202,13 @@ Pra uma instalação nova, o caminho mais simples é apontar o volume de functio
 ## 5. Frontend
 
 ```bash
+cd frontend
 pnpm install
 cp .env.example .env   # ver docs/ENV.md
 pnpm build              # tsc -b && vite build + postbuild (SEO)
 ```
 
-`dist/` é servido por nginx (ver `Dockerfile`/`nginx.conf` na raiz) — qualquer servidor de estático serve. Deploy de produção real (Easypanel, sem `autoDeploy`): [docs/runbooks/deploy-frontend-easypanel.md](./runbooks/deploy-frontend-easypanel.md).
+`dist/` é servido por nginx (ver `frontend/Dockerfile` e `frontend/nginx.conf`; no Easypanel o Caminho de Build é `/frontend`) — qualquer servidor de estático serve. Deploy de produção real (Easypanel, sem `autoDeploy`): [docs/runbooks/deploy-frontend-easypanel.md](./runbooks/deploy-frontend-easypanel.md).
 
 ---
 

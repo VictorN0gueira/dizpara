@@ -3,11 +3,11 @@
 > Capture leads via Google Maps e dispare campanhas de e-mail e WhatsApp (Evolution API e **API oficial da Meta**) com controle anti-ban, agendamento, automações, IA e analytics — multi-tenant, self-hosted.
 
 [![Licença: proprietária](https://img.shields.io/badge/licen%C3%A7a-propriet%C3%A1ria-lightgrey)](LICENSE)
-[![React 18](https://img.shields.io/badge/React-18.3-61dafb?logo=react&logoColor=white)](package.json)
-[![TypeScript 5.7](https://img.shields.io/badge/TypeScript-5.7-3178c6?logo=typescript&logoColor=white)](package.json)
-[![Vite 6](https://img.shields.io/badge/Vite-6-646cff?logo=vite&logoColor=white)](package.json)
+[![React 18](https://img.shields.io/badge/React-18.3-61dafb?logo=react&logoColor=white)](frontend/package.json)
+[![TypeScript 5.7](https://img.shields.io/badge/TypeScript-5.7-3178c6?logo=typescript&logoColor=white)](frontend/package.json)
+[![Vite 6](https://img.shields.io/badge/Vite-6-646cff?logo=vite&logoColor=white)](frontend/package.json)
 [![Supabase self-hosted](https://img.shields.io/badge/Supabase-self--hosted-3ecf8e?logo=supabase&logoColor=white)](docs/ARQUITETURA.md)
-[![Node 22](https://img.shields.io/badge/Node-22-339933?logo=nodedotjs&logoColor=white)](Dockerfile)
+[![Node 22](https://img.shields.io/badge/Node-22-339933?logo=nodedotjs&logoColor=white)](frontend/Dockerfile)
 
 **Produção:** https://dizpara.com · **API pública:** [documentação](docs/api/README.md) (base `https://api.dizpara.com/v1`) · **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
@@ -155,7 +155,7 @@ Limites principais por plano (o Business é definido sob medida por organizaçã
 | Recorrências de campanha ativas | 1 | 3 | 10 | sob medida |
 | Tokens de API / endpoints de webhook | 1 / 1 | 2 / 3 | 5 / 10 | 20 / 25 |
 
-E-mail não tem cota por disparo. Os demais limites (Radar, formulários, membros da equipe, contas SMTP, créditos de IA) estão definidos em `src/features/billing/Billing.tsx`.
+E-mail não tem cota por disparo. Os demais limites (Radar, formulários, membros da equipe, contas SMTP, créditos de IA) estão definidos em `frontend/src/features/billing/Billing.tsx`.
 
 **Pacotes avulsos:**
 
@@ -165,7 +165,7 @@ E-mail não tem cota por disparo. Os demais limites (Radar, formulários, membro
 | 350 por R$145 | 500 por R$119 | 25 por R$40 |
 | 700 por R$290 | 2.000 por R$329 | 60 por R$90 |
 
-Assinantes anteriores à última reprecificação mantêm o valor que contrataram. Preços e limites podem mudar. Na cobrança valem os Price IDs do Stripe (`supabase/functions/_shared/stripe-prices.ts`). Os limites aplicados pelo banco ficam em `plan_resource_limit()` e `get_org_resource_limit()`, com overrides por organização em `organizations.*_limit`; o frontend espelha esses limites em `src/app/providers/OrgContext.tsx` e `src/shared/lib/planFeatures.ts`, e o backend em `supabase/functions/_shared/plan-limits.ts`. Os preços de exibição estão duplicados em `src/features/billing/Billing.tsx`, `src/features/landing/Landing.tsx` e `supabase/functions/_shared/transactional-templates.ts`: ao reprecificar, atualize os três.
+Assinantes anteriores à última reprecificação mantêm o valor que contrataram. Preços e limites podem mudar. Na cobrança valem os Price IDs do Stripe (`supabase/functions/_shared/stripe-prices.ts`). Os limites aplicados pelo banco ficam em `plan_resource_limit()` e `get_org_resource_limit()`, com overrides por organização em `organizations.*_limit`; o frontend espelha esses limites em `frontend/src/app/providers/OrgContext.tsx` e `frontend/src/shared/lib/planFeatures.ts`, e o backend em `supabase/functions/_shared/plan-limits.ts`. Os preços de exibição estão duplicados em `frontend/src/features/billing/Billing.tsx`, `frontend/src/features/landing/Landing.tsx` e `supabase/functions/_shared/transactional-templates.ts`: ao reprecificar, atualize os três.
 
 ---
 
@@ -204,20 +204,23 @@ Detalhe da arquitetura, dos 4 motores de disparo e do modelo multi-tenant: **[do
 
 ```
 .
-├── src/                    # Frontend (React + Vite)
-│   ├── app/                # Providers (Auth/Org/Theme) e shell da aplicação
-│   ├── features/<domínio>/ # leads, campaigns, pipeline, automations, whatsapp, billing, api, admin…
-│   └── shared/             # components, data, hooks, lib, types e ui compartilhados
+├── frontend/                 # Frontend (React + Vite) e tudo que o Easypanel builda
+│   ├── src/                  # Código da aplicação
+│   │   ├── app/              # Providers (Auth/Org/Theme) e shell da aplicação
+│   │   ├── features/<domínio>/ # leads, campaigns, pipeline, automations, whatsapp, billing, api, admin…
+│   │   └── shared/           # components, data, hooks, lib, types e ui compartilhados
+│   ├── e2e/                  # Playwright: auth local e suíte contra produção (e2e/prod/)
+│   ├── public/               # Assets estáticos
+│   ├── scripts/              # generate-seo.mjs (pós-build) e screenshot-og.py
+│   ├── Dockerfile · nginx.conf · .dockerignore  # Build e serving no Easypanel (Caminho de Build = /frontend)
+│   └── package.json · pnpm-lock.yaml · configs  # vite, vitest, playwright, eslint, tailwind, postcss, tsconfig
 ├── supabase/
-│   ├── functions/          # Edge Functions (Deno) e _shared/ (módulos compartilhados, incl. _shared/api/)
-│   └── migrations/         # Migrations SQL numeradas
-├── docs/                   # Arquitetura, instalação, variáveis, API, runbooks e ADRs
-├── e2e/                    # Playwright: auth local e suíte contra produção (e2e/prod/)
-├── public/                 # Assets estáticos
-├── scripts/                # generate-seo.mjs (pós-build) e screenshot-og.py
-├── .github/                # CI, varredura de segurança, Dependabot, templates e CODEOWNERS
-├── Dockerfile · nginx.conf # Build e serving do frontend no Easypanel
-└── instrucoes/             # Apenas um ponteiro para docs/runbooks/
+│   ├── functions/            # Edge Functions (Deno) e _shared/ (módulos compartilhados, incl. _shared/api/)
+│   └── migrations/           # Migrations SQL numeradas
+├── docs/                     # Arquitetura, instalação, variáveis, API, runbooks e ADRs
+├── .github/                  # CI, varredura de segurança, Dependabot, templates e CODEOWNERS
+├── CLAUDE.md                 # Contexto do projeto para assistência por IA
+└── instrucoes/               # Apenas um ponteiro para docs/runbooks/
 ```
 
 ---
@@ -227,6 +230,7 @@ Detalhe da arquitetura, dos 4 motores de disparo e do modelo multi-tenant: **[do
 Pré-requisitos: Node 22, [pnpm](https://pnpm.io) 9.15 e acesso a uma instância Supabase **própria** (local via Docker Compose, ver [docs/INSTALACAO.md](docs/INSTALACAO.md), ou de teste). Não aponte o `.env` local para a produção: o app não tem modo somente leitura e, com um login real, grava nos dados de produção (a RLS isola por organização, não impede escrita).
 
 ```bash
+cd frontend
 pnpm install
 cp .env.example .env   # preencha com suas credenciais (ver docs/ENV.md)
 pnpm dev
@@ -237,6 +241,8 @@ Subir um Supabase local do zero (containers, migrations, buckets, Edge Functions
 ---
 
 ## Scripts
+
+Rode dentro de `frontend/`, onde ficam o `package.json` e o lockfile.
 
 | Comando | O que faz |
 |---|---|
@@ -250,7 +256,7 @@ Subir um Supabase local do zero (containers, migrations, buckets, Edge Functions
 | `pnpm test:e2e` | Playwright contra `localhost` |
 | `pnpm test:e2e:prod` | Playwright contra produção (dizpara.com), com login real: exige `E2E_ADMIN_EMAIL` e `E2E_ADMIN_PASSWORD`. Não é só smoke test: alguns specs executam ações reais (disparar campanha em rascunho, criar e revogar token de API). `API_E2E_TOKEN` habilita o spec que cria leads, grupos e formulários pela API, e `E2E_WHATSAPP_REAL_SEND=confirm` habilita envio real de WhatsApp (gera custo). Rode só com a conta de teste |
 
-> ⚠️ **Armadilha conhecida:** `npx tsc --noEmit -p .` é um **no-op silencioso** neste repo. O `tsconfig.json` raiz é um "solution file" (`files: []` + `references`), então essa checagem passa "limpa" mesmo com erro de tipo real. Só `pnpm build` (que roda `tsc -b`) ou `tsc -b` diretamente checam de verdade.
+> ⚠️ **Armadilha conhecida:** `npx tsc --noEmit -p .` é um **no-op silencioso** neste repo. O `frontend/tsconfig.json` é um "solution file" (`files: []` + `references`), então essa checagem passa "limpa" mesmo com erro de tipo real. Só `pnpm build` (que roda `tsc -b`) ou `tsc -b` diretamente checam de verdade.
 
 ---
 
@@ -282,7 +288,7 @@ Subir um Supabase local do zero (containers, migrations, buckets, Edge Functions
 
 Não há pipeline automático. Todo deploy é manual, por decisão deliberada (ver [ADR 0002](docs/adr/0002-deploy-manual.md)):
 
-- **Frontend:** o Easypanel builda a partir do GitHub (`autoDeploy` desligado, é preciso disparar manualmente). Runbook: [docs/runbooks/deploy-frontend-easypanel.md](docs/runbooks/deploy-frontend-easypanel.md). Toda variável `VITE_*` nova precisa de `ARG` + `ENV` no `Dockerfile`, senão o build a ignora em silêncio.
+- **Frontend:** o Easypanel builda a partir do GitHub (`autoDeploy` desligado, é preciso disparar manualmente; o serviço usa Caminho de Build `/frontend`). Runbook: [docs/runbooks/deploy-frontend-easypanel.md](docs/runbooks/deploy-frontend-easypanel.md). Toda variável `VITE_*` nova precisa de `ARG` + `ENV` no `Dockerfile`, senão o build a ignora em silêncio.
 - **Backend:** migrations e Edge Functions são aplicadas via SSH direto no servidor. Runbook: [docs/runbooks/deploy-backend-vps.md](docs/runbooks/deploy-backend-vps.md).
 
 Merge no GitHub não publica nada.

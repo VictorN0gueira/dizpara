@@ -6,15 +6,20 @@
 
 O frontend (`dizpara-front`, tipo `app` no Easypanel) puxa direto do GitHub (branch `main`), mas `autoDeploy` está **desligado** — nada acontece sozinho ao commitar/mesclar. É sempre preciso disparar o build manualmente.
 
+**Configuração do serviço no Easypanel** (abas Fonte e Construção): repositório `VictorN0gueira/dizpara`, ramo `main`, **Caminho de Build = `/frontend`**, Construção = Dockerfile, Arquivo = `Dockerfile`. O `Dockerfile`, o `nginx.conf` e o `.dockerignore` moram em `frontend/`, e o contexto do `docker build` é essa pasta (por isso `Acessos/`, `docs/` e `supabase/` nem entram no build). Antes da reorganização para `frontend/`, o Caminho de Build era `/`.
+
+> ⚠️ Na primeira vez com a nova estrutura, confirme que o campo "Arquivo" é resolvido a partir do Caminho de Build (é o esperado) e apague este aviso depois do primeiro deploy bem-sucedido.
+
 ## Passo a passo
 
-1. **Sempre validar antes de disparar o deploy.** Rodar localmente, na raiz do repo:
+1. **Sempre validar antes de disparar o deploy.** Rodar localmente, dentro de `frontend/`:
    ```bash
+   cd frontend
    pnpm build
    ```
    Isso roda `tsc -b && vite build` — o **mesmo comando exato** que o Easypanel roda no servidor. Se passar limpo aqui, o build remoto passa também.
 
-   ⚠️ **Não usar `npx tsc --noEmit -p .` como substituto** — neste repo o `tsconfig.json` raiz é um "solution file" (`"files": []` + `"references"`), e sem a flag `-b` o tsc não verifica nenhum arquivo de verdade. Já causou um deploy quebrado (ver `feedback_tsc_solution_file_noop` na memória do Claude) porque essa checagem voltava "limpa" mesmo com erro de tipo real no código.
+   ⚠️ **Não usar `npx tsc --noEmit -p .` como substituto** — neste repo o `frontend/tsconfig.json` é um "solution file" (`"files": []` + `"references"`), e sem a flag `-b` o tsc não verifica nenhum arquivo de verdade. Já causou um deploy quebrado (ver `feedback_tsc_solution_file_noop` na memória do Claude) porque essa checagem voltava "limpa" mesmo com erro de tipo real no código.
 
 2. **Comitar e dar push** pra `main`:
    ```bash
@@ -48,7 +53,10 @@ Se o container não mudar depois de disparar o deploy:
    Se houver um `easypanel.N.<id-antigo> Exited (1)` recente, o build real falhou.
 2. Rodar o build manualmente no servidor pra ver o erro de verdade (o log do Easypanel geralmente só mostra o comando que falhou, não a causa raiz):
    ```bash
-   cd /etc/easypanel/projects/dizpara/dizpara-front/code/
+   # Com Caminho de Build = /frontend, o contexto do build é a subpasta frontend/ do clone.
+   # (Confirmar o caminho real no servidor no primeiro deploy: este trecho ainda não foi
+   # exercitado com a nova estrutura.)
+   cd /etc/easypanel/projects/dizpara/dizpara-front/code/frontend/
    docker buildx build --network host -f Dockerfile -t dizpara-front-test \
      --build-arg VITE_SUPABASE_URL=https://api.dizpara.com \
      --build-arg VITE_SUPABASE_ANON_KEY=dummy \
@@ -61,4 +69,4 @@ Se o container não mudar depois de disparar o deploy:
 
 ## Rollback rápido
 
-Não existe rollback automático. Se um deploy quebrado foi confirmado em produção: corrigir o código, commitar e repetir o processo — o build seguinte substitui o container ruim. Para reverter pro commit anterior sem esperar corrigir: `git revert` do commit problemático, push, e disparar o deploy de novo.
+Não existe rollback automático. Se um deploy quebrado foi confirmado em produção: corrigir o código, commitar e repetir o processo — o build seguinte substitui o container ruim. Se o problema for a própria estrutura `frontend/` (o build falha por não achar `package.json`), volte o Caminho de Build para `/` e dispare o deploy de um commit anterior à reorganização. Para reverter pro commit anterior sem esperar corrigir: `git revert` do commit problemático, push, e disparar o deploy de novo.

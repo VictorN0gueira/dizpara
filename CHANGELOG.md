@@ -9,6 +9,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - Editor de fluxos visuais (Fluxos PLUS) com nós de IA, HTTP, MCP e base de conhecimento
 - Qualidade técnica do repositório: templates de PR/issue, CI de segurança (gitleaks, `pnpm audit`), documentação completa (arquitetura, instalação, variáveis de ambiente)
 
+### Alterado
+- Estrutura do repositório: o frontend (código, configs, `Dockerfile` e `nginx.conf`) passou a viver em `frontend/`. No Easypanel o serviço precisa de Caminho de Build `/frontend`, e os comandos `pnpm` rodam dentro de `frontend/`
+
 ### Corrigido
 - Apagão de cadastro (público e superadmin) causado por limite de plano mal contando gatilhos de onboarding
 - Redirecionamento inseguro (`http://`) e sinalização confusa pro Google em posts de blog inexistentes/removidos

@@ -58,7 +58,7 @@ Toda migration nova mora em `supabase/migrations/NNN_nome_descritivo.sql`, numer
 Sempre validar com **evidência real** antes de assumir que funcionou:
 - Migration: rodar a query/RPC de verdade contra o banco e confirmar o resultado esperado.
 - Edge Function: `deno check <arquivo>` local antes de subir (pega erro de tipo — Deno, não Node) + boot-health check acima depois de subir.
-- Nunca deployar sem rodar localmente `pnpm build` primeiro se a mudança também tocar o frontend (ver `deploy-frontend-easypanel.md` — `tsc --noEmit -p .` sozinho **não** é confiável neste repo).
+- Nunca deployar sem rodar localmente `pnpm build` (dentro de `frontend/`) primeiro se a mudança também tocar o frontend (ver `deploy-frontend-easypanel.md` — `tsc --noEmit -p .` sozinho **não** é confiável neste repo).
 
 ## ⚠️ Regra mais importante: nunca clicar "Implantar" no serviço `supabase` do Easypanel
 

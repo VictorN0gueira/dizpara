@@ -6,7 +6,7 @@
 
 ## 0. Pré-requisitos antes de começar
 
-- **Plano da org**: o canal oficial só aparece pra planos **Pro/Business** (`canUseOfficialWhatsApp`, `src/shared/lib/planFeatures.ts:57`). "DizPara Admin" já está em Business — nada a fazer aqui.
+- **Plano da org**: o canal oficial só aparece pra planos **Pro/Business** (`canUseOfficialWhatsApp`, `frontend/src/shared/lib/planFeatures.ts:57`). "DizPara Admin" já está em Business — nada a fazer aqui.
 - **Uma instância Meta já conectada**: hoje existe `meta-1333247149872650` (+55 81 8445-1243) conectada via Cloud API pura (não coexistência). Se quiser testar conexão do zero, use **Configurações → Conexões → aba WhatsApp → "Conectar WhatsApp Oficial (beta)"**.
 - **Número dedicado pra testar coexistência de verdade**: você precisa de um número de celular com WhatsApp Business App (o app normal) já ativo, que você tope usar exclusivamente pra esse teste — é o único pré-requisito que falta pra fechar o Bloco D de ponta a ponta. Sem isso, dá pra testar tudo do Bloco D **exceto** a experiência real "app do celular + plataforma ao mesmo tempo".
 - **Um template pago aprovado**: pra ver uma linha de custo real em `whatsapp_official_usage_log` (Bloco E), precisa de um template categoria MARKETING, UTILITY ou AUTHENTICATION aprovado pela Meta e disparado fora da janela de 24h. Texto livre **nunca** gera custo (ver seção 4).
@@ -72,7 +72,7 @@ Se tudo isso funcionar igual à Evolution, os Blocos A e B estão validados na p
 ### 3.2 O teste que define o Bloco D (precisa do número dedicado)
 
 1. No popup de conexão da Meta, ao digitar um número que **já está ativo no WhatsApp Business App do celular**, a Meta deve oferecer a opção de coexistência (em vez do fluxo normal que pede pra "excluir a conta" nesse número).
-2. Complete o fluxo — o evento que a plataforma trata é `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING` (`src/features/settings/Connections.tsx:1335`).
+2. Complete o fluxo — o evento que a plataforma trata é `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING` (`frontend/src/features/settings/Connections.tsx:1335`).
 3. **Confirme que NÃO houve o erro "número já registrado"** — esse é o problema original que motivou o Bloco D.
 4. **Confirme que o WhatsApp continua funcionando normalmente no celular** depois de conectar — abra o app, mande e receba mensagem normal por lá.
 5. Dentro de 24h, a plataforma dispara automaticamente a sincronização de contatos e histórico (`smb_app_state_sync` + `history`) — acompanhe o progresso no componente `CoexistenceSyncStatus` (aparece no card da instância).
@@ -123,7 +123,7 @@ Os preços usados pra estimar custo (`whatsapp_conversation_prices`, migration 5
 
 **Como atualizar se divergir**: é uma migration nova inserindo uma linha com `effective_from` mais recente em `whatsapp_conversation_prices` (a tabela suporta histórico por vigência — nunca dar `UPDATE` na linha antiga, sempre inserir uma nova com data). Avise se quiser que eu prepare essa migration quando tiver o valor real confirmado.
 
-O câmbio USD→BRL usado em toda a UI é uma constante fixa (`USD_TO_BRL = 5,75`, `src/shared/lib/currency.ts`) — não é cotação em tempo real, é aproximação deliberada (mesmo padrão já usado no painel de custo de IA).
+O câmbio USD→BRL usado em toda a UI é uma constante fixa (`USD_TO_BRL = 5,75`, `frontend/src/shared/lib/currency.ts`) — não é cotação em tempo real, é aproximação deliberada (mesmo padrão já usado no painel de custo de IA).
 
 ---
 

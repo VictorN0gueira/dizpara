@@ -5,12 +5,12 @@
 1. Branch a partir de `main`: `tipo/descricao-curta` (`fix/`, `feat/`, `chore/`, `docs/`, `refactor/`, `test/`).
 2. Commits em [Conventional Commits](https://www.conventionalcommits.org/), em português, sem acento no `type`: `fix(campaigns): corrige X`, `feat(billing): adiciona Y`. É a convenção já usada em 1494+ commits deste repo — sigam ela.
 3. Abra PR pra `main` usando o template (`.github/PULL_REQUEST_TEMPLATE.md`, preenchido automaticamente).
-4. CI precisa passar: `pnpm lint`, `pnpm build`, `pnpm test`, `deno test` das Edge Functions.
+4. CI precisa passar: `pnpm lint`, `pnpm build` e `pnpm test` (dentro de `frontend/`) e `deno test` das Edge Functions.
 5. Merge por você mesmo (`CODEOWNERS` = `@VictorN0gueira`) depois de revisar o diff — não existe segundo revisor hoje, mas o PR ainda serve de rastro e ponto de checagem antes do deploy.
 
 ## Antes de abrir o PR
 
-- `pnpm build` local — **não** `npx tsc --noEmit -p .` (é no-op silencioso neste repo, ver README).
+- `pnpm build` local (dentro de `frontend/`) — **não** `npx tsc --noEmit -p .` (é no-op silencioso neste repo, ver README).
 - Se a mudança toca `supabase/migrations/`: numerar sequencialmente a partir da última existente, testar em transação `BEGIN;`/`ROLLBACK;` contra produção antes do merge (runbook: `docs/runbooks/deploy-backend-vps.md`).
 - Se a mudança toca `supabase/functions/`: `deno test` local antes de subir.
 - Se toca código que roda em produção: planeje o deploy manual (frontend via Easypanel, backend via SSH) e a verificação ao vivo depois do merge — CI verde não é o mesmo que "funciona em produção".
@@ -27,7 +27,7 @@ Seguidas de fato no projeto hoje, mesmo sem lint que force todas:
 
 ## Estrutura de pastas
 
-Ver [ARQUITETURA.md](ARQUITETURA.md). Já reorganizada pra `src/app/` + `src/features/<dominio>/` + `src/shared/` — ao criar um arquivo novo, siga o padrão do domínio em que ele se encaixa.
+Ver [ARQUITETURA.md](ARQUITETURA.md). Já reorganizada pra `frontend/src/app/` + `frontend/src/features/<dominio>/` + `frontend/src/shared/` — ao criar um arquivo novo, siga o padrão do domínio em que ele se encaixa.
 
 ## Dúvidas
 

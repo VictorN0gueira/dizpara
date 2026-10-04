@@ -9,7 +9,7 @@ O fluxo "conectar → criar template → aprovar → enviar" da API oficial do W
 Por isso o trabalho é dividido em duas partes:
 
 1. **Checklist manual** (este documento) — cobre criar um template de teste, submeter, e aguardar a decisão real da Meta. Só precisa ser feito quando você quer validar o pipeline de principio a fim (ex.: depois de mexer no código de criação/edição de templates).
-2. **Teste automatizado** (`e2e/prod/whatsapp-meta.spec.ts`) — cobre tudo que é determinístico e rápido: conexão saudável, lista de templates aprovados, e o wizard de campanha selecionando um template já aprovado com preview correto. Roda em segundos, sem esperar nada da Meta.
+2. **Teste automatizado** (`frontend/e2e/prod/whatsapp-meta.spec.ts`) — cobre tudo que é determinístico e rápido: conexão saudável, lista de templates aprovados, e o wizard de campanha selecionando um template já aprovado com preview correto. Roda em segundos, sem esperar nada da Meta.
 
 ## Checklist manual (criar template → aguardar aprovação)
 
@@ -29,6 +29,7 @@ Pré-requisito: login em `Acessos/DizPara.md`, org de teste **"DizPara Admin"** 
 Depois de confirmar que existe pelo menos 1 template `approved` (o seu novo, ou os fixtures já existentes `dzp_spike_named`/`dzp_spike_carrossel`/`dzp_spike_rico_img`/`teste_estudio_salvar`):
 
 ```bash
+cd frontend
 pnpm test:e2e:prod e2e/prod/whatsapp-meta.spec.ts
 ```
 
@@ -51,6 +52,7 @@ O spec tem um 4º bloco (`Envio real com template aprovado`), **desligado por pa
 Por isso fica opt-in — rode só quando quiser confirmar entrega ponta a ponta de verdade (ex.: depois de aprovar um template novo, ou depois de mexer no pipeline de envio de template-em-campanha):
 
 ```bash
+cd frontend
 E2E_WHATSAPP_REAL_SEND=confirm pnpm test:e2e:prod e2e/prod/whatsapp-meta.spec.ts
 ```
 
@@ -64,4 +66,4 @@ E2E_WHATSAPP_REAL_SEND=confirm pnpm test:e2e:prod e2e/prod/whatsapp-meta.spec.ts
 
 ## Achado durante a criação deste runbook (bug real, não corrigido — fora de escopo)
 
-Ao escrever o teste de "conexão saudável", foi confirmado ao vivo que, no viewport `1280×720` (o mesmo usado por `devices['Desktop Chrome']` em `playwright.config.ts`), o texto de nome+telefone do card da instância Meta em `/connections` fica **completamente invisível** (colapsa para `width: 0px`, `overflow: hidden`) — os badges específicos da Meta (qualidade, tier de limite, coexistência, webhook — 5 ao todo) são numerosos/longos o bastante para espremer o bloco de nome a zero antes de quebrar linha. Em `1600×900` ou `1920×1080` o texto aparece normalmente. Isso não impede o uso da tela (os badges continuam visíveis e a instância continua identificável pelo ícone/posição), mas é uma regressão de layout responsivo real em `src/features/settings/Connections.tsx` que vale a pena corrigir (ex.: permitir `flex-wrap` na linha do card, ou dar `min-width` mínimo ao bloco de nome). O teste automatizado contorna isso deliberadamente usando badges como âncora em vez do texto de nome/telefone — ver comentário no teste 1 de `e2e/prod/whatsapp-meta.spec.ts`.
+Ao escrever o teste de "conexão saudável", foi confirmado ao vivo que, no viewport `1280×720` (o mesmo usado por `devices['Desktop Chrome']` em `frontend/playwright.config.ts`), o texto de nome+telefone do card da instância Meta em `/connections` fica **completamente invisível** (colapsa para `width: 0px`, `overflow: hidden`) — os badges específicos da Meta (qualidade, tier de limite, coexistência, webhook — 5 ao todo) são numerosos/longos o bastante para espremer o bloco de nome a zero antes de quebrar linha. Em `1600×900` ou `1920×1080` o texto aparece normalmente. Isso não impede o uso da tela (os badges continuam visíveis e a instância continua identificável pelo ícone/posição), mas é uma regressão de layout responsivo real em `src/features/settings/Connections.tsx` que vale a pena corrigir (ex.: permitir `flex-wrap` na linha do card, ou dar `min-width` mínimo ao bloco de nome). O teste automatizado contorna isso deliberadamente usando badges como âncora em vez do texto de nome/telefone — ver comentário no teste 1 de `e2e/prod/whatsapp-meta.spec.ts`.

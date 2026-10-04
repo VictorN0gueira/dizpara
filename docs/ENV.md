@@ -2,26 +2,26 @@
 
 Duas superfícies distintas: o **frontend** (Vite, prefixo `VITE_*`, embutidas no bundle público — nunca colocar segredo real aqui) e as **Edge Functions** (Deno, lidas via `Deno.env.get`, ficam só no servidor).
 
-## Frontend (`.env`, ver `.env.example`)
+## Frontend (`frontend/.env`, ver `frontend/.env.example`)
 
 | Variável | Obrigatória | Consumida em | Notas |
 |---|---|---|---|
-| `VITE_SUPABASE_URL` | Sim | `src/shared/lib/supabase.ts` + dezenas de `fetch` diretos | URL pública da API (`https://api.dizpara.com` em produção — **não** é um domínio `*.supabase.co`, o projeto é self-hosted) |
-| `VITE_SUPABASE_ANON_KEY` | Sim | `src/shared/lib/supabase.ts` + `fetch`s diretos | Chave pública `anon` — segura de expor, é o que a RLS existe pra conter |
-| `VITE_APP_AUTH_SECRET` | Sim | `src/features/auth/Auth.tsx` | Segredo compartilhado com as Edge Functions `auth-login`/`auth-signup`/`auth-forgot` — camada anti-bot que rejeita chamada direta à API sem passar pelo proxy |
-| `VITE_SENTRY_DSN` | Não | `src/shared/lib/sentry.ts` | Sem valor, `initSentry()` retorna cedo e Sentry fica **dormente**. Hoje não está setado nem localmente nem (até onde documentado) no Easypanel |
-| `VITE_APP_VERSION` | Não | `src/shared/lib/sentry.ts` | Tag de release no Sentry |
+| `VITE_SUPABASE_URL` | Sim | `frontend/src/shared/lib/supabase.ts` + dezenas de `fetch` diretos | URL pública da API (`https://api.dizpara.com` em produção — **não** é um domínio `*.supabase.co`, o projeto é self-hosted) |
+| `VITE_SUPABASE_ANON_KEY` | Sim | `frontend/src/shared/lib/supabase.ts` + `fetch`s diretos | Chave pública `anon` — segura de expor, é o que a RLS existe pra conter |
+| `VITE_APP_AUTH_SECRET` | Sim | `frontend/src/features/auth/Auth.tsx` | Segredo compartilhado com as Edge Functions `auth-login`/`auth-signup`/`auth-forgot` — camada anti-bot que rejeita chamada direta à API sem passar pelo proxy |
+| `VITE_SENTRY_DSN` | Não | `frontend/src/shared/lib/sentry.ts` | Sem valor, `initSentry()` retorna cedo e Sentry fica **dormente**. Hoje não está setado nem localmente nem (até onde documentado) no Easypanel |
+| `VITE_APP_VERSION` | Não | `frontend/src/shared/lib/sentry.ts` | Tag de release no Sentry |
 | `VITE_META_APP_ID` | Não* | Botão de teste "Conectar WhatsApp Oficial (beta)" em `Connections.tsx` (Fase 1, Task 3 — mínimo/temporário; o card completo é Fase 6) | Espelho público de `META_APP_ID` — inicializa o SDK JS da Meta no navegador |
 | `VITE_META_EMBEDDED_SIGNUP_CONFIG_ID` | Não* | Botão de teste "Conectar WhatsApp Oficial (beta)" em `Connections.tsx` (Fase 1, Task 3 — mínimo/temporário; o card completo é Fase 6) | `1088441526919816` — Configuration ID do Embedded Signup, criado no painel da Meta em 2026-09-17 |
-| `VITE_STRIPE_PUBLISHABLE_KEY` | **Não** | — | ⚠️ Config morta: declarada em `.env.example`, `vite-env.d.ts`, Dockerfile e CI, mas **zero leituras em runtime** — o checkout roda inteiramente server-side (Edge Function `create-checkout-session`). Mantida documentada só até ser removida oficialmente de todos os 6 lugares |
-| `SENTRY_AUTH_TOKEN` | Não | `vite.config.ts` (build-time, Node) | Upload de source maps pro Sentry — sem ele, `sentryVitePlugin` nem é adicionado ao build |
-| `SENTRY_ORG` / `SENTRY_PROJECT` | Não | `vite.config.ts` | Idem, coordenadas do projeto no Sentry |
+| `VITE_STRIPE_PUBLISHABLE_KEY` | **Não** | — | ⚠️ Config morta: declarada em `frontend/.env.example`, `frontend/src/app/vite-env.d.ts`, `frontend/Dockerfile` e CI, mas **zero leituras em runtime** — o checkout roda inteiramente server-side (Edge Function `create-checkout-session`). Mantida documentada só até ser removida oficialmente de todos os 6 lugares |
+| `SENTRY_AUTH_TOKEN` | Não | `frontend/vite.config.ts` (build-time, Node) | Upload de source maps pro Sentry — sem ele, `sentryVitePlugin` nem é adicionado ao build |
+| `SENTRY_ORG` / `SENTRY_PROJECT` | Não | `frontend/vite.config.ts` | Idem, coordenadas do projeto no Sentry |
 
 \* Não obrigatória em build local (fica `undefined`, o botão de teste simplesmente não funciona sem elas); passa a ser obrigatória em produção assim que o botão de teste (Fase 1, Task 3) for publicado.
 
 ## Edge Functions (Deno, `Deno.env.get`)
 
-Nenhuma delas vai em `.env.example` — são configuradas direto no ambiente do runtime Deno (Easypanel/Docker), nunca no bundle do frontend. Ver [docs/INSTALACAO.md](./INSTALACAO.md) pra onde configurar.
+Nenhuma delas vai em `frontend/.env.example` — são configuradas direto no ambiente do runtime Deno (Easypanel/Docker), nunca no bundle do frontend. Ver [docs/INSTALACAO.md](./INSTALACAO.md) pra onde configurar.
 
 ### Injetadas automaticamente pelo runtime Supabase (não configurar manualmente)
 
@@ -80,6 +80,6 @@ Cada um serve um remetente/contexto diferente — misturar credenciais faria e-m
 
 - **`APP_ENCRYPTION_KEY`** — documentada historicamente, **zero referências** em `Deno.env.get` ou em `supabase/migrations/`. Ou está morta (remover da doc), ou vive como GUC do Postgres fora do controle de versão — confirmar antes de apagar a menção.
 
-## Local vs `.env.example`
+## Local vs `frontend/.env.example`
 
-Rode um diff entre seu `.env` e `.env.example` de vez em quando — é fácil o local ficar pra trás (faltando `VITE_SENTRY_DSN`/`VITE_APP_VERSION`, por exemplo) sem que nada quebre visivelmente, já que ambas são opcionais.
+Rode um diff entre seu `frontend/.env` e `frontend/.env.example` de vez em quando — é fácil o local ficar pra trás (faltando `VITE_SENTRY_DSN`/`VITE_APP_VERSION`, por exemplo) sem que nada quebre visivelmente, já que ambas são opcionais.
