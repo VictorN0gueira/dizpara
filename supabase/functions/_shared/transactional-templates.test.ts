@@ -2,6 +2,7 @@ import { assert, assertEquals, assertStringIncludes } from 'https://deno.land/st
 import {
   cancellationScheduledTemplate,
   paymentActionRequiredTemplate,
+  paymentBlockedTemplate,
   paymentFailedTemplate,
   refundProcessedTemplate,
   renewalReminderTemplate,
@@ -115,4 +116,67 @@ Deno.test('refundProcessed - total x parcial e valor em pt-BR', () => {
   const parcial = refundProcessedTemplate({ userName: 'A', amountBrl: 1234.5, partial: true })
   assertStringIncludes(parcial.subject, 'parcial')
   assertStringIncludes(parcial.html, 'R$ 1.234,50')
+})
+
+// ── Pagamento recusado POR TENTATIVA (regra do dono, 2026-10-04) ─────────────
+const FAILED_BASE = { userName: 'Josiane', plan: 'inicial', graceEndDate: '2026-10-07T20:57:29+00:00' }
+
+Deno.test('paymentFailed - 1ª tentativa sem os campos novos mantém o texto de sempre (compatível)', () => {
+  const { subject, html } = paymentFailedTemplate(FAILED_BASE)
+  assertStringIncludes(subject, 'Não conseguimos cobrar')
+  assertStringIncludes(html, 'não foi aprovado')
+})
+
+Deno.test('paymentFailed - 1ª tentativa informa a PRÓXIMA tentativa agendada', () => {
+  const { html } = paymentFailedTemplate({ ...FAILED_BASE, attemptNumber: 1, nextAttemptDate: '2026-10-05T15:55:48.000Z' })
+  assertStringIncludes(html, '05 de outubro de 2026')
+  assertStringIncludes(html, 'tentar cobrar de novo')
+})
+
+Deno.test('paymentFailed - todas as tentativas explicam que o ciclo NÃO renova até o pagamento (cota congelada)', () => {
+  for (const attemptNumber of [1, 2, 3]) {
+    const { html } = paymentFailedTemplate({ ...FAILED_BASE, attemptNumber })
+    assertStringIncludes(html, 'nada do novo ciclo é liberado')
+  }
+})
+
+Deno.test('paymentFailed - 2ª tentativa: assunto diz que a 2ª também falhou e ainda não é a última', () => {
+  const { subject, html } = paymentFailedTemplate({ ...FAILED_BASE, attemptNumber: 2, nextAttemptDate: '2026-10-06T15:55:00.000Z' })
+  assertStringIncludes(subject, '2ª tentativa')
+  assertEquals(subject.includes('Última'), false)
+  assertStringIncludes(html, '06 de outubro de 2026')
+})
+
+Deno.test('paymentFailed - ÚLTIMA tentativa: avisa o bloqueio com data e HORA (Brasília) do fim da carência', () => {
+  const { subject, html } = paymentFailedTemplate({ ...FAILED_BASE, attemptNumber: 3, isLastAttempt: true })
+  assertStringIncludes(subject, 'Última tentativa')
+  assertStringIncludes(html, 'bloqueada')
+  // 2026-10-07T20:57:29Z = 17:57 em Brasília
+  assertStringIncludes(html, '07 de outubro de 2026 às 17:57')
+})
+
+Deno.test('paymentFailed - nome com HTML é escapado em todas as variantes', () => {
+  for (const extra of [{}, { attemptNumber: 2 }, { attemptNumber: 3, isLastAttempt: true }]) {
+    const { html } = paymentFailedTemplate({ ...FAILED_BASE, userName: '<script>x</script>', ...extra })
+    assertEquals(html.includes('<script>x</script>'), false)
+  }
+})
+
+// ── Conta bloqueada (4º e-mail) ──────────────────────────────────────────────
+Deno.test('paymentBlocked - diz que a conta está bloqueada até o pagamento e aponta para a Cobrança', () => {
+  const { subject, html } = paymentBlockedTemplate({ userName: 'Josiane', plan: 'inicial' })
+  assertStringIncludes(subject, 'bloqueada')
+  assertStringIncludes(html, 'bloqueado até')
+  assertStringIncludes(html, 'https://dizpara.com/billing')
+})
+
+Deno.test('paymentBlocked - tranquiliza: dados preservados e acesso volta sozinho ao confirmar o pagamento', () => {
+  const { html } = paymentBlockedTemplate({ userName: 'Josiane', plan: 'inicial' })
+  assertStringIncludes(html, 'preservados')
+  assertStringIncludes(html, 'automaticamente')
+})
+
+Deno.test('paymentBlocked - nome com HTML é escapado', () => {
+  const { html } = paymentBlockedTemplate({ userName: '<img src=x onerror=1>', plan: 'inicial' })
+  assertEquals(html.includes('<img src=x onerror=1>'), false)
 })

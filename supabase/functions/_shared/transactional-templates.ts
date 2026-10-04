@@ -1269,31 +1269,74 @@ export function renewalReminderTemplate(opts: {
 }
 
 // ─── 8. PAGAMENTO RECUSADO (na hora da falha) ──────────────────────
-// Primeiro aviso, logo que a renovação falha. O aviso "suspensão amanhã"
-// (gracePeriodWarningTemplate, migration 032) continua sendo o segundo.
+// Regra do dono (2026-10-04): UM e-mail por tentativa de cobrança, personalizado (1ª, 2ª,
+// última), com a data da próxima tentativa; a última avisa o bloqueio, que acontece no fim da
+// carência. O e-mail de bloqueio em si é o paymentBlockedTemplate. Sem os campos novos
+// (attemptNumber/nextAttemptDate/isLastAttempt) o texto é o da 1ª falha, como sempre foi.
+// O aviso "suspensão amanhã" (migration 032) foi aposentado: a última tentativa já traz a data.
+function formatBrazilianDateTime(iso: string): string {
+  try {
+    const d = new Date(iso)
+    const date = d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: 'long', year: 'numeric' })
+    const time = d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })
+    return `${date} às ${time}`
+  } catch { return iso }
+}
+
 export function paymentFailedTemplate(opts: {
   userName: string
   plan: string
   graceEndDate: string
+  /** Nº da tentativa de cobrança desta fatura (1, 2, 3...). Ausente = 1. */
+  attemptNumber?: number
+  /** Próxima tentativa agendada pelo Stripe (ISO), se houver. */
+  nextAttemptDate?: string | null
+  /** O Stripe não tem mais nenhuma tentativa agendada: o próximo passo é o bloqueio. */
+  isLastAttempt?: boolean
 }): { subject: string; html: string } {
   const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
+  const attempt = opts.attemptNumber && opts.attemptNumber > 1 ? opts.attemptNumber : 1
+  const isLast = opts.isLastAttempt === true
   const graceEnd = formatBrazilianDate(opts.graceEndDate)
+  const graceEndWithTime = formatBrazilianDateTime(opts.graceEndDate)
+  const nextAttempt = opts.nextAttemptDate && !isLast ? formatBrazilianDate(opts.nextAttemptDate) : null
+  const name = escapeHtml(opts.userName)
+
+  const intro = isLast
+    ? `Olá <strong>${name}</strong>. A <strong>última tentativa</strong> de cobrar a renovação da sua assinatura DizPara (plano <strong>${planLabel}</strong>) também <strong>não foi aprovada</strong> pelo banco.`
+    : attempt > 1
+      ? `Olá <strong>${name}</strong>. A <strong>${attempt}ª tentativa</strong> de cobrar a renovação da sua assinatura DizPara (plano <strong>${planLabel}</strong>) também <strong>não foi aprovada</strong> pelo banco.`
+      : `Olá <strong>${name}</strong>. Tentamos cobrar a renovação da sua assinatura DizPara (plano <strong>${planLabel}</strong>), mas o pagamento <strong>não foi aprovado</strong> pelo banco.`
+
+  const actionTitle = isLast
+    ? `Sua conta será bloqueada em ${graceEndWithTime}`
+    : `Atualize seu método de pagamento até ${graceEnd}`
+  const actionText = isLast
+    ? 'Se o pagamento não for regularizado até lá, o acesso à conta será bloqueado até o pagamento ser confirmado.'
+    : 'Seu acesso continua normal até essa data. Se o pagamento não for regularizado, o acesso à conta será bloqueado.'
+  const nextAttemptHtml = nextAttempt
+    ? `<p style="color:#52525b;line-height:1.6;margin:0 0 16px;font-size:14px">Vamos tentar cobrar de novo em <strong>${nextAttempt}</strong>, automaticamente. Para não depender dessa data, atualize o cartão antes.</p>`
+    : ''
 
   const body = `
     <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
-      Olá <strong>${escapeHtml(opts.userName)}</strong>. Tentamos cobrar a renovação da sua assinatura DizPara (plano <strong>${planLabel}</strong>), mas o pagamento <strong>não foi aprovado</strong> pelo banco.
+      ${intro}
     </p>
-    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;margin:0 0 24px">
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:${isLast ? '#fef2f2' : '#fffbeb'};border:1px solid ${isLast ? '#fecaca' : '#fde68a'};border-radius:12px;margin:0 0 24px">
       <tr><td style="padding:18px 22px">
-        <p style="margin:0 0 4px;color:#92400e;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Ação necessária</p>
-        <p style="margin:0;color:#78350f;font-size:15px;font-weight:700;line-height:1.4">
-          Atualize seu método de pagamento até ${graceEnd}
+        <p style="margin:0 0 4px;color:${isLast ? '#991b1b' : '#92400e'};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Ação necessária</p>
+        <p style="margin:0;color:${isLast ? '#7f1d1d' : '#78350f'};font-size:15px;font-weight:700;line-height:1.4">
+          ${actionTitle}
         </p>
-        <p style="margin:8px 0 0;color:#92400e;font-size:13px;line-height:1.5">
-          Seu acesso continua normal até essa data. Se o pagamento não for regularizado, a conta será suspensa.
+        <p style="margin:8px 0 0;color:${isLast ? '#991b1b' : '#92400e'};font-size:13px;line-height:1.5">
+          ${actionText}
         </p>
       </td></tr>
     </table>
+    ${nextAttemptHtml}
+    <p style="color:#52525b;line-height:1.6;margin:0 0 16px;font-size:14px">
+      Enquanto o pagamento não é confirmado, <strong>nada do novo ciclo é liberado</strong>: seus limites de leads e de campanhas continuam como estão. Quando o pagamento for aprovado, tudo é renovado.
+    </p>
     <p style="color:#52525b;line-height:1.6;margin:0 0 8px;font-size:14px">
       <strong>Possíveis motivos da recusa:</strong>
     </p>
@@ -1307,15 +1350,72 @@ export function paymentFailedTemplate(opts: {
     </p>
   `
 
+  const subject = isLast
+    ? `Última tentativa de cobrança falhou — sua conta será bloqueada em ${graceEnd}`
+    : attempt > 1
+      ? `A ${attempt}ª tentativa de cobrança não funcionou — atualize o pagamento`
+      : `Não conseguimos cobrar sua assinatura DizPara — atualize o pagamento`
+  const heading = isLast
+    ? 'Última tentativa não aprovada'
+    : attempt > 1 ? `Pagamento não aprovado (tentativa ${attempt})` : 'Pagamento não aprovado'
+  const preheader = isLast
+    ? `A última tentativa falhou. Regularize o pagamento até ${graceEndWithTime} para evitar o bloqueio da conta.`
+    : `O pagamento da renovação não foi aprovado. Atualize o cartão até ${graceEnd} para manter o acesso.`
+
   return {
-    subject: `Não conseguimos cobrar sua assinatura DizPara — atualize o pagamento`,
+    subject,
     html: wrap({
-      preheader: `O pagamento da renovação não foi aprovado. Atualize o cartão até ${graceEnd} para manter o acesso.`,
-      heading: `Pagamento não aprovado`,
+      preheader,
+      heading,
       bodyHtml: body,
       ctaLabel: 'Atualizar pagamento',
       ctaUrl: `${APP_URL}/billing`,
-      accent: 'amber',
+      accent: isLast ? 'red' : 'amber',
+    }),
+  }
+}
+
+// ─── 8b. CONTA BLOQUEADA POR FALTA DE PAGAMENTO (4º e-mail) ─────────
+// Enviado UMA vez, quando a carência termina e o pagamento não foi regularizado
+// (trigger_payment_blocked_notices, migration 591). Só promete o que o sistema cumpre:
+// bloqueio até o pagamento, dados preservados e liberação automática ao confirmar.
+export function paymentBlockedTemplate(opts: {
+  userName: string
+  plan: string
+}): { subject: string; html: string } {
+  const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
+  const body = `
+    <p style="color:#3f3f46;line-height:1.6;margin:0 0 20px;font-size:15px">
+      Olá <strong>${escapeHtml(opts.userName)}</strong>. Não conseguimos cobrar a renovação da sua assinatura DizPara (plano <strong>${planLabel}</strong>) e o prazo para regularizar terminou. Por isso o acesso à sua conta está <strong>bloqueado até o pagamento</strong>.
+    </p>
+    <table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fef2f2;border:1px solid #fecaca;border-radius:12px;margin:0 0 24px">
+      <tr><td style="padding:18px 22px">
+        <p style="margin:0 0 4px;color:#991b1b;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Como voltar a usar</p>
+        <p style="margin:0;color:#7f1d1d;font-size:15px;font-weight:700;line-height:1.4">
+          Atualize o método de pagamento em Planos &amp; Faturamento
+        </p>
+        <p style="margin:8px 0 0;color:#991b1b;font-size:13px;line-height:1.5">
+          Assim que o pagamento for confirmado, o acesso é liberado automaticamente e o seu ciclo é renovado.
+        </p>
+      </td></tr>
+    </table>
+    <p style="color:#52525b;line-height:1.6;margin:0 0 12px;font-size:14px">
+      Seus dados estão <strong>preservados</strong>: nada foi apagado.
+    </p>
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
+      Se você já regularizou o pagamento, pode ignorar este e-mail.
+    </p>
+  `
+
+  return {
+    subject: `Sua conta DizPara foi bloqueada até a regularização do pagamento`,
+    html: wrap({
+      preheader: `O prazo para regularizar o pagamento terminou e o acesso está bloqueado até a confirmação do pagamento.`,
+      heading: `Conta bloqueada`,
+      bodyHtml: body,
+      ctaLabel: 'Regularizar pagamento',
+      ctaUrl: `${APP_URL}/billing`,
+      accent: 'red',
     }),
   }
 }

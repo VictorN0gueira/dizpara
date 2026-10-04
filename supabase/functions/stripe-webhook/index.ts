@@ -6,6 +6,8 @@ import { PLAN_LIMITS, WHATSAPP_CAMPAIGN_LIMITS, disableExcessFlows, disableExces
 import { isActivatableSubscriptionStatus, isCheckoutSessionPaid } from '../_shared/stripe-payment-gates.ts'
 import { PRICE_TO_PLAN } from '../_shared/stripe-prices.ts'
 import { subscriptionPriceFields } from '../_shared/subscription-price.ts'
+import { invoiceAttemptInfo, invoiceSubscriptionId } from '../_shared/stripe-invoice.ts'
+import { planReplacement, subscriptionsToCancel } from '../_shared/subscription-replace.ts'
 
 // Tipo concreto do client criado abaixo (createClient(url, key), sem schema
 // genérico). `ReturnType<typeof createClient>` parece equivalente mas NÃO é:
@@ -168,8 +170,15 @@ async function sendBillingEmailOnce(
 // (invoice.payment_action_required), não o de "pagamento não aprovado" — o Stripe
 // costuma emitir os dois eventos pra mesma falha. Falha da consulta = false: na
 // dúvida, avisa.
-async function invoiceAwaitsAuthentication(stripe: Stripe, invoice: Stripe.Invoice): Promise<boolean> {
+async function invoiceAwaitsAuthentication(stripe: Stripe, rawInvoice: Stripe.Invoice): Promise<boolean> {
   try {
+    // O payload de webhook na API clover não traz invoice.payment_intent (undefined, não
+    // null): sem reler, a função devolvia false pra qualquer fatura e o cliente com 3DS
+    // pendente recebia o e-mail errado ("pagamento não aprovado"). O client fixado em
+    // acacia devolve o campo.
+    const invoice = rawInvoice.payment_intent === undefined && rawInvoice.id
+      ? await stripe.invoices.retrieve(rawInvoice.id, { expand: ['payment_intent'] })
+      : rawInvoice
     const pi = invoice.payment_intent
     const piId = typeof pi === 'string' ? pi : pi?.id
     if (!piId) return false
@@ -493,6 +502,20 @@ async function activateSubscriptionFromCheckoutSession(
     return null
   }
 
+  // Pagamento identificado por um Checkout (inclusive o de quem estava em atraso e comprou outro
+  // plano com cartão novo): se a org estava com o ciclo de cota congelado, zera AGORA e ANTES do
+  // upsert, lendo a linha anterior (depois do upsert ela já é a nova e 'active'). Fazer antes
+  // também torna a reentrega do evento segura: se algo falhar daqui pra frente, a linha ainda é a
+  // antiga, o reset roda de novo e é idempotente.
+  const { data: prevSub } = await supabase.from('subscriptions').select('status').eq('org_id', orgId).maybeSingle()
+  if (planReplacement(prevSub).resetCycle) {
+    const { error: cycleErr } = await supabase.rpc('reset_org_cycle_after_payment', { p_org_id: orgId })
+    if (cycleErr) {
+      console.error('[stripe-webhook] activateSubscriptionFromCheckoutSession: erro ao zerar o ciclo de cota:', cycleErr)
+      return new Response('Database error', { status: 500 })
+    }
+  }
+
   const { error: subErr } = await supabase.from('subscriptions').upsert({
     org_id: orgId,
     stripe_customer_id: customerId,
@@ -525,6 +548,32 @@ async function activateSubscriptionFromCheckoutSession(
   if (orgErr) {
     console.error('[stripe-webhook] Falha ao atualizar organization:', orgErr)
     return new Response('Database error', { status: 500 })
+  }
+
+  // Quem estava em atraso e comprou um plano novo: a assinatura ANTIGA continua viva no Stripe e
+  // voltaria a cobrar (cobrança em dobro). Cancela SEM cobrar e SEM proração, depois do upsert (a
+  // linha já aponta para a nova, então o customer.subscription.deleted da antiga não acha linha e
+  // não rebaixa a org). Decidido pelo que existe no Stripe, não pelo banco: idempotente na
+  // reentrega. Falha = 500 (o Stripe reentrega e tenta de novo; o e-mail de compra só sai no fim).
+  // GUARDA CRÍTICA: sem um customer válido, subscriptions.list devolveria as assinaturas de TODOS
+  // os clientes da conta e isto cancelaria as de outras pessoas. Só roda com um id cus_ explícito.
+  const retireCustomerId = typeof customerId === 'string' && customerId.startsWith('cus_') ? customerId : null
+  try {
+    const customerSubs = retireCustomerId
+      ? await stripe.subscriptions.list({ customer: retireCustomerId, status: 'all', limit: 50 })
+      : { data: [] }
+    for (const oldId of subscriptionsToCancel(customerSubs.data, subscriptionId)) {
+      // Fatura em aberto da assinatura antiga: anula, senão a cobrança dela ficaria pendurada.
+      const openInvoices = await stripe.invoices.list({ subscription: oldId, status: 'open', limit: 10 })
+      for (const inv of openInvoices.data) {
+        if (inv.id) await stripe.invoices.voidInvoice(inv.id)
+      }
+      await stripe.subscriptions.cancel(oldId, { invoice_now: false, prorate: false })
+      console.log(`[stripe-webhook] assinatura em atraso ${oldId} cancelada: org ${orgId} comprou ${subscriptionId}`)
+    }
+  } catch (err) {
+    console.error('[stripe-webhook] activateSubscriptionFromCheckoutSession: falha ao aposentar a assinatura em atraso:', err)
+    return new Response('Stripe error', { status: 500 })
   }
 
   // Fase 27.6 (Ultimate Code Review, ALTO): sem amount_paid_brl, o e-mail de
@@ -733,7 +782,8 @@ Deno.serve(async (req) => {
       // Ignora a fatura inicial da checkout (já tratada em checkout.session.completed)
       if (invoice.billing_reason === 'subscription_create') break
 
-      const subscriptionId = invoice.subscription as string
+      // Payload de webhook na API clover não tem invoice.subscription (ver _shared/stripe-invoice.ts).
+      const subscriptionId = invoiceSubscriptionId(invoice)
       if (!subscriptionId) break
 
       const sub = await stripe.subscriptions.retrieve(subscriptionId)
@@ -790,6 +840,16 @@ Deno.serve(async (req) => {
           wa_quota_notified_80: false,
           wa_quota_notified_100: false,
         }).eq('id', existing.org_id)
+
+        // Migration 590: o ciclo de cota SO renova e zera depois do pagamento identificado
+        // (enquanto a assinatura esta em atraso, os contadores ficam congelados). Zera tambem
+        // os leads (antes so as campanhas de WhatsApp eram zeradas aqui). Falha = 500: o Stripe
+        // reentrega e a operacao e idempotente; sem isso quem pagou ficaria sem a cota nova.
+        const { error: cycleResetErr } = await supabase.rpc('reset_org_cycle_after_payment', { p_org_id: existing.org_id })
+        if (cycleResetErr) {
+          console.error('[stripe-webhook] invoice.payment_succeeded: erro ao zerar o ciclo de cota:', cycleResetErr)
+          return new Response('Database error', { status: 500 })
+        }
       }
 
       // Email de renovacao confirmada
@@ -809,7 +869,7 @@ Deno.serve(async (req) => {
     // ── FALHA NO PAGAMENTO → INICIA GRACE PERIOD ──────────────────────────────
     case 'invoice.payment_failed': {
       const invoice = event.data.object as Stripe.Invoice
-      const subscriptionId = invoice.subscription as string
+      const subscriptionId = invoiceSubscriptionId(invoice)
       if (!subscriptionId) break
 
       const { data: existing } = await supabase
@@ -852,9 +912,17 @@ Deno.serve(async (req) => {
         && new Date(graceEndForEmail) > new Date()
         && !(await invoiceAwaitsAuthentication(stripe, invoice))
       ) {
-        await sendBillingEmailOnce(supabase, `billing_email:payment_failed:${invoice.id}`, 'payment_failed', {
+        // Um e-mail por TENTATIVA (regra do dono, 2026-10-04): o Stripe repete
+        // invoice.payment_failed a cada retentativa, com attempt_count crescente. A chave inclui
+        // o nº da tentativa pra cada uma avisar uma vez (antes era uma por fatura e as
+        // retentativas ficavam mudas).
+        const attempt = invoiceAttemptInfo(invoice)
+        await sendBillingEmailOnce(supabase, `billing_email:payment_failed:${invoice.id}:${attempt.attemptCount}`, 'payment_failed', {
           org_id: existing.org_id,
           grace_end_date: graceEndForEmail,
+          attempt_number: attempt.attemptCount,
+          next_attempt_date: attempt.nextAttemptAt,
+          is_last_attempt: attempt.isLastAttempt,
         })
       }
 
@@ -866,7 +934,7 @@ Deno.serve(async (req) => {
     // Antes estava 'invoice.payment_action_requires_action' (inexistente) → case morto.
     case 'invoice.payment_action_required': {
       const invoice = event.data.object as Stripe.Invoice
-      const subscriptionId = invoice.subscription as string
+      const subscriptionId = invoiceSubscriptionId(invoice)
       if (!subscriptionId) break
 
       const { data: existing } = await supabase

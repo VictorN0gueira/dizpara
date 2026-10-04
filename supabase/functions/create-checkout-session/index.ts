@@ -4,6 +4,7 @@ import { CURRENT_SELLABLE_PRICES } from '../_shared/stripe-prices.ts'
 import { corsApp } from '../_shared/cors.ts'
 import { hasPermission } from '../_shared/permissions.ts'
 import { logError } from '../_shared/log-error.ts'
+import { blocksNewSubscription } from '../_shared/checkout-guard.ts'
 
 // CURRENT_SELLABLE_PRICES é a allowlist de preços vendáveis HOJE, compartilhada
 // com change-plan (_shared/stripe-prices.ts) -- distinta de SUBSCRIPTION_PRICES/
@@ -149,10 +150,9 @@ Deno.serve(async (req) => {
     // real existe aguardando confirmação de pagamento (3DS/SCA); sem essa
     // checagem o guard deixava passar e criava uma SEGUNDA assinatura pro
     // mesmo customer.
-    const hasRealActiveSub = !!subscription?.stripe_subscription_id &&
-      !subscription.stripe_subscription_id.startsWith('admin_trial_') &&
-      !subscription.stripe_subscription_id.startsWith('admin_grant_') &&
-      ['active', 'past_due', 'trialing', 'incomplete'].includes(subscription.status ?? '')
+    // past_due NÃO bloqueia mais (2026-10-04): quem está em atraso assina com cartão novo e o
+    // webhook substitui a assinatura em atraso (ver _shared/checkout-guard.ts).
+    const hasRealActiveSub = blocksNewSubscription(subscription)
 
     if (hasRealActiveSub) {
       return json({

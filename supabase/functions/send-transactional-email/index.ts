@@ -33,6 +33,7 @@ import {
   passwordResetByAdminTemplate,
   renewalReminderTemplate,
   paymentFailedTemplate,
+  paymentBlockedTemplate,
   paymentActionRequiredTemplate,
   cancellationScheduledTemplate,
   refundProcessedTemplate,
@@ -66,6 +67,8 @@ const EMAIL_TYPES = [
   'account_reactivated', 'data_subject_confirmation', 'password_reset_by_admin', 'platform_admin_change',
   // Ciclo de cobrança (migration 588 + stripe-webhook)
   'renewal_reminder', 'payment_failed', 'payment_action_required', 'cancellation_scheduled', 'refund_processed',
+  // Inadimplência (migration 591): conta bloqueada ao fim da carência
+  'payment_blocked',
 ] as const
 type EmailType = typeof EMAIL_TYPES[number]
 
@@ -83,6 +86,10 @@ interface Payload {
   action_url?: string
   // refund_processed specific (valor em reais, reaproveita refund_amount_brl abaixo)
   partial?: boolean
+  // payment_failed specific: e-mail por tentativa (stripe-webhook, invoice.payment_failed)
+  attempt_number?: number
+  next_attempt_date?: string | null
+  is_last_attempt?: boolean
   // Lead top-up specific
   leads_added?: number
   cycle_end_date?: string
@@ -403,7 +410,13 @@ Deno.serve(async (req) => {
         userName,
         plan: plan ?? 'inicial',
         graceEndDate: body.grace_end_date ?? currentPeriodEnd ?? new Date().toISOString(),
+        attemptNumber: typeof body.attempt_number === 'number' ? body.attempt_number : undefined,
+        nextAttemptDate: typeof body.next_attempt_date === 'string' ? body.next_attempt_date : null,
+        isLastAttempt: body.is_last_attempt === true,
       })
+      break
+    case 'payment_blocked':
+      rendered = paymentBlockedTemplate({ userName, plan: plan ?? 'inicial' })
       break
     case 'payment_action_required':
       rendered = paymentActionRequiredTemplate({
