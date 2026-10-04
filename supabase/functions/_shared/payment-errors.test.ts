@@ -51,9 +51,9 @@ Deno.test('describePaymentFailure - actionUrl fora de *.stripe.com ou sem https 
   }
 })
 
-Deno.test('describePaymentFailure - erro desconhecido/rede vira 502 genérico e NUNCA vaza o texto cru', () => {
+Deno.test('describePaymentFailure - erro desconhecido/rede vira 503 genérico (o Cloudflare troca 502/504 por HTML) e NUNCA vaza o texto cru', () => {
   const r = describePaymentFailure(new Error('connect ECONNREFUSED 10.0.0.5:5432 secret=abc'))
-  assertEquals(r.status, 502)
+  assertEquals(r.status, 503)
   assertEquals(r.message.includes('ECONNREFUSED'), false)
   assertEquals(r.message.includes('secret'), false)
 })
@@ -71,6 +71,32 @@ Deno.test('describePaymentFailure - a mensagem crua do Stripe nunca aparece em n
 
 Deno.test('describePaymentFailure - entrada que não é erro nunca lança', () => {
   for (const bad of [null, undefined, 'x', 42, {}]) {
-    assertEquals(describePaymentFailure(bad).status, 502)
+    assertEquals(describePaymentFailure(bad).status, 503)
+  }
+})
+
+// ── códigos de cartão que o SDK entrega SOLTOS no `code` (sem passar por card_declined) ──
+Deno.test('describePaymentFailure - expired_card e incorrect_cvc como code viram 402 acionável (não 503)', () => {
+  const venc = describePaymentFailure(stripeErr({ code: 'expired_card' }))
+  assertEquals(venc.status, 402)
+  assertStringIncludes(venc.message, 'vencido')
+  const cvc = describePaymentFailure(stripeErr({ code: 'incorrect_cvc' }))
+  assertEquals(cvc.status, 402)
+  assertStringIncludes(cvc.message, 'código de segurança')
+})
+
+Deno.test('describePaymentFailure - incorrect_number e processing_error também são 402 com mensagem de cartão', () => {
+  for (const code of ['incorrect_number', 'processing_error']) {
+    const r = describePaymentFailure(stripeErr({ code }))
+    assertEquals(r.status, 402, code)
+    assertEquals(r.message.includes('texto cru'), false, code)
+  }
+})
+
+Deno.test('describePaymentFailure - o status de erro de infraestrutura é 503 e nunca 502/504 (Cloudflare reescreve)', () => {
+  for (const bad of [null, new Error('x'), stripeErr({ code: 'rate_limit' }), stripeErr({ code: 'api_connection_error' })]) {
+    const s = describePaymentFailure(bad).status
+    assertEquals(s === 502 || s === 504, false)
+    assertEquals(s, 503)
   }
 })

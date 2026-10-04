@@ -7,7 +7,7 @@ import { isActivatableSubscriptionStatus, isCheckoutSessionPaid } from '../_shar
 import { PRICE_TO_PLAN } from '../_shared/stripe-prices.ts'
 import { subscriptionPriceFields } from '../_shared/subscription-price.ts'
 import { invoiceAttemptInfo, invoiceSubscriptionId } from '../_shared/stripe-invoice.ts'
-import { planReplacement, subscriptionsToCancel } from '../_shared/subscription-replace.ts'
+import { planReplacement, planRetirement } from '../_shared/subscription-replace.ts'
 
 // Tipo concreto do client criado abaixo (createClient(url, key), sem schema
 // genérico). `ReturnType<typeof createClient>` parece equivalente mas NÃO é:
@@ -507,7 +507,7 @@ async function activateSubscriptionFromCheckoutSession(
   // upsert, lendo a linha anterior (depois do upsert ela já é a nova e 'active'). Fazer antes
   // também torna a reentrega do evento segura: se algo falhar daqui pra frente, a linha ainda é a
   // antiga, o reset roda de novo e é idempotente.
-  const { data: prevSub } = await supabase.from('subscriptions').select('status').eq('org_id', orgId).maybeSingle()
+  const { data: prevSub } = await supabase.from('subscriptions').select('status, plan').eq('org_id', orgId).maybeSingle()
   if (planReplacement(prevSub).resetCycle) {
     const { error: cycleErr } = await supabase.rpc('reset_org_cycle_after_payment', { p_org_id: orgId })
     if (cycleErr) {
@@ -550,11 +550,24 @@ async function activateSubscriptionFromCheckoutSession(
     return new Response('Database error', { status: 500 })
   }
 
-  // Quem estava em atraso e comprou um plano novo: a assinatura ANTIGA continua viva no Stripe e
-  // voltaria a cobrar (cobrança em dobro). Cancela SEM cobrar e SEM proração, depois do upsert (a
-  // linha já aponta para a nova, então o customer.subscription.deleted da antiga não acha linha e
-  // não rebaixa a org). Decidido pelo que existe no Stripe, não pelo banco: idempotente na
-  // reentrega. Falha = 500 (o Stripe reentrega e tenta de novo; o e-mail de compra só sai no fim).
+  // Downgrade por troca de plano (ex.: org Pro em atraso compra o Básico): o customer.subscription
+  // .updated já desativa o excedente quando o plano cai, mas este caminho (Checkout que substitui a
+  // linha) nunca passava por lá, e a org ficaria com fluxos/automações/conexões do plano antigo
+  // rodando no plano barato. Desativa (não deleta): reativa no upgrade.
+  if (prevSub?.plan && (PLAN_RANK[plan] ?? 0) < (PLAN_RANK[prevSub.plan] ?? 0)) {
+    await disableExcessFlows(supabase, orgId, plan)
+    await disableExcessOfficialAutomations(supabase, orgId, plan)
+    await disableExcessWhatsappInstances(supabase, orgId, plan)
+  }
+
+  // Outras assinaturas do MESMO customer (duplicatas da que acabou de ser paga), decididas pelo que
+  // existe no Stripe, não pelo banco: idempotente na reentrega (a linha já aponta para a nova).
+  //   - em atraso/nunca paga: cancela AGORA, sem cobrar e sem proração (voltaria a cobrar em dobro);
+  //   - já PAGA (cliente em atraso abriu o Checkout, pagou a antiga e concluiu o Checkout): encerra
+  //     ao fim do período já pago e avisa o painel, sem reembolso e sem nova cobrança.
+  // A linha já aponta para a nova, então o customer.subscription.deleted da antiga não acha linha e
+  // não rebaixa a org. Falha ao CANCELAR = 500 (o Stripe reentrega e tenta de novo; o e-mail de
+  // compra só sai no fim). Falha ao ANULAR fatura é só melhor esforço: não pode travar o resto.
   // GUARDA CRÍTICA: sem um customer válido, subscriptions.list devolveria as assinaturas de TODOS
   // os clientes da conta e isto cancelaria as de outras pessoas. Só roda com um id cus_ explícito.
   const retireCustomerId = typeof customerId === 'string' && customerId.startsWith('cus_') ? customerId : null
@@ -562,17 +575,45 @@ async function activateSubscriptionFromCheckoutSession(
     const customerSubs = retireCustomerId
       ? await stripe.subscriptions.list({ customer: retireCustomerId, status: 'all', limit: 50 })
       : { data: [] }
-    for (const oldId of subscriptionsToCancel(customerSubs.data, subscriptionId)) {
-      // Fatura em aberto da assinatura antiga: anula, senão a cobrança dela ficaria pendurada.
+    const retirement = planRetirement(customerSubs.data, subscriptionId)
+
+    for (const oldId of retirement.cancelNow) {
       const openInvoices = await stripe.invoices.list({ subscription: oldId, status: 'open', limit: 10 })
       for (const inv of openInvoices.data) {
-        if (inv.id) await stripe.invoices.voidInvoice(inv.id)
+        if (!inv.id) continue
+        try {
+          await stripe.invoices.voidInvoice(inv.id)
+        } catch (voidErr) {
+          // Paga entre o list e o void, ou em processamento: não trava. Se ainda estiver aberta,
+          // ao menos desliga a cobrança automática dela (senão o Stripe seguiria tentando).
+          console.warn(`[stripe-webhook] não consegui anular a fatura ${inv.id} da assinatura ${oldId}:`, voidErr)
+          try { await stripe.invoices.update(inv.id, { auto_advance: false }) } catch (e) {
+            console.error(`[stripe-webhook] também não consegui desligar a cobrança automática de ${inv.id}:`, e)
+          }
+        }
       }
-      await stripe.subscriptions.cancel(oldId, { invoice_now: false, prorate: false })
+      try {
+        await stripe.subscriptions.cancel(oldId, { invoice_now: false, prorate: false })
+      } catch (cancelErr) {
+        // Já cancelada (reentrega/corrida): objetivo cumprido.
+        if ((cancelErr as { code?: string })?.code !== 'resource_missing') throw cancelErr
+      }
       console.log(`[stripe-webhook] assinatura em atraso ${oldId} cancelada: org ${orgId} comprou ${subscriptionId}`)
     }
+
+    for (const oldId of retirement.cancelAtPeriodEnd) {
+      await stripe.subscriptions.update(oldId, { cancel_at_period_end: true })
+      console.warn(`[stripe-webhook] assinatura PAGA duplicada ${oldId} agendada para encerrar no fim do período: org ${orgId} comprou ${subscriptionId}`)
+      await logError(supabase, {
+        functionName: 'stripe-webhook',
+        error: `Assinatura duplicada paga ${oldId} (org ${orgId}) agendada para encerrar ao fim do período; nova assinatura ${subscriptionId}. Sem reembolso automático: avalie reembolsar o excedente.`,
+        orgId,
+        severity: 'warning',
+        context: { old_subscription: oldId, new_subscription: subscriptionId },
+      })
+    }
   } catch (err) {
-    console.error('[stripe-webhook] activateSubscriptionFromCheckoutSession: falha ao aposentar a assinatura em atraso:', err)
+    console.error('[stripe-webhook] activateSubscriptionFromCheckoutSession: falha ao aposentar assinatura duplicada:', err)
     return new Response('Stripe error', { status: 500 })
   }
 

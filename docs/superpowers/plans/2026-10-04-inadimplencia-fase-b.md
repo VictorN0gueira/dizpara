@@ -34,8 +34,11 @@
 
 ## Tarefa 4: webhook, plano novo substitui a assinatura em atraso
 **Arquivos:** criar `supabase/functions/_shared/subscription-replace.ts` e `.test.ts`; editar `activateSubscriptionFromCheckoutSession` em `stripe-webhook/index.ts`.
-**Contrato (puro):** `planReplacement(prev: { status, stripe_subscription_id } | null, newSubscriptionId: string): { cancelSubscriptionId: string | null; resetCycle: boolean }`.
-- `cancelSubscriptionId`: o ID antigo quando `prev.status` é `past_due` ou `unpaid`, o ID é Stripe real (`sub_`) e difere do novo; senão `null`.
+**Contrato (puro, implementado):** `planReplacement(prev: { status } | null): { resetCycle: boolean }` e `planRetirement(customerSubs, newId): { cancelNow: string[]; cancelAtPeriodEnd: string[] }`. A decisão de cancelar vem da LISTA DO STRIPE para o customer (nunca da linha do banco: na reentrega do evento a linha já aponta para a nova), com guarda `cus_` obrigatória.
+- `cancelNow`: `past_due`, `unpaid` e `incomplete` (ids `sub_*`, diferentes da nova). Anula as faturas abertas (melhor esforço; se falhar, desliga a cobrança automática) e cancela com `invoice_now:false, prorate:false`.
+- `cancelAtPeriodEnd`: `active`/`trialing` ainda não agendadas: duplicata JÁ PAGA (o cliente abriu o Checkout em atraso, pagou a antiga e concluiu o Checkout). Encerra ao fim do período pago e registra um `warning` no painel; sem reembolso automático.
+- Também no webhook: downgrade por troca de plano aplica `disableExcess*`; `create-checkout-session` expira as sessões de assinatura abertas do customer.
+- (Texto original do plano, superado:) `cancelSubscriptionId`: o ID antigo quando `prev.status` é `past_due` ou `unpaid`, o ID é Stripe real (`sub_`) e difere do novo; senão `null`.
 - `resetCycle`: `true` quando `prev.status` está no conjunto congelado (`past_due`, `unpaid`, `incomplete`, `incomplete_expired`, `paused`, `canceling`, `canceled`); `false` para primeira compra e `trialing`.
 **No handler:** ler a linha anterior ANTES do `upsert`; depois do `upsert` e do update da org, se `resetCycle` chamar `reset_org_cycle_after_payment` (erro → 500, como na renovação); se `cancelSubscriptionId`, anular a fatura aberta mais recente da antiga (`invoices.voidInvoice`) e cancelar a assinatura (`subscriptions.cancel(id, { invoice_now: false, prorate: false })`), tudo em try/catch com log (falhar não pode derrubar a ativação do plano novo).
 **Testes:** uma linha por status, e "primeira compra não zera o ciclo".

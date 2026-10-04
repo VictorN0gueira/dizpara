@@ -18,8 +18,16 @@ import { corsApp } from '../_shared/cors.ts'
 import { logError } from '../_shared/log-error.ts'
 import { hasPermission } from '../_shared/permissions.ts'
 import { describePaymentFailure, safeStripeUrl } from '../_shared/payment-errors.ts'
+import { invoiceSubscriptionId } from '../_shared/stripe-invoice.ts'
 
 const PAYABLE_STATUSES = ['past_due', 'unpaid']
+
+// Janela da chave de idempotência. attempt_count NÃO sobe nas tentativas manuais (só nas
+// automáticas), então uma chave só com ele devolveria por 24 h a recusa da 1ª tentativa MESMO
+// depois de o cliente trocar o cartão (revisão de segurança, 2026-10-04). Com a janela, um duplo
+// clique cai na mesma cobrança e uma nova tentativa depois da troca de cartão é cobrança nova;
+// invoices.pay já é naturalmente idempotente por fatura (fatura paga não é paga de novo).
+const IDEMPOTENCY_WINDOW_MS = 30_000
 
 Deno.serve(async (req) => {
   const cors = corsApp(req)
@@ -82,12 +90,18 @@ Deno.serve(async (req) => {
     if (!invoice || invoice.status !== 'open') {
       return json({ error: 'Não há fatura em aberto para cobrar agora.' }, 400)
     }
+    // Defesa em profundidade: o filtro do list já restringe à assinatura, mas nunca pagamos uma
+    // fatura que não seja, de fato, desta assinatura.
+    if (invoiceSubscriptionId(invoice) !== subId) {
+      console.error('[retry-invoice-payment] fatura não pertence à assinatura da org — recusado', invoice.id)
+      return json({ error: 'Não há fatura em aberto para cobrar agora.' }, 400)
+    }
 
     try {
-      // A chave de idempotência inclui o nº da tentativa: um duplo clique vira a mesma cobrança,
-      // e uma nova tentativa depois de uma recusa (attempt_count maior) é uma cobrança nova.
-      const paid = await stripe.invoices.pay(invoice.id, {}, { idempotencyKey: `retry-pay-${invoice.id}-${invoice.attempt_count}` })
+      const bucket = Math.floor(Date.now() / IDEMPOTENCY_WINDOW_MS)
+      const paid = await stripe.invoices.pay(invoice.id, {}, { idempotencyKey: `retry-pay-${invoice.id}-${bucket}` })
       if (paid.status === 'paid') return json({ ok: true })
+      // 202 (não 4xx/5xx): o Stripe aceitou a cobrança mas o resultado final chega pelo webhook.
       return json({ error: 'O pagamento ainda não foi confirmado. Aguarde alguns instantes.' }, 202)
     } catch (err) {
       const failure = describePaymentFailure(err)
@@ -105,6 +119,7 @@ Deno.serve(async (req) => {
   } catch (err) {
     await logError(supabase, { functionName: 'retry-invoice-payment', error: err, orgId: profile.org_id })
     console.error('[retry-invoice-payment] falha ao consultar o Stripe:', err instanceof Error ? err.message : String(err))
-    return json({ error: describePaymentFailure(err).message }, 502)
+    // 503, nunca 502/504: o Cloudflare troca esses dois por HTML e o front perderia a mensagem.
+    return json({ error: describePaymentFailure(err).message }, 503)
   }
 })

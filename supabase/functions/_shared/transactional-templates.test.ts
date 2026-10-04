@@ -133,10 +133,11 @@ Deno.test('paymentFailed - 1ª tentativa informa a PRÓXIMA tentativa agendada',
   assertStringIncludes(html, 'tentar cobrar de novo')
 })
 
-Deno.test('paymentFailed - todas as tentativas explicam que o ciclo NÃO renova até o pagamento (cota congelada)', () => {
+Deno.test('paymentFailed - todas as tentativas dizem, sem exagero, que leads e campanhas NÃO são renovados até o pagamento', () => {
   for (const attemptNumber of [1, 2, 3]) {
     const { html } = paymentFailedTemplate({ ...FAILED_BASE, attemptNumber })
-    assertStringIncludes(html, 'nada do novo ciclo é liberado')
+    assertStringIncludes(html, 'não são renovados')
+    assertEquals(html.includes('nada do novo ciclo'), false)
   }
 })
 
@@ -179,4 +180,26 @@ Deno.test('paymentBlocked - tranquiliza: dados preservados e acesso volta sozinh
 Deno.test('paymentBlocked - nome com HTML é escapado', () => {
   const { html } = paymentBlockedTemplate({ userName: '<img src=x onerror=1>', plan: 'inicial' })
   assertEquals(html.includes('<img src=x onerror=1>'), false)
+})
+
+// ── "Última tentativa" já na 1ª falha (Stripe sem retentativas configuradas) ──────────────
+Deno.test('paymentFailed - isLast na 1ª tentativa NÃO diz "a última tentativa também falhou" (foi a única)', () => {
+  const { subject, html } = paymentFailedTemplate({ ...FAILED_BASE, attemptNumber: 1, isLastAttempt: true })
+  assertEquals(html.includes('A última tentativa'), false)
+  assertEquals(html.includes('também'), false)
+  assertStringIncludes(html, 'não há novas tentativas')
+  assertStringIncludes(html, 'bloqueada')
+  assertStringIncludes(subject, 'bloqueada')
+})
+
+Deno.test('paymentFailed - sem attemptNumber e isLast: trata como 1ª (mesmo texto da única tentativa)', () => {
+  const { html } = paymentFailedTemplate({ ...FAILED_BASE, isLastAttempt: true })
+  assertEquals(html.includes('também'), false)
+  assertStringIncludes(html, 'não há novas tentativas')
+})
+
+Deno.test('paymentFailed - isLast a partir da 2ª tentativa mantém "última tentativa ... também não foi aprovada"', () => {
+  const { html } = paymentFailedTemplate({ ...FAILED_BASE, attemptNumber: 3, isLastAttempt: true })
+  assertStringIncludes(html, 'última tentativa')
+  assertStringIncludes(html, 'também')
 })

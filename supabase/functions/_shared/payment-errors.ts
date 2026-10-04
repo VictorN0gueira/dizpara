@@ -27,6 +27,16 @@ const GENERIC_DECLINE = 'O pagamento não foi aprovado pelo banco. Atualize o ca
 const NEEDS_AUTH = 'O seu banco pede uma confirmação (autenticação) para concluir este pagamento. Abra o link para confirmar com o banco.'
 const NEEDS_AUTH_NO_LINK = 'O seu banco pede uma confirmação (autenticação) para concluir este pagamento. Atualize o cartão no portal de cobrança e tente de novo.'
 const UNKNOWN = 'Não foi possível processar o pagamento agora. Tente novamente em instantes.'
+const CARD_PROBLEM = 'Houve um problema com os dados do cartão. Confira ou atualize o cartão no portal de cobrança e tente de novo.'
+
+// Códigos que o SDK entrega SOLTOS em `code` (sem passar por card_declined): usam a mesma mensagem
+// do decline_code equivalente, ou a genérica de cartão.
+const CARD_CODE_MESSAGES: Record<string, string> = {
+  expired_card: DECLINE_MESSAGES.expired_card,
+  incorrect_cvc: DECLINE_MESSAGES.incorrect_cvc,
+  incorrect_number: CARD_PROBLEM,
+  processing_error: 'O banco não conseguiu processar o pagamento agora. Tente de novo em instantes ou use outro cartão.',
+}
 
 const AUTH_CODES = new Set(['authentication_required', 'invoice_payment_intent_requires_action'])
 
@@ -45,7 +55,7 @@ export function safeStripeUrl(raw: unknown): string | undefined {
 }
 
 export function describePaymentFailure(err: unknown): PaymentFailure {
-  if (!err || typeof err !== 'object') return { status: 502, message: UNKNOWN }
+  if (!err || typeof err !== 'object') return { status: 503, message: UNKNOWN }
   const e = err as { code?: unknown; decline_code?: unknown; raw?: { hosted_invoice_url?: unknown } | null }
   const code = typeof e.code === 'string' ? e.code : ''
 
@@ -61,5 +71,8 @@ export function describePaymentFailure(err: unknown): PaymentFailure {
     return { status: 402, message: DECLINE_MESSAGES[decline] ?? GENERIC_DECLINE }
   }
 
-  return { status: 502, message: UNKNOWN }
+  if (code in CARD_CODE_MESSAGES) return { status: 402, message: CARD_CODE_MESSAGES[code] }
+
+  // 503, nunca 502/504: o Cloudflare troca esses dois por uma página HTML e o front perderia a mensagem.
+  return { status: 503, message: UNKNOWN }
 }

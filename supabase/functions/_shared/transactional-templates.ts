@@ -1302,7 +1302,11 @@ export function paymentFailedTemplate(opts: {
   const nextAttempt = opts.nextAttemptDate && !isLast ? formatBrazilianDate(opts.nextAttemptDate) : null
   const name = escapeHtml(opts.userName)
 
-  const intro = isLast
+  // isLast já na 1ª falha = o Stripe não tem retentativas configuradas: foi a única tentativa, então
+  // o texto não pode dizer "a última também falhou" (parece que houve outras antes).
+  const intro = isLast && attempt === 1
+    ? `Olá <strong>${name}</strong>. Tentamos cobrar a renovação da sua assinatura DizPara (plano <strong>${planLabel}</strong>), mas o pagamento <strong>não foi aprovado</strong> pelo banco e <strong>não há novas tentativas automáticas</strong> agendadas.`
+    : isLast
     ? `Olá <strong>${name}</strong>. A <strong>última tentativa</strong> de cobrar a renovação da sua assinatura DizPara (plano <strong>${planLabel}</strong>) também <strong>não foi aprovada</strong> pelo banco.`
     : attempt > 1
       ? `Olá <strong>${name}</strong>. A <strong>${attempt}ª tentativa</strong> de cobrar a renovação da sua assinatura DizPara (plano <strong>${planLabel}</strong>) também <strong>não foi aprovada</strong> pelo banco.`
@@ -1335,7 +1339,7 @@ export function paymentFailedTemplate(opts: {
     </table>
     ${nextAttemptHtml}
     <p style="color:#52525b;line-height:1.6;margin:0 0 16px;font-size:14px">
-      Enquanto o pagamento não é confirmado, <strong>nada do novo ciclo é liberado</strong>: seus limites de leads e de campanhas continuam como estão. Quando o pagamento for aprovado, tudo é renovado.
+      Enquanto o pagamento não é confirmado, os limites de leads e de campanhas de WhatsApp <strong>não são renovados</strong>: continuam como estão. Quando o pagamento for aprovado, eles são renovados.
     </p>
     <p style="color:#52525b;line-height:1.6;margin:0 0 8px;font-size:14px">
       <strong>Possíveis motivos da recusa:</strong>
@@ -1350,15 +1354,19 @@ export function paymentFailedTemplate(opts: {
     </p>
   `
 
-  const subject = isLast
+  const subject = isLast && attempt === 1
+    ? `Não conseguimos cobrar sua assinatura DizPara — sua conta será bloqueada em ${graceEnd}`
+    : isLast
     ? `Última tentativa de cobrança falhou — sua conta será bloqueada em ${graceEnd}`
     : attempt > 1
       ? `A ${attempt}ª tentativa de cobrança não funcionou — atualize o pagamento`
       : `Não conseguimos cobrar sua assinatura DizPara — atualize o pagamento`
-  const heading = isLast
+  const heading = isLast && attempt > 1
     ? 'Última tentativa não aprovada'
     : attempt > 1 ? `Pagamento não aprovado (tentativa ${attempt})` : 'Pagamento não aprovado'
-  const preheader = isLast
+  const preheader = isLast && attempt === 1
+    ? `O pagamento não foi aprovado e não há novas tentativas. Regularize até ${graceEndWithTime} para evitar o bloqueio da conta.`
+    : isLast
     ? `A última tentativa falhou. Regularize o pagamento até ${graceEndWithTime} para evitar o bloqueio da conta.`
     : `O pagamento da renovação não foi aprovado. Atualize o cartão até ${graceEnd} para manter o acesso.`
 

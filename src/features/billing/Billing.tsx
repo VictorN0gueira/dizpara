@@ -373,6 +373,9 @@ async function retryInvoicePayment(setLoading: (v: boolean) => void, onPaid: () 
   // setLoading síncrono antes de qualquer await: fecha a janela de duplo clique.
   setLoading(true)
   let toastId: string | number | undefined
+  // Depois de um pagamento aprovado o botão fica travado até o webhook liberar o acesso (alguns
+  // segundos): destravar logo cairia num 2º clique que só devolveria "não há fatura em aberto".
+  let keepLocked = false
   try {
     const { data: { session } } = await (await import('@/shared/lib/supabase')).supabase.auth.getSession()
     if (!session) {
@@ -388,6 +391,8 @@ async function retryInvoicePayment(setLoading: (v: boolean) => void, onPaid: () 
     toast.dismiss(toastId)
     if (res.ok && json.ok) {
       toast.success('Pagamento aprovado!', { description: 'Estamos liberando o seu acesso.' })
+      keepLocked = true
+      setTimeout(() => setLoading(false), 12000)
       onPaid()
       return
     }
@@ -399,7 +404,7 @@ async function retryInvoicePayment(setLoading: (v: boolean) => void, onPaid: () 
     if (toastId !== undefined) toast.dismiss(toastId)
     toast.error('Não foi possível cobrar agora.', { description: 'Tente novamente em instantes.' })
   } finally {
-    setLoading(false)
+    if (!keepLocked) setLoading(false)
   }
 }
 
@@ -1144,9 +1149,9 @@ export default function BillingPage() {
           <div className="flex-1">
             <p className="font-bold text-amber-900 dark:text-amber-200 text-base">Pagamento pendente</p>
             <p className="text-sm text-amber-800 dark:text-amber-300 mt-0.5">
-              Não conseguimos cobrar a renovação da sua assinatura. Até o pagamento ser confirmado, seus limites
-              ficam como estão e nada do novo ciclo é liberado. Se o cartão mudou, atualize-o no portal de cobrança
-              (mais abaixo) antes de pagar. Você também pode escolher outro plano abaixo.
+              Não conseguimos cobrar a renovação da sua assinatura. Até o pagamento ser confirmado, os limites de
+              leads e de campanhas de WhatsApp não são renovados e ficam como estão. Se o cartão mudou, atualize-o
+              no portal de cobrança (mais abaixo) antes de pagar. Você também pode escolher outro plano abaixo.
             </p>
           </div>
           <button
@@ -1204,7 +1209,7 @@ export default function BillingPage() {
               ) : plan === 'business' ? (
                 <>
                   Plano <strong className="text-foreground font-semibold">Business</strong> — condições customizadas
-                  {daysLeft !== null && (
+                  {daysLeft !== null && !isPastDue && (
                     <> · Renova em <strong className="text-foreground font-semibold">{daysLeft} dias</strong></>
                   )}
                 </>
@@ -1214,9 +1219,11 @@ export default function BillingPage() {
                   {extraLeads > 0 && (
                     <> · <strong className="text-brand-blue font-semibold">+{extraLeads.toLocaleString('pt-BR')} leads extras</strong> acumulados</>
                   )}
-                  {daysLeft !== null && (
+                  {daysLeft !== null && !isPastDue && (
                     // Com cancelamento agendado a assinatura NÃO renova: "Renova em N dias"
-                    // contradiria o card "Cancelamento agendado" logo abaixo.
+                    // contradiria o card "Cancelamento agendado" logo abaixo. Em atraso
+                    // (past_due) a renovação NÃO aconteceu: current_period_end já avançou no
+                    // Stripe, mas dizer "renova em 31 dias" esconderia que falta pagar.
                     <> · {subscription?.cancel_at_period_end ? 'Encerra' : 'Renova'} em <strong className="text-foreground font-semibold">{daysLeft} dias</strong></>
                   )}
                 </>

@@ -19,7 +19,8 @@
 -- no dry-run com has_function_privilege nas 4 roles.
 
 -- 1) A org esta com a assinatura em atraso/bloqueada? Mesma selecao de assinatura que
---    check_subscription_active (LIMIT 1: subscriptions nao tem UNIQUE(org_id)).
+--    check_subscription_active (subscriptions tem UNIQUE(org_id), migration 274: ha no maximo
+--    uma linha por org; o LIMIT 1 e so por seguranca).
 --    Sem assinatura (org nova/trial sem Stripe) NAO conta como congelada: nada muda para quem
 --    nunca pagou e nao esta em atraso.
 CREATE OR REPLACE FUNCTION public.org_cycle_frozen(p_org_id uuid)

@@ -46,7 +46,8 @@ Status: **aguardando aprovação do dono** (decisões 1 e 3 já aprovadas no cha
 - As funções com reset por tempo (`reserve_leads`, `reset_lead_cycle_if_due`, `try_count_whatsapp_campaign_dispatch`, `peek_whatsapp_campaign_quota`) **não resetam** enquanto `org_cycle_frozen`. Reescrever colando a definição VIVA (`pg_get_functiondef`), nunca a da migration (armadilha `CREATE OR REPLACE`).
 - RPC `reset_org_cycle_after_payment(org_id)`, chamada pelo webhook **depois do pagamento identificado** (`invoice.payment_succeeded` e `checkout.session.completed` de assinatura): `leads_used = 0`, `leads_cycle_start = now()`, cota de campanhas WhatsApp zerada com `cycle_start = now()` e flags 80%/100% limpas. É o "zerar tudo" (hoje o webhook só zera as campanhas WhatsApp).
 - Extras comprados (`extra_leads`, `extra_whatsapp_campaigns`, `extra_ai_qualifications`) não mudam.
-- Limites do plano e `current_period_end` não mudam durante a inadimplência. A tela de Cobrança não mostra "próxima renovação" enquanto `past_due` (só "Pagamento pendente").
+- Os limites do plano não mudam durante a inadimplência. O `current_period_end` AVANÇA no Stripe assim que a fatura da renovação é criada (o `customer.subscription.updated` o grava), mesmo sem pagamento; por isso a tela de Cobrança não mostra "Renova em N dias" enquanto `past_due` (só "Pagamento pendente").
+- A cópia diz só o que é verdade: os limites de **leads e de campanhas de WhatsApp** não são renovados. A cota semanal de IA e os tetos anti-abuso de automação/fluxos/follow-up têm janela própria e não congelam (decisão 4).
 
 ### D. Liberação imediata (Fase B)
 - O webhook corrigido já devolve `active` e zera a carência; o trigger `trg_auto_unsuspend_on_payment_recovered` já tira a suspensão. Verificar no front que a tela atualiza sem recarregar.
@@ -55,7 +56,7 @@ Status: **aguardando aprovação do dono** (decisões 1 e 3 já aprovadas no cha
 ### E. Comprar outro plano durante a inadimplência (Fase B)
 - Permitir `create-checkout-session` para `past_due` quando a carência venceu ou a org está bloqueada (hoje recusa). O Checkout coleta cartão novo e cobra na hora.
 - Ao concluir, o webhook cancela a assinatura antiga que falhou (`invoice_now: false`, `prorate: false`), cria/atualiza a linha em `subscriptions` e chama `reset_org_cycle_after_payment`. Upgrade ou downgrade valem imediatamente.
-- Risco a tratar no plano: `subscriptions` não tem `UNIQUE(org_id)` e `customer.subscription.deleted` da assinatura antiga não pode derrubar a nova.
+- `subscriptions` tem `UNIQUE(org_id)` e `UNIQUE(stripe_customer_id)` (verificado ao vivo): o upsert por `org_id` troca a linha para a assinatura nova, então o `customer.subscription.deleted` da antiga não acha linha e não derruba a nova. Toda OUTRA assinatura viva do mesmo customer é duplicata e é tratada pelo que existe no Stripe (idempotente): em atraso/nunca paga é cancelada na hora (sem cobrar), já paga (`active`) encerra ao fim do período pago e gera um aviso `warning` no painel `/admin/sistema` (sem reembolso automático). O Checkout expira as sessões de assinatura abertas antes de criar uma nova.
 - `SuspendedScreen` ganha link para a Cobrança.
 
 ### F. Retentativas do Stripe

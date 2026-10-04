@@ -231,6 +231,22 @@ Deno.serve(async (req) => {
         ? `${appUrl}/billing?whatsapp_topup_success=true`
         : `${appUrl}/billing?topup_success=true`
 
+    // Uma sessão de assinatura aberta por vez: com past_due liberado, o cliente pode abrir o
+    // Checkout duas vezes (ou abrir, pagar a antiga e voltar) e concluir as duas = duas
+    // assinaturas cobrando. Expira as de ASSINATURA ainda abertas do customer (as de pacote extra,
+    // mode=payment, não são tocadas). Melhor esforço: falhar aqui não bloqueia a compra, porque o
+    // webhook também encerra duplicatas ao concluir (planRetirement).
+    if (mode === 'subscription' && customerId) {
+      try {
+        const openSessions = await stripe.checkout.sessions.list({ customer: customerId, status: 'open', limit: 20 })
+        for (const s of openSessions.data) {
+          if (s.mode === 'subscription') await stripe.checkout.sessions.expire(s.id)
+        }
+      } catch (expireErr) {
+        console.warn('[create-checkout-session] não consegui expirar sessões de assinatura abertas (segue):', expireErr)
+      }
+    }
+
     const stripeSession = mode === 'payment'
       ? await stripe.checkout.sessions.create({
           customer: customerId,
