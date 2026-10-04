@@ -51,8 +51,13 @@ fix_webhook.js
 # Superpowers brainstorm (arquivos temporários de sessão)
 .superpowers/
 
-# Playwright E2E — auth state (contém tokens reais) e relatórios
-e2e/prod/.auth/
+# Playwright E2E — auth state (contém tokens reais) e relatórios.
+# `**/` casa tanto o local atual (frontend/e2e/prod/.auth/) quanto o antigo
+# (e2e/prod/.auth/, de antes do frontend/ existir): um padrão com barra no meio
+# é ancorado no .gitignore onde está, então a regra antiga `e2e/prod/.auth/` NÃO
+# cobriria frontend/e2e/ — e um `git add .` publicaria a sessão real. A cópia
+# local velha (ignorada) pode continuar existindo na máquina de quem já tinha o repo.
+**/e2e/prod/.auth/
 playwright-report-prod/
 playwright-report-local/
 test-results/
@@ -66,11 +71,14 @@ test-results/
 # Metadados de ferramentas locais (regenerável, não é código do projeto)
 .claude-flow/
 
-# Screenshots soltos na raiz (QA manual) — não são asset do produto.
-# Assets de verdade moram em public/.
+# Screenshots soltos na raiz e em frontend/ (QA manual) — não são asset do
+# produto. Assets de verdade moram em frontend/public/.
 /*.png
 /*.jpg
 /*.jpeg
+/frontend/*.png
+/frontend/*.jpg
+/frontend/*.jpeg
 
 # Logs
 npm-debug.log*

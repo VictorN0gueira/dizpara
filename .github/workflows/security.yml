@@ -37,6 +37,11 @@ jobs:
   dependency-audit:
     name: Auditoria de dependências (pnpm audit)
     runs-on: ubuntu-latest
+    # package.json e pnpm-lock.yaml vivem em frontend/. `defaults` vale só pros
+    # steps `run:`; o `uses:` do setup-node recebe o lockfile explícito.
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v7
 
@@ -48,6 +53,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Instalar dependências
         run: pnpm install --frozen-lockfile

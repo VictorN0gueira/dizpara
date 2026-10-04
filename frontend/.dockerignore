@@ -1,3 +1,10 @@
+# CONTEXTO DE BUILD = esta pasta (frontend/). O Easypanel usa Caminho de Build
+# /frontend, então Acessos/, docs/, supabase/, instrucoes/, .github/ e .git ficam
+# FORA do contexto por construção — não entram na imagem de jeito nenhum. As
+# entradas abaixo que citam essas pastas (e .claude*, .superpowers) são no-ops
+# neste contexto e foram mantidas de propósito, como defesa em profundidade.
+# As que valem de fato aqui dentro: node_modules, dist, .env, e2e/prod/.auth,
+# .playwright-mcp, test-results e playwright-report-*.
 node_modules
 dist
 .git

@@ -10,6 +10,11 @@ jobs:
   frontend:
     name: Lint, build e testes (frontend)
     runs-on: ubuntu-latest
+    # O frontend vive em frontend/ (package.json, lockfile e configs). `defaults`
+    # vale só pros steps `run:`; o `uses:` do setup-node recebe o lockfile explícito.
+    defaults:
+      run:
+        working-directory: frontend
     env:
       # Placeholders — build e vitest precisam de VITE_* pra não quebrar em
       # import.meta.env (src/lib/supabase.ts lança na falta deles); o bundle
@@ -31,6 +36,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Instalar dependências
         run: pnpm install --frozen-lockfile

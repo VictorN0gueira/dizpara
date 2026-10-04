@@ -8,8 +8,8 @@ import { buildOpenApiDocument, schemaForType } from '../openapi'
 // Mudou a referência? Regenere com:
 //   UPDATE_OPENAPI=1 pnpm exec vitest run src/features/api/lib/__tests__/openapi.test.ts
 
-const OPENAPI_FILE = new URL('../../../../../docs/api/openapi.json', import.meta.url)
-const SNAPSHOT_FILE = new URL('../../../../../docs/api/routes.snapshot.json', import.meta.url)
+const OPENAPI_FILE = new URL('../../../../../../docs/api/openapi.json', import.meta.url)
+const SNAPSHOT_FILE = new URL('../../../../../../docs/api/routes.snapshot.json', import.meta.url)
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete']
 
 const document = buildOpenApiDocument(RESOURCE_DOCS)

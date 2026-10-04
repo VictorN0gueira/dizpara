@@ -21,7 +21,7 @@ interface SnapshotRoute {
 }
 
 const snapshot: SnapshotRoute[] = JSON.parse(
-  readFileSync(new URL('../../../../../docs/api/routes.snapshot.json', import.meta.url), 'utf-8'),
+  readFileSync(new URL('../../../../../../docs/api/routes.snapshot.json', import.meta.url), 'utf-8'),
 )
 
 const docEndpoints: ApiEndpointDoc[] = RESOURCE_DOCS.flatMap((r) => r.endpoints)

@@ -7,8 +7,8 @@ import { API_EVENT_LABELS, apiEventDetail, apiEventLabel, isViaApi } from '../ac
 // Atividades. A VERDADE é o código: `ctx.audit({ action })` das rotas (o gateway prefixa `api_`) e
 // `log_org_event(..., 'api_token_*' | 'api_webhook_*')` das migrations de tokens/webhooks.
 
-const ROUTES_DIR = new URL('../../../../../supabase/functions/_shared/api/routes/', import.meta.url)
-const MIGRATIONS_DIR = new URL('../../../../../supabase/migrations/', import.meta.url)
+const ROUTES_DIR = new URL('../../../../../../supabase/functions/_shared/api/routes/', import.meta.url)
+const MIGRATIONS_DIR = new URL('../../../../../../supabase/migrations/', import.meta.url)
 
 function routeActions(): string[] {
   const found = new Set<string>()
