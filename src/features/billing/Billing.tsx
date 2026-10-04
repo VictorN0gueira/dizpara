@@ -364,6 +364,45 @@ async function changePlan(priceId: string, setLoading?: (v: boolean) => void) {
   }
 }
 
+// retryInvoicePayment ("Pagar agora"): cobra AGORA a fatura em aberto de uma assinatura em
+// atraso, sem esperar a próxima tentativa do Stripe. Quem decide tudo é o servidor
+// (retry-invoice-payment: papel, assinatura da org, fatura aberta); aqui só se dispara e se
+// mostra o resultado. Quem libera o acesso é o webhook (invoice.payment_succeeded), então depois
+// do sucesso a org é relida algumas vezes até o webhook chegar.
+async function retryInvoicePayment(setLoading: (v: boolean) => void, onPaid: () => void) {
+  // setLoading síncrono antes de qualquer await: fecha a janela de duplo clique.
+  setLoading(true)
+  let toastId: string | number | undefined
+  try {
+    const { data: { session } } = await (await import('@/shared/lib/supabase')).supabase.auth.getSession()
+    if (!session) {
+      toast.error('Sessão expirada. Faça login novamente.')
+      return
+    }
+    toastId = toast.loading('Cobrando o pagamento pendente...')
+    const res = await fetch(
+      `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/retry-invoice-payment`,
+      { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` } },
+    )
+    const json = await res.json().catch(() => ({} as { error?: string; action_url?: string; ok?: boolean }))
+    toast.dismiss(toastId)
+    if (res.ok && json.ok) {
+      toast.success('Pagamento aprovado!', { description: 'Estamos liberando o seu acesso.' })
+      onPaid()
+      return
+    }
+    const actionUrl: string | undefined = typeof json.action_url === 'string' ? json.action_url : undefined
+    toast.error(json.error ?? 'Não foi possível cobrar agora.', actionUrl
+      ? { action: { label: 'Confirmar com o banco', onClick: () => { window.open(actionUrl, '_blank', 'noopener,noreferrer') } } }
+      : undefined)
+  } catch {
+    if (toastId !== undefined) toast.dismiss(toastId)
+    toast.error('Não foi possível cobrar agora.', { description: 'Tente novamente em instantes.' })
+  } finally {
+    setLoading(false)
+  }
+}
+
 // Abre canal de contato pra plano Business (sob consulta). Prioriza WhatsApp
 // (atendimento mais rapido), fallback pra email se o user nao tiver WhatsApp.
 function openSalesContact() {
@@ -750,6 +789,7 @@ export default function BillingPage() {
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [portalLoading, setPortalLoading] = useState(false)
   const [checkoutLoading, setCheckoutLoading] = useState(false)
+  const [payNowLoading, setPayNowLoading] = useState(false)
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const aiQuotaRef = useRef<HTMLDivElement>(null)
@@ -1030,11 +1070,19 @@ export default function BillingPage() {
   // criando uma SEGUNDA assinatura pro mesmo customer em vez de reaproveitar
   // a pendente (o guard server-side em create-checkout-session tem a mesma
   // correção).
+  // 'past_due' ficou de fora (2026-10-04): quem está em atraso NÃO troca de plano por change-plan
+  // (o servidor recusa depois da carência, e o cartão que falhou faria a troca falhar também).
+  // Escolher um plano cai em redirectToCheckout: cartão novo, cobrança na hora, e o webhook
+  // substitui a assinatura em atraso pela nova. Espelha blocksNewSubscription no servidor.
   const hasActiveSub =
     !!subscription?.stripe_subscription_id &&
     !subscription.stripe_subscription_id.startsWith('admin_trial_') &&
     !subscription.stripe_subscription_id.startsWith('admin_grant_') &&
-    ['active', 'past_due', 'incomplete'].includes(subscription.status ?? '')
+    ['active', 'incomplete'].includes(subscription.status ?? '')
+  // Assinatura real em atraso: mostra o "Pagar agora". Sem sentinelas admin (não existem no Stripe).
+  const isPastDue =
+    subscription?.status === 'past_due' &&
+    !!subscription.stripe_subscription_id?.startsWith('sub_')
   const currentStatus = subscription?.status
     ? (isAwaitingFirstSubscription
         ? { label: 'Aguardando assinatura', dot: '#f59e0b', text: 'text-amber-400' }
@@ -1087,6 +1135,36 @@ export default function BillingPage() {
               Renove seu plano abaixo para restaurar o acesso imediatamente.
             </p>
           </div>
+        </div>
+      )}
+
+      {/* ── Pagamento pendente (assinatura em atraso): pagar agora ou trocar o cartão ── */}
+      {isPastDue && (
+        <div className="rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center gap-4 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
+          <div className="flex-1">
+            <p className="font-bold text-amber-900 dark:text-amber-200 text-base">Pagamento pendente</p>
+            <p className="text-sm text-amber-800 dark:text-amber-300 mt-0.5">
+              Não conseguimos cobrar a renovação da sua assinatura. Até o pagamento ser confirmado, seus limites
+              ficam como estão e nada do novo ciclo é liberado. Se o cartão mudou, atualize-o no portal de cobrança
+              (mais abaixo) antes de pagar. Você também pode escolher outro plano abaixo.
+            </p>
+          </div>
+          <button
+            disabled={payNowLoading}
+            onClick={() => {
+              if (payNowLoading) return
+              retryInvoicePayment(setPayNowLoading, () => {
+                // O acesso é liberado pelo webhook (invoice.payment_succeeded): relê a org até ele chegar.
+                refetch()
+                setTimeout(() => refetch(), 4000)
+                setTimeout(() => refetch(), 10000)
+              })
+            }}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-90 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+            style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)', color: 'white' }}
+          >
+            {payNowLoading ? <><CircleNotch size={14} className="animate-spin" /> Cobrando...</> : <>Pagar agora</>}
+          </button>
         </div>
       )}
 
