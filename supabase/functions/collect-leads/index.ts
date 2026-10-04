@@ -824,8 +824,10 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Gate: verificar assinatura ativa antes de qualquer busca (chamadas de usuário)
-    if (!isInternalCall) {
+    // Gate: verificar assinatura ativa antes de qualquer busca. Vale TAMBÉM para chamada interna
+    // (2026-10-04): antes só valia para usuário, e uma busca agendada (run-scheduled-searches chama
+    // esta função como interna) rodava na Google Places paga para org cancelada/inadimplente.
+    {
       const subGuard = await requireActiveSubscription(supabase, orgId)
       if (subGuard) return subGuard
     }

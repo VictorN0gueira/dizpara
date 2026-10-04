@@ -164,6 +164,14 @@ async function transcribeMetaAudio(supabase: any, orgId: string, instanceId: str
     return null
   }
 
+  // Pagamento em dia (2026-10-04): mesmo motivo do whatsapp-webhook — Whisper usa a chave OpenAI
+  // da plataforma, então org cancelada/inadimplente não transcreve. Fail-closed.
+  const { data: subStatus } = await supabase.rpc('check_subscription_active', { p_org_id: orgId })
+  if (subStatus !== 'ok') {
+    console.warn(`[meta-whatsapp-webhook][transcribe] assinatura não está em dia -- org=${orgId} status=${subStatus} -- salvando mensagem sem transcrição`)
+    return null
+  }
+
   const quota = await checkAndConsumeAiQuota(supabase, orgId, 0.2)
   if (!quota.ok) {
     console.warn(`[meta-whatsapp-webhook][transcribe] cota de IA esgotada -- org=${orgId} reason=${quota.reason} -- salvando mensagem sem transcrição`)

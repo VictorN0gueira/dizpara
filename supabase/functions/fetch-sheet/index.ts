@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -52,6 +53,11 @@ Deno.serve(async (req) => {
       status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
     })
   }
+
+  // Pagamento em dia (2026-10-04): a importação de planilha busca URL externa pelo servidor. Usa o
+  // cliente do próprio usuário: a RPC check_subscription_active só aceita a PRÓPRIA org nesse caso.
+  const subGuard = await requireActiveSubscription(userClient, profile.org_id)
+  if (subGuard) return subGuard
 
   // Rate limit: máximo 10 importações de planilha por org por minuto — evita
   // esgotar o runtime da function e reduz o risco do Google bloquear o IP

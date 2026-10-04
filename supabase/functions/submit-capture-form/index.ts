@@ -289,14 +289,16 @@ Deno.serve(async (req) => {
     return json({ error: 'Use um endereço de email permanente' }, 400)
   }
 
-  // Org suspensa/sem assinatura: continua aceitando a submissão (o lead em si
-  // não tem custo e rejeitar quebraria a experiência do visitante público sem
-  // motivo), mas NÃO dispara automações — send-whatsapp/send-email/flow-processor
-  // (disparo manual) já bloqueiam por requireActiveSubscription; este era o único
-  // caminho que criava lead E disparava ações pagas (ex.: ai_qualify_lead) mesmo
-  // com a org suspensa.
+  // Org suspensa/sem assinatura: ANTES continuava aceitando a submissão (o lead em si não tem custo)
+  // e só não disparava automações. Mudou em 2026-10-04 (regra do dono: sem pagamento em dia nada
+  // funciona, sem exceção): o formulário recusa a submissão. Mensagem neutra e sem detalhe de
+  // cobrança, porque quem lê é um visitante público, não o cliente. Fail-closed: erro na consulta
+  // (subStatus indefinido) também recusa. send-whatsapp/send-email/flow-processor já bloqueavam.
   const { data: subStatus } = await sb.rpc('check_subscription_active', { p_org_id: form.org_id })
-  const subscriptionActive = subStatus === 'ok'
+  if (subStatus !== 'ok') {
+    return json({ error: 'Este formulário não está disponível no momento. Tente novamente mais tarde.' }, 503)
+  }
+  const subscriptionActive = true
 
   // ── Validar campos conforme configuração do formulário ────────────────────
   if (Array.isArray(form.fields)) {

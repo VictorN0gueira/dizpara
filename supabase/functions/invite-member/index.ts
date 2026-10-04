@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
 import { teamInviteTemplate } from '../_shared/transactional-templates.ts'
 import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 const ALLOWED_ORIGINS = ['https://dizpara.com', 'https://www.dizpara.com', 'http://localhost:5173']
 
@@ -116,6 +117,11 @@ async function handleInvite(req: Request, origin: string | null): Promise<Respon
   }
 
   const orgId = callerProfile.org_id  // org_id vem do banco, NÃO do client
+
+  // Pagamento em dia (2026-10-04): convidar membro cria convite e envia e-mail; sem a guarda uma
+  // org cancelada seguia convidando (só havia o limite de membros do plano).
+  const subGuard = await requireActiveSubscription(supabase, orgId)
+  if (subGuard) return subGuard
 
   // ── Valida payload ─────────────────────────────────────────────────────────
   let body: { email?: string; role?: string; action?: string; invite_id?: string }

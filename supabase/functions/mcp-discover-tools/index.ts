@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { mcpListTools, type McpServerAuth } from '../_shared/mcpClient.ts'
 import { isPublicHttpUrl } from '../_shared/evolution.ts'
 import { logError } from '../_shared/log-error.ts'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -48,6 +49,10 @@ Deno.serve(async (req: Request) => {
     .single()
   if (profileErr || !profile) return json({ error: 'Perfil não encontrado' }, 404, origin)
   const orgId: string = profile.org_id
+
+  // Pagamento em dia (2026-10-04): descobrir ferramentas faz chamada de saída ao servidor MCP.
+  const subGuard = await requireActiveSubscription(supabase, orgId)
+  if (subGuard) return subGuard
 
   let body: { mcp_server_id?: unknown }
   try {

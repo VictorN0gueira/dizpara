@@ -6,6 +6,7 @@
 // composer troca o credential_id inteiro quando o usuário edita o valor).
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -66,6 +67,10 @@ Deno.serve(async (req: Request) => {
   // valor que o usuário JÁ estava autorizado a digitar no node pra dentro
   // do Vault, não amplia nem restringe quem pode configurar um nó HTTP.
   const orgId: string = profile.org_id
+
+  // Pagamento em dia (2026-10-04): grava segredo no Vault para um nó HTTP de fluxo.
+  const subGuard = await requireActiveSubscription(supabase, orgId)
+  if (subGuard) return subGuard
 
   let body: { secret?: unknown; label?: unknown; previous_credential_id?: unknown }
   try {

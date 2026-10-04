@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { validateAuthFields, buildVaultSecretValue, type AuthFields } from './authValidation.ts'
 import { isPublicHttpUrl } from '../_shared/evolution.ts'
 import { logError } from '../_shared/log-error.ts'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -51,6 +52,11 @@ Deno.serve(async (req: Request) => {
     return json({ error: 'Apenas owner ou admin podem cadastrar servidores MCP' }, 403, origin)
   }
   const orgId: string = profile.org_id
+
+  // Pagamento em dia (2026-10-04): cadastrar servidor MCP grava segredo no Vault e depois é chamado
+  // pelos fluxos; sem pagamento a org não configura integração nova.
+  const subGuard = await requireActiveSubscription(supabase, orgId)
+  if (subGuard) return subGuard
 
   let body: Record<string, unknown>
   try {

@@ -113,6 +113,12 @@ Deno.serve(async (req) => {
   const CHUNK_SIZE = 5
 
   async function processOrg(org: { id: string; name: string | null }): Promise<void> {
+    // Pagamento em dia (2026-10-04): o relatório semanal ia para TODAS as orgs, inclusive
+    // canceladas/inadimplentes (send-radar-digest já filtrava, este não). Fail-closed: erro na
+    // consulta também pula.
+    const { data: subStatus } = await supabase.rpc('check_subscription_active', { p_org_id: org.id })
+    if (subStatus !== 'ok') return
+
     // Destinatário: primeiro membro (owner) da org
     const { data: owner } = await supabase
       .from('profiles')

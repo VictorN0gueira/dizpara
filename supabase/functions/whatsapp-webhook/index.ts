@@ -921,6 +921,16 @@ async function transcribeAudio(sb: SupabaseClient, orgId: string, msg: EvoMessag
     return null
   }
 
+  // Pagamento em dia (2026-10-04): a transcrição gasta a chave OpenAI da PLATAFORMA e antes só era
+  // limitada pela cota semanal de IA — uma org cancelada/inadimplente seguia consumindo Whisper a
+  // cada áudio recebido. Fail-closed: erro na consulta também pula (a mensagem é salva sem
+  // transcrição, como no caso de cota esgotada).
+  const { data: subStatus } = await sb.rpc('check_subscription_active', { p_org_id: orgId })
+  if (subStatus !== 'ok') {
+    console.warn(`[transcribe] assinatura não está em dia — org=${orgId} status=${subStatus} — salvando mensagem sem transcrição`)
+    return null
+  }
+
   const audioMsg = msg.message?.audioMessage ?? msg.message?.pttMessage
   // Fase 9.2 (ALTO): o custo real da API Whisper escala com a duração do
   // áudio (~US$0,006/min), mas o peso cobrado era 0.2 fixo pra qualquer

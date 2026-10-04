@@ -3,6 +3,7 @@ import { chunkText } from './chunk.ts'
 import { extractFileExtension, extractTextFromFile } from './extractText.ts'
 import { embedTexts, getEmbeddingDimension, checkProviderLock, type EmbeddingProvider } from '../_shared/embeddings.ts'
 import { logError } from '../_shared/log-error.ts'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -70,6 +71,11 @@ Deno.serve(async (req: Request) => {
       return json({ error: 'Apenas owner ou admin podem gerenciar a base de conhecimento' }, 403, origin)
     }
     const orgId: string = profile.org_id
+
+    // Pagamento em dia (2026-10-04): ingestão gasta embeddings e storage; sem a guarda uma org
+    // cancelada/inadimplente seguia usando o recurso (só havia o teto fixo de documentos).
+    const subGuard = await requireActiveSubscription(supabase, orgId)
+    if (subGuard) return subGuard
 
     let body: { title?: unknown; content?: unknown; storage_path?: unknown; file_name?: unknown; credential_id?: unknown }
     try {

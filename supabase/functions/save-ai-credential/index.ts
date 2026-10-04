@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { logError } from '../_shared/log-error.ts'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 // ── Constantes ────────────────────────────────────────────────────────────────
 
@@ -78,6 +79,11 @@ Deno.serve(async (req: Request) => {
   }
 
   const orgId: string = profile.org_id
+
+  // Pagamento em dia (2026-10-04): salvar credencial de IA grava segredo no Vault e habilita o
+  // uso de provedores externos; sem pagamento a org não configura integração nova.
+  const subGuard = await requireActiveSubscription(supabase, orgId)
+  if (subGuard) return subGuard
 
   // ── 4. Ler e validar payload ───────────────────────────────────────────────
   let body: { provider?: unknown; name?: unknown; api_key?: unknown }

@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { logError } from '../_shared/log-error.ts'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 const ALLOWED_ORIGINS = ['https://dizpara.com', 'https://www.dizpara.com', 'http://localhost:5173']
 
@@ -56,6 +57,11 @@ Deno.serve(async (req) => {
   }
 
   const orgId = callerProfile.org_id  // org_id vem do banco, NÃO do client
+
+  // Pagamento em dia (2026-10-04): criar membro cria um usuário de autenticação; sem a guarda uma
+  // org cancelada seguia criando usuários (só havia o limite de membros do plano).
+  const subGuard = await requireActiveSubscription(supabase, orgId)
+  if (subGuard) return subGuard
 
   // Valida payload
   let body: { email?: string; name?: string; password?: string; role?: string }

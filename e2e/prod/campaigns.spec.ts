@@ -10,8 +10,11 @@ async function goToCampaigns(page: import('@playwright/test').Page) {
 }
 
 async function openCreateModal(page: import('@playwright/test').Page) {
+  // `.first()`: com a lista vazia existem DOIS botões "Nova campanha" (cabeçalho e estado vazio) e o
+  // Playwright em modo estrito recusa um locator que casa com mais de um elemento.
   const btn = page.getByRole('button', { name: /nova campanha/i })
     .or(page.locator('[data-testid="new-campaign"]'))
+    .first()
   await btn.waitFor({ state: 'visible', timeout: 10_000 })
   await btn.click()
   // Achado real (2026-10-01): CampaignCreateModal.tsx nunca usou role="dialog"
@@ -52,6 +55,7 @@ test.describe('Lista de campanhas', () => {
     await goToCampaigns(page)
     const btn = page.getByRole('button', { name: /nova campanha/i })
       .or(page.locator('[data-testid="new-campaign"]'))
+      .first()
     await expect(btn).toBeVisible({ timeout: 8_000 })
     await expect(btn).toBeEnabled()
   })

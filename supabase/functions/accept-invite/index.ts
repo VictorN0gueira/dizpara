@@ -109,6 +109,15 @@ Deno.serve(async (req) => {
     }, 200, origin)
   }
 
+  // Pagamento em dia (2026-10-04): aceitar o convite cria um usuário de autenticação dentro da org.
+  // Org cancelada/inadimplente não ganha membro novo (o preview acima segue livre: só valida o
+  // token). Fail-closed — erro na consulta também recusa. Feito ANTES de validar senha/nome para
+  // não gastar o rate limit nem expor mais nada do convite.
+  const { data: subStatus } = await supabase.rpc('check_subscription_active', { p_org_id: invite.org_id })
+  if (subStatus !== 'ok') {
+    return json({ error: 'Este convite não pode ser aceito no momento. Peça ao administrador da organização para regularizar a assinatura.' }, 403, origin)
+  }
+
   // ── Valida campos de criação de conta ─────────────────────────────────────
   const name     = (body.name     ?? '').trim()
   const password = (body.password ?? '').trim()

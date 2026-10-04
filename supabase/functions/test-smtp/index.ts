@@ -3,6 +3,7 @@ import nodemailer from 'npm:nodemailer'
 import { hasPermission } from '../_shared/permissions.ts'
 import { logError } from '../_shared/log-error.ts'
 import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
+import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -44,6 +45,10 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
+
+    // Pagamento em dia (2026-10-04): o teste abre conexão SMTP de saída com a credencial da org.
+    const subGuard = await requireActiveSubscription(adminClient, profile.org_id)
+    if (subGuard) return subGuard
 
     const { config_id } = await req.json()
     if (!config_id) throw new Error('config_id obrigatório')
