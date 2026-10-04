@@ -369,6 +369,11 @@ async function changePlan(priceId: string, setLoading?: (v: boolean) => void) {
 // (retry-invoice-payment: papel, assinatura da org, fatura aberta); aqui só se dispara e se
 // mostra o resultado. Quem libera o acesso é o webhook (invoice.payment_succeeded), então depois
 // do sucesso a org é relida algumas vezes até o webhook chegar.
+// O refetch da org faz o app remontar esta tela (OrgContext volta a loading), e um estado de
+// componente se perderia junto: o prazo do travamento fica no módulo e a tela o relê ao montar.
+let payNowLockedUntil = 0
+const PAY_NOW_LOCK_MS = 12000
+
 async function retryInvoicePayment(setLoading: (v: boolean) => void, onPaid: () => void) {
   // setLoading síncrono antes de qualquer await: fecha a janela de duplo clique.
   setLoading(true)
@@ -392,7 +397,8 @@ async function retryInvoicePayment(setLoading: (v: boolean) => void, onPaid: () 
     if (res.ok && json.ok) {
       toast.success('Pagamento aprovado!', { description: 'Estamos liberando o seu acesso.' })
       keepLocked = true
-      setTimeout(() => setLoading(false), 12000)
+      payNowLockedUntil = Date.now() + PAY_NOW_LOCK_MS
+      setTimeout(() => setLoading(false), PAY_NOW_LOCK_MS)
       onPaid()
       return
     }
@@ -794,7 +800,14 @@ export default function BillingPage() {
   const [billingPeriod, setBillingPeriod] = useState<'monthly' | 'annual'>('monthly')
   const [portalLoading, setPortalLoading] = useState(false)
   const [checkoutLoading, setCheckoutLoading] = useState(false)
-  const [payNowLoading, setPayNowLoading] = useState(false)
+  const [payNowLoading, setPayNowLoading] = useState(() => Date.now() < payNowLockedUntil)
+  // Tela remontada logo depois de um pagamento aprovado: mantém o botão travado só pelo tempo que falta.
+  useEffect(() => {
+    const remaining = payNowLockedUntil - Date.now()
+    if (remaining <= 0) return
+    const t = setTimeout(() => setPayNowLoading(false), remaining)
+    return () => clearTimeout(t)
+  }, [])
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const aiQuotaRef = useRef<HTMLDivElement>(null)
