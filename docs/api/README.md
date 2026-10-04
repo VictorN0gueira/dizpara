@@ -2,7 +2,7 @@
 
 API REST para integrar o DizPara a outros sistemas (Postman, N8N, Make, Zapier, scripts próprios): ler e criar leads, buscar leads no Google Maps, disparar campanhas, gerir formulários, grupos e tags, consultar o funil e mover leads de etapa — e receber **webhooks** quando algo acontece.
 
-- **Base URL:** `https://api.dizpara.com/v1`
+- **Base URL:** `https://api.dizpara.com/v1` (não é uma página: abrir só a base no navegador não mostra nada. Chame uma rota com o token, por exemplo `GET /v1/me`)
 - **Formato:** JSON (UTF-8) em requisições e respostas
 - **Autenticação:** token Bearer (um por usuário)
 - **Disponível em todos os planos** (a diferença entre planos está nos limites e nas cotas — ver [Cotas e custos](#cotas-e-custos))

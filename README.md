@@ -9,7 +9,7 @@
 [![Supabase self-hosted](https://img.shields.io/badge/Supabase-self--hosted-3ecf8e?logo=supabase&logoColor=white)](docs/ARQUITETURA.md)
 [![Node 22](https://img.shields.io/badge/Node-22-339933?logo=nodedotjs&logoColor=white)](Dockerfile)
 
-**Produção:** https://dizpara.com · **API pública:** https://api.dizpara.com/v1 · **Changelog:** [CHANGELOG.md](CHANGELOG.md)
+**Produção:** https://dizpara.com · **API pública:** [documentação](docs/api/README.md) (base `https://api.dizpara.com/v1`) · **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
 ---
 
@@ -96,7 +96,7 @@ O canal oficial segue o modelo de cobrança por mensagem da Meta: categoria `MAR
 
 API REST para integrar o DizPara a Postman, N8N, Make, Zapier ou scripts próprios: ler e criar leads, buscar no Google Maps, disparar campanhas, gerir formulários, grupos e tags, consultar o funil e mover leads de etapa, e receber **webhooks**.
 
-- **Base URL:** `https://api.dizpara.com/v1` · JSON (UTF-8)
+- **Base URL:** `https://api.dizpara.com/v1` · JSON (UTF-8). A base não é uma página: abri-la no navegador não mostra nada. Teste com o `curl` abaixo, que envia o token
 - **Autenticação:** token Bearer por usuário (`dzp_live_…`), criado em **API e Integrações → Tokens** e mostrado uma única vez. No banco ficam só o prefixo e o hash SHA-256
 - **Disponível em todos os planos.** A diferença está nos limites, cotas e no número de tokens
 - **Princípio de projeto:** toda ação pela API consome a **mesma cota e passa pelo mesmo limite** da tela equivalente. Não existe atalho que contorne o plano
