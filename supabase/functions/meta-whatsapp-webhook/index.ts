@@ -12,7 +12,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { verifyMetaSignature, timingSafeEqual } from '../_shared/whatsapp/verify-signature.ts'
 import { markMetaMessageAsRead } from '../_shared/whatsapp/provider.ts'
-import { detectOptOutSignal } from '../_shared/optOutDetection.ts'
+import { detectOptOutSignal } from '../_shared/optOut/detect.ts'
+import { applyOptOutSignal } from '../_shared/optOut/apply.ts'
 import { logError } from '../_shared/log-error.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import {
@@ -392,40 +393,16 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
     // falha aqui (ex.: erro de rede num insert) nunca deve abortar o
     // processamento do resto das mensagens deste payload, que pode conter
     // entries de várias orgs/instâncias na mesma entrega da Meta.
-    let signal: ReturnType<typeof detectOptOutSignal> = null
-    if (!isStructured) {
-      try {
-        signal = detectOptOutSignal(body)
-        if (signal?.confidence === 'alta') {
-          await supabase.from('leads').update({
-            contact_pause_at: new Date().toISOString(),
-            contact_pause_reason: `${signal.category}: "${signal.matchedPhrase}"`,
-          }).eq('id', lead.id)
-          const { data: pausedLead } = await supabase
-            .from('leads').select('name').eq('id', lead.id).maybeSingle()
-          // metadata.action_kind='confirm_optout' liga o botão de ação da
-          // notificação (src/features/notifications/Notifications.tsx:314-369)
-          // -- sem isso a org não teria como confirmar/descartar o sinal vindo
-          // do canal Meta, diferente do canal Evolution que já tem esse botão.
-          const { error: signalNotifErr } = await supabase.from('notifications').insert({
-            org_id: orgId,
-            title: `⏸️ ${pausedLead?.name ?? 'Lead'} pode ter pedido pra parar`,
-            body: `Mensagem sinalizada (${signal.category}). Envio de WhatsApp pausado até confirmação.`,
-            type: 'warning',
-            link: `/leads?id=${lead.id}`,
-            category: 'leads',
-            metadata: { action_kind: 'confirm_optout', lead_id: lead.id },
-          })
-          if (signalNotifErr) console.warn('[meta-whatsapp-webhook][opt-out-detection] notif falhou:', signalNotifErr.message)
-        } else if (signal?.confidence === 'media') {
-          await supabase.from('leads').update({
-            contact_flag_at: new Date().toISOString(),
-            contact_flag_reason: `${signal.category}: "${signal.matchedPhrase}"`,
-          }).eq('id', lead.id)
-        }
-      } catch (e) {
-        await logError(supabase, { functionName: 'meta-whatsapp-webhook', error: e, orgId })
-        console.error('[meta-whatsapp-webhook][opt-out-detection] falha na detecção (não bloqueia a mensagem):', e)
+    // Detector novo (3 níveis). applyOptOutSignal CHECA o `error` do PostgREST
+    // e nunca lança. `signal` fica no escopo externo porque a sentinela de
+    // engajamento (abaixo) precisa saber se já detectamos um pedido de parar
+    // para não pontuar.
+    const signal = !isStructured ? detectOptOutSignal(body) : null
+    if (signal) {
+      const r = await applyOptOutSignal({ supabase, signal, leadId: lead.id, orgId, channel: 'whatsapp' })
+      if (r.error) {
+        await logError(supabase, { functionName: 'meta-whatsapp-webhook', error: r.error, orgId })
+        console.error('[meta-whatsapp-webhook][opt-out-detection] falha ao aplicar sinal:', r.error.message)
       }
     }
 
