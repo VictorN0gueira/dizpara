@@ -14,6 +14,11 @@
 // (tokens, webhooks, limites) e a exceção à exclusão imediata da conta: o resumo mínimo de uma conta suspensa por abuso
 // (3 anos).
 //
+// 2026-10c-accept (2026-10-05, mesmo dia da 10b — só a conta de teste tinha aceitado a 10b): o desfecho real de um pagamento que não se
+// resolve (o Stripe CANCELA a assinatura depois de todas as retentativas — configuração conferida no painel — e o acesso segue bloqueado até
+// uma nova assinatura) e a exclusão de conta passando a apagar também os arquivos da base de conhecimento e da mídia de modelos de WhatsApp
+// Oficial (a frase "podem permanecer" saiu da Política e dos Termos).
+//
 // COMO NUMERAR UMA NOVA VERSÃO (o servidor e o cliente comparam como TEXTO ordenado, bit a bit):
 //  - outro mês: 'AAAA-MM-accept' (ex.: '2026-11-accept');
 //  - mesmo mês de uma versão já publicada: uma LETRA depois do mês — '2026-10b-accept', '2026-10c-accept'. O hífen ordena ANTES
@@ -22,7 +27,7 @@
 //  - NUNCA um sufixo de DIA ('2026-10-05-accept'): '0' ordena antes de 'a', a versão "nova" fica MENOR que a atual, o re-aceite
 //    não é forçado e o servidor a trata como regressão. termsVersion.test.ts guarda a lista de versões publicadas e quebra se a
 //    nova não for estritamente maior.
-export const TERMS_VERSION = '2026-10b-accept'
+export const TERMS_VERSION = '2026-10c-accept'
 
 // Data de publicação desta versão (horário de Brasília) e o resumo do que mudou — mostrados no TermsGate para quem já aceitou uma
 // versão anterior. Atualize os DOIS junto com TERMS_VERSION e com as datas "Última atualização" de Termos.tsx, Privacidade.tsx e LGPD.tsx.
@@ -30,10 +35,11 @@ export const TERMS_PUBLISHED_AT = '05/10/2026'
 
 export const TERMS_CHANGES: readonly string[] = [
   'Pagamento recusado: 3 dias de carência e, depois, bloqueio do acesso até a regularização. Seus dados não são apagados (Termos, seção 6).',
+  'Se todas as tentativas de cobrança falharem, a assinatura é cancelada e o acesso segue bloqueado até você contratar uma nova assinatura, pelo preço vigente nessa data (Termos, seção 6).',
   'Cancelamento: quando ele passa a valer (na hora ou ao fim do período já pago), o acesso fica bloqueado até uma nova assinatura — o plano Básico também é pago (Termos, seções 6 e 10).',
   'API pública e webhooks de saída: regras de uso e responsabilidades (Termos, seção 11).',
   'Exclusão de conta: cópias de segurança por até 30 dias e, só em conta suspensa manualmente pelo DizPara, um resumo mínimo guardado por 3 anos (Política, seção 8).',
-  'Cloudflare passa a constar entre os subprocessadores (Política, seção 5).',
+  'Cloudflare passa a constar entre os subprocessadores, inclusive para as cópias de segurança do banco de dados, com localização preferencial na região leste da América do Norte (Política, seção 5).',
 ]
 
 // O usuário aceitou os termos vigentes? Igualdade com a versão do bundle OU perfil com versão MAIS NOVA.
