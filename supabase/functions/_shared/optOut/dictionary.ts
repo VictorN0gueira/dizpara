@@ -40,28 +40,55 @@ export const DICTIONARY: readonly DictionaryEntry[] = [
   { phrase: 'descadastre',  kind: 'exact-word', level: 'optout', category: 'pedido_direto' },
   { phrase: 'descadastra',  kind: 'exact-word', level: 'optout', category: 'pedido_direto' },
   { phrase: 'unsubscribe',  kind: 'exact-word', level: 'optout', category: 'pedido_direto' },
-  // Frases (2+ palavras): substring OK
-  { phrase: 'nao quero mais',             kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  // Frases (2+ palavras): substring OK, com cuidado.
+  // "nao quero mais" (sozinho) foi REMOVIDO: casa "não quero mais esperar", "não quero mais barato".
+  // Fica só com contexto explícito.
   { phrase: 'nao quero receber',          kind: 'substring', level: 'optout', category: 'pedido_direto' },
   { phrase: 'nao quero mais mensagens',   kind: 'substring', level: 'optout', category: 'pedido_direto' },
-  { phrase: 'nao quero mais nada',        kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'nao quero mais nada disso',  kind: 'substring', level: 'optout', category: 'pedido_direto' },
   { phrase: 'me descadastra',             kind: 'substring', level: 'optout', category: 'pedido_direto' },
   { phrase: 'me descadastre',             kind: 'substring', level: 'optout', category: 'pedido_direto' },
   { phrase: 'me descadastrem',            kind: 'substring', level: 'optout', category: 'pedido_direto' },
   { phrase: 'me remova',                  kind: 'substring', level: 'optout', category: 'pedido_direto' },
-  { phrase: 'me remove',                  kind: 'substring', level: 'optout', category: 'pedido_direto' },
-  { phrase: 'me retira',                  kind: 'substring', level: 'optout', category: 'pedido_direto' },
-  { phrase: 'me tira',                    kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  // REMOVIDAS por ambiguidade (revisor sênior, 2026-10-05):
+  //   `me remove`     → casa "me remove dessa dor"
+  //   `me retira`     → casa "me retira uma dúvida"
+  //   `me tira`       → casa "me tira uma dúvida", "nosso time tira"
+  //   `me exclui`     → casa "me excluiu da reunião"
+  //   `cancela ai`    → casa "cancela ainda"
+  // Mantidas só as formas COM contexto explícito de lista.
   { phrase: 'me tira dessa lista',        kind: 'substring', level: 'optout', category: 'pedido_direto' },
-  { phrase: 'me exclui',                  kind: 'substring', level: 'optout', category: 'pedido_direto' },
   { phrase: 'me tira daqui',              kind: 'substring', level: 'optout', category: 'pedido_direto' },
   { phrase: 'sair da lista',              kind: 'substring', level: 'optout', category: 'pedido_direto' },
   { phrase: 'cancelar inscricao',         kind: 'substring', level: 'optout', category: 'pedido_direto' },
-  { phrase: 'cancela ai',                 kind: 'substring', level: 'optout', category: 'pedido_direto' },
   { phrase: 'descadastra ai',             kind: 'substring', level: 'optout', category: 'pedido_direto' },
   { phrase: 'remove meu numero',          kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'remova meu numero',          kind: 'substring', level: 'optout', category: 'pedido_direto' },
   { phrase: 'tira meu numero',            kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'tire meu numero',            kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'retira meu numero',          kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'retire meu numero',          kind: 'substring', level: 'optout', category: 'pedido_direto' },
   { phrase: 'exclui meu numero',          kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'exclua meu numero',          kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'apaga meu numero',           kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'apague meu numero',          kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'tira meu contato',           kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'tire meu contato',           kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'exclui meu contato',         kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'exclua meu contato',         kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'remove meu contato',         kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'remova meu contato',         kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'apaga meu contato',          kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'apague meu contato',         kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'numero errado',              kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'me tire da lista',           kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'me tirem da lista',          kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'me retire',                  kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'me exclua',                  kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'descadastrem',               kind: 'exact-word', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'quero ser removido',         kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'quero ser removida',         kind: 'substring', level: 'optout', category: 'pedido_direto' },
+  { phrase: 'nao quero',                  kind: 'exact-word', level: 'optout', category: 'pedido_direto' },
 
   // ─── OPTOUT — ameaça legal (SUBIU de pause para optout) ─────────────────────
   { phrase: 'procon',                     kind: 'exact-word', level: 'optout', category: 'ameaca_legal' },
@@ -72,15 +99,28 @@ export const DICTIONARY: readonly DictionaryEntry[] = [
   { phrase: 'vou te denunciar',           kind: 'substring',  level: 'optout', category: 'ameaca_legal' },
   { phrase: 'vou processar',              kind: 'substring',  level: 'optout', category: 'ameaca_legal' },
   { phrase: 'vou te processar',           kind: 'substring',  level: 'optout', category: 'ameaca_legal' },
-  { phrase: 'direito do consumidor',      kind: 'substring',  level: 'optout', category: 'ameaca_legal' },
-  { phrase: 'orgao de defesa',            kind: 'substring',  level: 'optout', category: 'ameaca_legal' },
-  { phrase: 'ministerio publico',         kind: 'substring',  level: 'optout', category: 'ameaca_legal' },
+  // "direito do consumidor"/"orgao de defesa"/"ministerio publico" descem para PAUSE
+  // porque também são termos profissionais ("Atendemos direito do consumidor",
+  // "Trabalho no ministério público") — ambíguos sem verbo de ameaça.
+  { phrase: 'direito do consumidor',      kind: 'substring',  level: 'pause',  category: 'ameaca_legal' },
+  { phrase: 'orgao de defesa',            kind: 'substring',  level: 'pause',  category: 'ameaca_legal' },
+  { phrase: 'ministerio publico',         kind: 'substring',  level: 'pause',  category: 'ameaca_legal' },
 
   // ─── PAUSE (pausa reversível) — frases inequívocas no meio ──────────────────
   { phrase: 'para de me mandar',          kind: 'substring', level: 'pause', category: 'pedido_direto' },
   { phrase: 'para de me enviar',          kind: 'substring', level: 'pause', category: 'pedido_direto' },
   { phrase: 'para de me chamar',          kind: 'substring', level: 'pause', category: 'pedido_direto' },
-  { phrase: 'pra de me manda',            kind: 'substring', level: 'pause', category: 'pedido_direto' },
+  { phrase: 'para de mandar',             kind: 'substring', level: 'pause', category: 'pedido_direto' },
+  { phrase: 'para de enviar',             kind: 'substring', level: 'pause', category: 'pedido_direto' },
+  { phrase: 'parem de me mandar',         kind: 'substring', level: 'pause', category: 'pedido_direto' },
+  { phrase: 'parem de me enviar',         kind: 'substring', level: 'pause', category: 'pedido_direto' },
+  { phrase: 'nao me mande',               kind: 'substring', level: 'pause', category: 'pedido_direto' },
+  { phrase: 'nao me envie',               kind: 'substring', level: 'pause', category: 'pedido_direto' },
+  { phrase: 'nao mande mais',             kind: 'substring', level: 'pause', category: 'pedido_direto' },
+  { phrase: 'nao envie mais',             kind: 'substring', level: 'pause', category: 'pedido_direto' },
+  { phrase: 'chega de mensagem',          kind: 'substring', level: 'pause', category: 'pedido_direto' },
+  { phrase: 'chega de mensagens',         kind: 'substring', level: 'pause', category: 'pedido_direto' },
+  { phrase: 'chega de me mandar',         kind: 'substring', level: 'pause', category: 'pedido_direto' },
   { phrase: 'ja falei que nao',           kind: 'substring', level: 'pause', category: 'pedido_direto' },
   { phrase: 'ja disse que nao',           kind: 'substring', level: 'pause', category: 'pedido_direto' },
   { phrase: 'nao insista',                kind: 'substring', level: 'pause', category: 'pedido_direto' },

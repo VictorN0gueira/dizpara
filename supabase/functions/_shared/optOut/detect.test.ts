@@ -61,15 +61,25 @@ Deno.test('OPTOUT: "me descadastra por favor" → descadastra', () => {
   assertEquals(s.category, 'pedido_direto')
 })
 
-Deno.test('OPTOUT: "procon" (ameaça legal subiu de pause para optout)', () => {
+Deno.test('OPTOUT: "procon" SOZINHO vira optout; mas em frase longa vira PAUSE (não descadastra lead que diz "sou advogado")', () => {
+  // palavra solta num segmento curto → optout
   assertEquals(detectOptOutSignal('procon')!.level, 'optout')
-  assertEquals(detectOptOutSignal('vou chamar o procon se continuar')!.level, 'optout')
+  assertEquals(detectOptOutSignal('oi procon.')!.level, 'optout') // 2 tokens no segmento, aceita
+  // em frase longa → só pausa (reversível)
+  assertEquals(detectOptOutSignal('oi tudo bem procon.')!.level, 'pause') // 4 tokens → não standalone
+  assertEquals(detectOptOutSignal('vou chamar o procon se continuar')!.level, 'pause')
+  // auto-resposta de advocacia / clínica — NUNCA pode descadastrar
+  assertEquals(detectOptOutSignal('Olá! Você está falando com o escritório do advogado João Silva.')!.level, 'pause')
+  assertEquals(detectOptOutSignal('Sou advogado e tenho interesse no seu sistema')!.level, 'pause')
+  assertEquals(detectOptOutSignal('Vocês estão em conformidade com a LGPD?')!.level, 'pause')
+  assertEquals(detectOptOutSignal('Atendemos direito do consumidor e direito civil')!.level, 'pause')
 })
 
-Deno.test('OPTOUT: "vou denunciar" (ameaça legal)', () => {
-  const s = detectOptOutSignal('se continuar vou denunciar vocês')!
-  assertEquals(s.level, 'optout')
-  assertEquals(s.category, 'ameaca_legal')
+Deno.test('"vou denunciar" em frase LONGA vira PAUSE (ambígua), em frase CURTA vira OPTOUT', () => {
+  // Em frase longa é rebaixado (ambigüidade: "vou denunciar o problema ao suporte")
+  assertEquals(detectOptOutSignal('se continuar vou denunciar vocês')!.level, 'pause')
+  // Em frase curta mantém optout (clareza inequívoca)
+  assertEquals(detectOptOutSignal('vou denunciar')!.level, 'optout')
 })
 
 Deno.test('OPTOUT: as palavras do regex antigo continuam descadastrando', () => {

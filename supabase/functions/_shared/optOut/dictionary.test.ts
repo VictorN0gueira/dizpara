@@ -35,11 +35,19 @@ Deno.test('dicionário: phrases normalizadas (minúsculas, sem acento)', () => {
   }
 })
 
-Deno.test('dicionário: ameaça legal é SEMPRE optout (subiu de pause)', () => {
+Deno.test('dicionário: ameaça legal com verbo de ação é optout; termos ambíguos (que também são profissões) ficam em pause', () => {
   const ameacas = DICTIONARY.filter(e => e.category === 'ameaca_legal')
   assert(ameacas.length >= 5, `só ${ameacas.length} entradas de ameaça legal (mínimo 5)`)
-  for (const e of ameacas) {
-    assertEquals(e.level, 'optout', `ameaça legal "${e.phrase}" ainda é ${e.level}`)
+  // Ameaças com verbo claro de ação → optout
+  for (const must of ['vou denunciar', 'vou processar', 'procon', 'advogado']) {
+    const e = DICTIONARY.find(d => d.phrase === must)
+    assert(e, `ameaça "${must}" sumiu do dicionário`)
+    assertEquals(e!.level, 'optout', `ameaça "${must}" deveria ser optout, é ${e!.level}`)
+  }
+  // Termos que também são profissões → pause (reversível), nunca optout automático
+  for (const prof of ['direito do consumidor', 'orgao de defesa', 'ministerio publico']) {
+    const e = DICTIONARY.find(d => d.phrase === prof)
+    if (e) assertEquals(e.level, 'pause', `termo profissional "${prof}" não pode ser ${e.level} (ambíguo com ocupação)`)
   }
 })
 
