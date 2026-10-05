@@ -42,7 +42,7 @@ export function KanbanColumn({
       let q = supabase
         .from('leads')
         .select(
-          'id,name,email,phone,city,state,tags,status,lead_score,is_favorite,source,created_at,photo_url,assigned_to,whatsapp_valid,company_name,cnpj,company_cnae,rating,review_count,category,website,notes,unsubscribed_email,unsubscribed_whatsapp,consent_given,radar_status,ai_notes',
+          'id,name,email,phone,city,state,tags,status,lead_score,is_favorite,source,created_at,photo_url,assigned_to,whatsapp_valid,company_name,cnpj,company_cnae,rating,review_count,category,website,notes,unsubscribed_email,unsubscribed_whatsapp,consent_given,radar_status,ai_notes,contact_pause_at',
           pageParam === 0 ? { count: 'exact' } : {}
         )
         .eq('org_id', orgId)

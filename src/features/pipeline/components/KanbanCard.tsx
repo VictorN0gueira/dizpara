@@ -3,6 +3,7 @@ import { ChatCircleDots, Envelope, Star, WhatsappLogo } from '@phosphor-icons/re
 import { LeadScoreBadge } from '@/features/leads/components/LeadScoreBadge'
 import { MemberAvatar } from '@/shared/ui/MemberAvatar'
 import { SourceBadge, LeadContactInfo, LeadTagsFooter, LeadAvatar, AiQualifierBadge, LeadQualitySignals, LeadScoreBar, CardQuickActions, SelectCheckbox } from './LeadCardParts'
+import { LeadCardBadges } from './LeadCardBadges'
 import { useLeadFavorite } from '@/shared/hooks/useLeadFavorite'
 import type { DbLead, DbOrgMember } from '@/shared/types/database'
 
@@ -134,6 +135,12 @@ export function KanbanCard({ lead, stageColor, onClick, onEditLead, channels, is
             <ChatCircleDots size={11} weight="fill" className="text-green-500 opacity-80" />
           </span>
         )}
+        {/* Lição 2026-10-05: visibilidade de descadastro/pausa no funil. 🚫 vence ⏸️. */}
+        <LeadCardBadges
+          unsubscribed_whatsapp={!!lead.unsubscribed_whatsapp}
+          unsubscribed_email={!!lead.unsubscribed_email}
+          contact_pause_at={(lead as DbLead & { contact_pause_at?: string | null }).contact_pause_at ?? null}
+        />
       </div>
 
       <LeadQualitySignals lead={lead} />
