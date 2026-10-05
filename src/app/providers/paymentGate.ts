@@ -84,6 +84,10 @@ export interface GateInput {
   suspended: boolean
   needsPlan: boolean
   isOverdue: boolean
+  // can_access_billing do usuário logado. A rota /billing tem PermissionRoute que devolve quem não tem a
+  // permissão para /dashboard; sem esta informação o gate o mandava de volta para /billing e os dois ficavam
+  // se redirecionando para sempre (achado da revisão de código da Fase A3c, 2026-10-04).
+  canAccessBilling: boolean
 }
 
 function normalizePath(pathname: string): string {
@@ -100,8 +104,13 @@ export function resolveGate(input: GateInput): GateAction {
   // Admins não sofrem o gate de plano: precisam do painel mesmo sem plano (gerenciam as orgs dos clientes).
   if (input.isAdminRoute) return { kind: 'allow' }
 
-  const exempt = path === BILLING_ROUTE || isAccountRoute
-  if (input.needsPlan && !exempt) return { kind: 'redirect', to: '/billing?welcome=true' }
-  if (input.isOverdue && !exempt) return { kind: 'redirect', to: '/billing?overdue=true' }
+  // Quem não pode abrir a Cobrança nunca é mandado para ela: o destino é /conta, que todo membro abre.
+  const exempt = isAccountRoute || (path === BILLING_ROUTE && input.canAccessBilling)
+  if (input.needsPlan && !exempt) {
+    return { kind: 'redirect', to: input.canAccessBilling ? '/billing?welcome=true' : ACCOUNT_ROUTE }
+  }
+  if (input.isOverdue && !exempt) {
+    return { kind: 'redirect', to: input.canAccessBilling ? '/billing?overdue=true' : ACCOUNT_ROUTE }
+  }
   return { kind: 'allow' }
 }

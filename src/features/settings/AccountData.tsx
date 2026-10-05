@@ -9,9 +9,12 @@ import { LgpdExportSection, DeleteAccountSection } from './components/AccountDat
 // dos dois gates em paymentGate.resolveGate e fica de fora do PermissionRoute: todo membro tem direito aos
 // próprios dados, mesmo sem a permissão de cobrança.
 export default function AccountDataPage() {
-  const { org, currentRole, needsPlan, isOverdue } = useOrg()
+  const { org, currentRole, needsPlan, isOverdue, hasPermission } = useOrg()
   const suspended = !!org?.suspended_at
   const restricted = needsPlan || isOverdue || suspended
+  // Quem não tem can_access_billing não abre /billing (o PermissionRoute o devolveria ao Dashboard e o gate de
+  // volta para cá): em vez do link, é orientado a falar com o responsável pela conta (revisão da Fase A3c).
+  const canAccessBilling = hasPermission('can_access_billing')
 
   return (
     <div className="max-w-4xl space-y-8">
@@ -28,7 +31,10 @@ export default function AccountDataPage() {
           <div className="text-sm text-amber-800 dark:text-amber-300 space-y-1">
             <p>Esta página continua disponível mesmo com pagamento pendente ou conta suspensa.</p>
             {/* Conta suspensa: /billing só levaria de volta à tela de suspensão, então o link não aparece. */}
-            {!suspended && (
+            {!suspended && !canAccessBilling && (
+              <p>Para regularizar o pagamento, fale com o responsável pela conta.</p>
+            )}
+            {!suspended && canAccessBilling && (
               <Link
                 to="/billing"
                 className="inline-flex items-center gap-1 font-semibold underline underline-offset-2 hover:text-amber-900 dark:hover:text-amber-200 transition-colors"

@@ -14,7 +14,7 @@ import { resolveGate } from '@/app/providers/paymentGate'
 import { prefetchCommonRoutes } from '@/shared/lib/prefetchRoutes'
 
 export default function AppLayout() {
-  const { org, needsPlan, isInGrace, isOverdue, graceDaysLeft, loading } = useOrg()
+  const { org, needsPlan, isInGrace, isOverdue, graceDaysLeft, loading, hasPermission } = useOrg()
   const location = useLocation()
   const isAdminRoute = location.pathname.startsWith('/admin')
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -39,6 +39,7 @@ export default function AppLayout() {
     suspended: !!org?.suspended_at,
     needsPlan,
     isOverdue,
+    canAccessBilling: hasPermission('can_access_billing'),
   })
   if (gate.kind === 'suspended') {
     return <SuspendedScreen reason={org?.suspended_reason ?? null} />

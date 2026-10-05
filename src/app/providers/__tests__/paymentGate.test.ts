@@ -107,7 +107,30 @@ describe('derivePaymentGate — soma com o veredito do banco', () => {
 })
 
 describe('resolveGate — o que o AppLayout faz com cada rota', () => {
-  const base = { pathname: '/leads', isAdminRoute: false, suspended: false, needsPlan: false, isOverdue: false }
+  const base = { pathname: '/leads', isAdminRoute: false, suspended: false, needsPlan: false, isOverdue: false, canAccessBilling: true }
+
+  // Achado da revisão de código da Fase A3c (2026-10-04): um membro SEM a permissão can_access_billing numa org
+  // bloqueada era mandado para /billing, o PermissionRoute da rota o devolvia para /dashboard e o gate o mandava
+  // de novo para /billing — laço de redirecionamento, sem nunca chegar a /conta. Quem não pode abrir a Cobrança
+  // vai direto para /conta (que ele sempre pode abrir).
+  it('membro sem permissão de cobrança vai para /conta, não para /billing (sem laço de redirecionamento)', () => {
+    expect(resolveGate({ ...base, isOverdue: true, canAccessBilling: false })).toEqual({ kind: 'redirect', to: '/conta' })
+    expect(resolveGate({ ...base, needsPlan: true, canAccessBilling: false })).toEqual({ kind: 'redirect', to: '/conta' })
+  })
+
+  it('membro sem permissão de cobrança também não fica em /billing: vai para /conta', () => {
+    expect(resolveGate({ ...base, isOverdue: true, canAccessBilling: false, pathname: '/billing' }))
+      .toEqual({ kind: 'redirect', to: '/conta' })
+  })
+
+  it('membro sem permissão de cobrança abre /conta normalmente (destino final, sem laço)', () => {
+    expect(resolveGate({ ...base, isOverdue: true, canAccessBilling: false, pathname: '/conta' })).toEqual({ kind: 'allow' })
+  })
+
+  it('a permissão de cobrança não muda nada para org em dia nem para a suspensão', () => {
+    expect(resolveGate({ ...base, canAccessBilling: false })).toEqual({ kind: 'allow' })
+    expect(resolveGate({ ...base, suspended: true, canAccessBilling: false })).toEqual({ kind: 'suspended' })
+  })
 
   it('org em dia: libera', () => {
     expect(resolveGate(base)).toEqual({ kind: 'allow' })

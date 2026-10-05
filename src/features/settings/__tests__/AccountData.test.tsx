@@ -12,13 +12,17 @@ type OrgState = {
   currentRole: 'owner' | 'admin' | 'member'
   needsPlan: boolean
   isOverdue: boolean
+  canAccessBilling: boolean
 }
 
 const orgState = vi.hoisted(() => ({
-  value: { org: { name: 'Padaria Teste', suspended_at: null }, currentRole: 'owner', needsPlan: false, isOverdue: false } as OrgState,
+  value: { org: { name: 'Padaria Teste', suspended_at: null }, currentRole: 'owner', needsPlan: false, isOverdue: false, canAccessBilling: true } as OrgState,
 }))
 
-vi.mock('@/app/providers/OrgContext', () => ({ useOrg: () => orgState.value }))
+// A página decide o link de Cobrança por hasPermission('can_access_billing'), como o PermissionRoute da rota.
+vi.mock('@/app/providers/OrgContext', () => ({
+  useOrg: () => ({ ...orgState.value, hasPermission: () => orgState.value.canAccessBilling }),
+}))
 vi.mock('@/app/providers/AuthContext', () => ({ useAuth: () => ({ signOut: vi.fn() }) }))
 vi.mock('@/shared/lib/supabase', () => ({
   supabase: { auth: { getSession: vi.fn(async () => ({ data: { session: null } })) } },
@@ -31,7 +35,7 @@ let root: Root
 let container: HTMLDivElement
 
 beforeEach(() => {
-  orgState.value = { org: { name: 'Padaria Teste', suspended_at: null }, currentRole: 'owner', needsPlan: false, isOverdue: false }
+  orgState.value = { org: { name: 'Padaria Teste', suspended_at: null }, currentRole: 'owner', needsPlan: false, isOverdue: false, canAccessBilling: true }
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -78,6 +82,14 @@ describe('AccountDataPage (/conta)', () => {
     orgState.value.needsPlan = true
     renderPage()
     expect(billingLink()?.textContent).toContain('Planos & Faturamento')
+  })
+
+  it('membro sem permissão de cobrança não recebe o link de Planos & Faturamento (a rota o devolveria ao laço); é orientado a falar com o responsável', () => {
+    orgState.value.isOverdue = true
+    orgState.value.canAccessBilling = false
+    renderPage()
+    expect(billingLink()).toBeUndefined()
+    expect(container.textContent).toContain('responsável pela conta')
   })
 
   it('conta suspensa não oferece o link de cobrança (ele só levaria de volta à tela de suspensão)', () => {
