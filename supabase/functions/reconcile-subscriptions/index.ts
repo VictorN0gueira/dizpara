@@ -18,16 +18,27 @@ import {
   type StripeSubscriptionView,
   type SyntheticEventType,
 } from '../_shared/subscription-reconcile.ts'
-import { runReconciliation, type ReconcileDeps, type ReconcileRow } from '../_shared/subscription-reconcile-run.ts'
+import { runReconciliation, type DedupKind, type ReconcileDeps, type ReconcileRow } from '../_shared/subscription-reconcile-run.ts'
 
 const FN = 'reconcile-subscriptions'
 const MAX_PER_RUN = 50
 const ROWS_PER_QUERY = 500
-const BUDGET_MS = 40_000                      // o runtime mata a função aos 60 s: para antes
 const REPLAY_TIMEOUT_MS = 20_000
 const STRIPE_TIMEOUT_MS = 10_000
+// O runtime mata a função aos 60 s (e o pg_net desiste aos 55 s). Uma linha pode gastar Stripe + reenvio, então
+// o loop só começa linha nova se couber o PIOR caso dela dentro deste orçamento (50 s − 30 s ⇒ linhas novas só
+// até os 20 s; uma linha normal leva <1 s).
+const BUDGET_MS = 50_000
+const ROW_WORST_CASE_MS = STRIPE_TIMEOUT_MS + REPLAY_TIMEOUT_MS
 const PERIOD_STALE_MS = 24 * 60 * 60 * 1000   // mesmo limiar de isReconcileCandidate (a decisão final é dela)
-const RECENT_LOG_MS = 24 * 60 * 60 * 1000
+// Janela de dedup por kind: alerta e falha determinística 24 h; falha transitória do webhook (5xx/429) só 2 h.
+const RECENT_LOG_MS: Record<DedupKind, number> = {
+  alert: 24 * 60 * 60 * 1000,
+  failure: 24 * 60 * 60 * 1000,
+  transient: 2 * 60 * 60 * 1000,
+}
+// Heartbeat lido pelo watchdog check_reconcile_subscriptions_cron_health() (migration 598).
+const HEARTBEAT_JOB_NAME = 'reconcile-subscriptions'
 const BLOCKED_STATUSES = ['past_due', 'unpaid', 'paused', 'incomplete', 'incomplete_expired']
 // Assinaturas BLOQUEADAS só são consultadas em parte das execuções (00:00, 06:00, 12:00, 18:00 UTC): linhas
 // bloqueadas em sincronia nunca são reescritas e custariam uma chamada ao Stripe a cada 30 min, para sempre.
@@ -36,6 +47,22 @@ const COLUMNS = 'org_id, stripe_subscription_id, status, current_period_end, upd
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+// Best-effort: gravar o heartbeat nunca derruba a resposta real do cron. Quem LÊ é o watchdog em SQL (migration
+// 598): ele alerta quando passa de 2 h sem `last_success_at`. Os caminhos que nem chegam a rodar (403 de token que
+// divergiu do Vault, 503 de env ausente, 429) NÃO gravam nada de propósito — a AUSÊNCIA de sucesso é o sinal, e é
+// o único que cobre justamente o caso em que a função não consegue nem se autenticar.
+// deno-lint-ignore no-explicit-any
+async function recordHeartbeat(supabase: any, patch: Record<string, unknown>): Promise<void> {
+  try {
+    const { error } = await supabase
+      .from('cron_job_heartbeats')
+      .upsert({ job_name: HEARTBEAT_JOB_NAME, ...patch }, { onConflict: 'job_name' })
+    if (error) console.error(`[${FN}] falha ao gravar heartbeat:`, error.message)
+  } catch (e) {
+    console.error(`[${FN}] erro inesperado ao gravar heartbeat:`, e instanceof Error ? e.message : String(e))
+  }
 }
 
 // Comparação em tempo constante (o token interno é o portão desta função).
@@ -117,16 +144,18 @@ Deno.serve(async (req) => {
         .is('grace_period_end', null)
       if (error) throw new Error(`gravar carência de ${subId} falhou: ${error.message}`)
     },
-    async hasRecentLog(subId, kind) {
-      const since = new Date(Date.now() - RECENT_LOG_MS).toISOString()
-      const { data, error } = await supabase
+    async hasRecentLog(subId, kind, action) {
+      const since = new Date(Date.now() - RECENT_LOG_MS[kind]).toISOString()
+      let query = supabase
         .from('platform_error_log')
         .select('id')
         .eq('function_name', FN)
         .eq('error_context->>subscription_id', subId)
         .eq('error_context->>kind', kind)
         .gt('created_at', since)
-        .limit(1)
+      // A trava de falha é por AÇÃO: falha antiga de `updated` não segura um `deleted` novo.
+      if (action) query = query.eq('error_context->>action', action)
+      const { data, error } = await query.limit(1)
       if (error) throw new Error(`consulta de dedup falhou: ${error.message}`)
       return (data?.length ?? 0) > 0
     },
@@ -161,13 +190,22 @@ Deno.serve(async (req) => {
     }
 
     const rows = [...((paid.data ?? []) as ReconcileRow[]), ...blocked]
-    const summary = await runReconciliation(deps, rows, now, { maxPerRun: MAX_PER_RUN, budgetMs: BUDGET_MS, includeBlocked })
+    const summary = await runReconciliation(deps, rows, now, {
+      maxPerRun: MAX_PER_RUN, budgetMs: BUDGET_MS, includeBlocked, rowWorstCaseMs: ROW_WORST_CASE_MS,
+    })
     const out = { scanned: rows.length, include_blocked: includeBlocked, ...summary }
     console.log(`[${FN}]`, JSON.stringify(out))
+    // "Sucesso" do cron = a rotina rodou e o Stripe respondeu. Execução abortada pelo disjuntor (Stripe fora do ar,
+    // chave revogada) NÃO conta: a rede de segurança não está funcionando e o watchdog tem que perceber.
+    const nowIso = new Date().toISOString()
+    await recordHeartbeat(supabase, summary.aborted_after_errors
+      ? { last_run_at: nowIso, last_error: 'execução abortada após 3 erros seguidos (Stripe fora do ar ou chave inválida?)', last_run_summary: out }
+      : { last_run_at: nowIso, last_success_at: nowIso, last_error: null, last_run_summary: out })
     return json(out)
   } catch (e) {
     console.error(`[${FN}] erro inesperado:`, e instanceof Error ? e.message : String(e))
     await logError(supabase, { functionName: FN, error: e })
+    await recordHeartbeat(supabase, { last_run_at: new Date().toISOString(), last_error: e instanceof Error ? e.message.slice(0, 500) : String(e).slice(0, 500) })
     return json({ error: 'Erro ao reconciliar assinaturas' }, 500)
   }
 })
