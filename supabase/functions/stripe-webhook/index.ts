@@ -8,6 +8,7 @@ import { PRICE_TO_PLAN } from '../_shared/stripe-prices.ts'
 import { subscriptionPriceFields } from '../_shared/subscription-price.ts'
 import { invoiceAttemptInfo, invoiceSubscriptionId } from '../_shared/stripe-invoice.ts'
 import { planReplacement, planRetirement } from '../_shared/subscription-replace.ts'
+import { cancellationEmailDedupKey } from '../_shared/billing-email-keys.ts'
 
 // Tipo concreto do client criado abaixo (createClient(url, key), sem schema
 // genérico). `ReturnType<typeof createClient>` parece equivalente mas NÃO é:
@@ -1154,7 +1155,11 @@ Deno.serve(async (req) => {
       // Email de cancelamento confirmado — inclui o resultado do reembolso
       // decidido em cancel-subscription (imediato) ou no momento em que o
       // ciclo agendado (reincidente) finalmente chegou ao fim.
-      await sendTransactionalEmail('cancellation', {
+      //
+      // Uma vez POR ASSINATURA (não por evento): o `deleted` sintético da reconciliação (webhook real perdido) e o
+      // `deleted` real que chega depois têm ids de evento diferentes e mandavam o e-mail duas vezes. Também não dá
+      // para checar o status `canceled` — o cancel-subscription já o grava antes de o webhook chegar.
+      await sendBillingEmailOnce(supabase, cancellationEmailDedupKey(sub.id), 'cancellation', {
         org_id: existing.org_id,
         plan: canceledPlan,
         refund_amount_brl: (existing.last_cancel_refund_amount_cents ?? 0) / 100,

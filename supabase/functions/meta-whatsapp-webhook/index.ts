@@ -34,6 +34,7 @@ import { handleStatuses } from './handle-statuses.ts'
 import { metaGraphGet, fetchBinaryWithBearer } from '../_shared/whatsapp/meta.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
+import { formatBrtDateTime } from '../_shared/brt-time.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -333,8 +334,9 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
         .from('leads').select('name, notes').eq('id', lead.id).maybeSingle()
       const optedOutLead = optedOutLeadRaw as { name: string | null; notes: string | null } | null
       const now = new Date()
-      const dateStr = `${now.getUTCDate().toString().padStart(2, '0')}/${(now.getUTCMonth() + 1).toString().padStart(2, '0')}/${now.getUTCFullYear()} ${now.getUTCHours().toString().padStart(2, '0')}:${now.getUTCMinutes().toString().padStart(2, '0')}`
-      const noteText = `Descadastrado via WhatsApp (API oficial) em ${dateStr} UTC.\n\nO lead respondeu pedindo para parar de receber mensagens.`
+      // Nota lida pelo CLIENTE no lead: horário de Brasília, nunca UTC.
+      const dateStr = formatBrtDateTime(now)
+      const noteText = `Descadastrado via WhatsApp (API oficial) em ${dateStr} (horário de Brasília).\n\nO lead respondeu pedindo para parar de receber mensagens.`
       const existingNotes = (optedOutLead?.notes ?? '').trim()
       const updatedNotes = existingNotes ? `${existingNotes}\n${noteText}` : noteText
 

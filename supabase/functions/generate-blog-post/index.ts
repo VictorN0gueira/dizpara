@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { requireAdmin, AdminAuthError, jsonResponse, corsHeaders } from '../_shared/admin-auth.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { resolveBlogUsageSite } from '../_shared/blog-usage-site.ts'
+import { brtDateKey } from '../_shared/brt-time.ts'
 
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY') ?? ''
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
@@ -69,7 +70,8 @@ Deno.serve(async (req) => {
       .limit(15)
 
     const recentTitles = (recentPosts ?? []).map((p: { title: string }) => `- ${p.title}`)
-    const today = new Date().toISOString().split('T')[0]
+    // Dia de BRASÍLIA: em UTC o artigo publicado depois das 21:00 saía datado do dia seguinte.
+    const today = brtDateKey(new Date())
 
     const manualPrompt = isManualMode ? `Você é um especialista em marketing digital B2B brasileiro escrevendo para o blog da DizPara, plataforma SaaS que ajuda PMEs a capturar leads do Google Maps e enviar campanhas de WhatsApp e e-mail.
 
@@ -87,7 +89,7 @@ Retorne SOMENTE o seguinte JSON válido, sem markdown, sem texto antes ou depois
   "title": "Título completo do artigo",
   "excerpt": "Resumo de 1 a 2 frases para listagem do blog, máximo 200 caracteres.",
   "read_time": "X min",
-  "date": "${new Date().toISOString().split('T')[0]}",
+  "date": "${today}",
   "color": "#hexcolor",
   "content": "<p>HTML completo do artigo aqui</p>",
   "source_url": "https://url-da-fonte-consultada-ou-null"

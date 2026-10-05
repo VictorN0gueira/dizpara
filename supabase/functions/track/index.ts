@@ -12,6 +12,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { logError } from '../_shared/log-error.ts'
+import { formatBrtDateTime } from '../_shared/brt-time.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -323,8 +324,9 @@ Deno.serve(async (req) => {
 
             const now = new Date()
             const d = now
-            const dateStr = `${d.getUTCDate().toString().padStart(2,'0')}/${(d.getUTCMonth()+1).toString().padStart(2,'0')}/${d.getUTCFullYear()} ${d.getUTCHours().toString().padStart(2,'0')}:${d.getUTCMinutes().toString().padStart(2,'0')}`
-            const noteText = `Descadastrado via link no e-mail em ${dateStr} UTC.\n\nO lead solicitou descadastro e nao recebera mais e-mails.`
+            // Nota lida pelo CLIENTE no lead: horário de Brasília, nunca UTC.
+            const dateStr = formatBrtDateTime(d)
+            const noteText = `Descadastrado via link no e-mail em ${dateStr} (horário de Brasília).\n\nO lead solicitou descadastro e nao recebera mais e-mails.`
             const existingNotes = ((lead.notes as string | null) ?? '').trim()
             const updatedNotes  = existingNotes ? `${existingNotes}\n${noteText}` : noteText
 

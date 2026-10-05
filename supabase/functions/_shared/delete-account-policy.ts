@@ -13,3 +13,17 @@ export function shouldCancelStripeOnAccountDeletion(input: {
 }): boolean {
   return input.role === 'owner' && input.ownerCount === 1
 }
+
+// Objetos do bucket `avatars` que somem junto com os usuários removidos. A foto de perfil mora em `{userId}/avatar` (Settings.tsx
+// grava com upsert) e nada a apagava: o usuário saía do Auth e a org do banco, mas o arquivo ficava no Storage — dado pessoal
+// sobrevivendo à exclusão (6 de 7 objetos do bucket eram de usuários inexistentes em 2026-10-05). Só aceita um id "limpo": um id com
+// "/" ou ".." nunca pode apontar para fora da pasta do próprio usuário, e vazio/duplicado é ignorado.
+export function avatarObjectPaths(userIds: ReadonlyArray<string | null | undefined>): string[] {
+  const seen = new Set<string>()
+  for (const raw of userIds) {
+    const id = typeof raw === 'string' ? raw.trim() : ''
+    if (!id || id.includes('/') || id.includes('..')) continue
+    seen.add(`${id}/avatar`)
+  }
+  return [...seen]
+}

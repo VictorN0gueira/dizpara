@@ -5,6 +5,7 @@ import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { detectOptOutSignal } from '../_shared/optOutDetection.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { blockIfDuplicatePhone } from '../_shared/wa-duplicate-phone.ts'
+import { formatBrtDateTime } from '../_shared/brt-time.ts'
 import {
   normalizePhone,
   isAudioMessage,
@@ -380,8 +381,9 @@ async function handleMessages(
         .from('leads').select('name, notes').eq('id', leadId).maybeSingle()
       const optedOutLead = optedOutLeadRaw as { name: string | null; notes: string | null } | null
       const now = new Date()
-      const dateStr = `${now.getUTCDate().toString().padStart(2, '0')}/${(now.getUTCMonth() + 1).toString().padStart(2, '0')}/${now.getUTCFullYear()} ${now.getUTCHours().toString().padStart(2, '0')}:${now.getUTCMinutes().toString().padStart(2, '0')}`
-      const noteText = `Descadastrado via WhatsApp em ${dateStr} UTC.\n\nO lead respondeu pedindo para parar de receber mensagens.`
+      // Nota lida pelo CLIENTE no lead: horário de Brasília, nunca UTC.
+      const dateStr = formatBrtDateTime(now)
+      const noteText = `Descadastrado via WhatsApp em ${dateStr} (horário de Brasília).\n\nO lead respondeu pedindo para parar de receber mensagens.`
       const existingNotes = (optedOutLead?.notes ?? '').trim()
       const updatedNotes = existingNotes ? `${existingNotes}\n${noteText}` : noteText
 

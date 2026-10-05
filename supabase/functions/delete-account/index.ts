@@ -1,7 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { logError } from '../_shared/log-error.ts'
-import { shouldCancelStripeOnAccountDeletion } from '../_shared/delete-account-policy.ts'
+import { avatarObjectPaths, shouldCancelStripeOnAccountDeletion } from '../_shared/delete-account-policy.ts'
 
 const ALLOWED_ORIGINS = [
   'https://dizpara.com',
@@ -192,6 +192,20 @@ Deno.serve(async (req) => {
       p_user_id: user.id,
     })
     if (rpcErr) throw new Error(rpcErr.message)
+
+    // Foto de perfil: `avatars/{id}/avatar` não some sozinha com o usuário do Auth (dado pessoal sobrevivendo à exclusão: 6 dos 7
+    // objetos do bucket eram de usuários inexistentes em 2026-10-05). Best-effort — a conta JÁ foi apagada pela RPC; falha só é logada.
+    // Fica ANTES dos `deleteUser` abaixo de propósito: se um deles falhar a função lança, o perfil já não existe e não há segunda
+    // chance de limpar o arquivo (ficaria órfão). `remove()` devolve `{ error }` em vez de lançar; o try/catch cobre o inesperado.
+    try {
+      const avatarPaths = avatarObjectPaths([user.id, ...(data?.org_deleted ? (colleagueProfiles ?? []).map(c => c.id) : [])])
+      if (avatarPaths.length > 0) {
+        const { error: avatarRmErr } = await adminClient.storage.from('avatars').remove(avatarPaths)
+        if (avatarRmErr) console.error('[delete-account] falha ao remover avatar(es) do Storage:', avatarRmErr.message)
+      }
+    } catch (avatarErr) {
+      console.error('[delete-account] exceção ao remover avatar(es) do Storage:', avatarErr)
+    }
 
     // Org foi apagada (era o owner único) — limpa auth.users de cada colega
     // que ficaria zumbi. Best-effort: falha aqui não deve impedir a exclusão

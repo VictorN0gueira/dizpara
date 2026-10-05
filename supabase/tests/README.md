@@ -14,6 +14,17 @@ dentro de uma transação com `ROLLBACK` no final.
   própria org/instâncias efêmeras dentro da transação, só depende de 1 linha
   qualquer de `auth.users` (FK obrigatória de `terms_acceptances.user_id`).
 
+- `terms_acceptance_monotonic_test.sql` — cobre `record_terms_acceptance` (migrations 589 e 601): o
+  perfil só AVANÇA (aba velha não desfaz o aceite novo), ordenação `COLLATE "C"` das versões
+  (`2026-10 < 2026-10b < 2026-11`), versão FORJADA ou mal formada recusada (`9999-99-accept`, mês 13,
+  sufixo de dia, 2 meses à frente; o próximo mês segue aceito) e os controles negativos (UPDATE direto
+  de `terms_version`/`accepted_terms_at` como `authenticated` é bloqueado PELO TRIGGER — a mensagem é
+  conferida —, em transação própria, com controle positivo de uma coluna livre). Usa só a conta de
+  teste (`55d5c7d9…`, org "DizPara Admin"); já traz seus próprios `BEGIN`/`ROLLBACK`. Todos os
+  resultados saem por `SELECT` (stdout). Para testar uma migration nova antes de aplicar: abra um
+  `BEGIN;`, cole a migration e depois este arquivo a partir do primeiro `BEGIN;` — o `ROLLBACK`
+  dele desfaz tudo (o dry-run da 601 foi feito assim, com os privilégios das 4 roles conferidos).
+
 Para rodar: abra uma transação (`BEGIN;`), cole o script, confira a tabela de
 resultados (`_r` ou `_r2`, conforme o script), e sempre finalize com
 `ROLLBACK;` (nunca `COMMIT`).

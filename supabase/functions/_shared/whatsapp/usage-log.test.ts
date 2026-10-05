@@ -1,5 +1,6 @@
 // supabase/functions/_shared/whatsapp/usage-log.test.ts
 import { assertEquals } from 'https://deno.land/std@0.208.0/testing/asserts.ts'
+import { FakeTime } from 'https://deno.land/std@0.208.0/testing/time.ts'
 import { logOfficialWhatsAppUsage } from './usage-log.ts'
 
 // Fake supabase com dispatch por tabela -- toca 2 tabelas
@@ -252,4 +253,45 @@ Deno.test('logOfficialWhatsAppUsage - duplicate key (reentrega de webhook) nao l
     wamid: 'wamid-1',
     pricing: { billable: true, pricing_model: 'PMP', category: 'marketing' },
   })
+})
+
+// `effective_from` é a data de vigência do TARIFÁRIO DA META (whatsapp_conversation_prices espelha o rate card da Meta), não uma
+// data que o cliente lê — então segue o dia em UTC, igual ao frontend (src/shared/lib/whatsappConversationPrice.ts). Trocar por
+// Brasília (a regra do produto vale para o que o cliente vê) faria o log de custo usar o preço antigo entre 21:00 e 24:00 de Brasília
+// (00:00–03:00 UTC do dia da vigência) enquanto a estimativa do wizard já usa o novo.
+Deno.test('logOfficialWhatsAppUsage - o preco vigente e buscado pelo dia em UTC (tarifario da Meta), nao pelo dia de Brasilia', async () => {
+  // 01:00 UTC de 05/10 = 22:00 de 04/10 em Brasília: os dois dias DIFEREM, então o teste distingue as duas regras.
+  const time = new FakeTime(new Date('2026-10-05T01:00:00.000Z'))
+  try {
+    const lteArgs: unknown[][] = []
+    // deno-lint-ignore no-explicit-any
+    const supabase: any = {
+      from(table: string) {
+        if (table === 'whatsapp_official_usage_log') return { insert: () => Promise.resolve({ error: null }) }
+        if (table === 'whatsapp_conversation_prices') {
+          return {
+            select() { return this },
+            eq() { return this },
+            lte(...args: unknown[]) { lteArgs.push(args); return this },
+            order() { return this },
+            limit() { return this },
+            maybeSingle: () => Promise.resolve({ data: { price_usd: 0.0625 }, error: null }),
+          }
+        }
+        throw new Error(`tabela inesperada: ${table}`)
+      },
+    }
+
+    await logOfficialWhatsAppUsage({
+      supabase,
+      orgId: 'org-1',
+      instanceId: 'inst-1',
+      wamid: 'wamid-utc',
+      pricing: { billable: true, pricing_model: 'PMP', category: 'marketing' },
+    })
+
+    assertEquals(lteArgs, [['effective_from', '2026-10-05']])
+  } finally {
+    time.restore()
+  }
 })

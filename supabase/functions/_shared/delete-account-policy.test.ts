@@ -1,5 +1,20 @@
 import { assertEquals } from 'https://deno.land/std@0.208.0/testing/asserts.ts'
-import { shouldCancelStripeOnAccountDeletion } from './delete-account-policy.ts'
+import { avatarObjectPaths, shouldCancelStripeOnAccountDeletion } from './delete-account-policy.ts'
+
+// A foto de perfil mora em `avatars/{userId}/avatar` (Settings.tsx grava com upsert). A exclusão da conta apagava o usuário no Auth
+// e a org no banco, mas NUNCA o arquivo: em 2026-10-05, 6 dos 7 objetos do bucket `avatars` eram de usuários que já não existem.
+Deno.test('delete-account - o avatar de cada usuário removido é {id}/avatar (convenção do upload em Settings.tsx)', () => {
+  assertEquals(avatarObjectPaths(['u1', 'u2']), ['u1/avatar', 'u2/avatar'])
+})
+
+Deno.test('delete-account - avatares: ignora ids vazios/nulos e não repete', () => {
+  assertEquals(avatarObjectPaths(['u1', '', 'u1', '  ']), ['u1/avatar'])
+  assertEquals(avatarObjectPaths([]), [])
+})
+
+Deno.test('delete-account - avatares: id com "/" ou ".." é recusado (nunca apaga fora da pasta do usuário)', () => {
+  assertEquals(avatarObjectPaths(['../outro', 'a/b', 'ok']), ['ok/avatar'])
+})
 
 // delete-account cancelava a assinatura Stripe da ORG para QUALQUER usuário que mandasse a própria senha,
 // antes de a RPC delete_operator_account decidir que um membro só apagaria o próprio perfil: um member, um

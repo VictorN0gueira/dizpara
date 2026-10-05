@@ -73,6 +73,8 @@ async function resolvePriceUsd(supabase: any, country: string, category: string)
     .select('price_usd')
     .eq('country', country)
     .eq('category', category)
+    // Dia em UTC DE PROPÓSITO: `effective_from` é a vigência do tarifário da Meta (rate card), não uma data que o cliente lê, e o
+    // frontend (whatsappConversationPrice.ts) usa o mesmo critério. A regra "horário de Brasília" vale para o que o cliente vê.
     .lte('effective_from', new Date().toISOString().slice(0, 10))
     .order('effective_from', { ascending: false })
     .limit(1)
