@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react'
+import { derivePaymentGate } from './paymentGate'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/shared/lib/supabase'
 import { useAuth } from './AuthContext'
@@ -131,6 +132,9 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<DbProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [tick, setTick] = useState(0)
+  // Veredito do banco (check_subscription_active) para a org logada — null = ainda não consultado ou a
+  // consulta falhou. A tela soma esse veredito à regra local (ver paymentGate.ts).
+  const [serverPaymentStatus, setServerPaymentStatus] = useState<string | null>(null)
   const prevUserIdRef = React.useRef<string | undefined>(undefined)
   const prevPlanRef = React.useRef<Plan | undefined>(undefined)
   // true assim que o perfil carrega com sucesso pela primeira vez nesta
@@ -361,6 +365,33 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(interval)
   }, [org?.id])
 
+  // Veredito do banco sobre o pagamento (check_subscription_active, que só aceita a PRÓPRIA org para um
+  // usuário logado). A regra local sozinha deixava a tela liberada enquanto o banco já recusava as escritas:
+  // trial de admin expirado, relógio do navegador e carência vencendo com a página aberta (Fase A3c,
+  // 2026-10-04). Consulta na hora e a cada 45 s (mesma cadência do poll de suspensão acima) e de novo quando o
+  // status/carência da assinatura muda ou a aba volta ao foco (tick). Erro de rede mantém o último valor:
+  // sem veredito vale só a regra local, como antes. Só atualiza o estado quando o valor muda (sem rajada de
+  // renderizações em toda a árvore de useOrg()).
+  useEffect(() => {
+    if (!org?.id) {
+      setServerPaymentStatus(null)
+      return
+    }
+    const orgId = org.id
+    let ignore = false
+    async function checkPayment() {
+      const { data, error } = await supabase.rpc('check_subscription_active', { p_org_id: orgId })
+      if (ignore || error || typeof data !== 'string') return
+      setServerPaymentStatus(prev => (prev === data ? prev : data))
+    }
+    checkPayment()
+    const interval = setInterval(checkPayment, 45_000)
+    return () => {
+      ignore = true
+      clearInterval(interval)
+    }
+  }, [org?.id, subscription?.status, subscription?.grace_period_end, tick])
+
   const plan: Plan = org?.plan ?? 'basico'
   const leadsUsed = org?.leads_used ?? 0           // consumidos do PLANO (reseta no ciclo)
   const leadsLimit = org?.leads_limit ?? PLAN_LIMITS[plan]
@@ -448,41 +479,13 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     ? Math.max(0, Math.ceil((whatsappCampaignCycleResetDate.getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
     : null
 
-  // Subscription state — needs plan if no subscription OR trialing without Stripe sub
-  const needsPlan = !loading
-    && (
-      subscription === null
-      || (subscription.status === 'trialing' && !subscription.stripe_subscription_id)
-    )
-
-  const gracePeriodEnd = subscription?.grace_period_end
-    ? new Date(subscription.grace_period_end)
-    : null
-
-  const isInGrace = !loading
-    && subscription?.status === 'past_due'
-    && gracePeriodEnd != null
-    && gracePeriodEnd > new Date()
-
-  const isOverdue = !loading
-    && !needsPlan
-    && (
-      subscription?.status === 'canceled' ||
-      subscription?.status === 'unpaid' ||
-      subscription?.status === 'paused' ||   // Stripe pause: backend bloqueia, UI deve explicar
-      // Ultimate Code Review 5.1: 'incomplete'/'incomplete_expired' (pagamento
-      // inicial nunca confirmado — 3DS/SCA falhou ou expirou) e 'canceling'
-      // (lock atômico do cancel-subscription; a assinatura já está sendo
-      // encerrada de fato, ver achado 6.2) não caíam em nenhuma das
-      // condições acima nem em needsPlan — a org tinha acesso liberado com
-      // uma assinatura que nunca funcionou de verdade.
-      subscription?.status === 'incomplete' ||
-      subscription?.status === 'incomplete_expired' ||
-      subscription?.status === 'canceling' ||
-      (subscription?.status === 'past_due' && !isInGrace)
-    )
-  // Nota: removida a condição `!!stripe_subscription_id` — um trial cancelado
-  // sem Stripe também deve ser redirecionado para billing (estava escapando do gate)
+  // Estado da assinatura (needsPlan / isInGrace / isOverdue): regra em paymentGate.ts, que SOMA o veredito
+  // do banco (serverPaymentStatus) à regra local — ver o efeito do check_subscription_active acima.
+  // Os comentários históricos dos status que bloqueiam (achado 5.1 do Ultimate Code Review: 'incomplete'/
+  // 'incomplete_expired'/'canceling'; trial cancelado sem Stripe) foram para lá junto com a regra.
+  const { needsPlan, isInGrace, isOverdue, gracePeriodEnd } = derivePaymentGate(
+    subscription, serverPaymentStatus, new Date(), loading,
+  )
 
   const graceDaysLeft = isInGrace && gracePeriodEnd
     ? Math.max(0, Math.ceil((gracePeriodEnd.getTime() - Date.now()) / (24 * 60 * 60 * 1000)))

@@ -1551,6 +1551,10 @@ export interface Database {
       get_leads_by_state_30: FnDef<Record<string, never>, { state: string; count: number }[]>
       get_my_ai_quota: FnDef<Record<string, never>, { count: number; limit: number; plan: string; pct: number; resets_in?: number } | null>
       get_my_org_context: FnDef<Record<string, never>, { profile: DbProfile | null; org: DbOrganization | null; subscription: DbSubscription | null } | null>
+      // Veredito do banco sobre o pagamento: 'ok' | 'payment_overdue' | 'canceled' | 'suspended' | 'no_subscription'.
+      // Para usuário logado só aceita a PRÓPRIA org (qualquer outra devolve 'no_subscription'). Tipado como string:
+      // a tela trata valor desconhecido como bloqueado (paymentGate.ts).
+      check_subscription_active: FnDef<{ p_org_id: string }, string>
       is_platform_admin: FnDef<Record<string, never>, boolean>
       recalculate_all_lead_scores: FnDef<Record<string, never>, number>
       toggle_lead_favorite: FnDef<{ p_lead_id: string }, boolean>

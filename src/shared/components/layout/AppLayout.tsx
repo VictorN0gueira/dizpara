@@ -10,6 +10,7 @@ import { MouseGlow } from '@/shared/components/fx/MouseGlow'
 import { TermsGate } from '@/shared/components/TermsGate'
 import { BrandLoader } from '@/shared/ui/BrandLoader'
 import { useOrg } from '@/app/providers/OrgContext'
+import { resolveGate } from '@/app/providers/paymentGate'
 import { prefetchCommonRoutes } from '@/shared/lib/prefetchRoutes'
 
 export default function AppLayout() {
@@ -29,19 +30,21 @@ export default function AppLayout() {
     return <BrandLoader fullscreen />
   }
 
-  if (org?.suspended_at) {
-    return <SuspendedScreen reason={org.suspended_reason} />
+  // Gate de suspensão/plano em paymentGate.ts (testado): suspensão vem antes de tudo; admins não sofrem o
+  // gate de plano (precisam do painel mesmo sem plano, para gerenciar orgs de clientes); /billing e /conta
+  // (exportar/apagar os próprios dados — LGPD) ficam abertas para quem está sem plano, em atraso ou suspenso.
+  const gate = resolveGate({
+    pathname: location.pathname,
+    isAdminRoute,
+    suspended: !!org?.suspended_at,
+    needsPlan,
+    isOverdue,
+  })
+  if (gate.kind === 'suspended') {
+    return <SuspendedScreen reason={org?.suspended_reason ?? null} />
   }
-
-  // Admins não são bloqueados pelo gate de assinatura — precisam acessar
-  // o painel mesmo sem plano (para gerenciar orgs de clientes)
-  if (!isAdminRoute) {
-    if (needsPlan && location.pathname !== '/billing') {
-      return <Navigate to="/billing?welcome=true" replace />
-    }
-    if (isOverdue && location.pathname !== '/billing') {
-      return <Navigate to="/billing?overdue=true" replace />
-    }
+  if (gate.kind === 'redirect') {
+    return <Navigate to={gate.to} replace />
   }
 
   return (
