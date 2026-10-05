@@ -2,7 +2,8 @@ import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { logError } from '../_shared/log-error.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
-import { detectOptOutSignal } from '../_shared/optOutDetection.ts'
+import { detectOptOutSignal } from '../_shared/optOut/detect.ts'
+import { applyOptOutSignal } from '../_shared/optOut/apply.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { blockIfDuplicatePhone } from '../_shared/wa-duplicate-phone.ts'
 import { formatBrtDateTime } from '../_shared/brt-time.ts'
@@ -457,40 +458,17 @@ async function handleMessages(
     // definitivo — grava um estado de "pausa"/"sinalização" à parte, que o
     // humano confirma ou descarta depois (LeadDetailModal). Nunca deixa uma
     // falha aqui bloquear o processamento da mensagem em si.
-    let signal: ReturnType<typeof detectOptOutSignal> = null
-    // Camada 6: mesma razão do OPT_OUT acima — detecção heurística de frase
-    // interpreta texto livre; um clique não tem texto livre pra interpretar,
-    // então nunca deve ser lido por este detector.
-    try {
-      signal = interactiveReply ? null : detectOptOutSignal(rawBody ?? '')
-      if (signal?.confidence === 'alta') {
-        await supabase.from('leads').update({
-          contact_pause_at: new Date().toISOString(),
-          contact_pause_reason: `${signal.category}: "${signal.matchedPhrase}"`,
-        }).eq('id', leadId)
-        const { data: pausedLead } = await supabase
-          .from('leads').select('name, org_id').eq('id', leadId).maybeSingle()
-        if (pausedLead) {
-          const { error: notifErr } = await supabase.from('notifications').insert({
-            org_id: pausedLead.org_id,
-            title: `⏸️ ${pausedLead.name} pode ter pedido pra parar`,
-            body: `Mensagem sinalizada (${signal.category}). Envio de WhatsApp pausado até confirmação.`,
-            type: 'warning',
-            link: `/leads?id=${leadId}`,
-            category: 'leads',
-            metadata: { action_kind: 'confirm_optout', lead_id: leadId },
-          })
-          if (notifErr) console.warn('[opt-out-detection] notif falhou:', notifErr.message)
+    // Detector novo (3 níveis). applyOptOutSignal nunca lança; devolve o que fez.
+    // Clique interativo não é texto livre e nunca passa pelo detector.
+    if (!interactiveReply && rawBody) {
+      const signal = detectOptOutSignal(rawBody)
+      if (signal) {
+        const r = await applyOptOutSignal({ supabase, signal, leadId, orgId: org_id, channel: 'whatsapp' })
+        if (r.error) {
+          await logError(supabase, { functionName: 'whatsapp-webhook', error: r.error, orgId: org_id })
+          console.error('[opt-out-detection] falha ao aplicar sinal (não bloqueia a mensagem):', r.error.message)
         }
-      } else if (signal?.confidence === 'media') {
-        await supabase.from('leads').update({
-          contact_flag_at: new Date().toISOString(),
-          contact_flag_reason: `${signal.category}: "${signal.matchedPhrase}"`,
-        }).eq('id', leadId)
       }
-    } catch (e) {
-      await logError(supabase, { functionName: 'whatsapp-webhook', error: e, orgId: org_id })
-      console.error('[opt-out-detection] falha na detecção (não bloqueia a mensagem):', e)
     }
 
     // Verifica se a última campanha enviada para este lead nesta instância é do tipo
