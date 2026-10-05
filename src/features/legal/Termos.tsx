@@ -17,6 +17,7 @@ Estes termos devem ser lidos em conjunto com nossa Política de Privacidade e co
 • Disparo de campanhas por e-mail via servidor SMTP configurado pelo próprio usuário;
 • Disparo de mensagens via WhatsApp — conexão não-oficial via QR code (Evolution API) ou conexão oficial via API Oficial do WhatsApp Business Platform (Meta Cloud API);
 • Dashboard de acompanhamento de métricas de campanhas;
+• API pública e webhooks de saída, para integrar o DizPara a outros sistemas (seção 11);
 • Gestão multi-usuário com isolamento de dados por organização.
 
 O serviço é fornecido em modelo de assinatura (mensal ou anual, à escolha do cliente), com planos Básico, Starter e Pro, além do plano Business (volume customizado, preço definido sob consulta comercial).`,
@@ -38,7 +39,7 @@ Cada conta está vinculada a uma única organização. Você é responsável por
 • Revender ou sublicenciar o acesso à plataforma sem autorização prévia;
 • Realizar engenharia reversa do software.
 
-O DizPara pode suspender contas que violem estas diretrizes sem aviso prévio.`,
+O DizPara pode suspender contas que violem estas diretrizes sem aviso prévio. A conta também pode ser suspensa por falta de pagamento, nos termos da seção 6.`,
   },
   {
     title: '5. Riscos do WhatsApp e Isenção de Responsabilidade (Canal Não-Oficial e Canal Oficial)',
@@ -56,41 +57,66 @@ Os riscos descritos acima (aquecimento, algoritmo de banimento, Modo Livre) dize
     title: '6. Planos e Pagamento',
     body: `Os planos de assinatura são cobrados mensal ou anualmente (conforme o ciclo escolhido no ato da contratação) via cartão de crédito processado pelo Stripe. A assinatura é renovada e cobrada automaticamente, no cartão cadastrado, na data de cada renovação, até que seja cancelada. Antes de cada renovação enviamos lembretes por e-mail ao responsável pela conta (cerca de 7 dias e 1 dia antes da cobrança); a falha no envio ou no recebimento desse lembrete não suspende a cobrança. Para não ser cobrado na renovação seguinte, cancele a assinatura antes da data de renovação.
 
-Você pode cancelar a qualquer momento, sem multa e sem fidelidade, de duas formas: (a) pelo Portal de cobrança (Planos & Faturamento), em que o cancelamento vale ao fim do período já pago — você mantém o acesso ao plano atual até essa data e nenhuma nova cobrança é feita; ou (b) pelo botão "Cancelar plano" da mesma tela. Na forma (b), enquanto o reembolso proporcional ainda não tiver sido concedido à sua organização, o cancelamento é imediato: a conta cai para o plano Básico na hora, com reembolso proporcional aos dias e à cota do plano ainda não utilizados — que não é devido nos 2 primeiros dias do ciclo vigente. Esse reembolso é concedido uma única vez por organização (e por cartão, e-mail de cobrança, e-mail de login ou endereço de IP, para evitar uso repetido); depois disso, os cancelamentos pela forma (b) são agendados para o fim do período já pago, sem reembolso, mantendo o acesso ao plano atual até lá. Fora dessas hipóteses não há reembolso de períodos já cobrados, ressalvados os direitos previstos em lei que sejam aplicáveis ao seu caso. A troca para um plano inferior (downgrade) entra em vigor imediatamente, com crédito proporcional aplicado na próxima fatura, e os recursos que excederem os limites do novo plano são desativados (não apagados). O upgrade também é imediato, com ajuste proporcional (pro-rata).
+Você pode cancelar a qualquer momento, sem multa e sem fidelidade, de duas formas:
+• (a) Pelo Portal de cobrança (Planos & Faturamento): o cancelamento vale ao fim do período já pago. Você mantém o acesso ao plano atual até essa data e nenhuma nova cobrança é feita.
+• (b) Pelo botão "Cancelar plano" da mesma tela: enquanto o reembolso proporcional ainda não tiver sido concedido à sua organização, ao cartão, ao e-mail de cobrança, ao e-mail de login ou ao endereço de IP usados, o cancelamento é imediato. O plano pago é encerrado na hora, com reembolso proporcional aos dias e à cota ainda não utilizados (não há reembolso nos 2 primeiros dias do ciclo vigente). Se esse reembolso já tiver sido concedido, o cancelamento passa a ser agendado para o fim do período já pago, sem reembolso, e o acesso continua até lá.
 
-Os preços podem ser alterados com aviso prévio de 30 dias. Assinaturas já ativas mantêm o valor contratado enquanto o plano não for alterado e a assinatura não for cancelada; qualquer reajuste que as alcance será comunicado com 30 dias de antecedência, e você pode cancelar antes de ele valer. O uso continuado após a vigência do reajuste implica aceitação.`,
+Quando o cancelamento passa a valer (na hora, ou ao fim do período já pago), o acesso às funcionalidades fica bloqueado até que haja uma nova assinatura — o plano Básico também é pago. Seus dados são mantidos, e você continua podendo entrar para assinar de novo e para exportar seus dados (ou, sendo o responsável pela conta, excluí-la). Fora dessas hipóteses não há reembolso de períodos já cobrados, ressalvados os direitos previstos em lei que sejam aplicáveis ao seu caso. A troca para um plano inferior (downgrade) entra em vigor imediatamente, com crédito proporcional aplicado na próxima fatura, e os recursos que excederem os limites do novo plano são desativados (não apagados). O upgrade também é imediato, com ajuste proporcional (pro-rata).
+
+Falta de pagamento:
+• Se uma cobrança for recusada, a assinatura fica em atraso e damos 3 dias corridos de carência (contados da primeira falha registrada), com a conta funcionando. Nesse período, os limites mensais de leads e de campanhas de WhatsApp não são renovados.
+• Avisamos por e-mail o responsável pela conta a cada tentativa de renovação recusada (a quantidade e as datas seguem as regras de nova tentativa do processador de pagamentos); não receber o e-mail não prorroga a carência.
+• Terminada a carência sem pagamento, o acesso é bloqueado: as telas da plataforma deixam de abrir e não funcionam a criação e a alteração de dados, o envio de campanhas e automações, os recursos de IA, a API pública, os formulários públicos de captura e a geração de novos eventos de webhook de saída. Continuam disponíveis o login, a tela de Planos & Faturamento para quem tem permissão de cobrança (pagar pelo botão "Pagar agora" ou trocar o cartão) e a página "Meus dados" (dizpara.com/conta, com login), onde você exporta seus dados e, sendo o responsável pela conta, pode excluí-la.
+• Contestação de pagamento (chargeback) e reembolso integral de uma cobrança de assinatura bloqueiam a conta na hora, sem carência.
+• Se o atraso persistir por 14 dias depois do fim da carência, com a assinatura ainda em atraso, a conta é suspensa; para regularizá-la, escreva para contato@vnone.com.br.
+• Pagamento confirmado: o acesso é restabelecido e os limites do ciclo são renovados. Fluxos, automações e conexões de WhatsApp excedentes desativados por cancelamento ou rebaixamento de plano não voltam sozinhos e podem precisar ser reativados.
+• A falta de pagamento não apaga seus dados.
+
+Os preços podem ser alterados com aviso prévio de 30 dias. Assinaturas já ativas mantêm o valor contratado enquanto o plano não for alterado e a assinatura não for cancelada. Se um reajuste vier a alcançá-las, avisamos com 30 dias de antecedência e você pode cancelar antes de ele valer. O uso continuado após a vigência do reajuste implica aceitação.`,
   },
   {
     title: '7. Propriedade Intelectual',
     body: `O DizPara e todos os seus elementos (código-fonte, design, marca, documentação) são propriedade exclusiva da VN One. A assinatura concede uma licença limitada, não exclusiva e intransferível para usar a plataforma.
 
-Seus dados (leads capturados, conteúdo de campanhas, configurações) permanecem de sua propriedade. Exporte o que precisar (Configurações → Exportar meus dados) ANTES de excluir sua conta: a exclusão é imediata e definitiva (ver seção 10), sem prazo posterior para recuperação.`,
+Seus dados (leads capturados, conteúdo de campanhas, configurações) permanecem de sua propriedade. Exporte o que precisar (Configurações → Exportar meus dados) ANTES de excluir sua conta. A exclusão é imediata e definitiva para você: não há como recuperar os dados depois (a seção 10 explica o que fica retido). Se a conta estiver bloqueada por falta de pagamento, você ainda pode exportar seus dados — e, sendo o responsável pela conta, excluí-la — pela página "Meus dados" (dizpara.com/conta).`,
   },
   {
     title: '8. Limitação de Responsabilidade',
-    body: `O DizPara não se responsabiliza por: (a) resultados de vendas ou conversões geradas via campanhas; (b) suspensão de números WhatsApp por violação das políticas do Meta — ver seção 5 acima para o tratamento específico deste risco; (c) bloqueios de e-mail por provedores receptores (spam filters); (d) precisão ou completude dos dados fornecidos pelo Google Maps — em especial, o Google Maps pode continuar listando estabelecimentos que já fecharam ou mudaram de endereço/telefone, e o DizPara reflete a informação como recebida do Google, sem verificação própria de que o negócio ainda está em atividade.
+    body: `O DizPara não se responsabiliza por: (a) resultados de vendas ou conversões geradas via campanhas; (b) suspensão de números WhatsApp por violação das políticas da Meta — ver seção 5 acima para o tratamento específico deste risco; (c) bloqueios de e-mail por provedores receptores (spam filters); (d) precisão ou completude dos dados fornecidos pelo Google Maps — em especial, o Google Maps pode continuar listando estabelecimentos que já fecharam ou mudaram de endereço/telefone, e o DizPara reflete a informação como recebida do Google, sem verificação própria de que o negócio ainda está em atividade.
 
 A responsabilidade máxima do DizPara está limitada ao valor pago nos últimos 3 meses de assinatura.`,
   },
   {
     title: '9. Privacidade e LGPD',
-    body: `O tratamento de dados pessoais pelo DizPara segue nossa Política de Privacidade e as disposições da Lei nº 13.709/2018 (LGPD). Dados de leads capturados ficam armazenados em servidor próprio (self-hosted, contratado no Brasil) e nunca são compartilhados com terceiros para fins comerciais — apenas com os subprocessadores necessários para operar o serviço, listados na Política de Privacidade.
+    body: `O tratamento de dados pessoais pelo DizPara segue nossa Política de Privacidade e as disposições da Lei nº 13.709/2018 (LGPD). Dados de leads capturados ficam armazenados em servidor próprio (self-hosted, contratado no Brasil), com cópias de segurança diárias em armazenamento da Cloudflare (ver seção 5 da Política de Privacidade), e nunca são compartilhados com terceiros para fins comerciais — apenas com os subprocessadores necessários para operar o serviço, listados na Política de Privacidade.
 
 Para os dados dos leads que você captura e contata, você é o controlador dos dados (LGPD) e a VN One atua como operadora, tratando-os apenas por sua instrução. Consulte nossa Política de LGPD para detalhes sobre seus direitos como titular de dados.`,
   },
   {
     title: '10. Rescisão',
-    body: `Cancelar a assinatura (painel de Faturamento) e excluir a conta são coisas diferentes: cancelar interrompe a cobrança e mantém seus dados. Pelo Portal de cobrança, o cancelamento vale ao fim do período já pago, sem nova cobrança; pelo botão "Cancelar plano", enquanto o reembolso proporcional ainda não foi concedido a você, a conta é rebaixada ao plano Básico imediatamente, com reembolso proporcional (ver seção 6); depois disso, o acesso ao plano pago permanece ativo até o fim do período já pago, sem reembolso (ver seção 8 da Política de Privacidade para o tratamento dos dados nesse período). Em geral, você recebe lembretes por e-mail antes de cada renovação, nos termos e com as ressalvas da seção 6.
+    body: `Cancelar a assinatura (painel de Faturamento) e excluir a conta são coisas diferentes: cancelar interrompe a cobrança e mantém seus dados, mas, quando o cancelamento passa a valer, encerra o acesso às funcionalidades (o plano Básico também é pago). Pelo Portal de cobrança, o cancelamento vale ao fim do período já pago, sem nova cobrança, e o acesso é mantido até essa data; pelo botão "Cancelar plano", enquanto o reembolso proporcional ainda não foi concedido a você, o plano pago é encerrado imediatamente, com reembolso proporcional (ver seção 6). Se esse reembolso já tiver sido concedido antes, o cancelamento pelo botão fica agendado para o fim do período já pago, sem reembolso, e o acesso continua até lá (ver seção 8 da Política de Privacidade para o tratamento dos dados). Em geral, você recebe lembretes por e-mail antes de cada renovação, nos termos e com as ressalvas da seção 6.
 
-Já a opção "Excluir conta" (Configurações) apaga a organização e todos os dados vinculados de forma IMEDIATA e DEFINITIVA, sem período de carência e sem backup para recuperação posterior — não há como desfazer essa ação depois de confirmada. O DizPara também pode encerrar contas que violem estes termos, com ou sem aviso prévio.`,
+Já a opção "Excluir conta" (Configurações) apaga a organização e os dados vinculados do banco de dados de forma IMEDIATA e DEFINITIVA (as mídias de campanha e a foto de perfil também são removidas do armazenamento de arquivos), sem período de carência — não há como desfazer essa ação pelo painel depois de confirmada. Ficam apenas as cópias de segurança diárias do banco de dados (descartadas em até 30 dias), os registros financeiros e de prevenção a fraude de reembolso, alguns registros de auditoria, de envio (e-mails e mensagens de WhatsApp de automação, por 90 dias) e técnicos de erro, arquivos enviados à base de conhecimento da IA e aos modelos de WhatsApp Oficial (que apagamos a seu pedido) e, quando a conta tiver sido suspensa manualmente pelo DizPara (por exemplo, por violação destes termos) antes de ser excluída, um resumo mínimo (nome da organização, dados do responsável, motivo da suspensão e contagens, nunca o conteúdo dos seus leads) guardado por 3 anos — detalhes e base legal na seção 8 da Política de Privacidade. O DizPara também pode encerrar contas que violem estes termos, com ou sem aviso prévio.`,
   },
   {
-    title: '11. Disposições Gerais',
+    title: '11. API Pública e Integrações',
+    body: `A API pública do DizPara (api.dizpara.com) e os webhooks de saída estão disponíveis em todos os planos, sujeitos a limites que variam conforme o plano (quantidade de tokens e de endereços de webhook, requisições por minuto e as mesmas cotas da plataforma, como captura de leads e campanhas de WhatsApp).
+
+• Tokens: cada token pertence a um usuário e não pode ter mais permissões do que esse usuário — se ele perder a permissão, o token deixa de funcionar a partir da requisição seguinte. O token é exibido uma única vez, na criação, e guardamos apenas uma versão criptografada dele (hash). Você é responsável por guardá-lo com segurança e por tudo que for feito com ele; em caso de vazamento, revogue-o imediatamente em "API e Integrações".
+• Uso aceitável: valem as regras da seção 4. É proibido usar a API para contornar limites, cotas ou permissões (por exemplo, exportar leads em massa sem a permissão correspondente), para sobrecarregar o serviço ou para revender o acesso sem autorização. A conta que violar estas regras pode ser suspensa (seção 4).
+• Webhooks de saída: você define a URL de destino, que deve ser HTTPS e pública. Cada entrega é assinada e reenviada em caso de falha, e o endereço é desativado automaticamente após falhas continuadas. Os dados entregues passam a ser de responsabilidade do destino que você configurou — você é o controlador desses dados (seção 9) — e eventos com dados de pessoas só são entregues se o criador do endpoint tiver permissão para exportar leads.
+• Falta de pagamento: ver a seção 6 — quando o acesso é bloqueado, a API deixa de funcionar, inclusive para leitura, e deixam de ser gerados novos eventos de webhook.
+• Registro: as alterações feitas pela API (criar, editar, excluir, disparar e buscar) ficam registradas no histórico de atividades da organização, identificando o usuário e o token (prazos na seção 8 da Política de Privacidade).`,
+  },
+  {
+    title: '12. Disposições Gerais',
     body: `Estes termos são regidos pela legislação brasileira. O foro eleito para dirimir eventuais conflitos é o da Comarca de Recife/PE, com renúncia a qualquer outro.
 
 Caso alguma disposição destes termos seja considerada inválida ou inexequível, as demais permanecem em plena vigência.
 
-Última atualização: 03 de outubro de 2026.`,
+Alterações destes termos seguem o procedimento da seção 10 da Política de Privacidade (aviso por e-mail com 30 dias de antecedência para mudanças relevantes e novo aceite no primeiro acesso depois da vigência, ressalvadas as mudanças exigidas por lei ou que apenas esclareçam o que já fazemos).
+
+Última atualização: 05 de outubro de 2026.`,
   },
 ]
 
@@ -118,7 +144,7 @@ export default function TermosPage() {
               <h1 className="text-3xl font-extrabold text-white">Termos de Uso</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 03 de outubro de 2026</p>
+          <p className="text-white/60">Última atualização: 05 de outubro de 2026</p>
         </div>
       </section>
 
@@ -127,7 +153,7 @@ export default function TermosPage() {
         <div className="max-w-3xl mx-auto px-4 sm:px-6">
           <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 mb-10">
             <p className="text-amber-800 text-sm">
-              <strong>Resumo rápido:</strong> O DizPara é uma ferramenta de prospecção. Você é responsável pelo conteúdo das campanhas que dispara e pelo cumprimento das leis anti-spam e da LGPD. Não é permitido usar a plataforma para fins ilícitos. Disparos em massa via WhatsApp podem resultar em banimento do número pela Meta — o DizPara oferece proteções de mitigação, mas não garante nem se responsabiliza por banimentos (seção 5).
+              <strong>Resumo rápido:</strong> O DizPara é uma ferramenta de prospecção. Você é responsável pelo conteúdo das campanhas que dispara e pelo cumprimento das leis anti-spam e da LGPD. Não é permitido usar a plataforma para fins ilícitos. Disparos em massa via WhatsApp podem resultar em banimento do número pela Meta — o DizPara oferece proteções de mitigação, mas não garante nem se responsabiliza por banimentos (seção 5). Se uma cobrança for recusada, você tem 3 dias de carência; depois, o acesso é bloqueado até o pagamento (seus dados não são apagados; seção 6). A API pública e os webhooks têm regras próprias (seção 11).
             </p>
           </div>
 

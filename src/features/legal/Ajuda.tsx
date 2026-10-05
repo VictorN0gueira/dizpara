@@ -153,7 +153,7 @@ const SECTIONS: Section[] = [
         keywords: ['planos', 'limites', 'preço', 'assinatura', 'starter', 'pro', 'upgrade'],
         body: (
           <>
-            <P>O DizPara oferece planos mensais com diferentes cotas de leads e acesso a canais de disparo. Você pode fazer upgrade ou downgrade a qualquer momento.</P>
+            <P>O DizPara oferece planos mensais ou anuais com diferentes cotas de leads e acesso a canais de disparo. Você pode fazer upgrade ou downgrade a qualquer momento.</P>
 
             <H2>Comparativo de planos</H2>
             <div className="overflow-x-auto my-4">
@@ -173,7 +173,7 @@ const SECTIONS: Section[] = [
                     ['Campanhas de e-mail', 'Ilimitadas', 'Ilimitadas', 'Ilimitadas', 'Ilimitadas'],
                     ['Campanhas de WhatsApp/mês', '—', '50', '150', '250'],
                     ['Campanhas para grupos de WhatsApp', '—', '✓', '✓', '✓'],
-                    ['Instâncias WhatsApp', '—', '1', '3', '5'],
+                    ['Instâncias WhatsApp', '—', '2', '5', '5'],
                     ['Qualificação com IA', '—', '✓', '✓', '✓'],
                     ['Agendamento de campanhas', '—', '✓', '✓', '✓'],
                     ['Gerar mensagens com IA', '—', '✓', '✓', '✓'],
@@ -195,7 +195,7 @@ const SECTIONS: Section[] = [
             </div>
 
             <Callout type="tip">
-              A cota de leads renova todo mês na data de aniversário da sua assinatura. Leads que você já capturou não somem — apenas a capacidade de buscar novos é limitada pela cota. A cota de campanhas de WhatsApp funciona do mesmo jeito: renova todo mês, e conta 1 por campanha disparada — o número de destinatários dentro de cada campanha não importa.
+              A cota de leads renova a cada 30 dias enquanto a assinatura está em dia, e também assim que um pagamento em atraso é confirmado (se o pagamento falhar, a cota não renova até a regularização). Leads que você já capturou não somem — apenas a capacidade de buscar novos é limitada pela cota. A cota de campanhas de WhatsApp funciona do mesmo jeito: renova a cada 30 dias, e conta 1 por campanha disparada — o número de destinatários dentro de cada campanha não importa.
             </Callout>
           </>
         ),
@@ -935,7 +935,7 @@ const SECTIONS: Section[] = [
             </ul>
 
             <H2>Limites por plano</H2>
-            <P>O número de instâncias simultâneas varia por plano: Starter (1 instância), Pro (3 instâncias), Business (5 instâncias).</P>
+            <P>O número de instâncias simultâneas varia por plano: Starter (2 instâncias), Pro (5 instâncias), Business (5 por padrão, ajustável sob consulta comercial).</P>
           </>
         ),
       },
@@ -960,9 +960,10 @@ const SECTIONS: Section[] = [
             <H2>Gerenciando sua assinatura</H2>
             <div className="space-y-3 my-4">
               {[
-                { title: 'Upgrade de plano', desc: 'Clique em "Alterar plano" e selecione o plano desejado. O novo plano entra em vigor imediatamente e o valor é prorateado.' },
+                { title: 'Upgrade de plano', desc: 'Clique em "Alterar plano" e selecione o plano desejado. O novo plano entra em vigor imediatamente e o valor é proporcional.' },
                 { title: 'Downgrade de plano', desc: 'O downgrade entra em vigor na hora: o plano novo passa a valer imediatamente, você recebe crédito proporcional na próxima fatura e os recursos que excederem os limites do plano novo (fluxos, automações, conexões) são desativados — não apagados — e podem ser reativados num upgrade.' },
-                { title: 'Cancelamento', desc: 'Cancele a qualquer momento, sem multa. Pelo Portal de cobrança, o cancelamento vale ao fim do período já pago: você mantém o acesso até essa data e não há nova cobrança. Pelo botão "Cancelar plano", enquanto o reembolso proporcional ainda não foi concedido à sua conta, o cancelamento é imediato — sua conta cai para o plano Básico na hora, com reembolso proporcional aos dias e à cota não utilizados (nos 2 primeiros dias do ciclo, logo após a renovação, não há reembolso proporcional). Depois que o reembolso proporcional foi concedido, o cancelamento é agendado para o fim do período já pago, sem reembolso, mantendo o acesso ao plano atual até lá.' },
+                { title: 'Pagamento recusado', desc: 'Se a cobrança for recusada, você tem 3 dias de carência com a conta funcionando e recebe avisos por e-mail. Depois da carência, o acesso é bloqueado até o pagamento: em Planos & Faturamento, use "Pagar agora" ou troque o cartão. Seus dados não são apagados e você continua podendo exportá-los ou excluí-los.' },
+                { title: 'Cancelamento', desc: 'Cancele a qualquer momento, sem multa. Pelo Portal de cobrança, o cancelamento vale ao fim do período já pago: você mantém o acesso até essa data e não há nova cobrança. Pelo botão "Cancelar plano", enquanto o reembolso proporcional ainda não foi concedido à sua conta, o cancelamento é imediato — o plano pago é encerrado na hora e o acesso às funcionalidades fica bloqueado até uma nova assinatura (o plano Básico também é pago; seus dados são mantidos), com reembolso proporcional aos dias e à cota não utilizados (nos 2 primeiros dias do ciclo, logo após a renovação, não há reembolso proporcional). Depois que o reembolso proporcional foi concedido, o cancelamento é agendado para o fim do período já pago, sem reembolso, mantendo o acesso ao plano atual até lá.' },
                 { title: 'Histórico de cobranças', desc: 'Faturas e recibos de cada cobrança ficam disponíveis no Portal de cobrança (Planos & Faturamento → Portal de cobrança).' },
               ].map(i => (
                 <div key={i.title} className="p-4 rounded-xl bg-muted/30 border border-border/40">

@@ -1,4 +1,5 @@
-import { test as setup } from '@playwright/test'
+import { test as setup, expect } from '@playwright/test'
+import { isTermsVersionAccepted } from '../../src/shared/lib/termsVersion'
 
 // Projeto "setup" (ver playwright.config.ts) -- faz login real uma vez contra
 // produção e salva a sessão em e2e/prod/.auth/state.json, reusada por todo
@@ -39,6 +40,23 @@ setup('autentica contra producao e salva sessao', async ({ page }) => {
     await page.getByRole('button', { name: /Aceitar e entrar na plataforma/ }).click()
     await gateTitle.waitFor({ state: 'hidden', timeout: 20_000 })
   }
+
+  // O incidente de 2026-10-03 foi o modal REAPARECER "ao recarregar a página e ao entrar de novo", mesmo com o aceite já gravado.
+  // Aceitar uma vez e ver o modal sumir não prova nada sobre isso: recarrega e confere que ele NÃO volta (esperando a rede
+  // assentar, porque o modal só pode reabrir depois que o perfil carrega). Falhar aqui = o bug do TermsGate voltou.
+  //
+  // `toBeHidden()` sozinho PASSA se o modal nem existe — inclusive quando o perfil não carregou (429, timeout, sessão perdida): o
+  // gate só aparece com o perfil lido, então "sumido" sem perfil não prova nada. Por isso a asserção exige a PROVA de que o perfil
+  // chegou (resposta do get_my_org_context com a versão aceita) ANTES de olhar o modal.
+  const orgContext = page.waitForResponse(r => r.url().includes('get_my_org_context') && r.ok(), { timeout: 20_000 })
+  await page.reload()
+  const contextBody = await (await orgContext).json() as { profile?: { terms_version?: string | null } } | null
+  expect(
+    isTermsVersionAccepted(contextBody?.profile?.terms_version),
+    'o perfil recarregado deve trazer a versão dos termos aceita (senão o modal "sumido" não prova nada)',
+  ).toBe(true)
+  await page.waitForLoadState('networkidle')
+  await expect(gateTitle).toBeHidden({ timeout: 10_000 })
 
   // Achado real (2026-10-01): o banner "Cookies & privacidade"
   // (CookieNotice.tsx) cobre a faixa inferior esquerda da tela até o usuário

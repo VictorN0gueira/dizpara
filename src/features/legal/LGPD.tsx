@@ -17,6 +17,7 @@ const bases = [
   { label: 'Legítimo interesse', desc: 'Art. 7º, IX — segurança da plataforma, prevenção a fraudes e abuso, e a coleta de dados públicos de estabelecimentos comerciais via Google Maps para prospecção B2B (dados de pessoa jurídica/profissional).' },
   { label: 'Consentimento', desc: 'Art. 7º, I — comunicações de marketing e newsletter (opt-in explícito).' },
   { label: 'Obrigação legal', desc: 'Art. 7º, II — registros fiscais e contábeis obrigatórios por lei.' },
+  { label: 'Exercício regular de direitos', desc: 'Art. 7º, VI — guarda do resumo mínimo de uma organização suspensa manualmente e depois excluída (3 anos) e dos registros de reembolso e de prevenção a fraude, para defesa em eventual disputa judicial, administrativa ou arbitral (detalhes na Política de Privacidade, seção 8).' },
 ]
 
 export default function LGPDPage() {
@@ -46,7 +47,7 @@ export default function LGPDPage() {
           <p className="text-white/70 max-w-2xl text-lg leading-relaxed">
             O DizPara adota as práticas descritas nesta página para atender à Lei Geral de Proteção de Dados Pessoais (LGPD). Entenda como tratamos seus dados e como exercer seus direitos.
           </p>
-          <p className="text-white/60 mt-4">Última atualização: 23 de setembro de 2026</p>
+          <p className="text-white/60 mt-4">Última atualização: 05 de outubro de 2026</p>
         </div>
       </section>
 
@@ -143,7 +144,7 @@ export default function LGPDPage() {
                 'Row Level Security no banco de dados — cada organização só acessa seus próprios dados',
                 'Tokens JWT com expiração curta',
                 'Auditoria de acessos com logs de administração',
-                'Servidor próprio (self-hosted), contratado no Brasil',
+                'Servidor próprio (self-hosted), contratado no Brasil, com cópias de segurança diárias em armazenamento da Cloudflare',
               ].map(m => (
                 <div key={m} className="flex items-start gap-2.5">
                   <ShieldCheck size={15} weight="fill" className="flex-shrink-0 mt-0.5" style={{ color: '#BCE34F' }} />

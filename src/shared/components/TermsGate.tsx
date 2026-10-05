@@ -3,9 +3,12 @@ import { CheckSquare, Square, ArrowRight, ShieldCheck, Lock, FileText } from '@p
 import { toast } from 'sonner'
 import { Logo } from '@/shared/ui/Logo'
 import { useOrg } from '@/app/providers/OrgContext'
+import { useAuth } from '@/app/providers/AuthContext'
+import { TERMS_CHANGES, TERMS_PUBLISHED_AT } from '@/shared/lib/termsVersion'
 
 export function TermsGate() {
   const { loading, termsAccepted, acceptTerms, profile } = useOrg()
+  const { signOut } = useAuth()
   // Fase 2.7 da auditoria de veracidade/LGPD (2026-07-30): antes o gate mostrava
   // "Bem-vindo à plataforma" tanto no primeiro acesso quanto quando os termos
   // mudam de versão — o usuário recorrente não tinha nenhum sinal de que algo
@@ -20,26 +23,32 @@ export function TermsGate() {
   const [accepted, setAccepted] = useState(false)
   const dialogRef = useRef<HTMLDivElement>(null)
 
+  // Só aparece com o PERFIL carregado. Sem perfil (o contexto falhou ou passou do tempo e `loading` já virou false) não há versão
+  // para comparar: `termsAccepted` seria sempre false e o modal abriria "Bem-vindo" para quem JÁ aceitou — e a RPC de aceite não
+  // teria o que gravar. É a outra forma do sintoma do incidente de 2026-10-03 (modal que reaparece sem motivo), além da comparação de
+  // versão (termsVersion.ts + migration 589).
+  const isVisible = !loading && !!profile && !termsAccepted && !accepted
+
   // Bloqueia scroll do body enquanto o modal está visível
   useEffect(() => {
-    if (!loading && !termsAccepted && !accepted) {
+    if (isVisible) {
       document.body.style.overflow = 'hidden'
       return () => { document.body.style.overflow = '' }
     }
-  }, [loading, termsAccepted, accepted])
+  }, [isVisible])
 
   // Impede Escape de fechar qualquer coisa
   useEffect(() => {
-    if (!loading && !termsAccepted && !accepted) {
+    if (isVisible) {
       const block = (e: KeyboardEvent) => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation() }
       }
       window.addEventListener('keydown', block, { capture: true })
       return () => window.removeEventListener('keydown', block, { capture: true })
     }
-  }, [loading, termsAccepted, accepted])
+  }, [isVisible])
 
-  if (loading || termsAccepted || accepted) return null
+  if (!isVisible) return null
 
   async function handleAccept() {
     if (!checked || accepting) return
@@ -54,6 +63,16 @@ export function TermsGate() {
     }
   }
 
+  // `signOut` devolve uma Promise que rejeita se a rede cair (o supabase.auth.signOut falha e a sessão continua): sem o catch o clique
+  // ficaria mudo e o modal parado, sem o usuário saber por quê.
+  async function handleSignOut() {
+    try {
+      await signOut()
+    } catch {
+      toast.error('Não foi possível sair agora. Verifique a conexão e tente novamente.')
+    }
+  }
+
   return (
     <div
       role="dialog"
@@ -64,9 +83,12 @@ export function TermsGate() {
         inset: 0,
         zIndex: 9999,
         display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
         padding: '16px',
+        // O overlay ROLA: com a lista "O que mudou" e os rodapés, o card passa da altura de celulares (375x667) e de laptops com barra
+        // de favoritos, e o body fica travado (overflow:hidden) enquanto o modal existe — sem rolagem aqui o botão "Aceitar" e as saídas
+        // ficam fora da tela e o usuário não consegue aceitar nem sair (medido em Chromium, 2026-10-05).
+        overflowY: 'auto',
+        overscrollBehavior: 'contain',
         background: 'rgba(5, 5, 80, 0.85)',
         backdropFilter: 'blur(12px)',
         WebkitBackdropFilter: 'blur(12px)',
@@ -80,6 +102,9 @@ export function TermsGate() {
           position: 'relative',
           width: '100%',
           maxWidth: '480px',
+          // margin:auto (e não align-items:center no overlay): centraliza quando cabe e, quando não cabe, deixa rolar até o TOPO
+          // (centralizar com flex corta a parte de cima do card, inalcançável por rolagem).
+          margin: 'auto',
           borderRadius: '24px',
           overflow: 'hidden',
           background: '#ffffff',
@@ -126,25 +151,39 @@ export function TermsGate() {
             </h2>
             <p style={{ fontSize: '13px', color: '#6b7280', marginTop: '6px', lineHeight: 1.5 }}>
               {isVersionChange
-                ? 'Revisamos os Termos de Uso e a Política de Privacidade. Para continuar usando o DizPara, precisamos do seu novo aceite.'
+                ? `Atualizamos os Termos de Uso e a Política de Privacidade em ${TERMS_PUBLISHED_AT}. Para continuar usando o DizPara, precisamos do seu novo aceite.`
                 : 'Antes de continuar, precisamos do seu aceite dos Termos de Uso e Política de Privacidade.'}
             </p>
           </div>
         </div>
 
-        {/* Feature highlights */}
-        <div style={{ padding: '20px 28px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          {[
-            { icon: <ShieldCheck size={15} weight="fill" />, text: 'Seus dados são protegidos conforme a LGPD (Lei 13.709/2018)' },
-            { icon: <Lock size={15} weight="fill" />, text: 'Usamos apenas cookies essenciais para manter sua sessão' },
-            { icon: <FileText size={15} weight="fill" />, text: 'Você pode solicitar exclusão dos seus dados a qualquer momento' },
-          ].map((item, i) => (
-            <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-              <span style={{ color: '#09C0E0', marginTop: '1px', flexShrink: 0 }}>{item.icon}</span>
-              <span style={{ fontSize: '12px', color: '#374151', lineHeight: 1.5 }}>{item.text}</span>
-            </div>
-          ))}
-        </div>
+        {/* Destaques de boas-vindas — só no primeiro aceite. Na troca de versão a lista "O que mudou" ocupa o lugar deles (modal mais curto). */}
+        {!isVersionChange && (
+          <div style={{ padding: '20px 28px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {[
+              { icon: <ShieldCheck size={15} weight="fill" />, text: 'Seus dados são protegidos conforme a LGPD (Lei 13.709/2018)' },
+              { icon: <Lock size={15} weight="fill" />, text: 'Cookies de análise só são usados se você consentir; os essenciais mantêm sua sessão' },
+              { icon: <FileText size={15} weight="fill" />, text: 'Você pode exportar seus dados a qualquer momento e, sendo o responsável pela conta, excluí-la, com as retenções descritas na Política de Privacidade (seção 8)' },
+            ].map((item, i) => (
+              <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                <span style={{ color: '#09C0E0', marginTop: '1px', flexShrink: 0 }}>{item.icon}</span>
+                <span style={{ fontSize: '12px', color: '#374151', lineHeight: 1.5 }}>{item.text}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* O que mudou — só para quem já aceitou uma versão anterior */}
+        {isVersionChange && (
+          <div style={{ padding: '20px 28px 16px' }}>
+            <p style={{ fontSize: '12px', fontWeight: 700, color: '#0A0A93', margin: '0 0 6px' }}>O que mudou</p>
+            <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              {TERMS_CHANGES.map(change => (
+                <li key={change} style={{ fontSize: '12px', color: '#374151', lineHeight: 1.5 }}>{change}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {/* Divider */}
         <div style={{ height: '1px', background: '#f3f4f6', margin: '0 28px' }} />
@@ -246,8 +285,34 @@ export function TermsGate() {
           </button>
 
           <p style={{ textAlign: 'center', fontSize: '11px', color: '#9ca3af', margin: '12px 0 0' }}>
-            Ao aceitar, a data e versão dos termos são registradas com segurança.
+            Ao aceitar, registramos a data, a versão dos termos, o seu IP e o navegador, como prova do aceite.
           </p>
+
+          {/* Saída para quem não concorda: sem ela o modal prenderia o usuário. Não aponta para /meus-dados (formulário público de
+              titulares de leads, que não mexe na conta do cliente) nem para /conta (fica atrás deste mesmo modal): o caminho é o e-mail. */}
+          <p style={{ textAlign: 'center', fontSize: '11px', color: '#6b7280', margin: '10px 0 0', lineHeight: 1.5 }}>
+            Não concorda? Saia da conta e escreva para{' '}
+            <a href="mailto:contato@vnone.com.br" style={{ color: '#0A0A93', textDecoration: 'underline' }}>contato@vnone.com.br</a>
+            {' '}para exportar ou excluir seus dados.
+          </p>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            style={{
+              display: 'block',
+              margin: '8px auto 0',
+              background: 'none',
+              border: 'none',
+              padding: '4px 8px',
+              fontSize: '12px',
+              fontWeight: 600,
+              color: '#6b7280',
+              cursor: 'pointer',
+              textDecoration: 'underline',
+            }}
+          >
+            Sair da conta
+          </button>
         </div>
       </div>
 

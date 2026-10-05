@@ -9,7 +9,32 @@
 // antigo dizia "próximo ciclo", e o código troca na hora) e preço mantido pra
 // assinatura ativa. Testado antes de publicar: o re-aceite funciona por
 // record_terms_acceptance() e o aceite continua não-reescrevível direto na tabela.
-export const TERMS_VERSION = '2026-10-accept'
+//
+// 2026-10b-accept (2026-10-05): falta de pagamento (carência, bloqueio, cota que só renova após pagar), API pública
+// (tokens, webhooks, limites) e a exceção à exclusão imediata da conta: o resumo mínimo de uma conta suspensa por abuso
+// (3 anos).
+//
+// COMO NUMERAR UMA NOVA VERSÃO (o servidor e o cliente comparam como TEXTO ordenado, bit a bit):
+//  - outro mês: 'AAAA-MM-accept' (ex.: '2026-11-accept');
+//  - mesmo mês de uma versão já publicada: uma LETRA depois do mês — '2026-10b-accept', '2026-10c-accept'. O hífen ordena ANTES
+//    de qualquer letra, então 'AAAA-MMb-accept' fica depois de 'AAAA-MM-accept' e antes do mês seguinte, sem mexer em nenhuma
+//    comparação.
+//  - NUNCA um sufixo de DIA ('2026-10-05-accept'): '0' ordena antes de 'a', a versão "nova" fica MENOR que a atual, o re-aceite
+//    não é forçado e o servidor a trata como regressão. termsVersion.test.ts guarda a lista de versões publicadas e quebra se a
+//    nova não for estritamente maior.
+export const TERMS_VERSION = '2026-10b-accept'
+
+// Data de publicação desta versão (horário de Brasília) e o resumo do que mudou — mostrados no TermsGate para quem já aceitou uma
+// versão anterior. Atualize os DOIS junto com TERMS_VERSION e com as datas "Última atualização" de Termos.tsx, Privacidade.tsx e LGPD.tsx.
+export const TERMS_PUBLISHED_AT = '05/10/2026'
+
+export const TERMS_CHANGES: readonly string[] = [
+  'Pagamento recusado: 3 dias de carência e, depois, bloqueio do acesso até a regularização. Seus dados não são apagados (Termos, seção 6).',
+  'Cancelamento: quando ele passa a valer (na hora ou ao fim do período já pago), o acesso fica bloqueado até uma nova assinatura — o plano Básico também é pago (Termos, seções 6 e 10).',
+  'API pública e webhooks de saída: regras de uso e responsabilidades (Termos, seção 11).',
+  'Exclusão de conta: cópias de segurança por até 30 dias e, só em conta suspensa manualmente pelo DizPara, um resumo mínimo guardado por 3 anos (Política, seção 8).',
+  'Cloudflare passa a constar entre os subprocessadores (Política, seção 5).',
+]
 
 // O usuário aceitou os termos vigentes? Igualdade com a versão do bundle OU perfil com versão MAIS NOVA.
 //

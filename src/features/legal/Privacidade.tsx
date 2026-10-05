@@ -41,12 +41,13 @@ Dados gerados pelo uso da plataforma e por agentes de IA:
 • Conteúdo completo das conversas entre o lead e o agente de IA (quando ativado), incluindo anotações que a própria IA registra sobre o lead durante o atendimento.
 • Áudios de WhatsApp enviados pelo lead são transcritos automaticamente (ver OpenAI/Whisper na seção 5); imagens e documentos recebidos não são armazenados pela plataforma — apenas um indicador de que houve mídia.
 • Se você usa a Radar de Grupos do WhatsApp: nomes e telefones dos administradores dos grupos identificados.
-• Se você conecta um número via API oficial do WhatsApp Business Platform (Meta Cloud API): o conteúdo das mensagens enviadas e recebidas por esse canal é processado pelos servidores da Meta (ver seção 5).`,
+• Se você conecta um número via API oficial do WhatsApp Business Platform (Meta Cloud API): o conteúdo das mensagens enviadas e recebidas por esse canal é processado pelos servidores da Meta (ver seção 5).
+• Se você usa a API pública ou webhooks de saída: o prefixo e o hash (nunca o token em si) de cada token criado, o registro das alterações feitas pela API (usuário, token, ação e data) e o histórico de entregas dos webhooks, que inclui o conteúdo enviado ao destino que você configurou (prazos na seção 8).`,
   },
   {
     title: '3. Para que usamos seus dados',
     body: `• Prestação do serviço: criar e gerenciar sua conta, processar pagamentos, armazenar leads e campanhas
-• Comunicações transacionais: confirmação de cadastro, faturas e recibos, lembretes de renovação da assinatura, avisos de pagamento recusado ou pendente de autenticação, confirmação de cancelamento e de reembolso, alertas de limite de cota. São e-mails de serviço, necessários à execução do contrato — não são comunicações de marketing e, por isso, não dependem de consentimento nem de opt-out
+• Comunicações transacionais: confirmação de cadastro, faturas e recibos, lembretes de renovação da assinatura, avisos de pagamento recusado ou pendente de autenticação, avisos de bloqueio ou suspensão da conta por falta de pagamento, confirmação de cancelamento e de reembolso, alertas de limite de cota. São e-mails de serviço, necessários à execução do contrato — não são comunicações de marketing e, por isso, não dependem de consentimento nem de opt-out
 • Segurança: detecção de fraudes, autenticação, auditoria de acesso
 • Melhoria do produto: análise de como a plataforma é usada, para priorizar funcionalidades (os registros de uso internos — seção 2 — são vinculados ao usuário que gerou a ação, para fins de auditoria e suporte; a análise de métricas do site via Google Analytics, essa sim, é agregada)
 • Comunicações de marketing: apenas com consentimento explícito (você pode cancelar a qualquer momento)`,
@@ -56,15 +57,17 @@ Dados gerados pelo uso da plataforma e por agentes de IA:
     body: `• Execução de contrato (art. 7º, V): dados necessários para prestar o serviço contratado
 • Legítimo interesse (art. 7º, IX): segurança da plataforma, prevenção a fraudes, e a coleta de dados públicos de estabelecimentos comerciais via Google Maps para fins de prospecção B2B (dados de pessoa jurídica/profissional, não de pessoa física em contexto pessoal)
 • Consentimento (art. 7º, I): comunicações de marketing
-• Cumprimento de obrigação legal (art. 7º, II): registros fiscais e contábeis`,
+• Cumprimento de obrigação legal (art. 7º, II): registros fiscais e contábeis
+• Exercício regular de direitos (art. 7º, VI): guarda do resumo mínimo de uma organização suspensa manualmente pelo DizPara e depois excluída pelo responsável (por 3 anos) e dos registros de reembolso e de prevenção a fraude (seção 8), para defesa em eventual disputa judicial, administrativa ou arbitral`,
   },
   {
     title: '5. Com quem compartilhamos seus dados',
-    body: `Nossa infraestrutura roda em um servidor próprio (self-hosted), não em serviços gerenciados de nuvem — corrigimos aqui uma imprecisão de versões anteriores desta política, que citavam incorretamente "Supabase Inc." e "AWS sa-east-1" como local de tratamento.
+    body: `Nossa infraestrutura principal roda em um servidor próprio (self-hosted), não em serviços gerenciados de nuvem (a exceção são as cópias de segurança, guardadas no armazenamento da Cloudflare, abaixo) — corrigimos aqui uma imprecisão de versões anteriores desta política, que citavam incorretamente "Supabase Inc." e "AWS sa-east-1" como local de tratamento.
 
 Seus dados podem ser tratados pelos seguintes subprocessadores:
 • Servidor de infraestrutura: banco de dados, autenticação e Edge Functions rodam em VPS próprio, contratado no Brasil. A conexão do seu WhatsApp (Evolution API) roda como um serviço hospedado nesse mesmo VPS — não é um servidor de terceiro à parte.
 • Stripe Inc. (EUA): processamento de pagamentos (certificação PCI DSS nível 1).
+• Cloudflare, Inc. (EUA): rede de entrega e proteção (proxy/CDN e mitigação de ataques) na frente do site e da API, por onde passa o tráfego de acesso — inclusive o endereço IP de quem acessa — e armazenamento das cópias de segurança do banco de dados.
 • Google LLC: API de busca de leads (Places API); consulta de dados públicos de CNPJ (publica.cnpj.ws) quando você usa o enriquecimento automático; métricas de uso do site (Google Analytics 4 — somente mediante seu consentimento no aviso de cookies; o GA4 não armazena o endereço IP completo do visitante por padrão).
 • Registro.br/NIC.br (Brasil): consulta RDAP (WHOIS) do domínio do site do lead, quando você usa o enriquecimento automático de e-mail — busca o contato administrativo/técnico publicamente registrado do domínio.
 • Hostinger (Lituânia/UE): servidor SMTP usado para o envio de e-mails transacionais da própria plataforma (confirmação de conta, convites de equipe, notificações, newsletter do blog, contato/newsletter da página inicial) — diferente do SMTP que você mesmo configura para suas campanhas.
@@ -76,7 +79,7 @@ Seus dados podem ser tratados pelos seguintes subprocessadores:
 • Sentry (EUA): monitoramento de erros da aplicação, incluindo replay de sessão (gravação da tela, com textos e mídias mascarados) quando ocorre um erro — ver seção 6 sobre como isso é controlado por consentimento.
 • Servidores MCP e webhooks configurados por você: se você conectar um servidor MCP externo ou configurar um webhook de saída nos fluxos de automação, os dados do lead/da conversa relevantes ao gatilho são enviados ao destino que você configurou, sob sua responsabilidade como controlador.
 
-Transferência internacional: os subprocessadores acima com sede fora do Brasil processam dados com base em legítimo interesse (LGPD art. 7º, IX) ou, no caso da Meta/WhatsApp (conteúdo de mensagens do canal oficial) e de comunicações de WhatsApp/e-mail em geral, como parte da execução do serviço que você contratou (LGPD art. 33, VII). Dados de CPF não são coletados nem enviados a nenhum desses provedores.
+Transferência internacional: os subprocessadores acima com sede fora do Brasil processam dados com base em legítimo interesse (LGPD art. 7º, IX) ou, no caso da Meta/WhatsApp (conteúdo de mensagens do canal oficial) e de comunicações de WhatsApp/e-mail em geral, como parte da execução do serviço que você contratou (LGPD art. 33, IX). Dados de CPF não são coletados nem enviados a nenhum desses provedores.
 
 Não vendemos, alugamos ou compartilhamos seus dados com anunciantes ou parceiros comerciais.`,
   },
@@ -104,11 +107,15 @@ Comunicação de incidentes: em caso de incidente de segurança que possa acarre
   },
   {
     title: '8. Retenção de dados',
-    body: `• Dados de conta: mantidos enquanto a conta existir. Cancelar a assinatura paga interrompe a cobrança, mas NÃO apaga seus dados — a conta continua existindo (com acesso limitado às funcionalidades do plano pago).
-• Exclusão da conta: ao usar a opção "Excluir conta" (Configurações), a organização e todos os dados vinculados são apagados de forma imediata e definitiva — não há período de carência.
-• Leads sem nenhuma interação (envio, resposta, mensagem) há mais de 12 meses: anonimizados automaticamente, preservando o registro apenas para integridade de relatórios históricos.
-• Mensagens de WhatsApp e logs operacionais de campanhas concluídas: 60-90 dias, conforme o tipo de registro.
-• Logs de auditoria administrativa: 2 anos.
+    body: `• Dados de conta: mantidos enquanto a conta existir. Cancelar a assinatura interrompe a cobrança, mas NÃO apaga seus dados — a conta continua existindo, porém com o acesso às funcionalidades bloqueado enquanto não houver uma assinatura ativa (o plano Básico também é pago); você segue podendo entrar para assinar de novo e para exportar ou excluir seus dados. O mesmo vale para a falta de pagamento depois da carência (Termos de Uso, seção 6): o bloqueio não apaga dados.
+• Exclusão da conta: ao usar a opção "Excluir conta" (Configurações), a organização e os dados vinculados são apagados do banco de dados de forma imediata e definitiva — não há período de carência e a exclusão não pode ser desfeita pelo painel; as mídias de campanha e a foto de perfil também são removidas do armazenamento de arquivos. Ficam: (i) cópias de segurança diárias do banco de dados, guardadas por até 30 dias exclusivamente para recuperação de desastre e depois descartadas; (ii) os registros financeiros e de prevenção a fraude de reembolso descritos abaixo; (iii) o registro dos envios feitos pela plataforma (e-mails e mensagens de WhatsApp de automação: destinatário e tipo, por 90 dias), o registro de auditoria das ações dos administradores da plataforma sobre a conta (2 anos) e registros técnicos de erro da plataforma; (iv) o resumo da exceção seguinte; e (v) outros arquivos que você tenha enviado ao armazenamento (como documentos da base de conhecimento da IA e imagens de modelos de WhatsApp Oficial), que podem permanecer lá e que apagamos a seu pedido, em contato@vnone.com.br.
+• Exceção — conta suspensa manualmente pelo DizPara: se a organização tiver sido suspensa manualmente pelo DizPara (por exemplo, por uso abusivo, como fraude ou envio indevido em massa) e o responsável excluir a conta depois disso, guardamos por 3 anos um resumo mínimo: nome da organização, plano, identificador e e-mail do responsável, data, autoria e motivo da suspensão, e contagens agregadas (leads, campanhas, membros, conexões e eventos de registro) — nunca o conteúdo dos leads, das conversas ou das campanhas. O acesso é restrito à administração da plataforma e o resumo é apagado automaticamente ao fim do prazo. Base legal: exercício regular de direitos (LGPD, art. 7º, VI) e legítimo interesse na prevenção a fraudes e abusos (art. 7º, IX), para podermos nos defender em eventual disputa. A suspensão por falta de pagamento não gera esse resumo. Para pedir informações ou contestar essa retenção: contato@vnone.com.br.
+• Registros financeiros e de prevenção a fraude: mesmo depois da exclusão da conta, mantemos os registros de cobrança (valores, datas, plano e identificadores de cliente e de assinatura no Stripe) para cumprir obrigações fiscais e contábeis (LGPD, art. 7º, II) e, no histórico de reembolsos, o identificador (fingerprint) do cartão — nunca o número —, os e-mails de cobrança e de login e o endereço de IP usados para impedir pedidos de reembolso repetidos, com base no legítimo interesse na prevenção a fraudes (art. 7º, IX) e no exercício regular de direitos (art. 7º, VI), pelo tempo necessário a essas finalidades. O Stripe mantém, por conta própria, os dados do pagamento, conforme a política dele.
+• Leads criados há mais de 12 meses, exceto os já marcados como qualificados, que não tenham envio, resposta ou mensagem registrados: anonimizados automaticamente, preservando o registro apenas para integridade de relatórios históricos.
+• Mensagens de WhatsApp (60 dias) e registros operacionais de campanhas concluídas (90 dias): a limpeza roda em ciclos periódicos, então o apagamento efetivo pode levar algumas semanas além desses prazos.
+• Histórico de atividades da organização (inclui as alterações feitas pela API pública — criar, editar, excluir, disparar e buscar —, com o usuário e o token usados): 60 dias; eventos financeiros e de equipe: 365 dias. Histórico de entregas de webhooks de saída: 7 dias (entregues) ou 30 dias (demais).
+• Outros registros operacionais: conversas e eventos do agente de IA, de campanhas e de formulários (90 dias); notificações (30 a 90 dias); eventos de conexões de WhatsApp (180 dias); respostas guardadas para evitar duplicidade em chamadas da API (24 horas).
+• Logs de auditoria das ações dos administradores da plataforma: 2 anos.
 • Dados fiscais: prazo exigido pela legislação tributária aplicável.`,
   },
   {
@@ -122,13 +129,13 @@ Comunicação de incidentes: em caso de incidente de segurança que possa acarre
 • Revogar consentimento a qualquer momento
 • Opor-se a tratamentos baseados em legítimo interesse
 
-Para exercer seus direitos de forma automática (exclusão, correção, oposição ou revogação de consentimento), acesse dizpara.com/meus-dados. Para outras dúvidas: contato@vnone.com.br. Respondemos no prazo legal de 15 dias (LGPD Art. 19, II).`,
+Se você é cliente do DizPara (usuário da plataforma), exporte ou exclua os dados da sua conta em "Meus dados" (dizpara.com/conta, com login — disponível mesmo com a conta bloqueada por falta de pagamento; a exclusão cabe ao responsável pela conta). Se você é titular de dados de um lead captado por um de nossos clientes, exerça seus direitos de forma automática (exclusão, correção, oposição ou revogação de consentimento) em dizpara.com/meus-dados, sem precisar de login. Para outras dúvidas: contato@vnone.com.br. Respondemos no prazo legal de 15 dias (LGPD Art. 19, II).`,
   },
   {
     title: '10. Alterações nesta política',
-    body: `Podemos atualizar esta política periodicamente. Em caso de mudanças materiais, notificaremos por e-mail com 30 dias de antecedência. O uso continuado após a vigência constitui aceite.
+    body: `Podemos atualizar esta política periodicamente. Quando a mudança for relevante, avisamos por e-mail com 30 dias de antecedência da data em que ela passa a valer e, a partir dessa data, pedimos o seu novo aceite no primeiro acesso à plataforma. Mudanças exigidas por lei, ou que apenas descrevam com mais clareza algo que já fazemos, podem valer desde a publicação; nesses casos, o aviso é dado na própria plataforma, com novo aceite no primeiro acesso, e a data de "Última atualização" abaixo é atualizada. Se você não concordar, pode cancelar a assinatura e exportar seus dados (ou, sendo o responsável pela conta, excluí-la; seção 9) antes de a mudança valer, ou assim que tomar conhecimento dela.
 
-Última atualização: 03 de outubro de 2026.`,
+Última atualização: 05 de outubro de 2026.`,
   },
 ]
 
@@ -155,7 +162,7 @@ export default function PrivacidadePage() {
               <h1 className="text-3xl font-extrabold text-white">Política de Privacidade</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 03 de outubro de 2026</p>
+          <p className="text-white/60">Última atualização: 05 de outubro de 2026</p>
         </div>
       </section>
 
@@ -163,7 +170,7 @@ export default function PrivacidadePage() {
         <div className="max-w-3xl mx-auto px-4 sm:px-6">
           <div className="bg-blue-50 border border-blue-200 rounded-2xl p-5 mb-10">
             <p className="text-blue-800 text-sm">
-              <strong>Compromisso com sua privacidade:</strong> Seus dados são usados exclusivamente para operar a plataforma. Nunca vendemos ou compartilhamos com anunciantes.
+              <strong>Compromisso com sua privacidade:</strong> Seus dados são usados para operar, proteger e melhorar a plataforma e para cumprir obrigações legais. Nunca vendemos ou compartilhamos com anunciantes.
             </p>
           </div>
 

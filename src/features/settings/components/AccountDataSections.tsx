@@ -146,7 +146,7 @@ export function DeleteAccountSection() {
           <p className="text-xs font-semibold text-destructive uppercase tracking-wider">Zona de risco</p>
         </div>
         <div className="px-6">
-          <SettingRow label="Excluir conta" description="Remove permanentemente sua conta, organização, leads, campanhas e todos os dados associados, na hora — não há prazo de carência nem backup para recuperação. Esta ação é irreversível e não pode ser desfeita.">
+          <SettingRow label="Excluir conta" description="Remove permanentemente sua conta, organização, leads, campanhas e os dados associados do banco de dados, na hora — não há prazo de carência e não há como desfazer pelo painel (cópias de segurança internas são descartadas em até 30 dias; detalhes na Política de Privacidade, seção 8). Esta ação é irreversível e não pode ser desfeita.">
             <div className="flex flex-col gap-2 items-end">
               <input
                 type="text"
