@@ -1166,6 +1166,10 @@ export default function BillingPage() {
               leads e de campanhas de WhatsApp não são renovados e ficam como estão. Se o cartão mudou, atualize-o
               no portal de cobrança (mais abaixo) antes de pagar. Você também pode escolher outro plano abaixo.
             </p>
+            <p className="text-sm text-amber-800 dark:text-amber-300 mt-1.5">
+              Se o pagamento não for regularizado, o acesso é bloqueado e os formulários públicos e a API ficam
+              indisponíveis até a confirmação.
+            </p>
           </div>
           <button
             disabled={payNowLoading}

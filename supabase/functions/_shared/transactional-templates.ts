@@ -1410,6 +1410,14 @@ export function paymentBlockedTemplate(opts: {
     <p style="color:#52525b;line-height:1.6;margin:0 0 12px;font-size:14px">
       Seus dados estão <strong>preservados</strong>: nada foi apagado.
     </p>
+    <p style="color:#52525b;line-height:1.6;margin:0 0 12px;font-size:14px">
+      Enquanto o pagamento não for confirmado, as integrações pela <strong>API</strong> deixam de funcionar e os
+      <strong>formulários públicos</strong> ficam indisponíveis (quem preencher verá uma mensagem de indisponibilidade).
+    </p>
+    <p style="color:#52525b;line-height:1.6;margin:0 0 12px;font-size:14px">
+      Você pode <strong>exportar ou apagar</strong> os seus dados a qualquer momento, mesmo com a conta bloqueada, em
+      <a href="${APP_URL}/conta" style="color:#008BFE">${APP_URL}/conta</a>.
+    </p>
     <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">
       Se você já regularizou o pagamento, pode ignorar este e-mail.
     </p>

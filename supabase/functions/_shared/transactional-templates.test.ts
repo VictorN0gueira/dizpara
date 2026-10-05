@@ -177,6 +177,21 @@ Deno.test('paymentBlocked - tranquiliza: dados preservados e acesso volta sozinh
   assertStringIncludes(html, 'automaticamente')
 })
 
+// Fase A3c (2026-10-04): o cliente bloqueado tem que saber o que MAIS para de funcionar (a API e os formulários
+// públicos — antes só o acesso ao app era dito) e que ainda pode exportar/apagar os próprios dados (LGPD).
+// Só promete o que o sistema cumpre: a API responde 403 e o formulário público responde 503.
+Deno.test('paymentBlocked - avisa que a API e os formulários públicos ficam indisponíveis até o pagamento', () => {
+  const { html } = paymentBlockedTemplate({ userName: 'Josiane', plan: 'inicial' })
+  assertStringIncludes(html, 'API')
+  assertStringIncludes(html, 'formulários públicos')
+})
+
+Deno.test('paymentBlocked - lembra que exportar ou apagar os próprios dados continua possível, com link para /conta', () => {
+  const { html } = paymentBlockedTemplate({ userName: 'Josiane', plan: 'inicial' })
+  assertStringIncludes(html, 'exportar ou apagar')
+  assertStringIncludes(html, 'https://dizpara.com/conta')
+})
+
 Deno.test('paymentBlocked - nome com HTML é escapado', () => {
   const { html } = paymentBlockedTemplate({ userName: '<img src=x onerror=1>', plan: 'inicial' })
   assertEquals(html.includes('<img src=x onerror=1>'), false)
