@@ -6,6 +6,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { EVO_URL, EVO_KEY, validateEvoUrl, syncWhatsappGroupsForInstance } from '../_shared/whatsapp-groups-sync.ts'
 import { logError } from '../_shared/log-error.ts'
+import { createOrgPaymentChecker } from '../_shared/org-payment-checker.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -56,10 +57,21 @@ Deno.serve(async (req) => {
     })
   }
 
-  const results: { instance_id: string; org_id: string; synced: number; removed: number; error?: string }[] = []
+  const results: { instance_id: string; org_id: string; synced: number; removed: number; error?: string; skipped?: string }[] = []
+
+  // Pagamento em dia (Fase A3c, 2026-10-04): o cron não tem JWT de usuário, então nem o portão de RLS nem o
+  // guard de usuário valem aqui — sem esta checagem uma org cancelada/inadimplente seguia sincronizando
+  // grupos (chamada à Evolution). Fail-closed; uma consulta por org (cache do verificador).
+  const isOrgPaid = createOrgPaymentChecker(supabase)
 
   for (const inst of instances ?? []) {
     try {
+      if (!(await isOrgPaid(inst.org_id))) {
+        // Cai no `finally`, que carimba groups_synced_at: sem isso uma org sem pagamento ficaria no topo do
+        // cursor para sempre e impediria a rotação de chegar às demais.
+        results.push({ instance_id: inst.id, org_id: inst.org_id, synced: 0, removed: 0, skipped: 'payment_not_ok' })
+        continue
+      }
       const evoUrl = validateEvoUrl(inst.evolution_url || EVO_URL)
       const evoKey = inst.evolution_key || EVO_KEY
       const result = await syncWhatsappGroupsForInstance(supabase, {
