@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { Prohibit, SignOut } from '@phosphor-icons/react'
 import { useAuth } from '@/app/providers/AuthContext'
 import { Button } from '@/shared/ui/button'
@@ -37,6 +38,10 @@ export function SuspendedScreen({ reason }: Props) {
             contato@vnone.com.br
           </a>
         </div>
+        {/* LGPD: o titular exporta/apaga os próprios dados mesmo com a conta suspensa (rota isenta em paymentGate). */}
+        <Link to="/conta" className="block text-xs text-white/60 hover:text-white underline underline-offset-2 transition-colors">
+          Exportar ou apagar meus dados
+        </Link>
         <Button variant="outline" className="w-full bg-white/5 border-white/20 text-white hover:bg-white/10" onClick={signOut}>
           <SignOut size={14} /> Sair
         </Button>

@@ -154,6 +154,8 @@ const WhatsAppTemplatesPage = lazy(() => import('@/features/whatsapp/WhatsAppTem
 const ApiIntegrationsPage = lazy(() => import('@/features/api/ApiIntegrations'))
 const BillingPage = lazy(() => import('@/features/billing/Billing'))
 const SettingsPage = lazy(() => import('@/features/settings/Settings'))
+// /conta: exportar/apagar os próprios dados (LGPD) mesmo com pagamento pendente ou conta suspensa (Fase A3c)
+const AccountDataPage = lazy(() => import('@/features/settings/AccountData'))
 const NotificationsPage = lazy(() => import('@/features/notifications/Notifications'))
 const CalendarPage = lazy(() => import('@/features/calendar/CalendarPage'))
 const LeadGroupsPage = lazy(() => import('@/features/leads/LeadGroups'))
@@ -304,6 +306,9 @@ export default function App() {
               permissão própria: owner/admin por padrão, membro só se liberada no painel de permissões. */}
           <Route path="/api" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_manage_api_tokens"><ApiIntegrationsPage /></PermissionRoute></Suspense>} />
           <Route path="/settings" element={<Suspense fallback={<PageLoadingFallback />}><SettingsPage /></Suspense>} />
+          {/* Sem PermissionRoute de propósito: todo membro tem direito aos próprios dados, e a rota é isenta dos
+              gates de plano/suspensão em paymentGate.resolveGate (LGPD). */}
+          <Route path="/conta" element={<Suspense fallback={<PageLoadingFallback />}><AccountDataPage /></Suspense>} />
           <Route path="/notifications" element={<Suspense fallback={<PageLoadingFallback />}><NotificationsPage /></Suspense>} />
           <Route path="/automations" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_automations"><AutomationsPage /></PermissionRoute></Suspense>} />
           <Route path="/forms" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_manage_forms"><FormsPage /></PermissionRoute></Suspense>} />

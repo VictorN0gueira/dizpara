@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { useSearchParams, useNavigate } from 'react-router-dom'
+import { useSearchParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useQuery } from '@tanstack/react-query'
 import { useOrg, STORAGE_CAP_LIMITS } from '@/app/providers/OrgContext'
@@ -2044,6 +2044,14 @@ export default function BillingPage() {
           </div>
         )
       })()}
+
+      {/* LGPD: exportar/apagar os próprios dados continua possível com pagamento pendente, sem plano ou conta
+          suspensa (rota /conta, isenta dos gates em paymentGate.resolveGate). */}
+      <p className="text-xs text-muted-foreground text-center pt-2">
+        <Link to="/conta" className="underline underline-offset-2 hover:text-foreground transition-colors">
+          Exportar ou apagar meus dados
+        </Link>
+      </p>
     </div>
   )
 }
