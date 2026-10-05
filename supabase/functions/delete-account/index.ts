@@ -1,7 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { logError } from '../_shared/log-error.ts'
-import { avatarObjectPaths, shouldCancelStripeOnAccountDeletion } from '../_shared/delete-account-policy.ts'
+import { avatarObjectPaths, removeOrgStorageFiles, shouldCancelStripeOnAccountDeletion } from '../_shared/delete-account-policy.ts'
 
 const ALLOWED_ORIGINS = [
   'https://dizpara.com',
@@ -205,6 +205,15 @@ Deno.serve(async (req) => {
       }
     } catch (avatarErr) {
       console.error('[delete-account] exceção ao remover avatar(es) do Storage:', avatarErr)
+    }
+
+    // Arquivos da ORGANIZAÇÃO (base de conhecimento da IA e mídia de modelos de WhatsApp Oficial): ficavam no Storage para sempre depois de a
+    // org ser apagada (a Política de Privacidade admitia isso). Só quando a org de fato sumiu (owner único), mesma razão de ordem do avatar.
+    // Best-effort: removeOrgStorageFiles nunca lança; erros só são logados.
+    if (data?.org_deleted && profile?.org_id) {
+      const orgFiles = await removeOrgStorageFiles(adminClient.storage, profile.org_id)
+      if (orgFiles.errors.length > 0) console.error('[delete-account] falha ao limpar arquivos da org no Storage:', orgFiles.errors.join(' | '))
+      else console.log(`[delete-account] ${orgFiles.removed} arquivo(s) da org removido(s) do Storage`)
     }
 
     // Org foi apagada (era o owner único) — limpa auth.users de cada colega
