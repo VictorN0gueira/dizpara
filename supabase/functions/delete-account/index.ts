@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { logError } from '../_shared/log-error.ts'
+import { shouldCancelStripeOnAccountDeletion } from '../_shared/delete-account-policy.ts'
 
 const ALLOWED_ORIGINS = [
   'https://dizpara.com',
@@ -53,6 +54,25 @@ Deno.serve(async (req) => {
 
     if (!user.email) throw new Error('Usuário sem e-mail — não é possível reautenticar')
 
+    const adminClient = createClient(supabaseUrl, serviceKey)
+
+    // Rate limit por usuário nas tentativas de senha (Fase A3c, 2026-10-04, revisão de segurança): a chamada ao
+    // GoTrue abaixo sai do container sem CF-Connecting-IP, então o rate limit do próprio GoTrue falha aberto e o
+    // lockout da migration 169 só existe em auth-login. Com um JWT roubado (vale 1 h) dava para adivinhar a senha
+    // sem freio — e acertar destrói a org e cancela a assinatura. FALHA FECHADA (`!== true`): é ação destrutiva,
+    // então erro na consulta também recusa.
+    const { data: attemptOk } = await adminClient.rpc('check_rate_limit', {
+      p_key: `delete-account:${user.id}`,
+      p_max: 5,
+      p_window_seconds: 900,
+    })
+    if (attemptOk !== true) {
+      return new Response(JSON.stringify({ error: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.' }), {
+        status: 429,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
     const reauthRes = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
       method: 'POST',
       headers: {
@@ -65,14 +85,25 @@ Deno.serve(async (req) => {
       throw new Error('Senha incorreta — não foi possível confirmar a exclusão de conta')
     }
 
-    const adminClient = createClient(supabaseUrl, serviceKey)
-
     // Busca perfil antes de qualquer deleção — necessário para email e Stripe cancel
     const { data: profile } = await adminClient
       .from('profiles')
-      .select('name, org_id')
+      .select('name, org_id, role')
       .eq('id', user.id)
       .maybeSingle()
+
+    // Quantos owners a org tem — espelha a regra da RPC delete_operator_account (migration 480): a org só é
+    // apagada quando quem se exclui é o ÚNICO owner. Lido AQUI, antes do Stripe, para o cancelamento seguir a
+    // mesma regra (ver shouldCancelStripeOnAccountDeletion).
+    let ownerCount: number | null = null
+    if (profile?.org_id && profile.role === 'owner') {
+      const { count } = await adminClient
+        .from('profiles')
+        .select('id', { count: 'exact', head: true })
+        .eq('org_id', profile.org_id)
+        .eq('role', 'owner')
+      ownerCount = count ?? null
+    }
 
     // Email de confirmação de exclusão — enviado ANTES de deletar, enquanto perfil/email
     // ainda existem. Falha no envio NÃO bloqueia a exclusão.
@@ -103,7 +134,11 @@ Deno.serve(async (req) => {
     // BLOQUEIA a exclusão em vez de prosseguir — senão a org é apagada e a
     // assinatura Stripe segue ativa cobrando um cliente sem registro local
     // (o webhook subscription.deleted não encontra org pra reconciliar).
-    if (profile?.org_id) {
+    //
+    // Fase A3c (2026-10-04, revisão de segurança): isto rodava para QUALQUER papel — um member, um admin ou um
+    // co-owner cancelava a assinatura paga da organização inteira com a própria senha, pois a RPC lá embaixo só
+    // apaga o PRÓPRIO perfil nesses casos. Agora só o owner único (o único caso em que a org é apagada) cancela.
+    if (profile?.org_id && shouldCancelStripeOnAccountDeletion({ role: profile.role, ownerCount })) {
       const { data: sub } = await adminClient
         .from('subscriptions')
         .select('stripe_subscription_id, status')
