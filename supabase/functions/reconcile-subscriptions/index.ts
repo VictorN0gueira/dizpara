@@ -1,13 +1,12 @@
 // reconcile-subscriptions — Fase C (2026-10-05): rede de segurança para webhook do Stripe perdido.
 //
-// Chamada pelo pg_cron (migration 596) a cada 30 min, com X-Internal-Token. Para cada assinatura que o banco
-// diz "paga" mas cujo período já acabou há mais de 24 h (ou que está bloqueada — para o alerta), consulta o
-// Stripe e, se divergir, aplica a decisão de `_shared/subscription-reconcile.ts`:
-//   - replay_updated / replay_deleted: reenvia ao stripe-webhook um evento sintético ASSINADO. O handler
-//     re-busca o estado no Stripe, então toda a lógica de dinheiro (plano, carência, rebaixamento, e-mails,
-//     deduplicação) é a mesma de um evento real — sem tocar no webhook.
-//   - alert_only: só registra em platform_error_log (/admin/sistema), com deduplicação de 24 h. NUNCA libera
-//     acesso: reembolso e disputa bloqueiam de propósito com a assinatura ativa no Stripe.
+// Chamada pelo pg_cron (migration 596) a cada 30 min, com X-Internal-Token. Esta função só LIGA as dependências
+// reais; o fluxo (prioridade, convergência, orçamento, deduplicação) está em
+// `_shared/subscription-reconcile-run.ts` e a decisão pura em `_shared/subscription-reconcile.ts`, ambos testados.
+//   - replay_updated / replay_deleted: reenvia ao stripe-webhook um evento sintético ASSINADO; o handler re-busca o
+//     estado no Stripe. Depois do reenvio a linha é RELIDA: só "corrigida" se convergiu.
+//   - alert_only: só registra em platform_error_log (/admin/sistema). NUNCA libera acesso: reembolso e disputa
+//     bloqueiam de propósito com a assinatura ativa no Stripe.
 // Falha segura: erro de API/rede só registra e segue; nada muda no banco sem decisão explícita.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
@@ -15,63 +14,36 @@ import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import { logError } from '../_shared/log-error.ts'
 import {
   buildSyntheticEvent,
-  isReconcileCandidate,
-  planReconciliation,
   signStripeEvent,
-  type DbSubscriptionView,
   type StripeSubscriptionView,
   type SyntheticEventType,
 } from '../_shared/subscription-reconcile.ts'
+import { runReconciliation, type ReconcileDeps, type ReconcileRow } from '../_shared/subscription-reconcile-run.ts'
 
-const MAX_PER_RUN = 50
-const ROWS_SCANNED = 500
-const ALERT_DEDUP_MS = 24 * 60 * 60 * 1000
 const FN = 'reconcile-subscriptions'
-
-interface SubRow extends DbSubscriptionView {
-  org_id: string
-}
+const MAX_PER_RUN = 50
+const ROWS_PER_QUERY = 500
+const BUDGET_MS = 40_000                      // o runtime mata a função aos 60 s: para antes
+const REPLAY_TIMEOUT_MS = 20_000
+const STRIPE_TIMEOUT_MS = 10_000
+const PERIOD_STALE_MS = 24 * 60 * 60 * 1000   // mesmo limiar de isReconcileCandidate (a decisão final é dela)
+const RECENT_LOG_MS = 24 * 60 * 60 * 1000
+const BLOCKED_STATUSES = ['past_due', 'unpaid', 'paused', 'incomplete', 'incomplete_expired']
+// Assinaturas BLOQUEADAS só são consultadas em parte das execuções (00:00, 06:00, 12:00, 18:00 UTC): linhas
+// bloqueadas em sincronia nunca são reescritas e custariam uma chamada ao Stripe a cada 30 min, para sempre.
+const BLOCKED_CHECK_EVERY_HOURS = 6
+const COLUMNS = 'org_id, stripe_subscription_id, status, current_period_end, updated_at'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
-// Comparação em tempo constante (o token interno é o único portão desta função).
+// Comparação em tempo constante (o token interno é o portão desta função).
 function safeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false
   let diff = 0
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
   return diff === 0
-}
-
-async function fetchStripeView(stripe: Stripe, id: string): Promise<StripeSubscriptionView> {
-  try {
-    const s = await stripe.subscriptions.retrieve(id)
-    return { status: s.status, current_period_end: s.current_period_end }
-  } catch (e) {
-    const err = e as { code?: string; statusCode?: number }
-    if (err?.code === 'resource_missing' || err?.statusCode === 404) return 'missing'
-    throw e
-  }
-}
-
-async function replayToWebhook(
-  type: SyntheticEventType,
-  subscriptionId: string,
-  webhookSecret: string,
-  supabaseUrl: string,
-  serviceKey: string,
-): Promise<{ ok: boolean; status: number; detail: string }> {
-  const nowSec = Math.floor(Date.now() / 1000)
-  const body = JSON.stringify(buildSyntheticEvent(type, subscriptionId, nowSec))
-  const signature = await signStripeEvent(webhookSecret, body, nowSec)
-  const res = await fetch(`${supabaseUrl}/functions/v1/stripe-webhook`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'stripe-signature': signature, 'Authorization': `Bearer ${serviceKey}` },
-    body,
-    signal: AbortSignal.timeout(45_000),
-  })
-  return { ok: res.ok, status: res.status, detail: (await res.text().catch(() => '')).slice(0, 200) }
 }
 
 Deno.serve(async (req) => {
@@ -94,78 +66,108 @@ Deno.serve(async (req) => {
   }
 
   const supabase = createClient(supabaseUrl, serviceKey)
-  const stripe = new Stripe(stripeKey, { apiVersion: '2024-11-20.acacia' })
+
+  // O token interno é estático e compartilhado: um limite de chamadas segura quem o vazar (o cron faz 2/h).
+  // Falha FECHADA: se o limitador não responde, não roda.
+  const { data: rateOk } = await supabase.rpc('check_rate_limit', { p_key: FN, p_max: 6, p_window_seconds: 3600 })
+  if (rateOk !== true) return json({ error: 'Muitas chamadas. Tente de novo mais tarde.' }, 429)
+
+  const body = await req.json().catch(() => ({})) as { include_blocked?: boolean }
   const now = new Date()
-  const summary = { scanned: 0, candidates: 0, in_sync: 0, replayed: 0, alerts: 0, errors: 0 }
+  const includeBlocked = body?.include_blocked === true
+    || (now.getUTCHours() % BLOCKED_CHECK_EVERY_HOURS === 0 && now.getUTCMinutes() < 30)
+
+  // timeout curto e sem retry automático: o orçamento de tempo é nosso, não do SDK.
+  const stripe = new Stripe(stripeKey, { apiVersion: '2024-11-20.acacia', timeout: STRIPE_TIMEOUT_MS, maxNetworkRetries: 0 })
+
+  const deps: ReconcileDeps = {
+    async fetchStripeView(subId): Promise<StripeSubscriptionView> {
+      try {
+        const s = await stripe.subscriptions.retrieve(subId)
+        return { status: s.status, current_period_end: s.current_period_end }
+      } catch (e) {
+        const err = e as { code?: string; statusCode?: number }
+        if (err?.code === 'resource_missing' || err?.statusCode === 404) return 'missing'
+        throw e
+      }
+    },
+    async replay(type: SyntheticEventType, subId) {
+      const nowSec = Math.floor(Date.now() / 1000)
+      const payload = JSON.stringify(buildSyntheticEvent(type, subId, nowSec))
+      const signature = await signStripeEvent(webhookSecret, payload, nowSec)
+      const res = await fetch(`${supabaseUrl}/functions/v1/stripe-webhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'stripe-signature': signature, 'Authorization': `Bearer ${serviceKey}` },
+        body: payload,
+        signal: AbortSignal.timeout(REPLAY_TIMEOUT_MS),
+      })
+      return { ok: res.ok, status: res.status, detail: (await res.text().catch(() => '')).slice(0, 200) }
+    },
+    async reloadRow(subId) {
+      const { data, error } = await supabase.from('subscriptions').select(COLUMNS).eq('stripe_subscription_id', subId).maybeSingle()
+      if (error) throw new Error(`releitura de ${subId} falhou: ${error.message}`)
+      return data as ReconcileRow | null
+    },
+    async applyGrace(subId, graceIso) {
+      // Só se continuar past_due e sem carência: nunca sobrescreve uma carência que o webhook/admin já definiu.
+      const { error } = await supabase.from('subscriptions')
+        .update({ grace_period_end: graceIso })
+        .eq('stripe_subscription_id', subId)
+        .eq('status', 'past_due')
+        .is('grace_period_end', null)
+      if (error) throw new Error(`gravar carência de ${subId} falhou: ${error.message}`)
+    },
+    async hasRecentLog(subId, kind) {
+      const since = new Date(Date.now() - RECENT_LOG_MS).toISOString()
+      const { data, error } = await supabase
+        .from('platform_error_log')
+        .select('id')
+        .eq('function_name', FN)
+        .eq('error_context->>subscription_id', subId)
+        .eq('error_context->>kind', kind)
+        .gt('created_at', since)
+        .limit(1)
+      if (error) throw new Error(`consulta de dedup falhou: ${error.message}`)
+      return (data?.length ?? 0) > 0
+    },
+    log: (entry) => logError(supabase, { functionName: FN, error: entry.message, orgId: entry.orgId, severity: entry.severity, context: entry.context }),
+    nowMs: () => Date.now(),
+  }
 
   try {
-    const { data, error } = await supabase
+    // Pagas com o período vencido (filtro no SQL: assinaturas anuais saudáveis nem entram) — o alvo do controle.
+    const cutoff = new Date(now.getTime() - PERIOD_STALE_MS).toISOString()
+    const paid = await supabase
       .from('subscriptions')
-      .select('org_id, stripe_subscription_id, status, current_period_end, updated_at')
+      .select(COLUMNS)
       .like('stripe_subscription_id', 'sub_*')
-      .in('status', ['active', 'trialing', 'past_due', 'unpaid', 'paused', 'incomplete', 'incomplete_expired'])
-      .order('updated_at', { ascending: true })
-      .limit(ROWS_SCANNED)
-    if (error) throw new Error(`leitura de subscriptions falhou: ${error.message}`)
+      .in('status', ['active', 'trialing'])
+      .or(`current_period_end.is.null,current_period_end.lt.${cutoff}`)
+      .order('current_period_end', { ascending: true, nullsFirst: true })
+      .limit(ROWS_PER_QUERY)
+    if (paid.error) throw new Error(`leitura das assinaturas pagas falhou: ${paid.error.message}`)
 
-    const rows = (data ?? []) as SubRow[]
-    summary.scanned = rows.length
-    const candidates = rows.filter(r => isReconcileCandidate(r, now)).slice(0, MAX_PER_RUN)
-    summary.candidates = candidates.length
-
-    for (const row of candidates) {
-      const subId = row.stripe_subscription_id as string
-      try {
-        const view = await fetchStripeView(stripe, subId)
-        const decision = planReconciliation(row, view)
-
-        if (decision.action === 'none') {
-          summary.in_sync++
-          continue
-        }
-
-        const context = { subscription_id: subId, db_status: row.status, db_period_end: row.current_period_end, stripe: view, action: decision.action }
-
-        if (decision.action === 'alert_only') {
-          // Deduplica 24 h por assinatura: o cron roda a cada 30 min e o alerta não pode inundar o painel.
-          const since = new Date(now.getTime() - ALERT_DEDUP_MS).toISOString()
-          const { data: recent } = await supabase
-            .from('platform_error_log')
-            .select('id')
-            .eq('function_name', FN)
-            .eq('severity', 'warning')
-            .eq('error_context->>subscription_id', subId)
-            .gt('created_at', since)
-            .limit(1)
-          if (!recent?.length) {
-            await logError(supabase, { functionName: FN, error: `ALERTA ${subId}: ${decision.reason}`, orgId: row.org_id, severity: 'warning', context })
-          }
-          summary.alerts++
-          continue
-        }
-
-        const type: SyntheticEventType = decision.action === 'replay_deleted' ? 'customer.subscription.deleted' : 'customer.subscription.updated'
-        const result = await replayToWebhook(type, subId, webhookSecret, supabaseUrl, serviceKey)
-        if (!result.ok) {
-          summary.errors++
-          await logError(supabase, { functionName: FN, error: `Reenvio de ${type} para ${subId} recusado pelo webhook (HTTP ${result.status}): ${result.detail}`, orgId: row.org_id, severity: 'error', context })
-          continue
-        }
-        summary.replayed++
-        // Deixa rastro no painel: divergência corrigida = o webhook real não entregou. Se repetir, o endpoint do Stripe está quebrado.
-        await logError(supabase, { functionName: FN, error: `Divergência CORRIGIDA ${subId} (${type}): ${decision.reason}`, orgId: row.org_id, severity: 'warning', context })
-      } catch (e) {
-        summary.errors++
-        console.error(`[${FN}] falha ao reconciliar ${subId}:`, e instanceof Error ? e.message : String(e))
-        await logError(supabase, { functionName: FN, error: e, orgId: row.org_id, severity: 'error', context: { subscription_id: subId } })
-      }
+    let blocked: ReconcileRow[] = []
+    if (includeBlocked) {
+      const res = await supabase
+        .from('subscriptions')
+        .select(COLUMNS)
+        .like('stripe_subscription_id', 'sub_*')
+        .in('status', BLOCKED_STATUSES)
+        .order('updated_at', { ascending: true })
+        .limit(ROWS_PER_QUERY)
+      if (res.error) throw new Error(`leitura das assinaturas bloqueadas falhou: ${res.error.message}`)
+      blocked = (res.data ?? []) as ReconcileRow[]
     }
+
+    const rows = [...((paid.data ?? []) as ReconcileRow[]), ...blocked]
+    const summary = await runReconciliation(deps, rows, now, { maxPerRun: MAX_PER_RUN, budgetMs: BUDGET_MS, includeBlocked })
+    const out = { scanned: rows.length, include_blocked: includeBlocked, ...summary }
+    console.log(`[${FN}]`, JSON.stringify(out))
+    return json(out)
   } catch (e) {
     console.error(`[${FN}] erro inesperado:`, e instanceof Error ? e.message : String(e))
     await logError(supabase, { functionName: FN, error: e })
-    return json({ error: 'Erro ao reconciliar assinaturas', ...summary }, 500)
+    return json({ error: 'Erro ao reconciliar assinaturas' }, 500)
   }
-
-  console.log(`[${FN}]`, JSON.stringify(summary))
-  return json(summary)
 })

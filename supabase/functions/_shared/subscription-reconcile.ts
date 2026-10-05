@@ -12,9 +12,11 @@
 // Esse caso só gera ALERTA para um humano decidir.
 //
 // A "correção" reaproveita o próprio handler do webhook: reenvia um evento sintético ASSINADO
-// (`customer.subscription.updated`/`deleted`). O handler re-busca o estado atual no Stripe, então plano,
-// carência, rebaixamento, e-mails e deduplicação seguem exatamente a lógica já validada — sem tocar no
-// código que mexe com dinheiro.
+// (`customer.subscription.updated`/`deleted`). O handler re-busca o estado atual no Stripe e grava status,
+// período, plano e preço; `deleted` também rebaixa a org e manda o e-mail de cancelamento. O `updated`
+// reenviado NÃO concede carência, NÃO manda e-mail de falha/renovação e NÃO zera a cota do ciclo (isso é de
+// `invoice.*`): para o `past_due` a carência é devolvida por `graceAfterPastDueReplay`. Nenhuma linha do código
+// que mexe com dinheiro foi alterada.
 
 export interface DbSubscriptionView {
   stripe_subscription_id: string | null
@@ -59,8 +61,9 @@ export function isReconcileCandidate(row: DbSubscriptionView, now: Date): boolea
   if (now.getTime() - new Date(row.updated_at).getTime() < WEBHOOK_IN_FLIGHT_MS) return false
 
   if (PAID_STATUSES.has(row.status)) {
+    // Linha Stripe real "paga" SEM período é anômala (o webhook sempre grava): vira divergência a corrigir.
+    if (!row.current_period_end) return true
     // Pago só é suspeito depois de o período acabar há mais de 24 h (renovação normal tem tempo de chegar).
-    if (!row.current_period_end) return false
     return now.getTime() - new Date(row.current_period_end).getTime() > PERIOD_STALE_MS
   }
   // Bloqueado: entra para o alerta "Stripe diz ativo".
@@ -109,6 +112,25 @@ export function planReconciliation(db: DbSubscriptionView, stripe: StripeSubscri
     }
   }
   return { action: 'none' }
+}
+
+// ── Carência do past_due reenviado ───────────────────────────────────────────────────────
+
+// Espelha GRACE_PERIOD_DAYS de stripe-webhook/index.ts (mantidos em sync à mão, como os demais espelhos).
+export const GRACE_PERIOD_DAYS = 3
+
+/**
+ * O fluxo normal dá GRACE_PERIOD_DAYS de carência a partir da FALHA do pagamento (≈ o fim do período antigo).
+ * O handler de `customer.subscription.updated` grava `past_due` sem carência, o que bloquearia na hora e sem
+ * aviso quem ainda estaria no prazo normal. Usa o período ANTIGO do banco (o do Stripe já avançou para o próximo
+ * ciclo ao criar a fatura) e só devolve carência se ainda estiver no futuro; senão null (fica bloqueado).
+ */
+export function graceAfterPastDueReplay(oldPeriodEndIso: string | null, now: Date): string | null {
+  if (!oldPeriodEndIso) return null
+  const periodEndMs = new Date(oldPeriodEndIso).getTime()
+  if (Number.isNaN(periodEndMs)) return null
+  const graceMs = periodEndMs + GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000
+  return graceMs > now.getTime() ? new Date(graceMs).toISOString() : null
 }
 
 // ── Evento sintético assinado ────────────────────────────────────────────────────────────

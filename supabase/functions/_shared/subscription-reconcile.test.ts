@@ -2,6 +2,7 @@ import { assertEquals, assertRejects } from 'https://deno.land/std@0.208.0/testi
 import Stripe from 'https://esm.sh/stripe@17?target=deno'
 import {
   buildSyntheticEvent,
+  graceAfterPastDueReplay,
   isReconcileCandidate,
   planReconciliation,
   signStripeEvent,
@@ -113,7 +114,8 @@ Deno.test('candidato - ativo só depois de 24 h do fim do período (renovação 
   assertEquals(isReconcileCandidate(db({ current_period_end: '2026-10-10T00:00:00.000Z' }), NOW), false) // 12 h
   assertEquals(isReconcileCandidate(db({ current_period_end: '2026-10-09T11:00:00.000Z' }), NOW), true) // 25 h
   assertEquals(isReconcileCandidate(db({ current_period_end: PERIOD_NEW }), NOW), false) // futuro (ex.: anual)
-  assertEquals(isReconcileCandidate(db({ current_period_end: null }), NOW), false)
+  // Linha Stripe real "paga" SEM período é anômala (o webhook sempre grava): vira divergência a corrigir, não ponto cego.
+  assertEquals(isReconcileCandidate(db({ current_period_end: null }), NOW), true)
 })
 
 Deno.test('candidato - bloqueado entra (para o alerta), "canceling" e "canceled" não', () => {
@@ -127,6 +129,22 @@ Deno.test('candidato - bloqueado entra (para o alerta), "canceling" e "canceled"
 Deno.test('candidato - linha mexida há menos de 10 min é do webhook em andamento: não compete com ele', () => {
   assertEquals(isReconcileCandidate(db({ updated_at: '2026-10-10T11:55:00.000Z' }), NOW), false)
   assertEquals(isReconcileCandidate(db({ updated_at: '2026-10-10T11:40:00.000Z' }), NOW), true)
+})
+
+// ── carência do past_due reenviado ──────────────────────────────────────────────────────────
+// O fluxo normal dá 3 dias de carência a partir da FALHA (≈ o fim do período antigo). O handler de
+// `customer.subscription.updated` grava `past_due` SEM carência, o que bloquearia na hora e sem aviso quem
+// ainda estaria dentro do prazo normal. A carência devolvida usa o período ANTIGO do banco (o do Stripe já
+// avançou para o próximo ciclo ao criar a fatura) e só vale se ainda estiver no futuro.
+Deno.test('carência - fim do período antigo do banco + 3 dias, só se ainda no futuro', () => {
+  assertEquals(graceAfterPastDueReplay('2026-10-09T12:00:00.000Z', NOW), '2026-10-12T12:00:00.000Z')
+  assertEquals(graceAfterPastDueReplay('2026-10-04T12:00:00.000Z', NOW), null) // 07/10 já passou: sem carência
+  assertEquals(graceAfterPastDueReplay('2026-10-07T12:00:00.000Z', NOW), null) // vence exatamente antes de NOW
+})
+
+Deno.test('carência - período ausente ou inválido não inventa carência', () => {
+  assertEquals(graceAfterPastDueReplay(null, NOW), null)
+  assertEquals(graceAfterPastDueReplay('lixo', NOW), null)
 })
 
 // ── evento sintético assinado ───────────────────────────────────────────────────────────────
