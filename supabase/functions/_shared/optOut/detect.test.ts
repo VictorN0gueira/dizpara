@@ -95,16 +95,16 @@ Deno.test('PAUSE: "ja falei que nao" → pausa', () => {
 })
 
 // ─── Nível FLAG (só sinaliza) ────────────────────────────────────────────────
-Deno.test('FLAG: "basta" sozinho → só sinaliza (desceu de pause)', () => {
-  assertEquals(detectOptOutSignal('basta')!.level, 'flag')
+Deno.test('"basta" sozinho → null (foi removido do dicionário por falso positivo em frases como "basta enviar")', () => {
+  assertStrictEquals(detectOptOutSignal('basta'), null)
 })
 
 Deno.test('FLAG: "sem interesse" → só sinaliza', () => {
   assertEquals(detectOptOutSignal('obrigado mas sem interesse')!.level, 'flag')
 })
 
-Deno.test('FLAG: "chega" sozinho → só sinaliza (não pausa mais)', () => {
-  assertEquals(detectOptOutSignal('chega')!.level, 'flag')
+Deno.test('"chega" sozinho → null (foi removido do dicionário por falso positivo em "ordem de chegada")', () => {
+  assertStrictEquals(detectOptOutSignal('chega'), null)
 })
 
 Deno.test('FLAG: "nao tenho interesse" → só sinaliza', () => {
@@ -125,8 +125,8 @@ Deno.test('precedência: optout + pause na mesma msg → OPTOUT vence', () => {
 })
 
 Deno.test('precedência: pause + flag → PAUSE vence', () => {
-  // "basta" (flag) + "para de me mandar" (pause)
-  const s = detectOptOutSignal('basta, para de me mandar isso')!
+  // "sem interesse" (flag) + "para de me mandar" (pause)
+  const s = detectOptOutSignal('sem interesse, para de me mandar isso')!
   assertEquals(s.level, 'pause')
 })
 

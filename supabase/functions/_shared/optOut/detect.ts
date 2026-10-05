@@ -25,7 +25,7 @@ export function normalize(text: string): string {
   return text
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .toLowerCase()
-    .replace(/[!?.,;:"'()]+/g, ' ')
+    .replace(/[!?.,;:"'()_*~`]+/g, ' ') // tira pontuação E formatação do WhatsApp (_itálico_, *negrito*, ~tachado~, `code`)
     .replace(/\s+/g, ' ')
     .trim()
 }

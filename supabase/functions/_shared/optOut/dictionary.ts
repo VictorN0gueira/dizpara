@@ -97,9 +97,12 @@ export const DICTIONARY: readonly DictionaryEntry[] = [
   { phrase: 'denunciar numero',           kind: 'substring', level: 'pause', category: 'bloqueio_anunciado' },
 
   // ─── FLAG (só sinaliza, não pausa) — ambiguidade em pt-BR ───────────────────
-  { phrase: 'basta',                      kind: 'exact-word', level: 'flag', category: 'irritacao' },
-  { phrase: 'chega',                      kind: 'exact-word', level: 'flag', category: 'irritacao' },
-  { phrase: 'cansei',                     kind: 'exact-word', level: 'flag', category: 'irritacao' },
+  // "basta", "chega", "cansei" foram REMOVIDOS do dicionário (2026-10-05): como
+  // palavras isoladas elas aparecem em contexto neutro ("basta enviar", "ordem
+  // de chegada", "chega mais perto") e geravam falso positivo mesmo em FLAG,
+  // enchendo a tela de notificações sem motivo. Só captamos "cansei" com frase
+  // ("cansei disso tudo", "ja cansei de receber") se um dia alguém pedir — por
+  // ora, confiamos nas frases 2+ palavras abaixo.
   { phrase: 'nao enche',                  kind: 'substring',  level: 'flag', category: 'irritacao' },
   { phrase: 'para de encher',             kind: 'substring',  level: 'flag', category: 'irritacao' },
   { phrase: 'insuportavel',               kind: 'exact-word', level: 'flag', category: 'irritacao' },
