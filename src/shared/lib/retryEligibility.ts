@@ -53,6 +53,9 @@ export const PERMANENT_ERROR_KINDS: Set<RecipientErrorKind> = new Set([
   'media_unavailable',
   'meta_marketing_limited',
   'marketing_opted_out',
+  // BSUID (131062): a Meta recusa este tipo de mensagem para contato sem
+  // telefone visível -- reenviar nunca muda o motivo (espelha retry-policy.ts).
+  'bsuid_unsupported',
 ])
 
 // 'send_timeout' não é permanente (pode ter sido entregue) nem seguro pra

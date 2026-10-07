@@ -28,6 +28,7 @@ import { canUseAiQualify } from '@/shared/lib/planFeatures'
 import { useOrg } from '@/app/providers/OrgContext'
 import { useAuth } from '@/app/providers/AuthContext'
 import { useTeamMembers } from '@/shared/hooks/useTeamMembers'
+import { useLeadWhatsappIdentity } from '@/shared/hooks/useLeadWhatsappIdentity'
 import { AI_TAG_META } from '@/features/pipeline/components/LeadCardParts'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/shared/ui/dialog'
 import type { DbLead } from '@/shared/types/database'
@@ -487,6 +488,10 @@ export function LeadDetailModal({ lead, stages, onClose, onEdit }: {
   // muita conversa. waMessagesLimit cresce sob demanda ("Carregar mais").
   const [waMessagesLimit, setWaMessagesLimit] = useState(20)
   useEffect(() => { setWaMessagesLimit(20) }, [lead.id])
+  // BSUID: contato que ocultou o telefone (usuário com username) não tem `lead.phone`,
+  // mas tem identidade -- o histórico da conversa e o @username aparecem por ela.
+  const { data: waIdentity } = useLeadWhatsappIdentity(lead.id)
+  const hasWaConversation = !!lead.phone || !!waIdentity?.hasIdentity
   const { data: waMessages = [], isLoading: loadingWaMessages } = useQuery<WhatsAppMessageRow[]>({
     queryKey: ['lead-whatsapp-messages', lead.id, waMessagesLimit],
     queryFn: async () => {
@@ -499,7 +504,7 @@ export function LeadDetailModal({ lead, stages, onClose, onEdit }: {
       if (error) throw error
       return (data ?? []) as WhatsAppMessageRow[]
     },
-    enabled: !!lead.phone,
+    enabled: hasWaConversation,
     staleTime: 60_000,
   })
 
@@ -656,6 +661,8 @@ export function LeadDetailModal({ lead, stages, onClose, onEdit }: {
     waHref: isBrazilianMobile(lead.phone) ? `https://wa.me/${toWaNumber(lead.phone)}` : undefined,
     waValid: lead.whatsapp_valid,
   })
+  // @username do WhatsApp (só exibição: fora de CSV, API e webhooks -- decisão A5 do spec BSUID).
+  if (waIdentity?.username) contactRows.push({ icon: <WhatsappLogo size={14} />, value: `@${waIdentity.username}` })
   if (lead.email) contactRows.push({ icon: <EnvelopeSimple size={14} />, value: lead.email, href: `mailto:${lead.email}` })
   if (lead.website) contactRows.push({ icon: <Globe size={14} />, value: lead.website.replace(/^https?:\/\//, ''), href: lead.website })
   if (lead.address) contactRows.push({ icon: <MapPin size={14} />, value: lead.address })
@@ -1273,10 +1280,10 @@ export function LeadDetailModal({ lead, stages, onClose, onEdit }: {
           {/* Respostas de WhatsApp (Fase 2.4) — read-only de propósito, sem
               campo de digitação: responder é sempre fora, via wa.me, pra não
               virar chat dentro do sistema. */}
-          {lead.phone && (
+          {hasWaConversation && (
             <Section title="Respostas de WhatsApp">
               <div className="space-y-2">
-                {isBrazilianMobile(lead.phone) && !lead.unsubscribed_whatsapp && (
+                {lead.phone && isBrazilianMobile(lead.phone) && !lead.unsubscribed_whatsapp && (
                   <a
                     href={`https://wa.me/${toWaNumber(lead.phone)}`}
                     target="_blank"

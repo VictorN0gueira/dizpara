@@ -188,6 +188,16 @@ const META: Record<RecipientErrorKind, ErrorMeta> = {
     tone: ZINC,
     actionHint: 'Permanente — o destinatário pediu pra não receber mensagens de marketing na Meta. Não adianta reenviar.',
   },
+  // BSUID (abril/2026): a Meta recusou o envio (131062) porque este contato só é
+  // alcançável por identificador oculto (BSUID, sem telefone visível) e esse tipo
+  // de mensagem -- ex.: template de autenticação -- não aceita esse destinatário.
+  bsuid_unsupported: {
+    label: 'Contato sem telefone visível',
+    fullLabel: 'Este tipo de mensagem não pode ser enviado a contatos que ocultaram o telefone',
+    Icon: PhoneSlash,
+    tone: ZINC,
+    actionHint: 'Permanente para este tipo de mensagem — o contato ocultou o telefone no WhatsApp. Use um template de utilidade ou marketing, ou peça o telefone ao lead.',
+  },
 
   // ─ Email ───────────────────────────────────────────────────────────────
   recipient_invalid: {

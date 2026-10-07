@@ -565,6 +565,8 @@ export type RecipientErrorKind =
   | 'media_unavailable'
   | 'meta_marketing_limited'
   | 'marketing_opted_out'
+  // BSUID (abril/2026): 131062 -- ver supabase/functions/_shared/send-errors.ts.
+  | 'bsuid_unsupported'
 
 export interface DbCampaignRecipient {
   id: string
@@ -785,7 +787,11 @@ export interface DbWhatsAppMessage {
   org_id: string
   instance_id: string | null
   lead_id: string | null
-  phone: string
+  // BSUID (migration 602, abril/2026): `phone` é NULL na mensagem de um contato que
+  // ocultou o telefone (usuário com username) -- aí `contact_bsuid` identifica o contato.
+  phone: string | null
+  contact_bsuid?: string | null
+  contact_parent_bsuid?: string | null
   direction: MessageDirection
   body: string
   media_url: string | null
