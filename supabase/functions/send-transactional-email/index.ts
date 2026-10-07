@@ -12,6 +12,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
 import { logError } from '../_shared/log-error.ts'
 import { logTransactionalSend } from '../_shared/log-transactional-send.ts'
+import { maskEmail } from '../_shared/mask-email.ts'
 import {
   purchaseTemplate,
   renewalTemplate,
@@ -484,7 +485,8 @@ Deno.serve(async (req) => {
       // ilegível sem HTML) continuam com o conteúdo e o link acionável.
       text: htmlToPlainText(rendered.html),
     })
-    console.log(`[send-transactional-email] type=${type} org=${org_id} to=${recipientEmail} messageId=${info.messageId}`)
+    // Destinatario MASCARADO: o log do container e persistente e e-mail de cliente e dado pessoal (o endereco completo fica so em transactional_send_log).
+    console.log(`[send-transactional-email] type=${type} org=${org_id} to=${maskEmail(recipientEmail)} messageId=${info.messageId}`)
     await logTransactionalSend(supabase, {
       channel: 'email',
       sendType: type,

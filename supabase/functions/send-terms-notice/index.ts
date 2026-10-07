@@ -46,9 +46,11 @@ function buildDeps(supabase: any, req: NoticeRequest): NoticeDeps {
       if (error) throw new Error(`terms_notices: ${error.message}`)
       return new Set<string>((data ?? []).map((r: { user_id: string }) => r.user_id))
     },
+    // Erro do auth LANÇA (falha passageira); `null` só quando a conta realmente não tem e-mail. O fluxo trata cada caso de um jeito.
     async getEmail(userId) {
       const { data, error } = await supabase.auth.admin.getUserById(userId)
-      return error ? null : (data?.user?.email ?? null)
+      if (error) throw new Error(`auth.admin.getUserById: ${error.message}`)
+      return data?.user?.email ?? null
     },
     async listStaleReservations() {
       const { data, error } = await supabase
@@ -99,10 +101,12 @@ function buildDeps(supabase: any, req: NoticeRequest): NoticeDeps {
           signal: AbortSignal.timeout(EMAIL_FETCH_TIMEOUT_MS),
         })
         const body = await res.json().catch(() => ({}))
-        if (!res.ok) return { ok: false as const, error: `HTTP ${res.status}: ${String(body?.error ?? '').slice(0, 200)}` }
+        // 5xx pode ser o Kong/runtime cortando DEPOIS de o SMTP aceitar: ambiguo. 4xx e recusa definitiva.
+        if (!res.ok) return { ok: false as const, error: `HTTP ${res.status}: ${String(body?.error ?? '').slice(0, 200)}`, ambiguous: res.status >= 500 }
         return { ok: true as const, messageId: (body?.message_id as string | undefined) ?? null }
       } catch (e) {
-        return { ok: false as const, error: e instanceof Error ? e.message.slice(0, 200) : 'erro de rede' }
+        // timeout (AbortSignal) ou conexao caida: o e-mail pode ter saido.
+        return { ok: false as const, error: e instanceof Error ? e.message.slice(0, 200) : 'erro de rede', ambiguous: true }
       }
     },
     async finish(userId, result) {
@@ -148,7 +152,8 @@ Deno.serve(async (httpReq) => {
     const deps = buildDeps(supabase, req)
     if (req.testRecipient) {
       const r = await runTestSend(req, deps)
-      return json(r, r.ok ? 200 : 502)
+      // 503, nunca 502/504: o Cloudflare reescreve esses dois por HTML (regra do projeto, vale mesmo para chamada interna).
+      return json(r, r.ok ? 200 : 503)
     }
     if (!req.dryRun && Deno.env.get('TERMS_NOTICE_TEXT_APPROVED') !== 'yes') {
       return json({ error: 'Texto do e-mail ainda não aprovado (defina TERMS_NOTICE_TEXT_APPROVED=yes depois da aprovação do advogado)' }, 412)

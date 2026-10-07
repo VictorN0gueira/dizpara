@@ -9,13 +9,19 @@
 //  - orçamento de 50 s (o runtime mata a função aos 60 s sem log): para antes de estourar e devolve `pending`; uma nova chamada continua;
 //  - `dry_run` não reserva, não envia, não grava e só devolve e-mails MASCARADOS.
 
+import { maskEmail } from './mask-email.ts'
+
 export const NOTICE_MIN_DAYS = 30
 const MAX_CHANGES = 20
 const MAX_CHANGE_CHARS = 500
-const VERSION_RE = /^\d{4}-\d{2}[a-z]?-accept$/
+// Mes 01-12 como a migration 601 (record_terms_acceptance): versao com mes invalido nunca poderia ser aceita pelo usuario.
+const VERSION_RE = /^\d{4}-(0[1-9]|1[0-2])[a-z]?-accept$/
+// ISO com FUSO explicito: "2026-11-06" ou "2026-11-06T00:00:00" o Date.parse le como UTC e o e-mail diria um dia diferente do gate.
+const ISO_WITH_TZ_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const BUDGET_MS = 50_000
 const PER_SEND_WORST_CASE_MS = 20_000 // SMTP: connectionTimeout 15 s + folga
+const CLOCK_SLACK_MS = 5_000
 const DAY_MS = 24 * 60 * 60 * 1000
 
 export interface NoticeRequest {
@@ -37,7 +43,9 @@ export function parseNoticeRequest(body: unknown, nowMs: number): ParseResult {
   const b = body as Record<string, unknown>
 
   if (typeof b.version !== 'string' || !VERSION_RE.test(b.version)) return bad('version fora do formato AAAA-MM[letra]-accept')
-  if (typeof b.effective_at !== 'string' || Number.isNaN(Date.parse(b.effective_at))) return bad('effective_at inválido')
+  if (typeof b.effective_at !== 'string' || !ISO_WITH_TZ_RE.test(b.effective_at) || Number.isNaN(Date.parse(b.effective_at))) {
+    return bad('effective_at precisa ser ISO com fuso explícito (ex.: 2026-11-10T00:00:00-03:00)')
+  }
   if (Date.parse(b.effective_at) < nowMs + NOTICE_MIN_DAYS * DAY_MS) {
     return bad(`A vigência precisa ser no mínimo ${NOTICE_MIN_DAYS} dias depois de agora (relógio do servidor)`)
   }
@@ -64,15 +72,13 @@ export function needsNotice(userVersion: string | null, version: string): boolea
   return !(userVersion.endsWith('-accept') && userVersion >= version)
 }
 
-export function maskEmail(email: string): string {
-  const at = email.indexOf('@')
-  if (at < 1) return '***'
-  return `${email[0]}***${email.slice(at)}`
-}
+// maskEmail vive em mask-email.ts (tambem usado pelo log do send-transactional-email); reexportado aqui por compatibilidade.
+export { maskEmail }
 
 export interface NoticeUser { id: string; name: string | null; terms_version: string | null }
 
-export type SendResult = { ok: true; messageId: string | null } | { ok: false; error: string }
+// `ambiguous`: timeout/conexao caida — o SMTP PODE ter aceitado o e-mail (recusa definitiva nao e ambigua).
+export type SendResult = { ok: true; messageId: string | null } | { ok: false; error: string; ambiguous?: boolean }
 export type FinishResult = { status: 'sent'; messageId: string | null } | { status: 'failed'; error: string }
 
 export interface NoticeDeps {
@@ -101,6 +107,8 @@ export interface NoticeResult {
   alreadyClaimed: number
   pending: number
   truncated: boolean
+  /** Envios ambiguos (timeout) que nao deu pra confirmar no log: a reserva fica `sending` e a rotina de vencidas resolve depois. */
+  sendUnresolved: number
   /** Reservas vencidas devolvidas a fila (sem envio confirmado). */
   staleReleased: number
   /** Reservas vencidas cujo e-mail o log confirma como enviado (viraram `sent`, nao reenviam). */
@@ -140,13 +148,18 @@ export async function runNotice(req: NoticeRequest, deps: NoticeDeps): Promise<N
   const { users, truncated } = await deps.listUsers()
   const notified = await deps.notifiedUserIds()
   const todo = users.filter(u => needsNotice(u.terms_version, req.version) && !notified.has(u.id))
-  const result: NoticeResult = { eligible: todo.length, sent: 0, failed: 0, alreadyClaimed: 0, pending: todo.length, truncated, ...stale }
+  const result: NoticeResult = { eligible: todo.length, sent: 0, failed: 0, alreadyClaimed: 0, pending: todo.length, truncated, sendUnresolved: 0, ...stale }
 
   if (req.dryRun) {
     result.masked = []
     for (const u of todo) {
-      const email = await deps.getEmail(u.id)
-      result.masked.push(email ? maskEmail(email) : '(sem e-mail)')
+      try {
+        const email = await deps.getEmail(u.id)
+        result.masked.push(email ? maskEmail(email) : '(sem e-mail)')
+      } catch {
+        // falha passageira do auth: diferente de "sem e-mail" (o envio real tentaria de novo).
+        result.masked.push('(erro ao consultar e-mail)')
+      }
     }
     return result
   }
@@ -155,24 +168,58 @@ export async function runNotice(req: NoticeRequest, deps: NoticeDeps): Promise<N
   for (const u of todo) {
     if (deps.nowMs() - start + PER_SEND_WORST_CASE_MS > BUDGET_MS) break
     processed++
+    // Limite inferior do envio para conferir o log depois (created_at e do banco, o relogio aqui e o da funcao: folga de segurança).
+    const reservedAt = new Date(deps.nowMs() - CLOCK_SLACK_MS).toISOString()
     if ((await deps.claim(u.id)) === 'already') { result.alreadyClaimed++; continue }
-    const email = await deps.getEmail(u.id)
-    if (!email) {
-      await deps.finish(u.id, { status: 'failed', error: 'usuário sem e-mail' })
-      result.failed++
-      continue
-    }
-    const sent = await deps.send({ to: email, name: firstName(u), isTest: false })
-    if (sent.ok) {
-      await deps.finish(u.id, { status: 'sent', messageId: sent.messageId })
+    await deliverToUser(u, reservedAt, deps, result)
+  }
+  result.pending = todo.length - processed
+  return result
+}
+
+const errMessage = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+// Um usuario com a reserva JA feita: le o e-mail, envia e grava o desfecho. Nunca lanca por causa de UM destinatario.
+async function deliverToUser(u: NoticeUser, reservedAt: string, deps: NoticeDeps, result: NoticeResult): Promise<void> {
+  let email: string | null
+  try {
+    email = await deps.getEmail(u.id)
+  } catch (e) {
+    // Falha passageira do auth NAO e "sem e-mail": vira failed com o motivo real e volta a fila na proxima chamada.
+    await deps.finish(u.id, { status: 'failed', error: `falha ao ler o e-mail: ${errMessage(e)}` })
+    result.failed++
+    return
+  }
+  if (!email) {
+    await deps.finish(u.id, { status: 'failed', error: 'usuário sem e-mail' })
+    result.failed++
+    return
+  }
+  const sent = await deps.send({ to: email, name: firstName(u), isTest: false })
+  if (sent.ok) {
+    await deps.finish(u.id, { status: 'sent', messageId: sent.messageId })
+    result.sent++
+    return
+  }
+  if (!sent.ambiguous) {
+    await deps.finish(u.id, { status: 'failed', error: sent.error })
+    result.failed++
+    return
+  }
+  // Timeout/queda: o SMTP pode ter aceitado. "failed" significa reenvio na proxima chamada, entao confere o log antes.
+  try {
+    if (await deps.wasDelivered(u.id, reservedAt)) {
+      await deps.finish(u.id, { status: 'sent', messageId: null })
       result.sent++
     } else {
       await deps.finish(u.id, { status: 'failed', error: sent.error })
       result.failed++
     }
+  } catch (e) {
+    // Nao da pra saber: nao decide. Fica `sending` e a rotina de reservas vencidas confere o log depois (nunca reenvia no escuro).
+    result.sendUnresolved++
+    console.warn(`[terms-notice] envio ambiguo sem confirmacao (user ${u.id}): ${errMessage(e)}`)
   }
-  result.pending = todo.length - processed
-  return result
 }
 
 /** Teste de envio: UMA mensagem rotulada [TESTE] ao endereço informado. Não reserva, não grava e não toca em usuário real. */

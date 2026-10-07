@@ -55,6 +55,28 @@ Deno.test('parse: dry_run + test_recipient juntos é ambíguo; e-mail de teste i
   if (r.ok) assertEquals(r.value.testRecipient, 'a@b.com')
 })
 
+Deno.test('parse: effective_at precisa de FUSO explicito (Z ou +hh:mm) — data/hora sem fuso muda o dia do e-mail', () => {
+  const iso = new Date(NOW + 31 * DAY).toISOString() // 2026-11-10T12:00:00.000Z
+  for (const effective_at of [iso.slice(0, 10), iso.slice(0, 19), iso.slice(0, 19).replace('T', ' ')]) {
+    const r = ok({ effective_at })
+    assert(!r.ok, effective_at)
+    if (!r.ok) { assertEquals(r.status, 422); assert(r.error.includes('fuso'), r.error) }
+  }
+  assert(ok({ effective_at: iso }).ok)                                  // Z com milissegundos
+  assert(ok({ effective_at: iso.slice(0, 19) + 'Z' }).ok)               // Z sem milissegundos
+  assert(ok({ effective_at: iso.slice(0, 19) + '-03:00' }).ok)          // offset de Brasilia
+})
+
+Deno.test('parse: mes da versao precisa ser 01-12 (a migration 601 recusa o resto no aceite)', () => {
+  for (const version of ['2026-13-accept', '2026-00-accept', '2026-99b-accept']) {
+    const r = ok({ version })
+    assert(!r.ok, version)
+    if (!r.ok) assertEquals(r.status, 422)
+  }
+  assert(ok({ version: '2026-12-accept' }).ok)
+  assert(ok({ version: '2026-10d-accept' }).ok)
+})
+
 Deno.test('parse: dry_run presente e NAO booleano e recusado (um "teste" nunca vira envio real por engano)', () => {
   for (const dry_run of ['true', 'false', 'yes', 1, 0, null, {}, []]) {
     const r = ok({ dry_run })
@@ -87,6 +109,8 @@ interface Harness {
   sent: { to: string; name: string; isTest: boolean }[]
   claims: string[]
   finished: { userId: string; status: string; error?: string }[]
+  /** userIds para os quais a checagem "o e-mail saiu?" foi consultada. */
+  deliveryChecks: string[]
 }
 
 function req(over: Partial<NoticeRequest> = {}): NoticeRequest {
@@ -106,19 +130,28 @@ function harness(opts: {
   delivered?: string[]
   /** userIds para os quais a checagem do log lanca erro (nao da pra saber se saiu). */
   deliveryCheckFails?: string[]
+  /** userIds cuja leitura do e-mail (auth) lanca erro: falha passageira, diferente de "sem e-mail". */
+  emailErrors?: string[]
+  /** e-mails cujo envio falha de forma AMBIGUA (timeout/conexao caida: o SMTP pode ter aceitado). */
+  ambiguousFor?: string[]
 }): Harness {
-  const h: Harness = { deps: null as unknown as NoticeDeps, sent: [], claims: [], finished: [] }
+  const h: Harness = { deps: null as unknown as NoticeDeps, sent: [], claims: [], finished: [], deliveryChecks: [] }
   // 'sending' ou 'sent' = o indice unico parcial da 604; 'failed' libera a vaga.
   const active = new Set(opts.notified ?? [])
   let clock = 0
   h.deps = {
     listUsers: () => Promise.resolve({ users: opts.users, truncated: opts.truncated ?? false }),
     notifiedUserIds: () => Promise.resolve(new Set(active)),
-    getEmail: id => Promise.resolve(opts.emails[id] ?? null),
+    getEmail: id => opts.emailErrors?.includes(id)
+      ? Promise.reject(new Error('auth indisponivel'))
+      : Promise.resolve(opts.emails[id] ?? null),
     listStaleReservations: () => Promise.resolve(opts.stale ?? []),
-    wasDelivered: id => opts.deliveryCheckFails?.includes(id)
-      ? Promise.reject(new Error('log indisponivel'))
-      : Promise.resolve(opts.delivered?.includes(id) ?? false),
+    wasDelivered: id => {
+      h.deliveryChecks.push(id)
+      return opts.deliveryCheckFails?.includes(id)
+        ? Promise.reject(new Error('log indisponivel'))
+        : Promise.resolve(opts.delivered?.includes(id) ?? false)
+    },
     claim: id => {
       h.claims.push(id)
       if (active.has(id)) return Promise.resolve('already')
@@ -127,6 +160,7 @@ function harness(opts: {
     },
     send: a => {
       clock += opts.clockStepMs ?? 0
+      if (opts.ambiguousFor?.includes(a.to)) return Promise.resolve({ ok: false, error: 'timeout', ambiguous: true })
       if (opts.failFor?.includes(a.to)) return Promise.resolve({ ok: false, error: 'SMTP recusou' })
       h.sent.push({ to: a.to, name: a.name, isTest: a.isTest })
       return Promise.resolve({ ok: true, messageId: `m-${h.sent.length}` })
@@ -262,6 +296,61 @@ Deno.test('runNotice: dry_run NAO mexe em reserva vencida (nada de escrita)', as
   const r = await runNotice(req({ dryRun: true }), h.deps)
   assertEquals(h.finished.length, 0)
   assertEquals(r.staleReleased + r.staleRecovered + r.staleUnresolved, 0)
+})
+
+Deno.test('runNotice: falha PASSAGEIRA ao ler o e-mail (auth) vira failed com motivo proprio, NAO "sem e-mail", e os demais seguem', async () => {
+  const h = harness({
+    users: [U('a', '2026-10c-accept'), U('b', '2026-10c-accept')],
+    emails: { a: 'a@x.com', b: 'b@x.com' },
+    emailErrors: ['a'],
+  })
+  const r = await runNotice(req(), h.deps)
+  assertEquals(h.sent.map(s => s.to), ['b@x.com'])
+  assertEquals(r.failed, 1)
+  const fa = h.finished.find(f => f.userId === 'a')
+  assertEquals(fa?.status, 'failed')
+  assert(fa?.error?.includes('ler o e-mail'), String(fa?.error))
+  assert(!fa?.error?.includes('sem e-mail'))
+})
+
+Deno.test('runNotice: dry_run com erro passageiro de auth nao quebra e nao finge "sem e-mail"', async () => {
+  const h = harness({
+    users: [U('a', '2026-10c-accept'), U('b', '2026-10c-accept')],
+    emails: { a: 'a@x.com', b: 'bia@x.com' },
+    emailErrors: ['a'],
+  })
+  const r = await runNotice(req({ dryRun: true }), h.deps)
+  assertEquals(r.masked, ['(erro ao consultar e-mail)', 'b***@x.com'])
+})
+
+Deno.test('runNotice: envio AMBIGUO (timeout) cujo e-mail o log mostra como enviado vira sent — sem e-mail em dobro', async () => {
+  const h = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' }, ambiguousFor: ['a@x.com'], delivered: ['a'] })
+  const r = await runNotice(req(), h.deps)
+  assertEquals(h.finished.map(f => f.status), ['sent'])
+  assertEquals(r.sent, 1)
+  assertEquals(r.failed, 0)
+})
+
+Deno.test('runNotice: envio AMBIGUO sem envio confirmado no log vira failed (volta a fila na proxima chamada)', async () => {
+  const h = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' }, ambiguousFor: ['a@x.com'] })
+  const r = await runNotice(req(), h.deps)
+  assertEquals(h.finished.map(f => f.status), ['failed'])
+  assertEquals(r.failed, 1)
+})
+
+Deno.test('runNotice: envio AMBIGUO e log indisponivel => NAO decide: a reserva fica sending (a rotina de vencidas resolve depois)', async () => {
+  const h = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' }, ambiguousFor: ['a@x.com'], deliveryCheckFails: ['a'] })
+  const r = await runNotice(req(), h.deps)
+  assertEquals(h.finished.length, 0)
+  assertEquals(r.sendUnresolved, 1)
+  assertEquals(r.failed, 0)
+})
+
+Deno.test('runNotice: recusa DEFINITIVA do SMTP (nao ambigua) vira failed direto, sem consultar o log', async () => {
+  const h = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' }, failFor: ['a@x.com'], delivered: ['a'] })
+  const r = await runNotice(req(), h.deps)
+  assertEquals(h.deliveryChecks.length, 0)
+  assertEquals(r.failed, 1)
 })
 
 Deno.test('runNotice: lista truncada é sinalizada', async () => {
