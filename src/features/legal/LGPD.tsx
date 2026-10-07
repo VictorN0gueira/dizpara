@@ -2,6 +2,7 @@ import { ShieldCheck, User, Database, Envelope, ArrowsClockwise, Trash, Download
 import { Link } from 'react-router-dom'
 import PublicLayout from '@/shared/components/layout/PublicLayout'
 import { useMeta } from '@/shared/hooks/useMeta'
+import { termsEffectiveLine } from '@/shared/lib/termsVersion'
 
 const rights = [
   { icon: User, title: 'Confirmação e Acesso', desc: 'Confirme se tratamos seus dados e obtenha uma cópia completa.' },
@@ -48,6 +49,7 @@ export default function LGPDPage() {
             O DizPara adota as práticas descritas nesta página para atender à Lei Geral de Proteção de Dados Pessoais (LGPD). Entenda como tratamos seus dados e como exercer seus direitos.
           </p>
           <p className="text-white/60 mt-4">Última atualização: 07 de outubro de 2026</p>
+          {termsEffectiveLine() && <p className="text-white/60">{termsEffectiveLine()}</p>}
         </div>
       </section>
 

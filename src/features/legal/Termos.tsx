@@ -1,6 +1,7 @@
 import { FileText } from '@phosphor-icons/react'
 import PublicLayout from '@/shared/components/layout/PublicLayout'
 import { useMeta } from '@/shared/hooks/useMeta'
+import { termsEffectiveLine } from '@/shared/lib/termsVersion'
 
 const sections = [
   {
@@ -146,6 +147,7 @@ export default function TermosPage() {
             </div>
           </div>
           <p className="text-white/60">Última atualização: 07 de outubro de 2026</p>
+          {termsEffectiveLine() && <p className="text-white/60">{termsEffectiveLine()}</p>}
         </div>
       </section>
 
