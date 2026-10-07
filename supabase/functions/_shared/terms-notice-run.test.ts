@@ -1,0 +1,224 @@
+import { assert, assertEquals } from 'https://deno.land/std@0.208.0/testing/asserts.ts'
+import {
+  maskEmail, needsNotice, NOTICE_MIN_DAYS, parseNoticeRequest, runNotice, runTestSend,
+  type NoticeDeps, type NoticeRequest, type NoticeUser,
+} from './terms-notice-run.ts'
+
+// Aviso de mudança dos Termos/Política (seção 10 da Política). As regras que importam: nunca avisar quem já está na versão nova,
+// 1 e-mail por pessoa e versão, falha de um não derruba os outros, orçamento de 50 s (o runtime mata aos 60 s), dry_run sem efeito.
+
+const DAY = 24 * 60 * 60 * 1000
+const NOW = Date.parse('2026-10-10T12:00:00Z')
+const EFFECTIVE_OK = new Date(NOW + 31 * DAY).toISOString()
+const VERSION = '2026-11-accept'
+
+// ── parseNoticeRequest ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+function ok(over: Record<string, unknown> = {}) {
+  return parseNoticeRequest({ version: VERSION, effective_at: EFFECTIVE_OK, changes: ['Item A'], ...over }, NOW)
+}
+
+Deno.test('parse: pedido válido', () => {
+  const r = ok()
+  assert(r.ok)
+  if (r.ok) assertEquals(r.value, { version: VERSION, effectiveAt: EFFECTIVE_OK, changes: ['Item A'], dryRun: false, testRecipient: null })
+})
+
+Deno.test('parse: a vigência precisa ser >= agora + 30 dias, com limite INCLUSIVO (relógio do servidor)', () => {
+  assert(ok({ effective_at: new Date(NOW + NOTICE_MIN_DAYS * DAY).toISOString() }).ok)
+  const r = ok({ effective_at: new Date(NOW + NOTICE_MIN_DAYS * DAY - 1).toISOString() })
+  assert(!r.ok)
+  if (!r.ok) { assertEquals(r.status, 422); assert(r.error.includes('30 dias')) }
+})
+
+Deno.test('parse: versão fora do formato AAAA-MM[letra]-accept é recusada (sufixo de dia, maiúscula, vazia)', () => {
+  for (const version of ['2026-10-05-accept', '2026-10D-accept', '2026-10', '', 42, null]) {
+    const r = ok({ version })
+    assert(!r.ok, String(version))
+    if (!r.ok) assertEquals(r.status, 422)
+  }
+})
+
+Deno.test('parse: vigência inválida e lista de mudanças vazia/enorme/mal formada são recusadas', () => {
+  assert(!ok({ effective_at: 'amanhã' }).ok)
+  assert(!ok({ changes: [] }).ok)
+  assert(!ok({ changes: 'texto' }).ok)
+  assert(!ok({ changes: ['  '] }).ok)
+  assert(!ok({ changes: ['x'.repeat(501)] }).ok)
+  assert(!ok({ changes: Array.from({ length: 21 }, () => 'x') }).ok)
+})
+
+Deno.test('parse: dry_run + test_recipient juntos é ambíguo; e-mail de teste inválido é recusado', () => {
+  assert(!ok({ dry_run: true, test_recipient: 'a@b.com' }).ok)
+  assert(!ok({ test_recipient: 'sem-arroba' }).ok)
+  const r = ok({ test_recipient: 'a@b.com' })
+  assert(r.ok)
+  if (r.ok) assertEquals(r.value.testRecipient, 'a@b.com')
+})
+
+// ── helpers puros ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Deno.test('needsNotice: só quem aceitou uma versão ANTERIOR (null = nunca aceitou, não é avisado por e-mail)', () => {
+  assertEquals(needsNotice('2026-10c-accept', VERSION), true)
+  assertEquals(needsNotice('2026-05', VERSION), true)            // backfill: usuário antigo, será bloqueado
+  assertEquals(needsNotice(VERSION, VERSION), false)
+  assertEquals(needsNotice('2026-12-accept', VERSION), false)    // já na versão mais nova
+  assertEquals(needsNotice(null, VERSION), false)
+})
+
+Deno.test('maskEmail: nunca devolve o endereço inteiro', () => {
+  assertEquals(maskEmail('joao@dominio.com'), 'j***@dominio.com')
+  assertEquals(maskEmail('a@b.co'), 'a***@b.co')
+  assertEquals(maskEmail('sem-arroba'), '***')
+})
+
+// ── runNotice ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+interface Harness {
+  deps: NoticeDeps
+  sent: { to: string; name: string; isTest: boolean }[]
+  claims: string[]
+  finished: { userId: string; status: string; error?: string }[]
+}
+
+function req(over: Partial<NoticeRequest> = {}): NoticeRequest {
+  return { version: VERSION, effectiveAt: EFFECTIVE_OK, changes: ['Item A'], dryRun: false, testRecipient: null, ...over }
+}
+
+function harness(opts: {
+  users: NoticeUser[]
+  emails: Record<string, string | null>
+  notified?: string[]
+  failFor?: string[]
+  truncated?: boolean
+  clockStepMs?: number
+}): Harness {
+  const h: Harness = { deps: null as unknown as NoticeDeps, sent: [], claims: [], finished: [] }
+  const claimed = new Set(opts.notified ?? [])
+  let clock = 0
+  h.deps = {
+    listUsers: () => Promise.resolve({ users: opts.users, truncated: opts.truncated ?? false }),
+    notifiedUserIds: () => Promise.resolve(new Set(opts.notified ?? [])),
+    getEmail: id => Promise.resolve(opts.emails[id] ?? null),
+    claim: id => {
+      h.claims.push(id)
+      if (claimed.has(id)) return Promise.resolve('already')
+      claimed.add(id)
+      return Promise.resolve('claimed')
+    },
+    send: a => {
+      clock += opts.clockStepMs ?? 0
+      if (opts.failFor?.includes(a.to)) return Promise.resolve({ ok: false, error: 'SMTP recusou' })
+      h.sent.push({ to: a.to, name: a.name, isTest: a.isTest })
+      return Promise.resolve({ ok: true, messageId: `m-${h.sent.length}` })
+    },
+    finish: (userId, r) => {
+      h.finished.push({ userId, status: r.status, error: r.status === 'failed' ? r.error : undefined })
+      return Promise.resolve()
+    },
+    nowMs: () => clock,
+  }
+  return h
+}
+
+const U = (id: string, terms_version: string | null, name = id): NoticeUser => ({ id, name, terms_version })
+
+Deno.test('runNotice: avisa só quem precisa, 1 e-mail cada, e registra o resultado', async () => {
+  const h = harness({
+    users: [U('a', '2026-10c-accept'), U('b', VERSION), U('c', null), U('d', '2026-09-accept')],
+    emails: { a: 'a@x.com', b: 'b@x.com', c: 'c@x.com', d: 'd@x.com' },
+  })
+  const r = await runNotice(req(), h.deps)
+  assertEquals(h.sent.map(s => s.to), ['a@x.com', 'd@x.com'])
+  assertEquals(r.eligible, 2)
+  assertEquals(r.sent, 2)
+  assertEquals(r.failed, 0)
+  assertEquals(r.pending, 0)
+  assertEquals(h.finished.map(f => f.status), ['sent', 'sent'])
+})
+
+Deno.test('runNotice: segunda execução não reenvia a quem já foi avisado', async () => {
+  const h = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' }, notified: ['a'] })
+  const r = await runNotice(req(), h.deps)
+  assertEquals(h.sent.length, 0)
+  assertEquals(r.sent, 0)
+  assertEquals(r.eligible, 0)
+})
+
+Deno.test('runNotice: reserva perdida para outra chamada simultânea => não envia e não conta como falha', async () => {
+  const h = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' } })
+  h.deps.notifiedUserIds = () => Promise.resolve(new Set()) // a listagem ainda não viu a outra chamada…
+  h.deps.claim = () => Promise.resolve('already')           // …mas a reserva atômica viu
+  const r = await runNotice(req(), h.deps)
+  assertEquals(h.sent.length, 0)
+  assertEquals(r.alreadyClaimed, 1)
+  assertEquals(r.failed, 0)
+})
+
+Deno.test('runNotice: usuário sem e-mail vira failed e NÃO impede os demais', async () => {
+  const h = harness({
+    users: [U('a', '2026-10c-accept'), U('b', '2026-10c-accept')],
+    emails: { a: null, b: 'b@x.com' },
+  })
+  const r = await runNotice(req(), h.deps)
+  assertEquals(h.sent.map(s => s.to), ['b@x.com'])
+  assertEquals(r.failed, 1)
+  assertEquals(r.sent, 1)
+  assertEquals(h.finished[0].status, 'failed')
+})
+
+Deno.test('runNotice: falha de SMTP de um destinatário registra failed e segue', async () => {
+  const h = harness({
+    users: [U('a', '2026-10c-accept'), U('b', '2026-10c-accept')],
+    emails: { a: 'a@x.com', b: 'b@x.com' },
+    failFor: ['a@x.com'],
+  })
+  const r = await runNotice(req(), h.deps)
+  assertEquals(r.failed, 1)
+  assertEquals(r.sent, 1)
+  assertEquals(h.finished.find(f => f.userId === 'a')?.error, 'SMTP recusou')
+})
+
+Deno.test('runNotice: orçamento de tempo — para antes de estourar e devolve pending (nova chamada continua)', async () => {
+  const users = ['a', 'b', 'c', 'd'].map(id => U(id, '2026-10c-accept'))
+  const emails = Object.fromEntries(users.map(u => [u.id, `${u.id}@x.com`]))
+  // cada envio "gasta" 25 s: depois do 1º (25 s), 25 + 20 s de pior caso <= 50 s ainda cabe; depois do 2º (50 s) não cabe mais
+  const h = harness({ users, emails, clockStepMs: 25_000 })
+  const r = await runNotice(req(), h.deps)
+  assertEquals(r.sent, 2)
+  assertEquals(r.pending, 2)
+})
+
+Deno.test('runNotice: dry_run não reserva, não envia, não grava — só conta e mascara', async () => {
+  const h = harness({
+    users: [U('a', '2026-10c-accept'), U('b', '2026-09-accept'), U('c', '2026-10c-accept')],
+    emails: { a: 'ana@x.com', b: null, c: 'cris@y.com' },
+    notified: ['c'],
+  })
+  const r = await runNotice(req({ dryRun: true }), h.deps)
+  assertEquals(h.claims.length, 0)
+  assertEquals(h.sent.length, 0)
+  assertEquals(h.finished.length, 0)
+  assertEquals(r.eligible, 2)
+  assertEquals(r.pending, 2)
+  assertEquals(r.masked, ['a***@x.com', '(sem e-mail)'])
+  assert(!JSON.stringify(r).includes('ana@x.com'))
+})
+
+Deno.test('runNotice: lista truncada é sinalizada', async () => {
+  const h = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' }, truncated: true })
+  assertEquals((await runNotice(req(), h.deps)).truncated, true)
+})
+
+// ── runTestSend ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Deno.test('runTestSend: manda UMA mensagem rotulada de teste ao endereço informado, sem reservar nem gravar nada', async () => {
+  const h = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' } })
+  const r = await runTestSend(req({ testRecipient: 'dono@x.com' }), h.deps)
+  assertEquals(r.ok, true)
+  assertEquals(h.sent, [{ to: 'dono@x.com', name: 'Teste', isTest: true }])
+  assertEquals(h.claims.length, 0)
+  assertEquals(h.finished.length, 0)
+})
+
+Deno.test('runTestSend: falha do SMTP é devolvida', async () => {
+  const h = harness({ users: [], emails: {}, failFor: ['dono@x.com'] })
+  const r = await runTestSend(req({ testRecipient: 'dono@x.com' }), h.deps)
+  assertEquals(r.ok, false)
+})
