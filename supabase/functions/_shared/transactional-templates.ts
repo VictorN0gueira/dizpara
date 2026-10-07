@@ -12,6 +12,7 @@
 // avancado (Outlook + Gmail clipam media queries e classes).
 
 import { canUseOfficialWhatsApp } from './plan-features.ts'
+import { brtDateKey } from './brt-time.ts'
 
 const APP_URL = 'https://dizpara.com'
 
@@ -1574,6 +1575,41 @@ export function refundProcessedTemplate(opts: {
       ctaLabel: 'Ver minha assinatura',
       ctaUrl: `${APP_URL}/billing`,
       accent: 'lime',
+    }),
+  }
+}
+
+// ── Aviso de mudança dos Termos/Política (seção 10 da Política) ───────────────────────────────────────────────────────────────
+// Mudança RELEVANTE: e-mail ao menos 30 dias antes da vigência; o modal de aceite só bloqueia a partir dela.
+// TEXTO PENDENTE DE APROVAÇÃO DE ADVOGADO HUMANO — o envio real fica travado em send-terms-notice até TERMS_NOTICE_TEXT_APPROVED=yes.
+export function termsUpdateNoticeTemplate(opts: {
+  userName: string
+  effectiveAt: string
+  changes: readonly string[]
+  isTest?: boolean
+}): { subject: string; html: string } {
+  const effective = formatBrazilianDate(opts.effectiveAt)
+  const [y, m, d] = brtDateKey(new Date(opts.effectiveAt)).split('-')
+  const effectiveShort = `${d}/${m}/${y}`
+  const items = opts.changes.map(c => `<li style="margin:0 0 8px">${escapeHtml(c)}</li>`).join('')
+  const p = 'color:#3f3f46;line-height:1.6;margin:0 0 16px;font-size:15px'
+  const body = `
+    <p style="${p}">Olá <strong>${escapeHtml(opts.userName)}</strong>. Atualizamos os Termos de Uso e a Política de Privacidade do DizPara. Os novos textos passam a valer em <strong>${escapeHtml(effective)}</strong>.</p>
+    <p style="${p};margin-bottom:8px"><strong>O que mudou</strong></p>
+    <ul style="color:#3f3f46;line-height:1.6;margin:0 0 20px;padding-left:20px;font-size:14px">${items}</ul>
+    <p style="${p}">Até essa data você continua usando o DizPara normalmente. A partir dela, pediremos o seu novo aceite no primeiro acesso à plataforma.</p>
+    <p style="${p}">Se não concordar, você pode cancelar a assinatura e exportar ou excluir os seus dados antes da data de vigência (ou assim que tomar conhecimento da mudança), conforme a seção 10 da Política de Privacidade.</p>
+    <p style="color:#71717a;line-height:1.6;margin:0;font-size:13px">Textos completos: <a href="https://dizpara.com/termos">dizpara.com/termos</a> e <a href="https://dizpara.com/privacidade">dizpara.com/privacidade</a>. Dúvidas: <a href="mailto:contato@vnone.com.br">contato@vnone.com.br</a>.</p>
+  `
+  return {
+    subject: `${opts.isTest ? '[TESTE] ' : ''}Atualização dos Termos de Uso e da Política de Privacidade — valem a partir de ${effectiveShort}`,
+    html: wrap({
+      preheader: `Os novos textos valem a partir de ${effective}.`,
+      heading: 'Atualizamos nossos Termos e a Política de Privacidade',
+      bodyHtml: body,
+      ctaLabel: 'Ler a Política de Privacidade',
+      ctaUrl: 'https://dizpara.com/privacidade',
+      accent: 'blue',
     }),
   }
 }

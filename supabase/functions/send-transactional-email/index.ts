@@ -38,6 +38,7 @@ import {
   cancellationScheduledTemplate,
   refundProcessedTemplate,
   htmlToPlainText,
+  termsUpdateNoticeTemplate,
 } from '../_shared/transactional-templates.ts'
 
 const CORS = {
@@ -69,6 +70,8 @@ const EMAIL_TYPES = [
   'renewal_reminder', 'payment_failed', 'payment_action_required', 'cancellation_scheduled', 'refund_processed',
   // Inadimplência (migration 591): conta bloqueada ao fim da carência
   'payment_blocked',
+  // Aviso de mudança dos Termos/Política (seção 10 da Política; função send-terms-notice)
+  'terms_update_notice',
 ] as const
 type EmailType = typeof EMAIL_TYPES[number]
 
@@ -124,6 +127,10 @@ interface Payload {
   user_name?: string
   // account_suspended specific
   reason?: string
+  // terms_update_notice specific (sem org_id; usa to_email)
+  effective_at?: string
+  changes?: string[]
+  is_test?: boolean
   // data_subject_confirmation specific
   confirm_url?: string
   request_type?: string
@@ -169,13 +176,13 @@ Deno.serve(async (req) => {
   // (LGPD Art. 18, IV) é um lead, não necessariamente cliente de nenhuma org.
   // platform_admin_change também não — é um alerta admin-pra-admin, não
   // vinculado a nenhuma organização de cliente.
-  if (!type || (!org_id && type !== 'data_subject_confirmation' && type !== 'platform_admin_change')) {
+  if (!type || (!org_id && type !== 'data_subject_confirmation' && type !== 'platform_admin_change' && type !== 'terms_update_notice')) {
     return jsonResponse({ error: 'Campos obrigatórios: type, org_id' }, 400)
   }
   if (!(EMAIL_TYPES as readonly string[]).includes(type)) {
     return jsonResponse({ error: `type invalido: ${type}` }, 400)
   }
-  if ((type === 'data_subject_confirmation' || type === 'platform_admin_change') && !body.to_email) {
+  if ((type === 'data_subject_confirmation' || type === 'platform_admin_change' || type === 'terms_update_notice') && !body.to_email) {
     return jsonResponse({ error: `${type} requer to_email` }, 400)
   }
   if (!SMTP_USER || !SMTP_PASS) {
@@ -235,7 +242,7 @@ Deno.serve(async (req) => {
   // o destinatario pode nem ser cliente de nenhuma org).
   let plan = body.plan
   let currentPeriodEnd = body.current_period_end
-  if ((!plan || !currentPeriodEnd) && type !== 'account_deletion' && type !== 'data_subject_confirmation' && type !== 'platform_admin_change') {
+  if ((!plan || !currentPeriodEnd) && type !== 'account_deletion' && type !== 'data_subject_confirmation' && type !== 'platform_admin_change' && type !== 'terms_update_notice') {
     const { data: sub } = await supabase
       .from('subscriptions')
       .select('plan, current_period_end')
@@ -374,6 +381,17 @@ Deno.serve(async (req) => {
         targetEmail: body.target_email,
         actorEmail: body.actor_email,
         notes: body.notes ?? null,
+      })
+      break
+    case 'terms_update_notice':
+      if (!body.effective_at || !Array.isArray(body.changes) || body.changes.length === 0) {
+        return jsonResponse({ error: 'terms_update_notice requer effective_at e changes' }, 400)
+      }
+      rendered = termsUpdateNoticeTemplate({
+        userName,
+        effectiveAt: body.effective_at,
+        changes: body.changes.map(String),
+        isTest: body.is_test === true,
       })
       break
     case 'data_subject_confirmation':

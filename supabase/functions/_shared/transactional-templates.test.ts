@@ -6,6 +6,7 @@ import {
   paymentFailedTemplate,
   refundProcessedTemplate,
   renewalReminderTemplate,
+  termsUpdateNoticeTemplate,
 } from './transactional-templates.ts'
 
 // 2026-10-04 16:54 UTC = 13:54 em Brasília (renovação real da primeira cliente).
@@ -217,4 +218,38 @@ Deno.test('paymentFailed - isLast a partir da 2ª tentativa mantém "última ten
   const { html } = paymentFailedTemplate({ ...FAILED_BASE, attemptNumber: 3, isLastAttempt: true })
   assertStringIncludes(html, 'última tentativa')
   assertStringIncludes(html, 'também')
+})
+
+// Aviso de mudança dos Termos/Política (seção 10): e-mail com 30 dias de antecedência. O TEXTO precisa de aprovação de advogado humano
+// antes do primeiro envio real (trava: TERMS_NOTICE_TEXT_APPROVED na função send-terms-notice).
+Deno.test('terms_update_notice: data de vigência em horário de Brasília, nunca "UTC"', () => {
+  // 02:30 UTC de 06/11 = 23:30 de 05/11 em Brasília
+  const r = termsUpdateNoticeTemplate({ userName: 'Ana', effectiveAt: '2026-11-06T02:30:00Z', changes: ['Item A'] })
+  assertStringIncludes(r.html, '05 de novembro de 2026')
+  assertStringIncludes(r.subject, '05/11/2026')
+  assert(!/\bUTC\b/.test(r.html))
+})
+
+Deno.test('terms_update_notice: lista o que mudou e linka os textos completos e o contato', () => {
+  const r = termsUpdateNoticeTemplate({ userName: 'Ana', effectiveAt: '2026-11-06T00:00:00-03:00', changes: ['Item A', 'Item B'] })
+  assertStringIncludes(r.html, 'Item A')
+  assertStringIncludes(r.html, 'Item B')
+  assertStringIncludes(r.html, 'https://dizpara.com/termos')
+  assertStringIncludes(r.html, 'https://dizpara.com/privacidade')
+  assertStringIncludes(r.html, 'contato@vnone.com.br')
+  assertStringIncludes(r.html, 'seção 10')
+})
+
+Deno.test('terms_update_notice: texto de mudança e nome são ESCAPADOS (sem HTML injetado)', () => {
+  const r = termsUpdateNoticeTemplate({ userName: '<b>Ana</b>', effectiveAt: '2026-11-06T00:00:00-03:00', changes: ['<script>alert(1)</script>'] })
+  assert(!r.html.includes('<script>'))
+  assertStringIncludes(r.html, '&lt;script&gt;')
+  assert(!r.html.includes('<b>Ana</b>'))
+})
+
+Deno.test('terms_update_notice: modo teste prefixa o assunto com [TESTE]', () => {
+  const real = termsUpdateNoticeTemplate({ userName: 'Ana', effectiveAt: '2026-11-06T00:00:00-03:00', changes: ['x'] })
+  const teste = termsUpdateNoticeTemplate({ userName: 'Ana', effectiveAt: '2026-11-06T00:00:00-03:00', changes: ['x'], isTest: true })
+  assert(!real.subject.startsWith('[TESTE]'))
+  assert(teste.subject.startsWith('[TESTE] '))
 })
