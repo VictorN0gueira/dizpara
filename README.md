@@ -86,6 +86,7 @@ Cada organização pode conectar números dos dois tipos, **ao mesmo tempo**. A 
 | Mensagens | Texto, mídia e interativas livres | Templates com header de mídia, rodapé, até 10 botões (resposta rápida, link, telefone, copiar cupom) e carrossel, mais texto, mídia e interativas livres dentro da janela de 24h |
 | Estúdio de templates | — | Criação, envio para aprovação, edição e sincronização com a Meta, direto no DizPara |
 | Modos de envio | — | `template`, `free` (grátis, dentro da janela de 24h) e `combined` (livre dentro da janela, template fora dela) |
+| Contato sem telefone visível (BSUID) | — | Contatos que adotaram *username* e ocultaram o telefone são reconhecidos pelo BSUID da Meta: a conversa continua ligada ao lead e o envio sai pelo BSUID quando não há telefone. O telefone válido sempre tem prioridade. Controlado por `BSUID_SUPPORT` e `BSUID_CAPTURE_STATUSES` (ver [docs/ENV.md](docs/ENV.md)) |
 | Status | Em produção | **Em produção desde 2026-09-23**; templates ricos e modos de envio desde 2026-09-26 |
 
 O canal oficial segue o modelo de cobrança por mensagem da Meta: categoria `MARKETING` é sempre paga, e texto livre dentro da janela de atendimento de 24h não gera cobrança. Um único módulo (`_shared/whatsapp/meta-dispatch.ts`) concentra essa decisão para campanhas, automações e Fluxos PLUS. Detalhes de arquitetura em [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
