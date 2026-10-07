@@ -8,6 +8,7 @@ import { MobileDrawer } from './MobileDrawer'
 import { SuspendedScreen } from './SuspendedScreen'
 import { MouseGlow } from '@/shared/components/fx/MouseGlow'
 import { TermsGate } from '@/shared/components/TermsGate'
+import { TermsNoticeBanner } from '@/shared/components/TermsNoticeBanner'
 import { BrandLoader } from '@/shared/ui/BrandLoader'
 import { useOrg } from '@/app/providers/OrgContext'
 import { resolveGate } from '@/app/providers/paymentGate'
@@ -18,6 +19,7 @@ export default function AppLayout() {
   const location = useLocation()
   const isAdminRoute = location.pathname.startsWith('/admin')
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [termsNoticeOpen, setTermsNoticeOpen] = useState(false)
 
   // Pré-carrega os chunks das telas mais usadas quando o navegador fica ocioso,
   // para que a primeira navegação a elas seja instantânea (sem spinner do Suspense).
@@ -51,7 +53,7 @@ export default function AppLayout() {
   return (
     <div className="flex h-screen print:!h-auto bg-background overflow-hidden print:!overflow-visible">
       {/* Aceite de termos LGPD — inescapável, z-[9999], bloqueia body scroll */}
-      <TermsGate />
+      <TermsGate optionalOpen={termsNoticeOpen} onCloseOptional={() => setTermsNoticeOpen(false)} />
 
       {/* Mouse-tracking glow — desliga em mobile + prefers-reduced-motion + billing
           (billing tem card escuro entre cards brancos — screen-blend cria halo visível) */}
@@ -65,6 +67,7 @@ export default function AppLayout() {
         <div className="print:hidden">
           <Header />
         </div>
+        <TermsNoticeBanner onOpen={() => setTermsNoticeOpen(true)} />
 
         {isAdminRoute && (
           <div className="flex items-center gap-2 px-5 py-2 bg-purple-500/10 dark:bg-purple-500/15 border-b border-purple-500/30 flex-shrink-0">
