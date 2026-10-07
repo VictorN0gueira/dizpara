@@ -5,6 +5,7 @@ import { supabase } from '@/shared/lib/supabase'
 import { useAuth } from './AuthContext'
 import { Sentry } from '@/shared/lib/sentry'
 import { TERMS_VERSION, isTermsVersionAccepted } from '@/shared/lib/termsVersion'
+import { termsGateState, type TermsGateState } from '@/shared/lib/termsGate'
 import type { DbOrganization, DbProfile, DbSubscription, OrgRole, Plan, PermissionKey } from '@/shared/types/database'
 
 const PLAN_LIMITS: Record<Plan, number> = {
@@ -65,6 +66,8 @@ interface OrgContextValue {
   profile: DbProfile | null
   loading: boolean
   termsAccepted: boolean
+  // ok | notice (aviso, não bloqueia) | blocking (modal). Ver shared/lib/termsGate.ts.
+  termsState: TermsGateState
   acceptTerms: () => Promise<void>
   leadsUsed: number
   leadsLimit: number          // limite base do plano (sem extras)
@@ -495,6 +498,14 @@ export function OrgProvider({ children }: { children: ReactNode }) {
   // '<ano>-<mes>' (sem sufixo '-accept') = backfill retroativo da migration 093 — exige aceite
   // Igualdade OU versão mais nova: ver isTermsVersionAccepted (aba desatualizada não pode pedir aceite de novo)
   const termsAccepted = !loading && isTermsVersionAccepted(profile?.terms_version)
+  // Sem perfil carregado não há o que avisar nem bloquear (mesma razão do guard do TermsGate: não abrir modal para quem já aceitou).
+  const termsState: TermsGateState = loading || !profile
+    ? 'ok'
+    : termsGateState({
+        acceptedVersion: profile.terms_version,
+        hasEverAccepted: !!profile.accepted_terms_at,
+        now: new Date(),
+      })
 
   function dismissPlanChangeEvent() {
     setPlanChangeEvent(null)
@@ -569,6 +580,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       profile,
       loading,
       termsAccepted,
+      termsState,
       acceptTerms,
       leadsUsed,
       leadsLimit,
