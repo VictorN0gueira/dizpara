@@ -4,8 +4,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/shared/lib/supabase'
 import { useAuth } from './AuthContext'
 import { Sentry } from '@/shared/lib/sentry'
-import { TERMS_VERSION, isTermsVersionAccepted } from '@/shared/lib/termsVersion'
+import { TERMS_RELEASE, TERMS_VERSION, isTermsVersionAccepted } from '@/shared/lib/termsVersion'
 import { termsGateState, type TermsGateState } from '@/shared/lib/termsGate'
+import { useTermsClock } from './useTermsClock'
 import type { DbOrganization, DbProfile, DbSubscription, OrgRole, Plan, PermissionKey } from '@/shared/types/database'
 
 const PLAN_LIMITS: Record<Plan, number> = {
@@ -130,6 +131,8 @@ const OrgContext = createContext<OrgContextValue | null>(null)
 export function OrgProvider({ children }: { children: ReactNode }) {
   const { user, handleRemovedAccount } = useAuth()
   const qc = useQueryClient()
+  // Aba aberta atravessando a vigência dos termos: força o render que recalcula `termsState` (aviso → bloqueante).
+  useTermsClock(TERMS_RELEASE.effectiveAt)
   const [org, setOrg] = useState<DbOrganization | null>(null)
   const [subscription, setSubscription] = useState<DbSubscription | null>(null)
   const [profile, setProfile] = useState<DbProfile | null>(null)

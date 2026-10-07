@@ -26,6 +26,8 @@ export function termsGateState(input: TermsGateInput): TermsGateState {
   if (!hasEverAccepted) return 'blocking'
   // Backfill (migration 093, sem '-accept') nunca conta como aceite real.
   if (!acceptedVersion || !RECOGNIZABLE_VERSION.test(acceptedVersion)) return 'blocking'
+  // Versão informativa já está em vigor desde a publicação: nunca vira aviso — nem com o relógio do navegador errado (antes da publicação).
+  if (release.kind === 'informativa') return 'blocking'
   // `now < NaN` é false: data de vigência quebrada cai em 'blocking'.
   if (!(now.getTime() < Date.parse(release.effectiveAt))) return 'blocking'
   // Antes da vigência só quem aceitou a versão EM VIGOR ganha o aviso; quem ainda deve esse aceite fica no modal, como hoje.

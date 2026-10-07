@@ -330,7 +330,8 @@ export function TermsGate({ optionalOpen = false, onCloseOptional }: TermsGatePr
               </>
             ) : (
               <>
-                Aceitar e entrar na plataforma
+                {/* No aviso o usuário já está dentro da plataforma: só o modal bloqueante promete "entrar". */}
+                {mode === 'optional' ? 'Aceitar os novos termos' : 'Aceitar e entrar na plataforma'}
                 <ArrowRight size={16} weight="bold" />
               </>
             )}

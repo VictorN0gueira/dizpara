@@ -56,6 +56,13 @@ describe('termsGateState', () => {
     expect(termsGateState({ ...base, release: informativa, acceptedVersion: '2026-10c-accept', now: BEFORE })).toBe('blocking')
   })
 
+  it('versão informativa NÃO depende do relógio: com o relógio do navegador ANTES da publicação continua bloqueando (não vira aviso)', () => {
+    // Revisão final: relógio errado (bateria de CMOS) mostrava um banner dispensável no lugar do modal de uma versão que já está em vigor.
+    const informativa: TermsRelease = { kind: 'informativa', publishedAt: '2026-10-07T00:00:00-03:00', effectiveAt: '2026-10-07T00:00:00-03:00', inForceVersion: '2026-10c-accept' }
+    const relogioErrado = new Date('2026-09-01T00:00:00-03:00')
+    expect(termsGateState({ ...base, release: informativa, acceptedVersion: '2026-10c-accept', now: relogioErrado })).toBe('blocking')
+  })
+
   it('SEM passar release/versão (padrões do projeto): o comportamento de hoje — versão anterior bloqueia', () => {
     expect(termsGateState({ acceptedVersion: '2026-10c-accept', hasEverAccepted: true, now: new Date('2026-12-01T00:00:00Z') })).toBe('blocking')
   })

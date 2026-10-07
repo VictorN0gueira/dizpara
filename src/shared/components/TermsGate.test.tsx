@@ -281,7 +281,10 @@ describe('TermsGate — aviso não bloqueante (estado notice, modo optional)', (
     expect(document.body.style.overflow).toBe('')
     expect(container.querySelector('#terms-gate-title')?.textContent).toBe('Nossos termos serão atualizados')
     expect(container.textContent).toContain(formatTermsDate(TERMS_RELEASE.effectiveAt))
-    expect(Array.from(container.querySelectorAll('button')).some(b => b.textContent?.includes('Aceitar e entrar'))).toBe(true)
+    // No aviso o usuário JÁ está dentro da plataforma: o botão não promete "entrar" (só o modal bloqueante diz isso).
+    const rotulos = Array.from(container.querySelectorAll('button')).map(b => b.textContent ?? '')
+    expect(rotulos.some(t => t.includes('Aceitar os novos termos'))).toBe(true)
+    expect(rotulos.some(t => t.includes('Aceitar e entrar'))).toBe(false)
   })
 
   it('"Decidir depois" fecha o aviso', () => {
