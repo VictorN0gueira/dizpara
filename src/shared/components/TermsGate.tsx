@@ -4,10 +4,16 @@ import { toast } from 'sonner'
 import { Logo } from '@/shared/ui/Logo'
 import { useOrg } from '@/app/providers/OrgContext'
 import { useAuth } from '@/app/providers/AuthContext'
-import { TERMS_CHANGES_COLLAPSED_COUNT, TERMS_PUBLISHED_AT, termsChangesForDisplay } from '@/shared/lib/termsVersion'
+import { formatTermsDate, TERMS_CHANGES_COLLAPSED_COUNT, TERMS_PUBLISHED_AT, TERMS_RELEASE, termsChangesForDisplay } from '@/shared/lib/termsVersion'
 
-export function TermsGate() {
-  const { loading, termsAccepted, acceptTerms, profile } = useOrg()
+interface TermsGateProps {
+  /** Estado `notice` (aviso não bloqueante): o usuário abriu o aviso e pode aceitar agora ou decidir depois. */
+  optionalOpen?: boolean
+  onCloseOptional?: () => void
+}
+
+export function TermsGate({ optionalOpen = false, onCloseOptional }: TermsGateProps = {}) {
+  const { loading, termsState, acceptTerms, profile } = useOrg()
   const { signOut } = useAuth()
   // Fase 2.7 da auditoria de veracidade/LGPD (2026-07-30): antes o gate mostrava
   // "Bem-vindo à plataforma" tanto no primeiro acesso quanto quando os termos
@@ -28,26 +34,34 @@ export function TermsGate() {
   // para comparar: `termsAccepted` seria sempre false e o modal abriria "Bem-vindo" para quem JÁ aceitou — e a RPC de aceite não
   // teria o que gravar. É a outra forma do sintoma do incidente de 2026-10-03 (modal que reaparece sem motivo), além da comparação de
   // versão (termsVersion.ts + migration 589).
-  const isVisible = !loading && !!profile && !termsAccepted && !accepted
+  // 'blocking' = modal bloqueante (como sempre foi). 'optional' = só no estado `notice` E depois que o usuário abre o aviso.
+  const mode: 'blocking' | 'optional' | null = loading || !profile || accepted
+    ? null
+    : termsState === 'blocking' ? 'blocking'
+    : termsState === 'notice' && optionalOpen ? 'optional'
+    : null
+  const isVisible = mode !== null
 
-  // Bloqueia scroll do body enquanto o modal está visível
+  // Só o modo BLOQUEANTE trava a rolagem do body; o aviso opcional deixa a página rolar.
   useEffect(() => {
-    if (isVisible) {
+    if (mode === 'blocking') {
       document.body.style.overflow = 'hidden'
       return () => { document.body.style.overflow = '' }
     }
-  }, [isVisible])
+  }, [mode])
 
-  // Impede Escape de fechar qualquer coisa
+  // Escape: no modo bloqueante é ignorado (não há como fechar sem aceitar ou sair); no opcional fecha o aviso.
   useEffect(() => {
-    if (isVisible) {
-      const block = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation() }
-      }
-      window.addEventListener('keydown', block, { capture: true })
-      return () => window.removeEventListener('keydown', block, { capture: true })
+    if (!isVisible) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      if (mode === 'optional') onCloseOptional?.()
     }
-  }, [isVisible])
+    window.addEventListener('keydown', onKey, { capture: true })
+    return () => window.removeEventListener('keydown', onKey, { capture: true })
+  }, [isVisible, mode, onCloseOptional])
 
   if (!isVisible) return null
 
@@ -79,6 +93,15 @@ export function TermsGate() {
   const changes = termsChangesForDisplay(profile?.terms_version)
   const hasMoreChanges = changes.length > TERMS_CHANGES_COLLAPSED_COUNT
   const shownChanges = showAllChanges || !hasMoreChanges ? changes : changes.slice(0, TERMS_CHANGES_COLLAPSED_COUNT)
+
+  const title = mode === 'optional'
+    ? 'Nossos termos serão atualizados'
+    : isVersionChange ? 'Nossos termos foram atualizados' : 'Bem-vindo à plataforma'
+  const subtitle = mode === 'optional'
+    ? `Atualizamos os Termos de Uso e a Política de Privacidade em ${TERMS_PUBLISHED_AT}. Os novos textos passam a valer em ${formatTermsDate(TERMS_RELEASE.effectiveAt)}. Você pode aceitar agora ou até essa data.`
+    : isVersionChange
+      ? `Atualizamos os Termos de Uso e a Política de Privacidade em ${TERMS_PUBLISHED_AT}. Para continuar usando o DizPara, precisamos do seu novo aceite.`
+      : 'Antes de continuar, precisamos do seu aceite dos Termos de Uso e Política de Privacidade.'
 
   return (
     <div
@@ -154,12 +177,10 @@ export function TermsGate() {
               id="terms-gate-title"
               style={{ fontSize: '20px', fontWeight: 800, color: '#0A0A93', margin: 0, lineHeight: 1.2 }}
             >
-              {isVersionChange ? 'Nossos termos foram atualizados' : 'Bem-vindo à plataforma'}
+              {title}
             </h2>
             <p style={{ fontSize: '13px', color: '#6b7280', marginTop: '6px', lineHeight: 1.5 }}>
-              {isVersionChange
-                ? `Atualizamos os Termos de Uso e a Política de Privacidade em ${TERMS_PUBLISHED_AT}. Para continuar usando o DizPara, precisamos do seu novo aceite.`
-                : 'Antes de continuar, precisamos do seu aceite dos Termos de Uso e Política de Privacidade.'}
+              {subtitle}
             </p>
           </div>
         </div>
@@ -314,6 +335,27 @@ export function TermsGate() {
               </>
             )}
           </button>
+
+          {mode === 'optional' && (
+            <button
+              type="button"
+              onClick={onCloseOptional}
+              style={{
+                display: 'block',
+                margin: '10px auto 0',
+                background: 'none',
+                border: 'none',
+                padding: '4px 8px',
+                fontSize: '12px',
+                fontWeight: 600,
+                color: '#6b7280',
+                cursor: 'pointer',
+                textDecoration: 'underline',
+              }}
+            >
+              Decidir depois
+            </button>
+          )}
 
           <p style={{ textAlign: 'center', fontSize: '11px', color: '#9ca3af', margin: '10px 0 0', lineHeight: 1.5 }}>
             Ao aceitar, registramos a data, a versão dos termos, o seu IP e o navegador, como prova do aceite.

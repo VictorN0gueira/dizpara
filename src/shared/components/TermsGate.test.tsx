@@ -9,7 +9,7 @@ import { createRoot, type Root } from 'react-dom/client'
 
 interface OrgState {
   loading: boolean
-  termsAccepted: boolean
+  termsState: 'ok' | 'notice' | 'blocking'
   profile: { accepted_terms_at: string | null; terms_version?: string | null } | null
 }
 
@@ -30,7 +30,7 @@ const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: toastError } }))
 
 import { TermsGate } from './TermsGate'
-import { TERMS_CHANGES, TERMS_CHANGES_COLLAPSED_COUNT, TERMS_VERSION, termsChangesForDisplay } from '@/shared/lib/termsVersion'
+import { formatTermsDate, TERMS_CHANGES, TERMS_CHANGES_COLLAPSED_COUNT, TERMS_RELEASE, TERMS_VERSION, termsChangesForDisplay } from '@/shared/lib/termsVersion'
 
 let root: Root
 let container: HTMLDivElement
@@ -55,7 +55,7 @@ beforeEach(() => {
   signOut.mockReset()
   signOut.mockImplementation(async () => {})
   toastError.mockClear()
-  orgState = { loading: false, termsAccepted: false, profile: { accepted_terms_at: '2026-09-01T00:00:00Z', terms_version: OLD_VERSION } }
+  orgState = { loading: false, termsState: 'blocking', profile: { accepted_terms_at: '2026-09-01T00:00:00Z', terms_version: OLD_VERSION } }
 })
 
 afterEach(() => {
@@ -66,25 +66,25 @@ afterEach(() => {
 
 describe('TermsGate — quando NÃO deve aparecer (o sintoma do incidente)', () => {
   it('não aparece com o perfil ainda não carregado (contexto falhou/expirou): sem perfil não há o que aceitar', () => {
-    orgState = { loading: false, termsAccepted: false, profile: null }
+    orgState = { loading: false, termsState: 'blocking', profile: null }
     render()
     expect(container.querySelector('[role="dialog"]')).toBeNull()
   })
 
   it('não trava a rolagem da página quando o modal não aparece (perfil nulo)', () => {
-    orgState = { loading: false, termsAccepted: false, profile: null }
+    orgState = { loading: false, termsState: 'blocking', profile: null }
     render()
     expect(document.body.style.overflow).toBe('')
   })
 
   it('não aparece enquanto carrega', () => {
-    orgState = { loading: true, termsAccepted: false, profile: { accepted_terms_at: '2026-09-01T00:00:00Z' } }
+    orgState = { loading: true, termsState: 'blocking', profile: { accepted_terms_at: '2026-09-01T00:00:00Z' } }
     render()
     expect(container.querySelector('[role="dialog"]')).toBeNull()
   })
 
   it('não aparece quando os termos vigentes já foram aceitos (recarregar, entrar de novo)', () => {
-    orgState = { loading: false, termsAccepted: true, profile: { accepted_terms_at: '2026-10-05T00:00:00Z' } }
+    orgState = { loading: false, termsState: 'ok', profile: { accepted_terms_at: '2026-10-05T00:00:00Z' } }
     render()
     expect(container.querySelector('[role="dialog"]')).toBeNull()
   })
@@ -159,7 +159,7 @@ describe('TermsGate — troca de versão (quem já aceitou uma versão anterior)
 
 describe('TermsGate — primeiro acesso (nunca aceitou nada)', () => {
   beforeEach(() => {
-    orgState = { loading: false, termsAccepted: false, profile: { accepted_terms_at: null } }
+    orgState = { loading: false, termsState: 'blocking', profile: { accepted_terms_at: null } }
   })
 
   it('mostra as boas-vindas, não a lista de mudanças', () => {
@@ -182,7 +182,7 @@ describe('TermsGate — primeiro acesso (nunca aceitou nada)', () => {
 describe('TermsGate — "O que mudou" curto (o modal passava da tela e cortava o botão Aceitar, 2026-10-07)', () => {
   it('quem aceitou a versão ANTERIOR vê só o que é novo, sem botão de "ver mais"', () => {
     const previous = '2026-10c-accept'
-    orgState = { loading: false, termsAccepted: false, profile: { accepted_terms_at: '2026-10-05T00:00:00Z', terms_version: previous } }
+    orgState = { loading: false, termsState: 'blocking', profile: { accepted_terms_at: '2026-10-05T00:00:00Z', terms_version: previous } }
     render()
     const novos = TERMS_CHANGES.filter(c => c.since > previous)
     expect(novos.length).toBeGreaterThan(0)
@@ -222,14 +222,14 @@ describe('TermsGate — "O que mudou" curto (o modal passava da tela e cortava o
   })
 
   it('perfil sem versão reconhecível (backfill) vê TODOS os itens disponíveis, nada some por engano', () => {
-    orgState = { loading: false, termsAccepted: false, profile: { accepted_terms_at: '2026-05-01T00:00:00Z', terms_version: '2026-05' } }
+    orgState = { loading: false, termsState: 'blocking', profile: { accepted_terms_at: '2026-05-01T00:00:00Z', terms_version: '2026-05' } }
     render()
     act(() => seeAllButton()!.click())
     expect(visibleChangeTexts()).toHaveLength(TERMS_CHANGES.length)
   })
 
   it('o item da versão atual está sempre entre os que aparecem para quem aceitou a anterior', () => {
-    orgState = { loading: false, termsAccepted: false, profile: { accepted_terms_at: '2026-10-05T00:00:00Z', terms_version: '2026-10c-accept' } }
+    orgState = { loading: false, termsState: 'blocking', profile: { accepted_terms_at: '2026-10-05T00:00:00Z', terms_version: '2026-10c-accept' } }
     render()
     expect(TERMS_CHANGES.filter(c => c.since === TERMS_VERSION).every(c => container.textContent?.includes(c.text))).toBe(true)
   })
@@ -257,5 +257,64 @@ describe('TermsGate — a nova coleta de dado nunca fica atrás de "Ver todas as
     const primeiro = container.querySelector('#terms-gate-changes li')?.textContent
     expect(primeiro).toBe(termsChangesForDisplay(OLD_VERSION)[0].text)
     expect(TERMS_CHANGES.find(c => c.text === primeiro)?.since).toBe(TERMS_VERSION)
+  })
+})
+
+function renderWith(props: { optionalOpen?: boolean; onCloseOptional?: () => void }) {
+  act(() => root.render(<TermsGate {...props} />))
+}
+
+describe('TermsGate — aviso não bloqueante (estado notice, modo optional)', () => {
+  beforeEach(() => {
+    orgState = { loading: false, termsState: 'notice', profile: { accepted_terms_at: '2026-10-05T00:00:00Z', terms_version: '2026-10c-accept' } }
+  })
+
+  it('em notice, sem o usuário abrir, NÃO aparece nada', () => {
+    render()
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.body.style.overflow).toBe('')
+  })
+
+  it('aberto pelo usuário: mostra o mesmo conteúdo, SEM travar a rolagem da página', () => {
+    renderWith({ optionalOpen: true, onCloseOptional: vi.fn() })
+    expect(container.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(document.body.style.overflow).toBe('')
+    expect(container.querySelector('#terms-gate-title')?.textContent).toBe('Nossos termos serão atualizados')
+    expect(container.textContent).toContain(formatTermsDate(TERMS_RELEASE.effectiveAt))
+    expect(Array.from(container.querySelectorAll('button')).some(b => b.textContent?.includes('Aceitar e entrar'))).toBe(true)
+  })
+
+  it('"Decidir depois" fecha o aviso', () => {
+    const onClose = vi.fn()
+    renderWith({ optionalOpen: true, onCloseOptional: onClose })
+    const depois = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.includes('Decidir depois')) as HTMLButtonElement
+    act(() => depois.click())
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('Escape fecha o aviso opcional', () => {
+    const onClose = vi.fn()
+    renderWith({ optionalOpen: true, onCloseOptional: onClose })
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('em ok, abrir não faz nada (nada a aceitar)', () => {
+    orgState = { loading: false, termsState: 'ok', profile: { accepted_terms_at: '2026-10-07T00:00:00Z', terms_version: '2026-10d-accept' } }
+    renderWith({ optionalOpen: true, onCloseOptional: vi.fn() })
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+  })
+})
+
+describe('TermsGate — modo blocking continua EXATAMENTE como antes (Review Focus 5)', () => {
+  it('trava a rolagem e IGNORA o Escape, mesmo se alguém passar optionalOpen', () => {
+    const onClose = vi.fn()
+    orgState = { loading: false, termsState: 'blocking', profile: { accepted_terms_at: '2026-09-01T00:00:00Z', terms_version: OLD_VERSION } }
+    renderWith({ optionalOpen: true, onCloseOptional: onClose })
+    expect(document.body.style.overflow).toBe('hidden')
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(container.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(Array.from(container.querySelectorAll('button')).some(b => b.textContent?.includes('Decidir depois'))).toBe(false)
   })
 })
