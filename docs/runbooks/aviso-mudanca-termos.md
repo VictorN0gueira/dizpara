@@ -31,10 +31,10 @@ Marque **`relevante`** se QUALQUER item for verdadeiro; senão, `informativa`:
 ## 3. Ordem de execução (cada passo só depois do anterior)
 
 1. **Deploy do frontend** com a nova versão (banner e "Em vigor a partir de" passam a aparecer; o modal só bloqueia a partir de `effectiveAt`). Verifique pelo chunk (string literal nova), não pelo hash do `index`.
-2. **Deploy do backend**: `_shared` primeiro (`transactional-templates.ts`, `terms-notice-run.ts`), depois `send-transactional-email` e `send-terms-notice`, com `md5` CRLF-normalizado contra o servidor (ver `deploy-backend-vps.md`). Migration 604 já está aplicada.
+2. **Deploy do backend**: `_shared` primeiro, depois `send-transactional-email` e `send-terms-notice`, com `md5` CRLF-normalizado contra o servidor (ver `deploy-backend-vps.md`). **Não confie numa lista fixa de módulos**: rode `grep -n "_shared/" send-transactional-email/index.ts send-terms-notice/index.ts _shared/terms-notice-run.ts _shared/transactional-templates.ts` e compare o `md5` de CADA import (e dos imports deles). Subir só o `index.ts` com um `_shared` novo faltando derruba a função inteira (`Module not found`) — e `send-transactional-email` é a função de TODO e-mail transacional (renovação, pagamento recusado, LGPD). Hoje a lista inclui, além dos óbvios, `_shared/mask-email.ts` e `_shared/api/timestamps.ts`. Migration 604 já está aplicada.
 3. **`dry_run`** (seção 4): só conta e devolve e-mails MASCARADOS; não reserva, não envia, não grava.
 4. **`test_recipient`**: UMA mensagem `[TESTE]` ao endereço **do dono** (nunca de cliente). Confira o render no cliente de e-mail.
-5. **Envio real**: sem `dry_run` nem `test_recipient`. Só funciona com `TERMS_NOTICE_TEXT_APPROVED=yes` no container (seção 7); sem ele a função devolve **412**.
+5. **Envio real**: sem `dry_run` nem `test_recipient`. Só funciona com `TERMS_NOTICE_TEXT_APPROVED=yes` **e** com `TERMS_NOTICE_VERSION` e `TERMS_NOTICE_EFFECTIVE_AT` no container, iguais ao corpo da chamada (seção 7); sem eles, ou com versão/vigência diferentes, a função devolve **412**. Isso impede a 2ª onda por erro de digitação na versão (a deduplicação é por usuário **e versão**) e e-mail com data diferente da do gate.
 
 ## 4. Como chamar (rede interna do Kong, sem Cloudflare)
 
@@ -54,7 +54,7 @@ unset TOKEN
 - `dry_run: true` → `{ eligible, pending, masked: ["j***@dominio.com", …] }`.
 - `test_recipient: "dono@…"` (sem `dry_run`) → `{ ok: true }`.
 - Envio real: o mesmo corpo sem `dry_run`/`test_recipient`.
-- Respostas esperadas de erro: `403` (token ausente/errado), `422` (vigência < 30 dias, versão fora de `AAAA-MM[letra]-accept`, `changes` vazio), `412` (texto não aprovado), `429` (limite 20/h; falha fechada), `503` (ambiente incompleto).
+- Respostas esperadas de erro: `403` (token ausente/errado), `422` (vigência < 30 dias, versão fora de `AAAA-MM[letra]-accept`, `changes` vazio), `412` (texto não aprovado, ou versão/vigência diferentes das aprovadas no ambiente), `429` (limite 20/h; falha fechada), `503` (ambiente incompleto, ou `test_recipient` que o SMTP não aceitou). `effective_at` precisa ser ISO **com fuso** e uma data que exista no calendário (`2026-11-10T00:00:00-03:00`); sem fuso ou `2026-11-31` dão 422.
 - Não cole o JSON de resposta com e-mails em ticket/chat: `masked` já é a forma segura.
 
 ## 5. Regra de produto: funcionalidade só liga na vigência
@@ -74,9 +74,10 @@ SELECT user_id, error, sent_at FROM public.terms_notices WHERE version = '<vers�
 - `failed` (sem e-mail, SMTP): repita o envio real — só as pendentes e as `failed` são tentadas.
 - `sending` há mais de 10 min = a chamada que reservou caiu. **O envio real resolve essas reservas antes de listar quem falta** (o `dry_run` NÃO mexe nelas e por isso não as conta): se `transactional_send_log` mostra o e-mail como enviado, a linha vira `sent` e **não reenvia**; se não mostra, vira `failed` ("reserva expirada") e a pessoa volta à fila na mesma chamada; se o log/auth estiver indisponível, a reserva fica como está (`staleUnresolved` na resposta) e a próxima chamada tenta de novo. Nunca reenvia no escuro.
 - `dry_run` precisa ser booleano de verdade (`true`/`false`): `"true"` (texto) devolve 422 em vez de virar envio real.
-- Cada chamada processa até ~50 s (o runtime mata aos 60 s). Resposta com `pending > 0` = chame de novo.
+- Cada chamada processa até ~50 s (o runtime mata aos 60 s). **"Terminou" = `pending`, `failed`, `sendUnresolved`, `staleUnresolved` e `inFlight` todos 0** — nunca só "a resposta veio zerada". `inFlight` conta reservas `sending` ainda não vencidas (de outra chamada, ou de envio ambíguo): a pessoa fora de `eligible` por estar em `sending` NÃO foi avisada ainda. Se `inFlight` ou `sendUnresolved` for > 0, **espere mais de 10 min e chame de novo** (a reserva vence e a rotina de vencidas decide pelo log).
+- **Envio ambíguo** (timeout, queda de conexão ou 5xx sem o JSON da própria função): o chamador desiste aos 20 s, mas o e-mail pode sair até ~60 s. Por isso a reserva NÃO vira `failed` na hora: fica `sending` (`sendUnresolved`) e só a rotina de vencidas, 10 min depois, decide (log mostra envio → `sent`; não mostra → volta à fila). Risco residual conhecido: `logTransactionalSend` nunca lança; se o INSERT do log falhar depois de o SMTP aceitar, a rotina reenvia (e-mail em dobro) — confira `platform_error_log` por `[logTransactionalSend]` antes de repetir.
 - A tabela some com a conta (`ON DELETE CASCADE`), por desenho: o direito de exclusão não é bloqueado.
 
 ## 7. Trava de aprovação do texto
 
-`TERMS_NOTICE_TEXT_APPROVED` **não é definida por padrão** e só é ligada (`=yes`, com `up -d --no-deps functions` — `restart` não relê env) depois do OK por escrito do **advogado humano** ao texto do e-mail e à classificação `relevante`. A revisão de uma ferramenta de IA jurídica **não** substitui essa aprovação. `dry_run` e `test_recipient` funcionam sem a trava de propósito (não tocam em cliente).
+`TERMS_NOTICE_TEXT_APPROVED`, `TERMS_NOTICE_VERSION` e `TERMS_NOTICE_EFFECTIVE_AT` **não são definidas por padrão**. As três entram juntas (`=yes`, a versão `AAAA-MM[letra]-accept` e a vigência ISO com fuso, **copiadas literalmente de `TERMS_VERSION`/`TERMS_RELEASE.effectiveAt` do bundle publicado**; a versão segue o mês da PUBLICAÇÃO, não o da vigência — a migration 601 recusa aceite de mês além do próximo), cada uma no `.env` **e** no `docker-compose.dizpara-secrets.yml` (`NOME: ${NOME:-}`; sem o compose chega vazia ao container e a função devolve 412), e só são ligadas com `up -d --no-deps functions` (`restart` não relê env; confira com `printenv NOME` olhando só o comprimento) depois do OK por escrito do **advogado humano** ao texto do e-mail e à classificação `relevante`. A revisão de uma ferramenta de IA jurídica **não** substitui essa aprovação. `dry_run` e `test_recipient` funcionam sem a trava de propósito (não tocam em cliente).

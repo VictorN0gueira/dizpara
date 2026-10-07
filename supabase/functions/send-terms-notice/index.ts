@@ -9,7 +9,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { logError } from '../_shared/log-error.ts'
-import { parseNoticeRequest, runNotice, runTestSend, type NoticeDeps, type NoticeRequest } from '../_shared/terms-notice-run.ts'
+import { checkApprovedRelease, parseNoticeRequest, runNotice, runTestSend, type NoticeDeps, type NoticeRequest } from '../_shared/terms-notice-run.ts'
 
 const FN = 'send-terms-notice'
 const USERS_LIMIT = 1000
@@ -62,8 +62,18 @@ function buildDeps(supabase: any, req: NoticeRequest): NoticeDeps {
       if (error) throw new Error(`terms_notices (reservas vencidas): ${error.message}`)
       return (data ?? []).map((r: { user_id: string; sent_at: string }) => ({ userId: r.user_id, reservedAt: r.sent_at }))
     },
+    async countSending() {
+      const { count, error } = await supabase
+        .from('terms_notices')
+        .select('id', { count: 'exact', head: true })
+        .eq('version', req.version)
+        .eq('status', 'sending')
+      if (error) throw new Error(`terms_notices (contagem de sending): ${error.message}`)
+      return count ?? 0
+    },
     // O e-mail saiu? O send-transactional-email grava cada envio aceito pelo SMTP em transactional_send_log (destinatário + hora).
-    // Erro (auth ou log) LANÇA: "não sei" nunca vira "não saiu", senão a liberação reenviaria no escuro.
+    // Só vale envio REAL desta versão: o [TESTE] (is_test) e o de outra versão não contam como entrega. Erro (auth ou log) LANÇA:
+    // "não sei" nunca vira "não saiu", senão a liberação reenviaria no escuro.
     async wasDelivered(userId, reservedAt) {
       const { data: auth, error: authError } = await supabase.auth.admin.getUserById(userId)
       if (authError) throw new Error(`auth.admin.getUserById: ${authError.message}`)
@@ -76,6 +86,8 @@ function buildDeps(supabase: any, req: NoticeRequest): NoticeDeps {
         .eq('send_type', 'terms_update_notice')
         .eq('status', 'sent')
         .eq('recipient', email)
+        .eq('metadata->>is_test', 'false')
+        .eq('metadata->>notice_version', req.version)
         .gte('created_at', reservedAt)
         .limit(1)
       if (error) throw new Error(`transactional_send_log: ${error.message}`)
@@ -96,13 +108,16 @@ function buildDeps(supabase: any, req: NoticeRequest): NoticeDeps {
           headers: { 'Authorization': `Bearer ${serviceKey}`, 'X-Internal-Token': internalToken, 'Content-Type': 'application/json' },
           body: JSON.stringify({
             type: 'terms_update_notice', to_email: to, user_name: name,
-            effective_at: req.effectiveAt, changes: req.changes, is_test: isTest,
+            effective_at: req.effectiveAt, changes: req.changes, is_test: isTest, notice_version: req.version,
           }),
           signal: AbortSignal.timeout(EMAIL_FETCH_TIMEOUT_MS),
         })
         const body = await res.json().catch(() => ({}))
-        // 5xx pode ser o Kong/runtime cortando DEPOIS de o SMTP aceitar: ambiguo. 4xx e recusa definitiva.
-        if (!res.ok) return { ok: false as const, error: `HTTP ${res.status}: ${String(body?.error ?? '').slice(0, 200)}`, ambiguous: res.status >= 500 }
+        // 5xx SEM o JSON da propria funcao (Kong/runtime cortando) pode ser DEPOIS de o SMTP aceitar: ambiguo. Com `ok:false` da funcao
+        // (ela ja gravou failed no log) ou 4xx, e recusa definitiva.
+        if (!res.ok) {
+          return { ok: false as const, error: `HTTP ${res.status}: ${String(body?.error ?? '').slice(0, 200)}`, ambiguous: res.status >= 500 && body?.ok !== false }
+        }
         return { ok: true as const, messageId: (body?.message_id as string | undefined) ?? null }
       } catch (e) {
         // timeout (AbortSignal) ou conexao caida: o e-mail pode ter saido.
@@ -157,6 +172,14 @@ Deno.serve(async (httpReq) => {
     }
     if (!req.dryRun && Deno.env.get('TERMS_NOTICE_TEXT_APPROVED') !== 'yes') {
       return json({ error: 'Texto do e-mail ainda não aprovado (defina TERMS_NOTICE_TEXT_APPROVED=yes depois da aprovação do advogado)' }, 412)
+    }
+    // Envio REAL só da versão e da vigência aprovadas no ambiente (evita 2ª onda por erro de digitação e e-mail com data errada).
+    if (!req.dryRun) {
+      const approved = checkApprovedRelease(req, {
+        version: Deno.env.get('TERMS_NOTICE_VERSION'),
+        effectiveAt: Deno.env.get('TERMS_NOTICE_EFFECTIVE_AT'),
+      })
+      if (!approved.ok) return json({ error: approved.error }, 412)
     }
     return json(await runNotice(req, deps))
   } catch (e) {

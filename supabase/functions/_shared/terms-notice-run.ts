@@ -10,6 +10,7 @@
 //  - `dry_run` não reserva, não envia, não grava e só devolve e-mails MASCARADOS.
 
 import { maskEmail } from './mask-email.ts'
+import { isRealIsoTimestamp } from './api/timestamps.ts'
 
 export const NOTICE_MIN_DAYS = 30
 const MAX_CHANGES = 20
@@ -43,8 +44,9 @@ export function parseNoticeRequest(body: unknown, nowMs: number): ParseResult {
   const b = body as Record<string, unknown>
 
   if (typeof b.version !== 'string' || !VERSION_RE.test(b.version)) return bad('version fora do formato AAAA-MM[letra]-accept')
-  if (typeof b.effective_at !== 'string' || !ISO_WITH_TZ_RE.test(b.effective_at) || Number.isNaN(Date.parse(b.effective_at))) {
-    return bad('effective_at precisa ser ISO com fuso explícito (ex.: 2026-11-10T00:00:00-03:00)')
+  // isRealIsoTimestamp: "2026-11-31" passa no regex e o Date.parse rola para 01/12 (o e-mail diria 1º de dezembro e o claim falharia no banco).
+  if (typeof b.effective_at !== 'string' || !ISO_WITH_TZ_RE.test(b.effective_at) || !isRealIsoTimestamp(b.effective_at)) {
+    return bad('effective_at precisa ser ISO com fuso explícito e uma data real (ex.: 2026-11-10T00:00:00-03:00)')
   }
   if (Date.parse(b.effective_at) < nowMs + NOTICE_MIN_DAYS * DAY_MS) {
     return bad(`A vigência precisa ser no mínimo ${NOTICE_MIN_DAYS} dias depois de agora (relógio do servidor)`)
@@ -94,6 +96,8 @@ export interface NoticeDeps {
   nowMs(): number
   /** Reservas 'sending' vencidas: a chamada que reservou caiu (60 s, OOM, deploy) antes de gravar o resultado. */
   listStaleReservations(): Promise<StaleReservation[]>
+  /** Quantas reservas `sending` (de qualquer idade) existem AGORA para a versão. Chamada em andamento ou envio ambíguo ainda não resolvido. */
+  countSending(): Promise<number>
   /** O e-mail desta reserva chegou a sair? (transactional_send_log, gravado pelo send-transactional-email.) Lanca se nao der pra saber. */
   wasDelivered(userId: string, reservedAt: string): Promise<boolean>
 }
@@ -109,6 +113,8 @@ export interface NoticeResult {
   truncated: boolean
   /** Envios ambiguos (timeout) que nao deu pra confirmar no log: a reserva fica `sending` e a rotina de vencidas resolve depois. */
   sendUnresolved: number
+  /** Reservas `sending` existentes no fim da chamada (inclui as de outras chamadas ainda nao vencidas). So "terminou" quando for 0. */
+  inFlight: number
   /** Reservas vencidas devolvidas a fila (sem envio confirmado). */
   staleReleased: number
   /** Reservas vencidas cujo e-mail o log confirma como enviado (viraram `sent`, nao reenviam). */
@@ -148,7 +154,7 @@ export async function runNotice(req: NoticeRequest, deps: NoticeDeps): Promise<N
   const { users, truncated } = await deps.listUsers()
   const notified = await deps.notifiedUserIds()
   const todo = users.filter(u => needsNotice(u.terms_version, req.version) && !notified.has(u.id))
-  const result: NoticeResult = { eligible: todo.length, sent: 0, failed: 0, alreadyClaimed: 0, pending: todo.length, truncated, sendUnresolved: 0, ...stale }
+  const result: NoticeResult = { eligible: todo.length, sent: 0, failed: 0, alreadyClaimed: 0, pending: todo.length, truncated, sendUnresolved: 0, inFlight: 0, ...stale }
 
   if (req.dryRun) {
     result.masked = []
@@ -161,6 +167,7 @@ export async function runNotice(req: NoticeRequest, deps: NoticeDeps): Promise<N
         result.masked.push('(erro ao consultar e-mail)')
       }
     }
+    result.inFlight = await deps.countSending()
     return result
   }
 
@@ -174,6 +181,7 @@ export async function runNotice(req: NoticeRequest, deps: NoticeDeps): Promise<N
     await deliverToUser(u, reservedAt, deps, result)
   }
   result.pending = todo.length - processed
+  result.inFlight = await deps.countSending()
   return result
 }
 
@@ -206,20 +214,38 @@ async function deliverToUser(u: NoticeUser, reservedAt: string, deps: NoticeDeps
     result.failed++
     return
   }
-  // Timeout/queda: o SMTP pode ter aceitado. "failed" significa reenvio na proxima chamada, entao confere o log antes.
+  // Timeout/queda: o SMTP pode ter aceitado. Se o log JA mostra o envio, e `sent`. Se NAO mostra, isso ainda nao quer dizer "nao saiu":
+  // o chamador desiste aos 20 s e a funcao de e-mail segue viva ate ~60 s, entao o log pode so ter demorado. Marcar `failed` aqui e o
+  // operador repetir mandaria o 2o e-mail. Fica `sending`; a rotina de reservas vencidas (10 min, bem acima da vida do worker) decide.
   try {
     if (await deps.wasDelivered(u.id, reservedAt)) {
       await deps.finish(u.id, { status: 'sent', messageId: null })
       result.sent++
-    } else {
-      await deps.finish(u.id, { status: 'failed', error: sent.error })
-      result.failed++
+      return
     }
+    console.warn(`[terms-notice] envio ambiguo sem registro no log (user ${u.id}): reserva fica sending ate vencer`)
   } catch (e) {
-    // Nao da pra saber: nao decide. Fica `sending` e a rotina de reservas vencidas confere o log depois (nunca reenvia no escuro).
-    result.sendUnresolved++
     console.warn(`[terms-notice] envio ambiguo sem confirmacao (user ${u.id}): ${errMessage(e)}`)
   }
+  result.sendUnresolved++
+}
+
+/** Vigência/versão que o dono aprovou no AMBIENTE (junto com TERMS_NOTICE_TEXT_APPROVED). `undefined`/vazio = nada aprovado. */
+export interface ApprovedRelease { version: string | undefined; effectiveAt: string | undefined }
+
+/**
+ * O envio REAL só vale para a versão e a vigência aprovadas no ambiente. A deduplicação é por (usuário, versão): um erro de digitação
+ * na versão e a correção depois mandariam uma SEGUNDA onda a todos, e uma vigência errada faria o e-mail prometer um dia e o gate
+ * bloquear em outro. Fail-closed: ambiente sem os dois valores válidos recusa. A vigência compara o INSTANTE, não o texto.
+ */
+export function checkApprovedRelease(req: NoticeRequest, approved: ApprovedRelease): { ok: true } | { ok: false; error: string } {
+  const approvedMs = approved.effectiveAt ? Date.parse(approved.effectiveAt) : NaN
+  if (!approved.version || Number.isNaN(approvedMs)) {
+    return { ok: false, error: 'Versão e vigência aprovadas não configuradas no ambiente (TERMS_NOTICE_VERSION e TERMS_NOTICE_EFFECTIVE_AT)' }
+  }
+  if (req.version !== approved.version) return { ok: false, error: 'version diferente da aprovada no ambiente (TERMS_NOTICE_VERSION)' }
+  if (Date.parse(req.effectiveAt) !== approvedMs) return { ok: false, error: 'effective_at diferente do aprovado no ambiente (TERMS_NOTICE_EFFECTIVE_AT)' }
+  return { ok: true }
 }
 
 /** Teste de envio: UMA mensagem rotulada [TESTE] ao endereço informado. Não reserva, não grava e não toca em usuário real. */

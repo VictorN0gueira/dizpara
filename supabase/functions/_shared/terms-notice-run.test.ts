@@ -1,6 +1,6 @@
 import { assert, assertEquals } from 'https://deno.land/std@0.208.0/testing/asserts.ts'
 import {
-  maskEmail, needsNotice, NOTICE_MIN_DAYS, parseNoticeRequest, runNotice, runTestSend,
+  checkApprovedRelease, maskEmail, needsNotice, NOTICE_MIN_DAYS, parseNoticeRequest, runNotice, runTestSend,
   type NoticeDeps, type NoticeRequest, type NoticeUser,
 } from './terms-notice-run.ts'
 
@@ -65,6 +65,15 @@ Deno.test('parse: effective_at precisa de FUSO explicito (Z ou +hh:mm) — data/
   assert(ok({ effective_at: iso }).ok)                                  // Z com milissegundos
   assert(ok({ effective_at: iso.slice(0, 19) + 'Z' }).ok)               // Z sem milissegundos
   assert(ok({ effective_at: iso.slice(0, 19) + '-03:00' }).ok)          // offset de Brasilia
+})
+
+Deno.test('parse: effective_at precisa existir no calendario (31/11 passa no regex e o Date.parse rola para 01/12)', () => {
+  for (const effective_at of ['2027-11-31T00:00:00-03:00', '2027-02-30T00:00:00-03:00', '2027-13-01T00:00:00-03:00']) {
+    const r = ok({ effective_at })
+    assert(!r.ok, effective_at)
+    if (!r.ok) assertEquals(r.status, 422)
+  }
+  assert(ok({ effective_at: '2028-02-29T00:00:00-03:00' }).ok) // bissexto de verdade
 })
 
 Deno.test('parse: mes da versao precisa ser 01-12 (a migration 601 recusa o resto no aceite)', () => {
@@ -134,10 +143,14 @@ function harness(opts: {
   emailErrors?: string[]
   /** e-mails cujo envio falha de forma AMBIGUA (timeout/conexao caida: o SMTP pode ter aceitado). */
   ambiguousFor?: string[]
+  /** userIds com reserva `sending` EM ANDAMENTO (ainda nao vencida) no inicio. */
+  inFlight?: string[]
 }): Harness {
   const h: Harness = { deps: null as unknown as NoticeDeps, sent: [], claims: [], finished: [], deliveryChecks: [] }
   // 'sending' ou 'sent' = o indice unico parcial da 604; 'failed' libera a vaga.
   const active = new Set(opts.notified ?? [])
+  // 'sending' (em andamento ou vencida): subconjunto de `active`; `finish` tira daqui.
+  const sending = new Set([...(opts.inFlight ?? []), ...(opts.stale ?? []).map(s => s.userId)])
   let clock = 0
   h.deps = {
     listUsers: () => Promise.resolve({ users: opts.users, truncated: opts.truncated ?? false }),
@@ -156,8 +169,10 @@ function harness(opts: {
       h.claims.push(id)
       if (active.has(id)) return Promise.resolve('already')
       active.add(id)
+      sending.add(id)
       return Promise.resolve('claimed')
     },
+    countSending: () => Promise.resolve(sending.size),
     send: a => {
       clock += opts.clockStepMs ?? 0
       if (opts.ambiguousFor?.includes(a.to)) return Promise.resolve({ ok: false, error: 'timeout', ambiguous: true })
@@ -168,6 +183,7 @@ function harness(opts: {
     finish: (userId, r) => {
       h.finished.push({ userId, status: r.status, error: r.status === 'failed' ? r.error : undefined })
       if (r.status === 'failed') active.delete(userId)
+      sending.delete(userId)
       return Promise.resolve()
     },
     nowMs: () => clock,
@@ -331,11 +347,39 @@ Deno.test('runNotice: envio AMBIGUO (timeout) cujo e-mail o log mostra como envi
   assertEquals(r.failed, 0)
 })
 
-Deno.test('runNotice: envio AMBIGUO sem envio confirmado no log vira failed (volta a fila na proxima chamada)', async () => {
+Deno.test('runNotice: envio AMBIGUO sem envio no log AINDA NAO e "nao saiu": o log pode demorar mais que o timeout — fica sending, nunca failed na hora', async () => {
+  // Revisao: o chamador desiste aos 20 s, mas o send-transactional-email segue vivo ate ~60 s. Marcar failed aqui e o operador repetir
+  // mandaria o 2o e-mail quando o SMTP finalmente aceitasse. Quem decide e a rotina de reservas vencidas (10 min).
   const h = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' }, ambiguousFor: ['a@x.com'] })
   const r = await runNotice(req(), h.deps)
-  assertEquals(h.finished.map(f => f.status), ['failed'])
-  assertEquals(r.failed, 1)
+  assertEquals(h.finished.length, 0)
+  assertEquals(r.failed, 0)
+  assertEquals(r.sendUnresolved, 1)
+  assertEquals(r.inFlight, 1)
+})
+
+Deno.test('runNotice: o que ficou sending (envio ambiguo) e resolvido pela rotina de vencidas na chamada seguinte: log vazio => volta a fila e e avisado', async () => {
+  const h = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' }, notified: ['a'], stale: STALE })
+  const r = await runNotice(req(), h.deps)
+  assertEquals(h.sent.map(s => s.to), ['a@x.com'])
+  assertEquals(r.inFlight, 0)
+})
+
+Deno.test('runNotice: inFlight conta reservas sending AINDA nao vencidas (de outra chamada) — "tudo zerado" nao pode parecer "acabou"', async () => {
+  const h = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' }, notified: ['a'], inFlight: ['a'] })
+  const r = await runNotice(req(), h.deps)
+  assertEquals(r.eligible, 0)
+  assertEquals(r.pending, 0)
+  assertEquals(r.inFlight, 1)
+})
+
+Deno.test('runNotice: inFlight tambem aparece no dry_run (so leitura) e e 0 numa execucao limpa', async () => {
+  const dry = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' }, notified: ['a'], inFlight: ['a'] })
+  assertEquals((await runNotice(req({ dryRun: true }), dry.deps)).inFlight, 1)
+  const clean = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' } })
+  const r = await runNotice(req(), clean.deps)
+  assertEquals(r.sent, 1)
+  assertEquals(r.inFlight, 0)
 })
 
 Deno.test('runNotice: envio AMBIGUO e log indisponivel => NAO decide: a reserva fica sending (a rotina de vencidas resolve depois)', async () => {
@@ -351,6 +395,30 @@ Deno.test('runNotice: recusa DEFINITIVA do SMTP (nao ambigua) vira failed direto
   const r = await runNotice(req(), h.deps)
   assertEquals(h.deliveryChecks.length, 0)
   assertEquals(r.failed, 1)
+})
+
+// ── checkApprovedRelease: o envio REAL so vale para a versao/vigencia que o dono aprovou no ambiente ──────────────────────────────
+// Sem isso, um erro de digitacao na versao (2026-10e em vez de 2026-11) e depois a correcao mandariam uma SEGUNDA onda a todos
+// (a deduplicacao e por usuario+versao), e uma data errada faria o e-mail prometer um dia e o gate bloquear em outro.
+Deno.test('checkApprovedRelease: igual ao aprovado (a vigencia compara o INSTANTE, nao o texto) => ok', () => {
+  const env = { version: VERSION, effectiveAt: '2026-11-10T12:00:00Z' }
+  assertEquals(checkApprovedRelease(req({ effectiveAt: '2026-11-10T09:00:00-03:00' }), env), { ok: true })
+})
+
+Deno.test('checkApprovedRelease: versao diferente da aprovada => recusa (nada de segunda onda por erro de digitacao)', () => {
+  const r = checkApprovedRelease(req({ version: '2026-10e-accept' }), { version: VERSION, effectiveAt: EFFECTIVE_OK })
+  assertEquals(r.ok, false)
+})
+
+Deno.test('checkApprovedRelease: vigencia diferente da aprovada => recusa', () => {
+  const r = checkApprovedRelease(req({ effectiveAt: new Date(NOW + 40 * DAY).toISOString() }), { version: VERSION, effectiveAt: EFFECTIVE_OK })
+  assertEquals(r.ok, false)
+})
+
+Deno.test('checkApprovedRelease: ambiente sem versao/vigencia aprovadas (ou invalidas) => recusa (fail-closed)', () => {
+  for (const env of [{ version: '', effectiveAt: EFFECTIVE_OK }, { version: VERSION, effectiveAt: '' }, { version: VERSION, effectiveAt: 'amanha' }, { version: undefined, effectiveAt: undefined }]) {
+    assertEquals(checkApprovedRelease(req(), env).ok, false)
+  }
 })
 
 Deno.test('runNotice: lista truncada é sinalizada', async () => {

@@ -132,6 +132,8 @@ interface Payload {
   effective_at?: string
   changes?: string[]
   is_test?: boolean
+  /** terms_update_notice: versão dos termos que o aviso anuncia (vai para o log, para provar de qual aviso foi o envio). */
+  notice_version?: string
   // data_subject_confirmation specific
   confirm_url?: string
   request_type?: string
@@ -474,6 +476,12 @@ Deno.serve(async (req) => {
     greetingTimeout: 15000,
   })
 
+  // terms_update_notice: marca [TESTE] e a versao no log, para a rotina de reservas vencidas (send-terms-notice) so tratar como entrega o
+  // envio REAL desta versao. Explicito `false` (nunca ausente): o filtro por metadata->>is_test = 'false' nao enxerga chave ausente.
+  const noticeLogMetadata = type === 'terms_update_notice'
+    ? { is_test: body.is_test === true, notice_version: typeof body.notice_version === 'string' ? body.notice_version : null }
+    : undefined
+
   try {
     const info = await transporter.sendMail({
       from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
@@ -493,11 +501,15 @@ Deno.serve(async (req) => {
       orgId: org_id ?? null,
       recipient: recipientEmail,
       status: 'sent',
+      metadata: noticeLogMetadata,
     })
     return jsonResponse({ ok: true, type, to: recipientEmail, message_id: info.messageId })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
-    await logError(supabase, { functionName: 'send-transactional-email', error: e, orgId: org_id })
+    // A recusa de RCPT do SMTP costuma trazer o endereco na mensagem; platform_error_log nao tem retencao. O endereco completo fica so em
+    // transactional_send_log (recipient).
+    const maskedMsg = recipientEmail ? msg.split(recipientEmail).join(maskEmail(recipientEmail)) : msg
+    await logError(supabase, { functionName: 'send-transactional-email', error: new Error(maskedMsg), orgId: org_id })
     await logTransactionalSend(supabase, {
       channel: 'email',
       sendType: type,
@@ -505,8 +517,9 @@ Deno.serve(async (req) => {
       recipient: recipientEmail,
       status: 'failed',
       errorMessage: msg,
+      metadata: noticeLogMetadata,
     })
-    console.error(`[send-transactional-email] SMTP error type=${type} org=${org_id}: ${msg}`)
+    console.error(`[send-transactional-email] SMTP error type=${type} org=${org_id}: ${maskedMsg}`)
     return jsonResponse({ ok: false, error: 'Falha ao enviar email', detail: msg }, 500)
   }
 })
