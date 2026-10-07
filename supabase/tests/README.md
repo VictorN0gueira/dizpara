@@ -35,6 +35,13 @@ dentro de uma transação com `ROLLBACK` no final.
   só usa a conta real no R4. Para o dry-run das migrations: `BEGIN;`, cole a 602, a 603 e este arquivo a partir do
   primeiro `CREATE TEMP TABLE`; o `ROLLBACK` dele desfaz tudo (o dry-run da 602/603 foi feito assim: 33 PASS).
 
+- `terms_notices_test.sql` — cobre a migration 604 (prova do aviso de mudança dos Termos/Política): privilégios
+  (`anon`/`authenticated` nada; `service_role` lê/insere/atualiza), RLS ligada, a **reserva antes de enviar** (índice
+  único parcial em `sending`/`sent`: 2ª reserva dá 23505, `failed` libera nova reserva, falhas se repetem), `version`
+  mal formada recusada, FK `ON DELETE CASCADE` e `authenticated` barrado com 42501 (P1, R1, U1-U4, V1, C1, A1).
+  Usa só a conta de teste e termina em `ROLLBACK`; para o dry-run da migration, cole a 604 e depois este arquivo sem o
+  primeiro `BEGIN;` dentro de uma transação (9 PASS).
+
 Para rodar: abra uma transação (`BEGIN;`), cole o script, confira a tabela de
 resultados (`_r` ou `_r2`, conforme o script), e sempre finalize com
 `ROLLBACK;` (nunca `COMMIT`).

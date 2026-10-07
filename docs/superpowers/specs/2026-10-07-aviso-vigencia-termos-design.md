@@ -77,10 +77,10 @@ terms_notices
   version       text not null              -- check: ^\d{4}-\d{2}[a-z]?-accept$
   effective_at  timestamptz not null
   sent_at       timestamptz not null default now()
-  status        text not null check (status in ('sent','failed'))
+  status        text not null check (status in ('sending','sent','failed'))   -- 'sending' = reserva ANTES de enviar (R4 do plano)
   message_id    text
   error         text
-  unique index (user_id, version) where status = 'sent'     -- 1 aviso enviado por usuário e versão; falha pode ser reenviada
+  unique index (user_id, version) where status in ('sending','sent')   -- 1 aviso por usuário e versão; falha libera nova tentativa
 ```
 
 Segurança (armadilhas do CLAUDE.md): `ENABLE ROW LEVEL SECURITY` sem política; `REVOKE ALL ... FROM PUBLIC, anon, authenticated` **nomeando as três**; `GRANT SELECT, INSERT, UPDATE ... TO service_role`; verificação final com `has_table_privilege` nas 4 roles. Nada de `FOR SHARE`/locks; sem trigger que levante exceção em `DELETE` (a exclusão de conta em cascata precisa continuar funcionando — teste de exclusão de org inteira).
@@ -90,7 +90,7 @@ Retenção: enquanto a conta existir (cascata). **Decisão em aberto** (seção 
 
 **`send-terms-notice`** (nova; `X-Internal-Token`, falha fechada; `check_rate_limit` como as demais; não exposta ao navegador):
 
-- Entrada: `{ version, effective_at, published_at, changes: string[], dry_run?: boolean, test_recipient?: string }`.
+- Entrada: `{ version, effective_at, changes: string[], dry_run?: boolean, test_recipient?: string }`.
 - **Guardas:** `version` no formato `AAAA-MM[letra]-accept`; `effective_at` ≥ **agora (relógio do servidor) + 30 dias** (recusa com 422 e mensagem clara); `changes` não vazio.
 - **Destinatários:** todo usuário com perfil cuja `terms_version` seja anterior a `version` (ordenação bit a bit, igual ao servidor) e que ainda não tenha linha `sent` em `terms_notices` para essa `version`. E-mail obtido de `auth.users`; usuário sem e-mail é registrado como `failed`.
 - **Envio:** chama `send-transactional-email` (tipo `terms_update_notice`, `to_email`, `user_name`, `version`, `effective_at`, `changes`) um a um, com orçamento de tempo de 50 s (o runtime mata aos 60 s) — se o orçamento acabar, devolve `pending: N` e **uma nova chamada continua de onde parou** (idempotente pela unique).
