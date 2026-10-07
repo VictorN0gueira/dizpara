@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isTermsVersionAccepted, TERMS_CHANGES, TERMS_PUBLISHED_AT, TERMS_VERSION } from './termsVersion'
+import { isTermsVersionAccepted, termsChangesSince, TERMS_CHANGES, TERMS_CHANGES_COLLAPSED_COUNT, TERMS_PUBLISHED_AT, TERMS_VERSION } from './termsVersion'
 
 // Todas as versões já publicadas, da mais antiga para a mais nova. A atual TEM que ser a última e maior que todas as outras: o
 // servidor (record_terms_acceptance, migration 589) e o cliente comparam como TEXTO ordenado, então uma versão "mais nova" que
@@ -16,8 +16,8 @@ describe('TERMS_VERSION (versão publicada)', () => {
     expect(TERMS_PUBLISHED_AT).toMatch(/^\d{2}\/\d{2}\/\d{4}$/)
     expect(TERMS_CHANGES.length).toBeGreaterThan(0)
     for (const change of TERMS_CHANGES) {
-      expect(change.trim().length).toBeGreaterThan(10)
-      expect(change).not.toMatch(/\bUTC\b/) // o produto fala em horário de Brasília, nunca em padrão internacional
+      expect(change.text.trim().length).toBeGreaterThan(10)
+      expect(change.text).not.toMatch(/\bUTC\b/) // o produto fala em horário de Brasília, nunca em padrão internacional
     }
   })
 
@@ -110,5 +110,68 @@ describe('isTermsVersionAccepted', () => {
     expect(isTermsVersionAccepted('2026-05', CURRENT)).toBe(false)
     expect(isTermsVersionAccepted('2026-12', CURRENT)).toBe(false)
     expect(isTermsVersionAccepted('2026-10', CURRENT)).toBe(false)
+  })
+})
+
+// "O que mudou" do modal: cada item diz em qual versão entrou, para o modal mostrar só o que é novo PARA QUEM JÁ ACEITOU uma versão
+// anterior (a lista acumulava todas as versões e o modal ficava gigante, cortado em tela comum — 2026-10-07).
+describe('TERMS_CHANGES (itens por versão)', () => {
+  it('todo item tem uma versão publicada em "since" (formato AAAA-MM[letra]-accept) e texto', () => {
+    for (const change of TERMS_CHANGES) {
+      expect(change.since).toMatch(/^\d{4}-\d{2}[a-z]?-accept$/)
+      expect(PUBLISHED_VERSIONS).toContain(change.since)
+      expect(change.since <= TERMS_VERSION).toBe(true)
+    }
+  })
+
+  it('TODA versão nova traz ao menos 1 item próprio: quem aceitou a anterior nunca vê um "O que mudou" vazio', () => {
+    expect(TERMS_CHANGES.some(c => c.since === TERMS_VERSION)).toBe(true)
+  })
+
+  it('recolhido mostra no máximo 3 itens (o botão "ver mais" só faz sentido acima disso)', () => {
+    expect(TERMS_CHANGES_COLLAPSED_COUNT).toBe(3)
+  })
+})
+
+describe('termsChangesSince', () => {
+  const CHANGES = [
+    { since: '2026-10b-accept', text: 'item da 10b' },
+    { since: '2026-10c-accept', text: 'item da 10c' },
+    { since: '2026-10d-accept', text: 'item da 10d' },
+  ]
+  const texts = (accepted: string | null | undefined) => termsChangesSince(accepted, CHANGES).map(c => c.text)
+
+  it('quem aceitou a versão anterior vê só o que entrou depois', () => {
+    expect(texts('2026-10c-accept')).toEqual(['item da 10d'])
+  })
+
+  it('quem aceitou uma versão mais antiga vê tudo o que entrou depois dela, na ordem original', () => {
+    expect(texts('2026-10b-accept')).toEqual(['item da 10c', 'item da 10d'])
+    expect(texts('2026-09-accept')).toEqual(['item da 10b', 'item da 10c', 'item da 10d'])
+  })
+
+  it('sem versão aceita (nunca aceitou) ou valor de backfill (sem "-accept"): mostra TUDO, nada é escondido por engano', () => {
+    expect(texts(null)).toHaveLength(3)
+    expect(texts(undefined)).toHaveLength(3)
+    expect(texts('')).toHaveLength(3)
+    expect(texts('2026-05')).toHaveLength(3)
+    expect(texts('2026-12b')).toHaveLength(3)
+  })
+
+  it('perfil com versão IGUAL ou mais nova que todos os itens (aba antiga): nunca devolve lista vazia, cai em tudo', () => {
+    expect(texts('2026-10d-accept')).toHaveLength(3)
+    expect(texts('2026-11-accept')).toHaveLength(3)
+  })
+
+  it('usa a mesma ordenação bit a bit do servidor: a letra vem depois do mês, e o mês seguinte depois de tudo', () => {
+    expect(texts('2026-10-accept')).toHaveLength(3) // 10 < 10b: tudo é novo
+    expect(texts('2026-10b-accept')).toEqual(['item da 10c', 'item da 10d'])
+  })
+
+  it('com os itens reais: quem aceitou a versão ANTERIOR vê só os itens da versão atual', () => {
+    const previous = PUBLISHED_VERSIONS[PUBLISHED_VERSIONS.length - 2]
+    const shown = termsChangesSince(previous)
+    expect(shown.length).toBeGreaterThan(0)
+    expect(shown.every(c => c.since === TERMS_VERSION)).toBe(true)
   })
 })

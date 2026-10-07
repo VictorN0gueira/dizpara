@@ -40,15 +40,60 @@ export const TERMS_VERSION = '2026-10d-accept'
 // versão anterior. Atualize os DOIS junto com TERMS_VERSION e com as datas "Última atualização" de Termos.tsx, Privacidade.tsx e LGPD.tsx.
 export const TERMS_PUBLISHED_AT = '07/10/2026'
 
-export const TERMS_CHANGES: readonly string[] = [
-  'Pagamento recusado: 3 dias de carência e, depois, bloqueio do acesso até a regularização. Seus dados não são apagados (Termos, seção 6).',
-  'Se todas as tentativas de cobrança falharem, a assinatura é cancelada e o acesso segue bloqueado até você contratar uma nova assinatura, pelo preço vigente nessa data (Termos, seção 6).',
-  'Cancelamento: quando ele passa a valer (na hora ou ao fim do período já pago), o acesso fica bloqueado até uma nova assinatura — o plano Básico também é pago (Termos, seções 6 e 10).',
-  'API pública e webhooks de saída: regras de uso e responsabilidades (Termos, seção 11).',
-  'Exclusão de conta: cópias de segurança por até 30 dias e, só em conta suspensa manualmente pelo DizPara, um resumo mínimo guardado por 3 anos (Política, seção 8).',
-  'Cloudflare passa a constar entre os subprocessadores, inclusive para as cópias de segurança do banco de dados, com localização preferencial na região leste da América do Norte (Política, seção 5).',
-  'WhatsApp oficial: guardamos o identificador que a Meta fornece de um lead já cadastrado (e o @usuário), mesmo enquanto o telefone aparece, para reconhecer a conversa se ele ocultar o telefone; apagados com o lead (Política, seções 2, 5, 8 e 9).',
+// Cada item diz em QUAL VERSÃO entrou (`since`): o modal mostra só o que é novo para quem já aceitou uma versão anterior, em vez de despejar
+// o histórico inteiro (a lista acumulada deixava o modal gigante). Toda versão nova TEM de trazer ao menos 1 item com `since === TERMS_VERSION`
+// (termsVersion.test.ts quebra se esquecer). Itens antigos ficam: quem aceitou uma versão bem antiga ainda precisa vê-los.
+export interface TermsChange {
+  /** Versão dos termos em que a mudança entrou ('AAAA-MM[letra]-accept'). */
+  readonly since: string
+  readonly text: string
+}
+
+export const TERMS_CHANGES: readonly TermsChange[] = [
+  {
+    since: '2026-10b-accept',
+    text: 'Pagamento recusado: 3 dias de carência e, depois, bloqueio do acesso até a regularização. Seus dados não são apagados (Termos, seção 6).',
+  },
+  {
+    since: '2026-10c-accept',
+    text: 'Se todas as tentativas de cobrança falharem, a assinatura é cancelada e o acesso segue bloqueado até você contratar uma nova assinatura, pelo preço vigente nessa data (Termos, seção 6).',
+  },
+  {
+    since: '2026-10b-accept',
+    text: 'Cancelamento: quando ele passa a valer (na hora ou ao fim do período já pago), o acesso fica bloqueado até uma nova assinatura — o plano Básico também é pago (Termos, seções 6 e 10).',
+  },
+  {
+    since: '2026-10b-accept',
+    text: 'API pública e webhooks de saída: regras de uso e responsabilidades (Termos, seção 11).',
+  },
+  {
+    since: '2026-10b-accept',
+    text: 'Exclusão de conta: cópias de segurança por até 30 dias e, só em conta suspensa manualmente pelo DizPara, um resumo mínimo guardado por 3 anos (Política, seção 8).',
+  },
+  {
+    since: '2026-10b-accept',
+    text: 'Cloudflare passa a constar entre os subprocessadores, inclusive para as cópias de segurança do banco de dados, com localização preferencial na região leste da América do Norte (Política, seção 5).',
+  },
+  {
+    since: '2026-10d-accept',
+    text: 'WhatsApp oficial: guardamos o identificador que a Meta fornece de um lead já cadastrado (e o @usuário), mesmo enquanto o telefone aparece, para reconhecer a conversa se ele ocultar o telefone; apagados com o lead (Política, seções 2, 5, 8 e 9).',
+  },
 ]
+
+// Quantos itens do "O que mudou" aparecem antes do botão "Ver todas as mudanças" (modal curto: o botão Aceitar tem de caber em tela comum).
+export const TERMS_CHANGES_COLLAPSED_COUNT = 3
+
+// O que mudou DESDE a versão que o usuário aceitou. Mesma ordenação bit a bit do servidor (COLLATE "C") e de isTermsVersionAccepted.
+// Sem versão aceita reconhecível (nunca aceitou, backfill sem '-accept') ou, por segurança, se nada sobrar (aba antiga com perfil igual ou
+// mais novo que todos os itens): devolve TUDO — nunca esconde mudança por engano nem mostra um "O que mudou" vazio.
+export function termsChangesSince(
+  acceptedVersion: string | null | undefined,
+  changes: readonly TermsChange[] = TERMS_CHANGES,
+): readonly TermsChange[] {
+  if (!acceptedVersion || !/^\d{4}-\d{2}[a-z]?-accept$/.test(acceptedVersion)) return changes
+  const newer = changes.filter(change => change.since > acceptedVersion)
+  return newer.length > 0 ? newer : changes
+}
 
 // O usuário aceitou os termos vigentes? Igualdade com a versão do bundle OU perfil com versão MAIS NOVA.
 //

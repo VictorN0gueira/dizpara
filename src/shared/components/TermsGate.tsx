@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
-import { CheckSquare, Square, ArrowRight, ShieldCheck, Lock, FileText } from '@phosphor-icons/react'
+import { CheckSquare, Square, ArrowRight, ShieldCheck, Lock, FileText, CaretDown, CaretUp } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { Logo } from '@/shared/ui/Logo'
 import { useOrg } from '@/app/providers/OrgContext'
 import { useAuth } from '@/app/providers/AuthContext'
-import { TERMS_CHANGES, TERMS_PUBLISHED_AT } from '@/shared/lib/termsVersion'
+import { TERMS_CHANGES_COLLAPSED_COUNT, TERMS_PUBLISHED_AT, termsChangesSince } from '@/shared/lib/termsVersion'
 
 export function TermsGate() {
   const { loading, termsAccepted, acceptTerms, profile } = useOrg()
@@ -21,6 +21,7 @@ export function TermsGate() {
   const [checked, setChecked] = useState(false)
   const [accepting, setAccepting] = useState(false)
   const [accepted, setAccepted] = useState(false)
+  const [showAllChanges, setShowAllChanges] = useState(false)
   const dialogRef = useRef<HTMLDivElement>(null)
 
   // Só aparece com o PERFIL carregado. Sem perfil (o contexto falhou ou passou do tempo e `loading` já virou false) não há versão
@@ -73,6 +74,12 @@ export function TermsGate() {
     }
   }
 
+  // "O que mudou" CURTO: só o que entrou depois da versão que este usuário aceitou (a lista acumulada passava da tela e cortava o botão
+  // Aceitar, 2026-10-07) e, se ainda houver muitos, recolhido em N itens com "Ver todas as mudanças". Nada fica escondido: um clique mostra tudo.
+  const changes = termsChangesSince(profile?.terms_version)
+  const hasMoreChanges = changes.length > TERMS_CHANGES_COLLAPSED_COUNT
+  const shownChanges = showAllChanges || !hasMoreChanges ? changes : changes.slice(0, TERMS_CHANGES_COLLAPSED_COUNT)
+
   return (
     <div
       role="dialog"
@@ -119,11 +126,11 @@ export function TermsGate() {
 
         {/* Header */}
         <div style={{
-          padding: '28px 28px 0',
+          padding: '22px 24px 0',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: '12px',
+          gap: '10px',
           textAlign: 'center',
         }}>
           <div style={{
@@ -175,21 +182,45 @@ export function TermsGate() {
 
         {/* O que mudou — só para quem já aceitou uma versão anterior */}
         {isVersionChange && (
-          <div style={{ padding: '20px 28px 16px' }}>
+          <div style={{ padding: '16px 24px 12px' }}>
             <p style={{ fontSize: '12px', fontWeight: 700, color: '#0A0A93', margin: '0 0 6px' }}>O que mudou</p>
-            <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              {TERMS_CHANGES.map(change => (
-                <li key={change} style={{ fontSize: '12px', color: '#374151', lineHeight: 1.5 }}>{change}</li>
+            <ul id="terms-gate-changes" style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              {shownChanges.map(change => (
+                <li key={change.text} style={{ fontSize: '12px', color: '#374151', lineHeight: 1.5 }}>{change.text}</li>
               ))}
             </ul>
+            {hasMoreChanges && (
+              <button
+                type="button"
+                onClick={() => setShowAllChanges(v => !v)}
+                aria-expanded={showAllChanges}
+                aria-controls="terms-gate-changes"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  marginTop: '8px',
+                  background: 'none',
+                  border: 'none',
+                  padding: '4px 0',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  color: '#0A0A93',
+                  cursor: 'pointer',
+                }}
+              >
+                {showAllChanges ? 'Mostrar menos' : `Ver todas as mudanças (${changes.length})`}
+                {showAllChanges ? <CaretUp size={12} weight="bold" /> : <CaretDown size={12} weight="bold" />}
+              </button>
+            )}
           </div>
         )}
 
         {/* Divider */}
-        <div style={{ height: '1px', background: '#f3f4f6', margin: '0 28px' }} />
+        <div style={{ height: '1px', background: '#f3f4f6', margin: '0 24px' }} />
 
         {/* Checkbox + consent */}
-        <div style={{ padding: '20px 28px' }}>
+        <div style={{ padding: '14px 24px' }}>
           <button
             onClick={() => setChecked(v => !v)}
             style={{
@@ -239,7 +270,7 @@ export function TermsGate() {
         </div>
 
         {/* Actions */}
-        <div style={{ padding: '0 28px 28px' }}>
+        <div style={{ padding: '0 24px 20px' }}>
           <button
             onClick={handleAccept}
             disabled={!checked || accepting}
@@ -284,35 +315,34 @@ export function TermsGate() {
             )}
           </button>
 
-          <p style={{ textAlign: 'center', fontSize: '11px', color: '#9ca3af', margin: '12px 0 0' }}>
+          <p style={{ textAlign: 'center', fontSize: '11px', color: '#9ca3af', margin: '10px 0 0', lineHeight: 1.5 }}>
             Ao aceitar, registramos a data, a versão dos termos, o seu IP e o navegador, como prova do aceite.
           </p>
 
           {/* Saída para quem não concorda: sem ela o modal prenderia o usuário. Não aponta para /meus-dados (formulário público de
               titulares de leads, que não mexe na conta do cliente) nem para /conta (fica atrás deste mesmo modal): o caminho é o e-mail. */}
-          <p style={{ textAlign: 'center', fontSize: '11px', color: '#6b7280', margin: '10px 0 0', lineHeight: 1.5 }}>
-            Não concorda? Saia da conta e escreva para{' '}
-            <a href="mailto:contato@vnone.com.br" style={{ color: '#0A0A93', textDecoration: 'underline' }}>contato@vnone.com.br</a>
-            {' '}para exportar ou excluir seus dados.
+          <p style={{ textAlign: 'center', fontSize: '11px', color: '#6b7280', margin: '6px 0 0', lineHeight: 1.6 }}>
+            Não concorda?{' '}
+            <button
+              type="button"
+              onClick={handleSignOut}
+              style={{
+                display: 'inline',
+                background: 'none',
+                border: 'none',
+                padding: '2px 0',
+                fontSize: 'inherit',
+                fontWeight: 700,
+                color: '#374151',
+                cursor: 'pointer',
+                textDecoration: 'underline',
+              }}
+            >
+              Sair da conta
+            </button>
+            {' '}— e, para exportar ou excluir seus dados, escreva para{' '}
+            <a href="mailto:contato@vnone.com.br" style={{ color: '#0A0A93', textDecoration: 'underline' }}>contato@vnone.com.br</a>.
           </p>
-          <button
-            type="button"
-            onClick={handleSignOut}
-            style={{
-              display: 'block',
-              margin: '8px auto 0',
-              background: 'none',
-              border: 'none',
-              padding: '4px 8px',
-              fontSize: '12px',
-              fontWeight: 600,
-              color: '#6b7280',
-              cursor: 'pointer',
-              textDecoration: 'underline',
-            }}
-          >
-            Sair da conta
-          </button>
         </div>
       </div>
 

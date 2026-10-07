@@ -36,5 +36,13 @@ for (const vp of VIEWPORTS) {
     await expect(aceitar).toBeInViewport()
     await sair.scrollIntoViewIfNeeded()
     await expect(sair).toBeInViewport()
+
+    // Pior caso: lista de "O que mudou" EXPANDIDA ("Ver todas as mudanças"). O modal fica mais alto, mas continua rolando até o fim.
+    await page.getByRole('button', { name: /Ver todas as mudanças/ }).click()
+    await expect(page.getByRole('button', { name: /Mostrar menos/ })).toBeVisible()
+    await aceitar.scrollIntoViewIfNeeded()
+    await expect(aceitar).toBeInViewport()
+    await sair.scrollIntoViewIfNeeded()
+    await expect(sair).toBeInViewport()
   })
 }

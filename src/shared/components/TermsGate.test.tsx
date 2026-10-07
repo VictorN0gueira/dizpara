@@ -10,10 +10,12 @@ import { createRoot, type Root } from 'react-dom/client'
 interface OrgState {
   loading: boolean
   termsAccepted: boolean
-  profile: { accepted_terms_at: string | null } | null
+  profile: { accepted_terms_at: string | null; terms_version?: string | null } | null
 }
 
 let orgState: OrgState
+// Versão MAIS ANTIGA possível com aceite real: vê todos os itens de "O que mudou" (a lista cheia, para testar o recolher/expandir).
+const OLD_VERSION = '2026-09-accept'
 const acceptTerms = vi.fn(async () => {})
 const signOut = vi.fn(async () => {})
 
@@ -28,13 +30,21 @@ const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: toastError } }))
 
 import { TermsGate } from './TermsGate'
-import { TERMS_CHANGES } from '@/shared/lib/termsVersion'
+import { TERMS_CHANGES, TERMS_CHANGES_COLLAPSED_COUNT, TERMS_VERSION } from '@/shared/lib/termsVersion'
 
 let root: Root
 let container: HTMLDivElement
 
 function render() {
   act(() => root.render(<TermsGate />))
+}
+
+function seeAllButton(): HTMLButtonElement | undefined {
+  return Array.from(container.querySelectorAll('button')).find(b => /Ver todas as mudanças|Mostrar menos/.test(b.textContent ?? ''))
+}
+
+function visibleChangeTexts(): string[] {
+  return TERMS_CHANGES.filter(c => container.textContent?.includes(c.text)).map(c => c.text)
 }
 
 beforeEach(() => {
@@ -45,7 +55,7 @@ beforeEach(() => {
   signOut.mockReset()
   signOut.mockImplementation(async () => {})
   toastError.mockClear()
-  orgState = { loading: false, termsAccepted: false, profile: { accepted_terms_at: '2026-09-01T00:00:00Z' } }
+  orgState = { loading: false, termsAccepted: false, profile: { accepted_terms_at: '2026-09-01T00:00:00Z', terms_version: OLD_VERSION } }
 })
 
 afterEach(() => {
@@ -87,10 +97,11 @@ describe('TermsGate — troca de versão (quem já aceitou uma versão anterior)
     expect(document.body.style.overflow).toBe('hidden')
   })
 
-  it('lista TUDO que mudou nesta versão', () => {
+  it('lista TUDO que mudou depois da versão aceita, a um clique em "Ver todas as mudanças"', () => {
     render()
-    expect(TERMS_CHANGES.length).toBeGreaterThan(0)
-    for (const item of TERMS_CHANGES) expect(container.textContent).toContain(item)
+    expect(TERMS_CHANGES.length).toBeGreaterThan(TERMS_CHANGES_COLLAPSED_COUNT)
+    act(() => seeAllButton()!.click())
+    for (const item of TERMS_CHANGES) expect(container.textContent).toContain(item.text)
   })
 
   it('oferece saída a quem não concorda: e-mail e botão de sair', () => {
@@ -154,7 +165,7 @@ describe('TermsGate — primeiro acesso (nunca aceitou nada)', () => {
   it('mostra as boas-vindas, não a lista de mudanças', () => {
     render()
     expect(container.querySelector('#terms-gate-title')?.textContent).toBe('Bem-vindo à plataforma')
-    expect(container.textContent).not.toContain(TERMS_CHANGES[0])
+    expect(container.textContent).not.toContain(TERMS_CHANGES[0].text)
   })
 
   it('mostra os destaques de boas-vindas (LGPD, cookies, exclusão)', () => {
@@ -165,5 +176,66 @@ describe('TermsGate — primeiro acesso (nunca aceitou nada)', () => {
   it('continua oferecendo a saída (quem não quer aceitar precisa conseguir sair)', () => {
     render()
     expect(Array.from(container.querySelectorAll('button')).some(b => b.textContent?.includes('Sair da conta'))).toBe(true)
+  })
+})
+
+describe('TermsGate — "O que mudou" curto (o modal passava da tela e cortava o botão Aceitar, 2026-10-07)', () => {
+  it('quem aceitou a versão ANTERIOR vê só o que é novo, sem botão de "ver mais"', () => {
+    const previous = '2026-10c-accept'
+    orgState = { loading: false, termsAccepted: false, profile: { accepted_terms_at: '2026-10-05T00:00:00Z', terms_version: previous } }
+    render()
+    const novos = TERMS_CHANGES.filter(c => c.since > previous)
+    expect(novos.length).toBeGreaterThan(0)
+    expect(visibleChangeTexts()).toEqual(novos.map(c => c.text))
+    expect(seeAllButton()).toBeUndefined()
+  })
+
+  it('quem aceitou uma versão antiga vê só os 3 primeiros itens, com o botão "Ver todas as mudanças (N)" recolhido', () => {
+    render()
+    expect(visibleChangeTexts()).toEqual(TERMS_CHANGES.slice(0, TERMS_CHANGES_COLLAPSED_COUNT).map(c => c.text))
+    const botao = seeAllButton()!
+    expect(botao.textContent).toContain(`Ver todas as mudanças (${TERMS_CHANGES.length})`)
+    expect(botao.getAttribute('aria-expanded')).toBe('false')
+    expect(botao.type).toBe('button')
+  })
+
+  it('expandir mostra todos e vira "Mostrar menos"; clicar de novo recolhe', () => {
+    render()
+    act(() => seeAllButton()!.click())
+    expect(visibleChangeTexts()).toHaveLength(TERMS_CHANGES.length)
+    expect(seeAllButton()!.textContent).toContain('Mostrar menos')
+    expect(seeAllButton()!.getAttribute('aria-expanded')).toBe('true')
+    act(() => seeAllButton()!.click())
+    expect(visibleChangeTexts()).toHaveLength(TERMS_CHANGES_COLLAPSED_COUNT)
+    expect(seeAllButton()!.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('o botão aponta para a lista que controla (aria-controls) e o texto escondido NÃO fica no DOM', () => {
+    render()
+    const controls = seeAllButton()!.getAttribute('aria-controls')!
+    expect(controls).toBeTruthy()
+    expect(container.querySelector(`#${controls}`)?.tagName).toBe('UL')
+    expect(container.textContent).not.toContain(TERMS_CHANGES[TERMS_CHANGES.length - 1].text)
+  })
+
+  it('perfil sem versão reconhecível (backfill) vê TODOS os itens disponíveis, nada some por engano', () => {
+    orgState = { loading: false, termsAccepted: false, profile: { accepted_terms_at: '2026-05-01T00:00:00Z', terms_version: '2026-05' } }
+    render()
+    act(() => seeAllButton()!.click())
+    expect(visibleChangeTexts()).toHaveLength(TERMS_CHANGES.length)
+  })
+
+  it('o item da versão atual está sempre entre os que aparecem para quem aceitou a anterior', () => {
+    orgState = { loading: false, termsAccepted: false, profile: { accepted_terms_at: '2026-10-05T00:00:00Z', terms_version: '2026-10c-accept' } }
+    render()
+    expect(TERMS_CHANGES.filter(c => c.since === TERMS_VERSION).every(c => container.textContent?.includes(c.text))).toBe(true)
+  })
+
+  it('rodapé compacto: "Não concorda?" e "Sair da conta" ficam no mesmo parágrafo (não em 2 blocos empilhados)', () => {
+    render()
+    const sair = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.includes('Sair da conta')) as HTMLButtonElement
+    const paragrafo = sair.closest('p')
+    expect(paragrafo?.textContent).toContain('Não concorda?')
+    expect(paragrafo?.querySelector('a[href="mailto:contato@vnone.com.br"]')).toBeTruthy()
   })
 })
