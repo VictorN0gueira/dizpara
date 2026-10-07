@@ -117,7 +117,7 @@ Caso alguma disposição destes termos seja considerada inválida ou inexequíve
 
 Alterações destes termos seguem o procedimento da seção 10 da Política de Privacidade (aviso por e-mail com 30 dias de antecedência para mudanças relevantes e novo aceite no primeiro acesso depois da vigência, ressalvadas as mudanças exigidas por lei ou que apenas esclareçam o que já fazemos).
 
-Última atualização: 05 de outubro de 2026.`,
+Última atualização: 07 de outubro de 2026.`,
   },
 ]
 
@@ -145,7 +145,7 @@ export default function TermosPage() {
               <h1 className="text-3xl font-extrabold text-white">Termos de Uso</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 05 de outubro de 2026</p>
+          <p className="text-white/60">Última atualização: 07 de outubro de 2026</p>
         </div>
       </section>
 

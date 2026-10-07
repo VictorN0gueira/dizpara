@@ -47,7 +47,7 @@ export default function LGPDPage() {
           <p className="text-white/70 max-w-2xl text-lg leading-relaxed">
             O DizPara adota as práticas descritas nesta página para atender à Lei Geral de Proteção de Dados Pessoais (LGPD). Entenda como tratamos seus dados e como exercer seus direitos.
           </p>
-          <p className="text-white/60 mt-4">Última atualização: 05 de outubro de 2026</p>
+          <p className="text-white/60 mt-4">Última atualização: 07 de outubro de 2026</p>
         </div>
       </section>
 

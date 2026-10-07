@@ -19,6 +19,13 @@
 // uma nova assinatura) e a exclusão de conta passando a apagar também os arquivos da base de conhecimento e da mídia de modelos de WhatsApp
 // Oficial (a frase "podem permanecer" saiu da Política e dos Termos).
 //
+// 2026-10d-accept (2026-10-07): BSUID da Meta (WhatsApp Oficial). Quando um contato adota nome de usuário, a Meta deixa de enviar o telefone. O
+// DizPara guarda o identificador (BSUID) e o @usuário junto do lead JÁ EXISTENTE (nunca cria lead novo) assim que a Meta os envia — inclusive
+// com o telefone ainda visível (mensagem recebida, recibos de entrega/leitura, histórico e contatos da coexistência) — e os apaga com o lead, na
+// anonimização automática e na exclusão da conta (Política, seções 2, 5, 8 e 9; Ajuda, "Conectando WhatsApp"). Texto-base aprovado pelo
+// jurídico em 07/10/2026; a redação final foi ajustada depois da fato-checagem contra o código (captura antecipada, mensagem de quem ainda não
+// foi visto, aviso de PARAR só para texto).
+//
 // COMO NUMERAR UMA NOVA VERSÃO (o servidor e o cliente comparam como TEXTO ordenado, bit a bit):
 //  - outro mês: 'AAAA-MM-accept' (ex.: '2026-11-accept');
 //  - mesmo mês de uma versão já publicada: uma LETRA depois do mês — '2026-10b-accept', '2026-10c-accept'. O hífen ordena ANTES
@@ -27,11 +34,11 @@
 //  - NUNCA um sufixo de DIA ('2026-10-05-accept'): '0' ordena antes de 'a', a versão "nova" fica MENOR que a atual, o re-aceite
 //    não é forçado e o servidor a trata como regressão. termsVersion.test.ts guarda a lista de versões publicadas e quebra se a
 //    nova não for estritamente maior.
-export const TERMS_VERSION = '2026-10c-accept'
+export const TERMS_VERSION = '2026-10d-accept'
 
 // Data de publicação desta versão (horário de Brasília) e o resumo do que mudou — mostrados no TermsGate para quem já aceitou uma
 // versão anterior. Atualize os DOIS junto com TERMS_VERSION e com as datas "Última atualização" de Termos.tsx, Privacidade.tsx e LGPD.tsx.
-export const TERMS_PUBLISHED_AT = '05/10/2026'
+export const TERMS_PUBLISHED_AT = '07/10/2026'
 
 export const TERMS_CHANGES: readonly string[] = [
   'Pagamento recusado: 3 dias de carência e, depois, bloqueio do acesso até a regularização. Seus dados não são apagados (Termos, seção 6).',
@@ -40,6 +47,7 @@ export const TERMS_CHANGES: readonly string[] = [
   'API pública e webhooks de saída: regras de uso e responsabilidades (Termos, seção 11).',
   'Exclusão de conta: cópias de segurança por até 30 dias e, só em conta suspensa manualmente pelo DizPara, um resumo mínimo guardado por 3 anos (Política, seção 8).',
   'Cloudflare passa a constar entre os subprocessadores, inclusive para as cópias de segurança do banco de dados, com localização preferencial na região leste da América do Norte (Política, seção 5).',
+  'WhatsApp oficial: guardamos o identificador que a Meta fornece de um lead já cadastrado (e o @usuário), mesmo enquanto o telefone aparece, para reconhecer a conversa se ele ocultar o telefone; apagados com o lead (Política, seções 2, 5, 8 e 9).',
 ]
 
 // O usuário aceitou os termos vigentes? Igualdade com a versão do bundle OU perfil com versão MAIS NOVA.

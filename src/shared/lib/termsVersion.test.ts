@@ -5,7 +5,7 @@ import { isTermsVersionAccepted, TERMS_CHANGES, TERMS_PUBLISHED_AT, TERMS_VERSIO
 // servidor (record_terms_acceptance, migration 589) e o cliente comparam como TEXTO ordenado, então uma versão "mais nova" que
 // ordena ANTES da anterior (ex.: '2026-10-05-accept' < '2026-10-accept', porque '0' < 'a') não força o re-aceite e, pior, o servidor
 // a trata como regressão. Quem publicar uma nova versão acrescenta aqui — e este teste falha se a ordem estiver errada.
-const PUBLISHED_VERSIONS = ['2026-05-accept', '2026-07-accept', '2026-09-accept', '2026-10-accept', '2026-10b-accept', '2026-10c-accept']
+const PUBLISHED_VERSIONS = ['2026-05-accept', '2026-07-accept', '2026-09-accept', '2026-10-accept', '2026-10b-accept', '2026-10c-accept', '2026-10d-accept']
 
 describe('TERMS_VERSION (versão publicada)', () => {
   it('segue o formato AAAA-MM[letra]-accept (o servidor e o cliente só ordenam certo assim)', () => {
@@ -56,9 +56,11 @@ describe('revisão dentro do mesmo mês (sufixo de letra antes de "-accept")', (
     expect(isTermsVersionAccepted('2026-11-accept', '2026-10b-accept')).toBe(true)
   })
 
-  it('revisões seguintes do mesmo mês continuam em ordem (b < c)', () => {
+  it('revisões seguintes do mesmo mês continuam em ordem (b < c < d)', () => {
     expect(isTermsVersionAccepted('2026-10b-accept', '2026-10c-accept')).toBe(false)
     expect(isTermsVersionAccepted('2026-10c-accept', '2026-10b-accept')).toBe(true)
+    expect(isTermsVersionAccepted('2026-10c-accept', '2026-10d-accept')).toBe(false)
+    expect(isTermsVersionAccepted('2026-10d-accept', '2026-10c-accept')).toBe(true)
   })
 
   it('armadilha: sufixo de DATA depois do mês ordena ANTES da versão sem sufixo e NÃO força o re-aceite', () => {

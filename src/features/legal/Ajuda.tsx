@@ -906,7 +906,7 @@ const SECTIONS: Section[] = [
       {
         id: 'conexoes-whatsapp',
         title: 'Conectando WhatsApp',
-        keywords: ['whatsapp', 'qr code', 'instância', 'conectar', 'celular', 'número'],
+        keywords: ['whatsapp', 'qr code', 'instância', 'conectar', 'celular', 'número', 'sem telefone', 'username', 'nome de usuário', 'bsuid'],
         body: (
           <>
             <P>Para disparar campanhas de WhatsApp, você precisa conectar um número ao DizPara via QR Code. O número pode ser pessoal ou WhatsApp Business.</P>
@@ -936,6 +936,10 @@ const SECTIONS: Section[] = [
 
             <H2>Limites por plano</H2>
             <P>O número de instâncias simultâneas varia por plano: Starter (2 instâncias), Pro (5 instâncias), Business (5 por padrão, ajustável sob consulta comercial).</P>
+
+            <H2>Por que alguns contatos aparecem sem telefone? (WhatsApp Oficial)</H2>
+            <P>A Meta permite que as pessoas adotem um nome de usuário no WhatsApp e, nesse caso, deixa de informar o telefone dela às empresas. Quando isso acontece com um lead que você já tem e o DizPara já tinha visto o identificador dele enquanto o telefone ainda aparecia, o DizPara reconhece a conversa por esse identificador interno da Meta e mostra o @usuário no detalhe do lead; para esses leads, o histórico, o pedido de "PARAR" e as automações continuam funcionando. Se alguém escreve pela primeira vez já com o telefone oculto, ou o DizPara ainda não tinha visto o identificador dele, a mensagem não pode ser ligada a nenhum lead e não é gravada — o DizPara nunca cria um lead a partir de uma mensagem recebida.</P>
+            <P>Duas coisas a saber: (1) os templates de autenticação de um toque, toque zero e copiar código não podem ser enviados a contatos sem telefone visível — o envio aparece como falha permanente com o motivo "Contato sem telefone visível"; (2) se alguém que o DizPara não consegue ligar a nenhum lead pedir para parar por mensagem de texto, você recebe uma notificação para conferir as respostas dos seus leads e marcar como descadastrado quem pediu.</P>
           </>
         ),
       },

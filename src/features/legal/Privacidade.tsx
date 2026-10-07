@@ -42,6 +42,7 @@ Dados gerados pelo uso da plataforma e por agentes de IA:
 • Áudios de WhatsApp enviados pelo lead são transcritos automaticamente (ver OpenAI/Whisper na seção 5); imagens e documentos recebidos não são armazenados pela plataforma — apenas um indicador de que houve mídia.
 • Se você usa a Radar de Grupos do WhatsApp: nomes e telefones dos administradores dos grupos identificados.
 • Se você conecta um número via API oficial do WhatsApp Business Platform (Meta Cloud API): o conteúdo das mensagens enviadas e recebidas por esse canal é processado pelos servidores da Meta (ver seção 5).
+• Se você conecta um número via API oficial do WhatsApp: a Meta identifica cada pessoa também por um identificador do usuário no escopo da empresa (BSUID — um código que a Meta gera para cada pessoa e que substitui o telefone quando ela adota um nome de usuário) e pelo nome de usuário (@usuário) dela, e passa a enviar esses dados junto com as mensagens. Quando um lead já cadastrado conversa com você, recebe ou lê uma mensagem sua, ou tem o histórico e os contatos sincronizados por esse canal, guardamos esses identificadores junto ao lead — inclusive enquanto o telefone dele ainda aparece, para continuarmos reconhecendo o lead se ele passar a ocultar o telefone. Usamos esses identificadores apenas para reconhecer a conversa, mostrar o histórico, respeitar pedidos de descadastro e enviar mensagens a esse contato. Não criamos um lead novo a partir de uma mensagem de quem não está cadastrado.
 • Se você usa a API pública ou webhooks de saída: o prefixo e o hash (nunca o token em si) de cada token criado, o registro das alterações feitas pela API (usuário, token, ação e data) e o histórico de entregas dos webhooks, que inclui o conteúdo enviado ao destino que você configurou (prazos na seção 8).`,
   },
   {
@@ -72,7 +73,7 @@ Seus dados podem ser tratados pelos seguintes subprocessadores:
 • Registro.br/NIC.br (Brasil): consulta RDAP (WHOIS) do domínio do site do lead, quando você usa o enriquecimento automático de e-mail — busca o contato administrativo/técnico publicamente registrado do domínio.
 • Hostinger (Lituânia/UE): servidor SMTP usado para o envio de e-mails transacionais da própria plataforma (confirmação de conta, convites de equipe, notificações, newsletter do blog, contato/newsletter da página inicial) — diferente do SMTP que você mesmo configura para suas campanhas.
 • Evolution API: gateway usado para conectar sua conta de WhatsApp e enviar/receber mensagens pela plataforma.
-• Meta Platforms, Inc. / WhatsApp LLC (EUA): se você conectar um número via API oficial do WhatsApp Business Platform (Meta Cloud API), o conteúdo das mensagens enviadas e recebidas por esse canal trafega pelos servidores da Meta, cujo tratamento está sujeito à política de privacidade dela. O token de acesso dessa conexão é armazenado de forma criptografada (Supabase Vault) nos nossos servidores.
+• Meta Platforms, Inc. / WhatsApp LLC (EUA): se você conectar um número via API oficial do WhatsApp Business Platform (Meta Cloud API), o conteúdo das mensagens enviadas e recebidas por esse canal trafega pelos servidores da Meta, cujo tratamento está sujeito à política de privacidade dela. O token de acesso dessa conexão é armazenado de forma criptografada (Supabase Vault) nos nossos servidores. Para contatos que adotaram nome de usuário, a Meta também fornece o identificador (BSUID) e o @usuário descritos na seção 2.
 • Anthropic Inc. (EUA): geração de copy de campanhas com IA — apenas o briefing da campanha (nicho, tom, objetivo), sem dados de leads.
 • OpenAI LLC (EUA): (a) qualificação automática de respostas de WhatsApp via modelo de texto — envia as últimas mensagens da conversa, incluindo nome/telefone quando esses dados aparecem no texto (por exemplo, numa mensagem automática que os cita); (b) transcrição de mensagens de áudio de WhatsApp via Whisper — o áudio enviado pelo lead é transmitido à OpenAI para gerar o texto transcrito; (c) geração de embeddings para a Base de Conhecimento dos agentes de IA, quando você usa esse recurso com a credencial padrão da plataforma.
 • Provedores de IA que você conectar por conta própria (BYO — "bring your own"): se você cadastrar sua própria credencial de Anthropic, Gemini (Google), Groq, OpenRouter, DeepSeek ou Grok (xAI) para os agentes de IA da plataforma, os dados relevantes da conversa são enviados ao provedor escolhido por você, sob os termos de privacidade dele — inclusive DeepSeek (sediada na China, fora do espaço de adequação da LGPD para essa transferência internacional, sob sua própria responsabilidade como controlador desses dados).
@@ -113,6 +114,7 @@ Comunicação de incidentes: em caso de incidente de segurança que possa acarre
 • Registros financeiros e de prevenção a fraude: mesmo depois da exclusão da conta, mantemos os registros de cobrança (valores, datas, plano e identificadores de cliente e de assinatura no Stripe) para cumprir obrigações fiscais e contábeis (LGPD, art. 7º, II) e, no histórico de reembolsos, o identificador (fingerprint) do cartão — nunca o número —, os e-mails de cobrança e de login e o endereço de IP usados para impedir pedidos de reembolso repetidos, com base no legítimo interesse na prevenção a fraudes (art. 7º, IX) e no exercício regular de direitos (art. 7º, VI), pelo tempo necessário a essas finalidades. O Stripe mantém, por conta própria, os dados do pagamento, conforme a política dele.
 • Leads criados há mais de 12 meses, exceto os já marcados como qualificados, que não tenham envio, resposta ou mensagem registrados: anonimizados automaticamente, preservando o registro apenas para integridade de relatórios históricos.
 • Mensagens de WhatsApp (60 dias) e registros operacionais de campanhas concluídas (90 dias): a limpeza roda em ciclos periódicos, então o apagamento efetivo pode levar algumas semanas além desses prazos.
+• Identificadores do WhatsApp (BSUID e @usuário): mantidos enquanto o lead existir e apagados quando o lead é excluído ou anonimizado — inclusive pela anonimização automática de leads sem atividade (acima) — e junto com a conta, na exclusão da conta. As mensagens associadas seguem os prazos de retenção de mensagens desta seção.
 • Histórico de atividades da organização (inclui as alterações feitas pela API pública — criar, editar, excluir, disparar e buscar —, com o usuário e o token usados): 60 dias; eventos financeiros e de equipe: 365 dias. Histórico de entregas de webhooks de saída: 7 dias (entregues) ou 30 dias (demais).
 • Outros registros operacionais: conversas e eventos do agente de IA, de campanhas e de formulários (90 dias); notificações (30 a 90 dias); eventos de conexões de WhatsApp (180 dias); respostas guardadas para evitar duplicidade em chamadas da API (24 horas).
 • Logs de auditoria das ações dos administradores da plataforma: 2 anos.
@@ -129,13 +131,13 @@ Comunicação de incidentes: em caso de incidente de segurança que possa acarre
 • Revogar consentimento a qualquer momento
 • Opor-se a tratamentos baseados em legítimo interesse
 
-Se você é cliente do DizPara (usuário da plataforma), exporte ou exclua os dados da sua conta em "Meus dados" (dizpara.com/conta, com login — disponível mesmo com a conta bloqueada por falta de pagamento; a exclusão cabe ao responsável pela conta). Se você é titular de dados de um lead captado por um de nossos clientes, exerça seus direitos de forma automática (exclusão, correção, oposição ou revogação de consentimento) em dizpara.com/meus-dados, sem precisar de login. Para outras dúvidas: contato@vnone.com.br. Respondemos no prazo legal de 15 dias (LGPD Art. 19, II).`,
+Se você é cliente do DizPara (usuário da plataforma), exporte ou exclua os dados da sua conta em "Meus dados" (dizpara.com/conta, com login — disponível mesmo com a conta bloqueada por falta de pagamento; a exclusão cabe ao responsável pela conta). Se você é titular de dados de um lead captado por um de nossos clientes, exerça seus direitos de forma automática (exclusão, correção, oposição ou revogação de consentimento) em dizpara.com/meus-dados, sem precisar de login. Se a única informação que você tem sobre a sua relação com um de nossos clientes é o seu nome de usuário do WhatsApp (e não o seu e-mail ou telefone), escreva para contato@vnone.com.br informando o @usuário e o nome da empresa que falou com você: o pedido é tratado manualmente, pois o formulário automático confirma a identidade pelo e-mail. Para outras dúvidas: contato@vnone.com.br. Respondemos no prazo legal de 15 dias (LGPD Art. 19, II).`,
   },
   {
     title: '10. Alterações nesta política',
     body: `Podemos atualizar esta política periodicamente. Quando a mudança for relevante, avisamos por e-mail com 30 dias de antecedência da data em que ela passa a valer e, a partir dessa data, pedimos o seu novo aceite no primeiro acesso à plataforma. Mudanças exigidas por lei, ou que apenas descrevam com mais clareza algo que já fazemos, podem valer desde a publicação; nesses casos, o aviso é dado na própria plataforma, com novo aceite no primeiro acesso, e a data de "Última atualização" abaixo é atualizada. Se você não concordar, pode cancelar a assinatura e exportar seus dados (ou, sendo o responsável pela conta, excluí-la; seção 9) antes de a mudança valer, ou assim que tomar conhecimento dela.
 
-Última atualização: 05 de outubro de 2026.`,
+Última atualização: 07 de outubro de 2026.`,
   },
 ]
 
@@ -162,7 +164,7 @@ export default function PrivacidadePage() {
               <h1 className="text-3xl font-extrabold text-white">Política de Privacidade</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 05 de outubro de 2026</p>
+          <p className="text-white/60">Última atualização: 07 de outubro de 2026</p>
         </div>
       </section>
 
