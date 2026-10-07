@@ -6,7 +6,7 @@ import type { TermsRelease } from './termsVersion'
 // Relógio do NAVEGADOR de propósito: o gate é UX, não segurança (o banco não bloqueia por termos).
 
 const CURRENT = '2026-10d-accept'
-const RELEVANTE: TermsRelease = { kind: 'relevante', publishedAt: '2026-10-07T00:00:00-03:00', effectiveAt: '2026-11-06T00:00:00-03:00' }
+const RELEVANTE: TermsRelease = { kind: 'relevante', publishedAt: '2026-10-07T00:00:00-03:00', effectiveAt: '2026-11-06T00:00:00-03:00', inForceVersion: '2026-10c-accept' }
 const BEFORE = new Date('2026-10-20T12:00:00-03:00')
 const AFTER = new Date('2026-11-06T00:00:01-03:00')
 const AT_EFFECTIVE = new Date('2026-11-06T00:00:00-03:00')
@@ -20,9 +20,15 @@ describe('termsGateState', () => {
     expect(termsGateState({ ...base, acceptedVersion: '2026-11-accept', now: BEFORE })).toBe('ok')
   })
 
-  it('aceitou uma versão anterior e a vigência ainda não chegou: aviso, SEM bloquear', () => {
+  it('aceitou a versão EM VIGOR e a nova ainda não vigora: aviso, SEM bloquear', () => {
     expect(termsGateState({ ...base, acceptedVersion: '2026-10c-accept', now: BEFORE })).toBe('notice')
-    expect(termsGateState({ ...base, acceptedVersion: '2026-09-accept', now: BEFORE })).toBe('notice')
+  })
+
+  it('NÃO aceitou a versão que já está em vigor (2 versões atrás): continua bloqueado — o aviso não o libera', () => {
+    // Revisão final: sem `inForceVersion`, publicar uma versão relevante desbloqueava por 30 dias quem hoje deve o aceite do texto em vigor.
+    expect(termsGateState({ ...base, acceptedVersion: '2026-09-accept', now: BEFORE })).toBe('blocking')
+    expect(termsGateState({ ...base, currentVersion: '2026-11-accept', acceptedVersion: '2026-10c-accept', release: { ...RELEVANTE, inForceVersion: '2026-10d-accept' }, now: BEFORE })).toBe('blocking')
+    expect(termsGateState({ ...base, currentVersion: '2026-11-accept', acceptedVersion: '2026-10d-accept', release: { ...RELEVANTE, inForceVersion: '2026-10d-accept' }, now: BEFORE })).toBe('notice')
   })
 
   it('na hora exata da vigência e depois dela: bloqueia (>=)', () => {
@@ -46,7 +52,7 @@ describe('termsGateState', () => {
   })
 
   it('versão informativa (vigência = publicação, já passou): bloqueia na hora, como sempre foi', () => {
-    const informativa: TermsRelease = { kind: 'informativa', publishedAt: '2026-10-07T00:00:00-03:00', effectiveAt: '2026-10-07T00:00:00-03:00' }
+    const informativa: TermsRelease = { kind: 'informativa', publishedAt: '2026-10-07T00:00:00-03:00', effectiveAt: '2026-10-07T00:00:00-03:00', inForceVersion: '2026-10c-accept' }
     expect(termsGateState({ ...base, release: informativa, acceptedVersion: '2026-10c-accept', now: BEFORE })).toBe('blocking')
   })
 

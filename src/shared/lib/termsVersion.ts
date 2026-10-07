@@ -46,12 +46,16 @@ export interface TermsRelease {
   readonly kind: TermsReleaseKind
   readonly publishedAt: string
   readonly effectiveAt: string
+  /** Versão que o usuário precisa ter aceitado ATÉ `effectiveAt` (a que estava em vigor antes desta publicação). Só quem a aceitou recebe o
+   *  aviso não bloqueante; quem deve o aceite do texto em vigor continua no modal (senão a publicação o desbloquearia por 30 dias). */
+  readonly inForceVersion: string
 }
 export const TERMS_NOTICE_DAYS = 30
 export const TERMS_RELEASE: TermsRelease = {
   kind: 'informativa',
   publishedAt: '2026-10-07T00:00:00-03:00',
   effectiveAt: '2026-10-07T00:00:00-03:00',
+  inForceVersion: '2026-10c-accept',
 }
 
 // dd/mm/aaaa no fuso de Brasília (Intl, não "agora − 3 h"): o servidor e o navegador podem estar em UTC.

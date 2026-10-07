@@ -249,8 +249,8 @@ describe('TERMS_RELEASE (data de vigência)', () => {
   })
 
   it('termsEffectiveLine só aparece quando a vigência é DEPOIS da publicação', () => {
-    const informativa: TermsRelease = { kind: 'informativa', publishedAt: '2026-10-07T00:00:00-03:00', effectiveAt: '2026-10-07T00:00:00-03:00' }
-    const relevante: TermsRelease = { kind: 'relevante', publishedAt: '2026-10-07T00:00:00-03:00', effectiveAt: '2026-11-06T00:00:00-03:00' }
+    const informativa: TermsRelease = { kind: 'informativa', publishedAt: '2026-10-07T00:00:00-03:00', effectiveAt: '2026-10-07T00:00:00-03:00', inForceVersion: '2026-10c-accept' }
+    const relevante: TermsRelease = { kind: 'relevante', publishedAt: '2026-10-07T00:00:00-03:00', effectiveAt: '2026-11-06T00:00:00-03:00', inForceVersion: '2026-10c-accept' }
     expect(termsEffectiveLine(informativa)).toBeNull()
     expect(termsEffectiveLine(relevante)).toBe('Em vigor a partir de 06/11/2026')
   })
