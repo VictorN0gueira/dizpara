@@ -25,7 +25,7 @@ Marque **`relevante`** se QUALQUER item for verdadeiro; senão, `informativa`:
 1. Texto novo em `Termos.tsx` / `Privacidade.tsx` / `LGPD.tsx` / `Ajuda.tsx` (fato-checado contra o código, ver CLAUDE.md) e as datas de "Última atualização".
 2. `TERMS_VERSION`: **letra**, nunca dia (`2026-10e-accept`, não `2026-10-07-accept` — a comparação é por texto bit a bit e `'0'` ordena antes de `'a'`). `termsVersion.test.ts` quebra se a nova não for estritamente maior que a anterior.
 3. `TERMS_CHANGES`: um item `{ since: '<nova versão>', text: '…' }` por mudança, em linguagem de cliente.
-4. `TERMS_RELEASE`: `kind: 'relevante'`, `publishedAt` = hoje, `effectiveAt` = **data prevista do envio + 30 dias + 1 dia de folga** (o servidor recusa vigência a menos de 30 dias do momento da chamada, limite inclusivo).
+4. `TERMS_RELEASE`: `kind: 'relevante'`, `publishedAt` = hoje, `effectiveAt` = **data prevista do envio + 30 dias + 1 dia de folga** (o servidor recusa vigência a menos de 30 dias do momento da chamada, limite inclusivo), e **`inForceVersion` = o `TERMS_VERSION` que está em vigor ANTES desta publicação**. Sem ele certo, o aviso libera quem deve o aceite do texto em vigor: só quem aceitou `inForceVersion` recebe o aviso não bloqueante antes da vigência; quem está atrás continua no modal (`termsGateState`, testado).
 5. Texto do e-mail (`termsUpdateNoticeTemplate`): **revisado por advogado humano** antes do envio real.
 
 ## 3. Ordem de execução (cada passo só depois do anterior)
@@ -71,7 +71,9 @@ SELECT user_id, error, sent_at FROM public.terms_notices WHERE version = '<vers�
 ```
 
 - `sent` = SMTP aceitou (`message_id` guardado). Dedup: índice único parcial em `sending`/`sent`, então rodar de novo **não** manda 2 e-mails à mesma pessoa.
-- `failed` (sem e-mail, SMTP): repita o envio real — só as pendentes e as `failed` são tentadas. `sending` abandonada há mais de 10 min é marcada `failed` ("reserva expirada") e volta à fila.
+- `failed` (sem e-mail, SMTP): repita o envio real — só as pendentes e as `failed` são tentadas.
+- `sending` há mais de 10 min = a chamada que reservou caiu. **O envio real resolve essas reservas antes de listar quem falta** (o `dry_run` NÃO mexe nelas e por isso não as conta): se `transactional_send_log` mostra o e-mail como enviado, a linha vira `sent` e **não reenvia**; se não mostra, vira `failed` ("reserva expirada") e a pessoa volta à fila na mesma chamada; se o log/auth estiver indisponível, a reserva fica como está (`staleUnresolved` na resposta) e a próxima chamada tenta de novo. Nunca reenvia no escuro.
+- `dry_run` precisa ser booleano de verdade (`true`/`false`): `"true"` (texto) devolve 422 em vez de virar envio real.
 - Cada chamada processa até ~50 s (o runtime mata aos 60 s). Resposta com `pending > 0` = chame de novo.
 - A tabela some com a conta (`ON DELETE CASCADE`), por desenho: o direito de exclusão não é bloqueado.
 
