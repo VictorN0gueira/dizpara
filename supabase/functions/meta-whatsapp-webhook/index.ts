@@ -36,6 +36,13 @@ import { metaGraphGet, fetchBinaryWithBearer } from '../_shared/whatsapp/meta.ts
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { formatBrtDateTime } from '../_shared/brt-time.ts'
+import { bsuidCaptureStatusesEnabled, bsuidSupportEnabled } from '../_shared/whatsapp/bsuid-flags.ts'
+import { captureStatusPairs } from './capture-status-pairs.ts'
+import { findLeadByIdentity, linkIdentities, sanitizeBsuid, type LinkParams } from '../_shared/whatsapp/lead-identity.ts'
+import { handleSystemMessage } from './handle-system-message.ts'
+import { handleUserIdUpdate } from './handle-user-id-update.ts'
+import { notifyUnidentifiedStopRequest } from './unidentified-stop-request.ts'
+import { stringifyForLog } from '../_shared/whatsapp/log-redact.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -103,7 +110,9 @@ async function readBodyLimited(req: Request, maxBytes: number): Promise<string> 
 interface MetaWebhookValue {
   messaging_product?: string
   metadata?: { display_phone_number?: string; phone_number_id?: string }
-  contacts?: Array<{ profile?: { name?: string }; wa_id?: string }>
+  // BSUID (Meta, desde abril/2026): `wa_id` é opcional; `user_id`/`parent_user_id`
+  // identificam o usuário; `username` vem DENTRO de `profile`.
+  contacts?: Array<{ profile?: { name?: string; username?: string }; wa_id?: string; user_id?: string; parent_user_id?: string }>
   messages?: unknown[]
   statuses?: unknown[]
   [key: string]: unknown
@@ -286,11 +295,46 @@ async function transcribeMetaAudio(supabase: any, orgId: string, instanceId: str
 // INSERT canônico (ver comentário na seção correspondente abaixo, Task 8) --
 // as demais mídias (imagem/vídeo/documento/sticker) continuam gravando só o
 // placeholder '[mídia]', fora do escopo desta task.
-// deno-lint-ignore no-explicit-any
-async function handleMessages(supabase: any, messages: MetaMessage[], instanceId: string, orgId: string, phoneNumberId: string): Promise<void> {
+async function handleMessages(
+  // deno-lint-ignore no-explicit-any
+  supabase: any, messages: MetaMessage[], instanceId: string, orgId: string, phoneNumberId: string,
+  wabaId?: string, contacts?: MetaWebhookValue['contacts'],
+): Promise<void> {
+  // BSUID (Tasks 10-11): pares BSUID <-> lead a gravar DEPOIS de processar todas as
+  // mensagens do payload (best-effort; nunca atrasa nem altera o processamento).
+  const pendingLinks = new Map<string, LinkParams>()
   for (const msg of messages) {
     const phone = msg.from // já vem em E.164 sem "+" (ex.: "5581999999999") -- sem normalizePhone/@s.whatsapp.net como na Evolution
-    if (!phone) continue
+    // Interruptor BSUID_SUPPORT (desligado por padrão): desligado, tudo que é
+    // BSUID abaixo some e o fluxo é exatamente o de antes do BSUID.
+    const bsuidOn = bsuidSupportEnabled()
+    // `hasBsuid` só alimenta o aviso de descarte (valor cru, para o log de sempre).
+    const hasBsuid = Boolean(msg.from_user_id || msg.from_parent_user_id)
+    // Identificadores VALIDADOS antes de qualquer uso (achado da revisão da Task 30): um
+    // BSUID fora do padrão nunca pode derrubar o INSERT da mensagem (CHECK da 602; o
+    // dedup já foi gravado e a Meta não reenvia) -- vira `null`. Desligado: sempre null.
+    const fromBsuid = bsuidOn ? sanitizeBsuid(msg.from_user_id) : null
+    const fromParentBsuid = bsuidOn ? sanitizeBsuid(msg.from_parent_user_id) : null
+    // Mensagem `system` (usuário trocou de número => BSUID novo): SÓ com o
+    // interruptor ligado deixa de ser tratada como inbound normal (linha vazia,
+    // +score, automação) e passa a atualizar a identidade. Desligado: como hoje.
+    if (bsuidOn && msg.type === 'system') {
+      await handleSystemMessage(supabase, msg, { instanceId, orgId, wabaId }, {
+        findLeadByPhone: p => findLead(supabase, p, orgId),
+      })
+      continue
+    }
+    // Sem telefone o contato só é identificável por `from_user_id` válido (o BSUID pai sozinho
+    // nem entra: a mensagem não teria nem `phone` nem `contact_bsuid` e violaria o CHECK).
+    if (!phone && !fromBsuid) {
+      // `from` é opcional desde abril/2026 (BSUID). Sem telefone e sem suporte
+      // a BSUID ligado: descarta como sempre, mas deixa de ser em silêncio.
+      // NÃO logar o wamid nem o BSUID/username: o wamid do WhatsApp embute o
+      // telefone do usuário em base64 (justamente o dado que a Meta ocultou) e
+      // BSUID/username são dado pessoal em log persistente.
+      console.warn(`[meta-whatsapp-webhook] mensagem sem telefone (from ausente) descartada -- instance=${instanceId} type=${String(msg.type).slice(0, 32)} com_bsuid=${hasBsuid}`)
+      continue
+    }
 
     // Dedup atômico -- mesma tabela/padrão do webhook Evolution
     // (whatsapp-webhook/index.ts:252-284). wamid é sempre presente na Meta
@@ -298,8 +342,42 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
     const { error: dedupErr } = await supabase.from('whatsapp_webhook_dedup').insert({ org_id: orgId, external_id: msg.id })
     if (dedupErr) continue // unique_violation = evento já processado
 
-    const lead = await findLead(supabase, phone, orgId)
-    if (!lead) continue // CRM de prospecção -- nunca cria lead a partir de mensagem recebida
+    // Telefone presente => caminho de HOJE (findLead por telefone, inalterado).
+    // O BSUID só entra onde a mensagem seria descartada: sem telefone, ou com
+    // telefone que não acha lead (ex.: o usuário trocou de número).
+    const leadByPhone = phone ? await findLead(supabase, phone, orgId) : null
+    let lead = leadByPhone
+    if (!lead && (fromBsuid || fromParentBsuid)) {
+      lead = await findLeadByIdentity(supabase, { orgId, bsuid: fromBsuid, parentBsuid: fromParentBsuid })
+    }
+    if (!lead) {
+      if (!phone) {
+        console.warn(`[meta-whatsapp-webhook] mensagem só com BSUID sem lead correspondente -- descartada instance=${instanceId}`)
+        // Pedido de PARAR de quem não conseguimos identificar (o par BSUID <-> telefone ainda
+        // não foi capturado): antes sumia em silêncio e o lead seguia contactável por telefone.
+        // Agora a org é avisada, SEM nenhum dado pessoal na notificação (achado da Task 30).
+        const stopText = extractMessageBody(msg)
+        if (!isStructuredReply(msg) && (OPT_OUT.test(stopText.trim()) || detectOptOutSignal(stopText)?.level === 'optout')) {
+          await notifyUnidentifiedStopRequest(supabase, orgId)
+        }
+      }
+      continue // CRM de prospecção -- nunca cria lead a partir de mensagem recebida
+    }
+
+    // Colunas de contato gravadas junto com a mensagem: objeto VAZIO (nenhuma
+    // chave nova nos INSERTs) com o interruptor desligado ou sem BSUID válido.
+    const contactCols = (fromBsuid || fromParentBsuid)
+      ? { contact_bsuid: fromBsuid, contact_parent_bsuid: fromParentBsuid }
+      : {}
+    // Vínculo oportunista: o TELEFONE achou o lead e o payload trouxe o BSUID.
+    if (leadByPhone && fromBsuid) {
+      pendingLinks.set(fromBsuid, {
+        orgId, leadId: leadByPhone.id, wabaId: wabaId ?? null, bsuid: fromBsuid,
+        parentBsuid: fromParentBsuid,
+        username: contacts?.find(c => c.user_id === msg.from_user_id)?.profile?.username ?? null,
+        via: 'inbound',
+      })
+    }
 
     const isStructured = isStructuredReply(msg)
     const body = extractMessageBody(msg)
@@ -348,7 +426,7 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
         notes: updatedNotes,
       }).eq('id', lead.id)
       const { error: optOutMsgErr } = await supabase.from('whatsapp_messages').insert({
-        org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
+        org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone, ...contactCols,
         direction: 'inbound', body, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
       })
       if (optOutMsgErr) console.error('[meta-whatsapp-webhook][opt-out] falha ao salvar mensagem de opt-out:', optOutMsgErr.message)
@@ -373,7 +451,7 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
       .from('leads').select('unsubscribed_whatsapp').eq('id', lead.id).single()
     if (freshLead?.unsubscribed_whatsapp) {
       await supabase.from('whatsapp_messages').insert({
-        org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
+        org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone, ...contactCols,
         direction: 'inbound', body: simpleBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
       })
       continue
@@ -382,7 +460,7 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
     // ─── Camada 2: já estava opt-out (evita reprocessar automação em race condition) ───
     if (lead.unsubscribed_whatsapp) {
       await supabase.from('whatsapp_messages').insert({
-        org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
+        org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone, ...contactCols,
         direction: 'inbound', body: simpleBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
       })
       continue
@@ -528,7 +606,7 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
         unsubscribed_reason: 'opt_out',
       }).eq('id', lead.id)
       const { error: optOutBtnErr } = await supabase.from('whatsapp_messages').insert({
-        org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
+        org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone, ...contactCols,
         direction: 'inbound', body: simpleBody || interactiveReply?.label || '[mídia]', external_id: msg.id,
         status: 'delivered', sent_at: sentAtIso,
       })
@@ -566,7 +644,7 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
     // contra shadow-ban por parecer bot respondendo disparo em massa. ───
     if (isMarketingCampaign && !isStructured) {
       const { error: mktErr } = await supabase.from('whatsapp_messages').insert({
-        org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
+        org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone, ...contactCols,
         direction: 'inbound', body: simpleBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
       })
       if (mktErr) console.error('[meta-whatsapp-webhook] erro ao salvar msg marketing:', mktErr.message)
@@ -596,7 +674,7 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
     // (rastro de auditoria quebrado + retentativa futura da Meta descartada
     // pelo dedup sem nunca ter sido persistida). ───
     const { error: inErr } = await supabase.from('whatsapp_messages').insert({
-      org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone,
+      org_id: orgId, instance_id: instanceId, lead_id: lead.id, phone, ...contactCols,
       direction: 'inbound', body: finalBody, external_id: msg.id, status: 'delivered', sent_at: sentAtIso,
     })
     if (inErr) {
@@ -619,10 +697,17 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
     // ─── Histórico das últimas 72h (whatsapp-webhook/index.ts:710-723) --
     // alimenta o agente de IA qualificador com as duas direções. ───
     const since72h = new Date(Date.now() - 72 * 60 * 60 * 1000).toISOString()
+    // Telefone que ACHOU o lead: o MESMO filtro de sempre (`phone`). Lead resolvido só pelo
+    // BSUID (sem telefone, ou com telefone novo que não casou ninguém): por `lead_id` -- filtrar
+    // por contact_bsuid perdia as mensagens enviadas POR TELEFONE (campanha, que não grava o
+    // BSUID) e a IA/`hasRecentCampaign` ficavam sem o contexto (achado MEDIUM da Task 30).
+    const contactFilter = leadByPhone && phone
+      ? { col: 'phone', val: phone }
+      : { col: 'lead_id', val: lead.id }
     const { data: recentMsgs } = await supabase
       .from('whatsapp_messages')
       .select('direction, body, sent_at')
-      .eq('instance_id', instanceId).eq('phone', phone).eq('org_id', orgId)
+      .eq('instance_id', instanceId).eq(contactFilter.col, contactFilter.val).eq('org_id', orgId)
       .gte('sent_at', since72h).not('lead_id', 'is', null)
       .order('sent_at', { ascending: false })
       .limit(10)
@@ -687,10 +772,15 @@ async function handleMessages(supabase: any, messages: MetaMessage[], instanceId
     if (edgeRuntime?.waitUntil) edgeRuntime.waitUntil(markAsReadTask)
     else markAsReadTask.catch(() => {})
   }
+
+  // BSUID (Task 11): vínculos par BSUID <-> lead, DEPOIS de todo o processamento
+  // das mensagens. Best-effort: linkIdentity nunca lança e desiste em 2 s;
+  // com BSUID_SUPPORT desligado a fila fica vazia e nada acontece.
+  await linkIdentities(supabase, Array.from(pendingLinks.values()))
 }
 
 // deno-lint-ignore no-explicit-any
-async function routeChange(supabase: any, instanceId: string, orgId: string, phoneNumberId: string, change: MetaWebhookChange): Promise<void> {
+async function routeChange(supabase: any, instanceId: string, orgId: string, phoneNumberId: string, change: MetaWebhookChange, wabaId?: string): Promise<void> {
   // account_update e message_template_status_update NUNCA chegam aqui --
   // são WABA-wide, não trazem metadata.phone_number_id, e por isso são
   // interceptados no laço principal (Deno.serve) ANTES do gate que resolve
@@ -718,10 +808,18 @@ async function routeChange(supabase: any, instanceId: string, orgId: string, pho
   }
 
   if (cappedMessages.length > 0) {
-    await handleMessages(supabase, cappedMessages as MetaMessage[], instanceId, orgId, phoneNumberId)
+    await handleMessages(supabase, cappedMessages as MetaMessage[], instanceId, orgId, phoneNumberId, wabaId, value.contacts)
   }
   if (cappedStatuses.length > 0) {
     await handleStatuses(supabase, cappedStatuses as MetaStatus[], orgId, instanceId)
+    // BSUID (Task 18): captura de pares BSUID <-> lead pelos status, DEPOIS do
+    // processamento de sempre. Interruptor PRÓPRIO (BSUID_CAPTURE_STATUSES, que
+    // ainda exige BSUID_SUPPORT): desligado, não faz nada nem consulta nada.
+    if (bsuidCaptureStatusesEnabled()) {
+      await captureStatusPairs(supabase, { orgId, wabaId }, cappedStatuses as MetaStatus[], {
+        findLeadByPhone: p => findLead(supabase, p, orgId),
+      })
+    }
   }
 }
 
@@ -904,13 +1002,13 @@ Deno.serve(async (req: Request) => {
               .eq('provider', 'meta_official')
               .maybeSingle()
             if (echoInstance) {
-              await handleMessageEcho(supabase, echoInstance.id, echoInstance.org_id, value)
+              await handleMessageEcho(supabase, echoInstance.id, echoInstance.org_id, value, entry.id)
             }
           } else {
             // `?? null`: JSON.stringify(undefined) retorna o valor `undefined`
             // (não a string "undefined") -- evita `.slice` estourar se
             // `change.value` vier ausente num payload malformado.
-            console.warn('[meta-whatsapp-webhook] smb_message_echoes sem metadata.phone_number_id reconhecível -- payload real:', JSON.stringify(value ?? null).slice(0, 500))
+            console.warn('[meta-whatsapp-webhook] smb_message_echoes sem metadata.phone_number_id reconhecível -- payload real:', stringifyForLog(value, 500))
           }
           continue
         }
@@ -929,10 +1027,10 @@ Deno.serve(async (req: Request) => {
               .eq('provider', 'meta_official')
               .maybeSingle()
             if (syncInstance) {
-              await handleContactSync(supabase, syncInstance.id, syncInstance.org_id, value)
+              await handleContactSync(supabase, syncInstance.id, syncInstance.org_id, value, entry.id)
             }
           } else {
-            console.warn('[meta-whatsapp-webhook] smb_app_state_sync sem metadata.phone_number_id reconhecível -- payload real:', JSON.stringify(value ?? null).slice(0, 500))
+            console.warn('[meta-whatsapp-webhook] smb_app_state_sync sem metadata.phone_number_id reconhecível -- payload real:', stringifyForLog(value, 500))
           }
           continue
         }
@@ -951,10 +1049,34 @@ Deno.serve(async (req: Request) => {
               .eq('provider', 'meta_official')
               .maybeSingle()
             if (histInstance) {
-              await handleHistorySync(supabase, histInstance.id, histInstance.org_id, value)
+              await handleHistorySync(supabase, histInstance.id, histInstance.org_id, value, entry.id)
             }
           } else {
-            console.warn('[meta-whatsapp-webhook] history sem metadata.phone_number_id reconhecível -- payload real:', JSON.stringify(value ?? null).slice(0, 500))
+            console.warn('[meta-whatsapp-webhook] history sem metadata.phone_number_id reconhecível -- payload real:', stringifyForLog(value, 500))
+          }
+          continue
+        }
+
+        // BSUID (Task 14): `user_id_update` -- a Meta avisa que o BSUID de um
+        // usuário mudou. SÓ com o interruptor ligado (desligado, cai no caminho
+        // de sempre abaixo). Interceptado ANTES do gate de phoneNumberId, com
+        // resolução de instância própria (mesmo padrão dos fields acima). Sem
+        // dump do payload no log: ele carrega BSUID, telefone e nome.
+        if (change.field === 'user_id_update' && bsuidSupportEnabled()) {
+          if (phoneNumberId) {
+            const { data: uidInstance } = await supabase
+              .from('whatsapp_instances')
+              .select('id, org_id')
+              .eq('phone_number_id', phoneNumberId)
+              .eq('provider', 'meta_official')
+              .maybeSingle()
+            if (uidInstance) {
+              await handleUserIdUpdate(supabase, { orgId: uidInstance.org_id, wabaId: entry.id }, value, {
+                findLeadByPhone: p => findLead(supabase, p, uidInstance.org_id),
+              })
+            }
+          } else {
+            console.warn('[meta-whatsapp-webhook] user_id_update sem metadata.phone_number_id reconhecível -- ignorado')
           }
           continue
         }
@@ -998,7 +1120,7 @@ Deno.serve(async (req: Request) => {
           continue // não processa este change, mas responde 200 no final (não aciona retry da Meta)
         }
 
-        await routeChange(supabase, instance.id, instance.org_id, phoneNumberId, change)
+        await routeChange(supabase, instance.id, instance.org_id, phoneNumberId, change, entry.id)
       }
     }
 

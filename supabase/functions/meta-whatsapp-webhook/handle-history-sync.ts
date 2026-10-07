@@ -27,10 +27,23 @@
 // a campo segue defensivo (optional chaining), e o payload cru segue logado
 // a cada execução.
 
+import { bsuidSupportEnabled } from '../_shared/whatsapp/bsuid-flags.ts'
+import { findLeadByIdentity, linkIdentities, looksLikeBsuid, sanitizeBsuid, type LinkParams } from '../_shared/whatsapp/lead-identity.ts'
+import { stringifyForLog } from '../_shared/whatsapp/log-redact.ts'
+
+// Teto de vínculos BSUID gravados por entrega (cada um custa até 2 consultas).
+const MAX_IDENTITY_LINKS_PER_HISTORY = 100
+
 interface HistoryMessage {
   id?: string
   from?: string
+  // BSUID (Meta, abril/2026): `from`/`to` podem vir omitidos (usuário com
+  // username). Só lidos com BSUID_SUPPORT ligado.
+  from_user_id?: string
+  from_parent_user_id?: string
   to?: string
+  to_user_id?: string
+  to_parent_user_id?: string
   timestamp?: string
   text?: { body?: string }
   type?: string
@@ -38,8 +51,25 @@ interface HistoryMessage {
 }
 
 interface HistoryThread {
-  id?: string // telefone do contato (formato aninhado)
+  id?: string // telefone do contato (formato aninhado); pode vir omitido (BSUID)
+  // BSUID: contexto do contato da conversa (a Meta manda junto do `id`).
+  context?: { wa_id?: string; user_id?: string; parent_user_id?: string; username?: string }
   messages?: HistoryMessage[]
+}
+
+// Quem é o contato da mensagem. `phone` presente => caminho de HOJE; o BSUID só
+// entra onde a mensagem seria descartada (sem telefone, ou telefone sem lead).
+interface ContactRef {
+  phone?: string
+  bsuid?: string
+  parentBsuid?: string
+  username?: string
+}
+
+interface PersistedHistoryMessage {
+  leadId: string
+  /** true se o lead foi achado pelo TELEFONE (só então o par BSUID <-> lead é capturado). */
+  viaPhone: boolean
 }
 
 interface HistoryBlockMetadata {
@@ -76,15 +106,23 @@ export async function handleHistorySync(
   instanceId: string,
   orgId: string,
   rawValue: Record<string, unknown> | undefined,
+  // BSUID: WABA (`entry.id`) onde o par BSUID <-> lead é visto. Opcional e só usado ligado.
+  wabaId?: string,
 ): Promise<void> {
   // Log do payload cru -- ver "INCERTEZA REAL" acima. Sem stateful tracking
   // de "primeira execução" (mesmo motivo de handle-echo.ts); volume esperado
   // é baixo (só orgs em modo coexistência, e cada sync de histórico só roda
-  // uma vez por número dentro de 24h).
-  console.log('[handle-history-sync] history recebido:', JSON.stringify(rawValue ?? null).slice(0, 2000))
+  // uma vez por número dentro de 24h). stringifyForLog: redige BSUID/username SEMPRE (a
+  // Meta já os manda em todo webhook); sem esses campos é o `JSON.stringify(...).slice(...)` de sempre.
+  console.log('[handle-history-sync] history recebido:', stringifyForLog(rawValue, 2000))
 
   const value = rawValue as HistoryValue | undefined
   const businessPhone = value?.metadata?.display_phone_number
+  const bsuidOn = bsuidSupportEnabled()
+  // Vínculos a gravar DEPOIS dos logs de progresso/conclusão do sync (achado da revisão da Task
+  // 30: gravar no meio do laço, com banco lento, adiaria o `completed` e reintroduziria o
+  // "Sincronizando 0%"). Orçamento total de tempo em linkIdentities.
+  const pendingLinks: LinkParams[] = []
 
   // Formato aninhado: value.history[].threads[].messages[]. Cada bloco
   // também carrega o progresso da fase (phase/chunk_order/progress) e,
@@ -110,10 +148,34 @@ export async function handleHistorySync(
     }
 
     for (const thread of block?.threads ?? []) {
-      const contactPhone = thread?.id
-      if (!contactPhone) continue
+      // `thread.id` é o telefone do contato. Com BSUID ligado, um id no formato
+      // de BSUID (ou ausente, com `context.user_id`) identifica o contato pelo
+      // BSUID; desligado, o contato é só `{ phone: thread.id }` -- como sempre.
+      const idIsBsuid = bsuidOn && looksLikeBsuid(thread?.id)
+      // BSUID VALIDADO antes de qualquer uso (CHECK da 602): fora do padrão vira undefined.
+      const contact: ContactRef = {
+        phone: idIsBsuid ? undefined : thread?.id,
+        ...(bsuidOn
+          ? {
+            bsuid: sanitizeBsuid(thread?.context?.user_id) ?? (idIsBsuid ? sanitizeBsuid(thread?.id) : null) ?? undefined,
+            parentBsuid: sanitizeBsuid(thread?.context?.parent_user_id) ?? undefined,
+            username: thread?.context?.username,
+          }
+          : {}),
+      }
+      if (!contact.phone && !contact.bsuid) continue
+      let phoneLeadId: string | null = null
       for (const msg of thread?.messages ?? []) {
-        await persistHistoryMessage(supabase, instanceId, orgId, contactPhone, businessPhone, msg)
+        const persisted = await persistHistoryMessage(supabase, instanceId, orgId, contact, businessPhone, msg)
+        if (persisted?.viaPhone && !phoneLeadId) phoneLeadId = persisted.leadId
+      }
+      // Vínculo oportunista (best-effort, uma vez por conversa): o TELEFONE achou o
+      // lead e o contexto trouxe o BSUID -- captura o par enquanto o telefone ainda vem.
+      if (phoneLeadId && contact.bsuid && pendingLinks.length < MAX_IDENTITY_LINKS_PER_HISTORY) {
+        pendingLinks.push({
+          orgId, leadId: phoneLeadId, wabaId: wabaId ?? null,
+          bsuid: contact.bsuid, parentBsuid: contact.parentBsuid ?? null, username: contact.username ?? null, via: 'coexistence',
+        })
       }
     }
 
@@ -146,10 +208,27 @@ export async function handleHistorySync(
   // pra sempre (bug real confirmado ao vivo em 2026-09-25, mesma classe do
   // fix de smb_app_state_sync em handle-contact-sync.ts).
   const isFlatFormat = value?.messages !== undefined
+  const linkedBsuids = new Set<string>()
   for (const msg of value?.messages ?? []) {
-    const contactPhone = msg?.history_context?.from_me ? msg?.to : msg?.from
-    if (!contactPhone) continue
-    await persistHistoryMessage(supabase, instanceId, orgId, contactPhone, businessPhone, msg)
+    const fromMe = msg?.history_context?.from_me
+    const contact: ContactRef = {
+      phone: fromMe ? msg?.to : msg?.from,
+      ...(bsuidOn
+        ? {
+          bsuid: sanitizeBsuid(fromMe ? msg?.to_user_id : msg?.from_user_id) ?? undefined,
+          parentBsuid: sanitizeBsuid(fromMe ? msg?.to_parent_user_id : msg?.from_parent_user_id) ?? undefined,
+        }
+        : {}),
+    }
+    if (!contact.phone && !contact.bsuid) continue
+    const persisted = await persistHistoryMessage(supabase, instanceId, orgId, contact, businessPhone, msg)
+    if (persisted?.viaPhone && contact.bsuid && !linkedBsuids.has(contact.bsuid) && pendingLinks.length < MAX_IDENTITY_LINKS_PER_HISTORY) {
+      linkedBsuids.add(contact.bsuid)
+      pendingLinks.push({
+        orgId, leadId: persisted.leadId, wabaId: wabaId ?? null,
+        bsuid: contact.bsuid, parentBsuid: contact.parentBsuid ?? null, via: 'coexistence',
+      })
+    }
   }
   if (isFlatFormat) {
     const { error } = await supabase.from('whatsapp_history_sync_log')
@@ -157,32 +236,43 @@ export async function handleHistorySync(
       .eq('instance_id', instanceId).eq('sync_type', 'history').eq('phase', 0)
     if (error) console.error('[handle-history-sync] falha ao marcar sync de historico (formato achatado) como concluido:', error.message)
   }
+
+  // Por último, depois de tudo que o sync já garantia: os vínculos BSUID (best-effort, com orçamento).
+  await linkIdentities(supabase, pendingLinks)
 }
 
-// Grava UMA mensagem de histórico já resolvida pra um contactPhone --
-// compartilhada pelos dois formatos (aninhado via thread.id, achatado via
-// from/to). Mensagem sem lead correspondente é descartada silenciosamente
-// (findLead nunca cria lead -- DizPara é CRM de prospecção, não inbox).
+// Grava UMA mensagem de histórico já resolvida pra um contato -- compartilhada
+// pelos dois formatos (aninhado via thread.id, achatado via from/to). Mensagem
+// sem lead correspondente é descartada silenciosamente (findLead nunca cria
+// lead -- DizPara é CRM de prospecção, não inbox). Devolve o lead gravado (ou
+// null) para o chamador capturar o par BSUID <-> lead.
 async function persistHistoryMessage(
   // deno-lint-ignore no-explicit-any
   supabase: any,
   instanceId: string,
   orgId: string,
-  contactPhone: string,
+  contact: ContactRef,
   businessPhone: string | undefined,
   msg: HistoryMessage,
-): Promise<void> {
+): Promise<PersistedHistoryMessage | null> {
   const wamid = msg?.id
   if (!wamid) {
-    console.warn('[handle-history-sync] mensagem de histórico sem `id` reconhecível -- payload real:', JSON.stringify(msg).slice(0, 300))
-    return
+    console.warn('[handle-history-sync] mensagem de histórico sem `id` reconhecível -- payload real:', stringifyForLog(msg, 300))
+    return null
   }
 
-  const lead = await findLead(supabase, contactPhone, orgId)
+  // Telefone presente => caminho de HOJE (findLead por telefone, inalterado). O
+  // BSUID só entra onde a mensagem seria descartada: sem telefone, ou com
+  // telefone que não acha lead. `contact.bsuid` só existe com o interruptor ligado.
+  const leadByPhone = contact.phone ? await findLead(supabase, contact.phone, orgId) : null
+  let lead = leadByPhone
+  if (!lead && (contact.bsuid || contact.parentBsuid)) {
+    lead = await findLeadByIdentity(supabase, { orgId, bsuid: contact.bsuid, parentBsuid: contact.parentBsuid })
+  }
   if (!lead) {
     // Descartar silenciosamente é a decisão correta aqui (decisão do macro
     // plano) -- findLead já loga um warn com o motivo.
-    return
+    return null
   }
 
   // `history_context.from_me` é o sinal primário de direção. A comparação
@@ -213,7 +303,11 @@ async function persistHistoryMessage(
     org_id: orgId,
     instance_id: instanceId,
     lead_id: lead.id,
-    phone: contactPhone,
+    phone: contact.phone,
+    // Objeto VAZIO (nenhuma chave nova no INSERT) com o interruptor desligado ou sem BSUID.
+    ...(contact.bsuid || contact.parentBsuid
+      ? { contact_bsuid: contact.bsuid ?? null, contact_parent_bsuid: contact.parentBsuid ?? null }
+      : {}),
     direction,
     body,
     external_id: wamid,
@@ -228,6 +322,7 @@ async function persistHistoryMessage(
   if (error && !String(error.message ?? '').includes('duplicate key')) {
     console.error('[handle-history-sync] falha ao gravar mensagem de histórico:', error.message)
   }
+  return { leadId: lead.id, viaPhone: leadByPhone !== null }
 }
 
 // findLead copiada EXATAMENTE de meta-whatsapp-webhook/index.ts:656-689

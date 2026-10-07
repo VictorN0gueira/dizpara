@@ -37,7 +37,11 @@ export interface DispatchMetaMessageParams {
   mode: MessageMode
   instanceId: string
   phoneNumberId: string
-  to: string
+  // Destinatário: telefone OU BSUID (Task 21 do plano BSUID). Com `to` o envio é
+  // exatamente o de sempre; `recipientBsuid` só vale sem `to` (lead sem telefone) --
+  // com os dois, o telefone vence (nunca mandar os dois).
+  to?: string
+  recipientBsuid?: string
   lead: MessageVarsLead
   leadId?: string
   officialTemplate?: OfficialTemplateRow
@@ -69,12 +73,12 @@ async function sendTemplate(p: DispatchMetaMessageParams, accessTokenForMedia: s
   const media = await resolveSendTimeMedia(p.supabase, tpl, p.officialTemplate.media_assets ?? {}, p.phoneNumberId, accessTokenForMedia)
   const { components, renderedText } = buildTemplateSendComponents(tpl, bindings, p.lead, media)
   const templateParams: MetaTemplateParams = { name: p.officialTemplate.name, language: p.officialTemplate.language, components }
-  const result = await sendViaMetaOfficial(p.supabase, { instanceId: p.instanceId, phoneNumberId: p.phoneNumberId, to: p.to, template: templateParams })
+  const result = await sendViaMetaOfficial(p.supabase, { instanceId: p.instanceId, phoneNumberId: p.phoneNumberId, to: p.to, recipientBsuid: p.recipientBsuid, template: templateParams })
   return { result, variant: 'template', renderedText }
 }
 
 async function sendFree(p: DispatchMetaMessageParams): Promise<DispatchMetaMessageResult> {
-  const within = await isWithin24hWindow(p.supabase, p.instanceId, p.to, p.leadId)
+  const within = await isWithin24hWindow(p.supabase, p.instanceId, p.to, p.leadId, p.recipientBsuid)
   if (!within) {
     return {
       result: { ok: false, status: 0, rawError: JSON.stringify({ error: { code: 131047, message: 'Message failed to send because more than 24 hours have passed since the customer last replied to this number.' } }) },
@@ -84,11 +88,11 @@ async function sendFree(p: DispatchMetaMessageParams): Promise<DispatchMetaMessa
   }
   if (p.interactive) {
     const body = buildMetaInteractiveMessage(p.interactive, p.freeText ?? '')
-    const result = await sendViaMetaOfficial(p.supabase, { instanceId: p.instanceId, phoneNumberId: p.phoneNumberId, to: p.to, interactiveBody: body })
+    const result = await sendViaMetaOfficial(p.supabase, { instanceId: p.instanceId, phoneNumberId: p.phoneNumberId, to: p.to, recipientBsuid: p.recipientBsuid, interactiveBody: body })
     return { result, variant: 'free', renderedText: p.freeText ?? '' }
   }
   const result = await sendViaMetaOfficial(p.supabase, {
-    instanceId: p.instanceId, phoneNumberId: p.phoneNumberId, to: p.to,
+    instanceId: p.instanceId, phoneNumberId: p.phoneNumberId, to: p.to, recipientBsuid: p.recipientBsuid,
     text: p.freeText, mediaUrl: p.freeMediaUrl, mediaType: p.freeMediaType,
   })
   return { result, variant: 'free', renderedText: p.freeText ?? '' }

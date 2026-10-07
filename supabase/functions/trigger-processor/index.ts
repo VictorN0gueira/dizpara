@@ -22,6 +22,7 @@ import { sendEvolutionWithDigitFallback } from '../_shared/whatsapp/evolution-se
 // nenhum outro uso dele neste arquivo (confirmado com grep antes de tirar).
 import { dispatchMetaMessage } from '../_shared/whatsapp/meta-dispatch.ts'
 import { recordOutbound } from '../_shared/whatsapp/record-outbound.ts'
+import { resolveBsuidFallback, resolveBsuidForPhonelessLead, type BsuidRecipient } from '../_shared/whatsapp/recipient-resolve.ts'
 import { resolveMessageMode } from '../_shared/whatsapp/message-mode.ts'
 import type { TemplateBindings } from '../_shared/whatsapp/template-bindings.ts'
 import { isAllowedLeadStatus } from '../_shared/pipeline-stages.ts'
@@ -964,10 +965,21 @@ async function actionSendWhatsApp(
 
   const target = payload.target === 'group' ? 'group' : 'lead'
 
+  // BSUID (Task 25 do plano docs/superpowers/plans/2026-10-05-bsuid-adaptacao-plan.md):
+  // destinatário por identificador oculto, preenchido só para instância Meta, com
+  // BSUID_SUPPORT ligado e lead sem telefone válido. `null` em todo o resto.
+  let bsuidRecipient: BsuidRecipient | null = null
+
   // Guards de destino lead (telefone/opt-out) não fazem sentido para grupo —
   // mesmo precedente já usado em campanhas (campaign_recipients.recipient_type='wa_group').
   if (target === 'lead') {
-    if (!lead.phone) return
+    if (!lead.phone) {
+      // Lead sem telefone: hoje a automação para aqui. Só segue se a instância for Meta
+      // e o lead tiver identidade BSUID utilizável -- interruptor desligado: `null`
+      // sem nenhuma consulta e o `return` abaixo vale exatamente como antes.
+      bsuidRecipient = await resolveBsuidForPhonelessLead(supabase, trigger.org_id, lead.id, payload.instance_id)
+      if (!bsuidRecipient) return
+    }
     // Fase 23 (tabela de proteções): send-whatsapp e flow-processor bloqueiam
     // lead 'descartado' antes de enviar; trigger-processor era o único que não.
     if (lead.status === 'descartado') return
@@ -990,7 +1002,7 @@ async function actionSendWhatsApp(
 
   const { data: instance } = await supabase
     .from('whatsapp_instances')
-    .select('id, evolution_url, instance_name, status, connected_at, risk_profile, provider, phone_number_id, quality_rating, messaging_limit_tier, billing_status')
+    .select('id, evolution_url, instance_name, status, connected_at, risk_profile, provider, phone_number_id, quality_rating, messaging_limit_tier, billing_status, waba_id')
     .eq('id', payload.instance_id)
     .eq('org_id', trigger.org_id)
     .single()
@@ -1001,6 +1013,8 @@ async function actionSendWhatsApp(
     connected_at: string | null; risk_profile: string | null
     provider: string | null; phone_number_id: string | null; quality_rating: string | null
     messaging_limit_tier: string | null; billing_status: string | null
+    // BSUID (Task 25): WABA da instância -- escolhe a identidade do portfólio certo.
+    waba_id?: string | null
   }
   // Fase 23 (tabela de proteções): send-whatsapp aborta se o chip não estiver
   // 'connected'; trigger-processor martelava a Evolution mesmo com o chip caído.
@@ -1048,7 +1062,14 @@ async function actionSendWhatsApp(
       return
     }
     const number = normalizeBrazilianPhone(lead.phone ?? '')
-    if (!number) {
+    // Telefone presente mas inválido (o lead sem telefone já foi resolvido acima): com
+    // BSUID_SUPPORT ligado o destinatário vai por identificador oculto em vez de abortar.
+    // Telefone válido: nenhuma consulta (caminho de sempre); interruptor desligado: `null`
+    // imediato, e a falha abaixo vale como hoje.
+    if (!number && !bsuidRecipient) {
+      bsuidRecipient = await resolveBsuidFallback(supabase, trigger.org_id, lead.id, lead, inst.waba_id)
+    }
+    if (!number && !bsuidRecipient) {
       console.error(`[actionSendWhatsApp] telefone inválido após normalização: "${lead.phone}"`)
       await logTransactionalSend(supabase, {
         channel: 'whatsapp', sendType: 'trigger_action', orgId: trigger.org_id, recipient: lead.phone ?? null,
@@ -1088,7 +1109,9 @@ async function actionSendWhatsApp(
       mode,
       instanceId: inst.id,
       phoneNumberId: inst.phone_number_id ?? '',
-      to: number,
+      // Telefone (de sempre) OU BSUID -- nunca os dois (provider.ts: `to` vence).
+      to: number ?? undefined,
+      recipientBsuid: bsuidRecipient?.recipientBsuid,
       lead,
       leadId: lead.id,
       officialTemplate: officialTemplate ?? undefined,
@@ -1129,6 +1152,8 @@ async function actionSendWhatsApp(
     // preservado dentro de record-outbound.ts).
     await recordOutbound({
       supabase, orgId: trigger.org_id, instanceId: inst.id, leadId: lead.id, phone: number,
+      // Por BSUID: `phone` fica null e grava contact_bsuid (Task 20); senão, como sempre.
+      bsuid: bsuidRecipient?.identityBsuid,
       renderedText: dispatchResult.renderedText, waMessageId: dispatchResult.result.waMessageId ?? null,
       variant: dispatchResult.variant,
       // Automação clássica não monta nenhuma InteractiveMessage pro envio

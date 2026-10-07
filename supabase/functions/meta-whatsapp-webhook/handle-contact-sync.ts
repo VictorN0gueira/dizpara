@@ -15,9 +15,21 @@
 // chaining) e o payload cru é logado a cada execução até isso ser confirmado
 // ao vivo em produção (mesmo padrão de handle-echo.ts).
 
+import { bsuidSupportEnabled } from '../_shared/whatsapp/bsuid-flags.ts'
+import { linkIdentities, sanitizeBsuid, type LinkParams } from '../_shared/whatsapp/lead-identity.ts'
+import { stringifyForLog } from '../_shared/whatsapp/log-redact.ts'
+
+// Teto de vínculos BSUID gravados por entrega: o sync traz a agenda INTEIRA do
+// celular do cliente, e cada vínculo custa até 2 consultas. Só contatos que
+// casam um lead existente chegam aqui (a minoria), mas o teto garante que o
+// webhook nunca estoura o tempo da função por causa do BSUID.
+const MAX_IDENTITY_LINKS_PER_SYNC = 200
+
 interface ContactStateSyncItem {
   action?: 'add' | 'remove'
-  contact?: { phone_number?: string }
+  // BSUID (Meta, abril/2026): `phone_number` pode vir omitido (usuário com
+  // username); `user_id` vem sempre. Só lidos com BSUID_SUPPORT ligado.
+  contact?: { phone_number?: string; user_id?: string; parent_user_id?: string; username?: string }
   type?: string
 }
 
@@ -35,19 +47,30 @@ export async function handleContactSync(
   instanceId: string,
   orgId: string,
   rawValue: Record<string, unknown> | undefined,
+  // BSUID: WABA (`entry.id`) onde o par BSUID <-> lead é visto. Opcional e só usado ligado.
+  wabaId?: string,
 ): Promise<void> {
   // Log do payload cru -- ver "INCERTEZA REAL" acima. Sem stateful tracking
   // de "primeira execução" (mesmo motivo de handle-echo.ts); volume esperado
   // é baixo (só orgs em modo coexistência, e o sync de contatos só roda uma
-  // vez a cada 24h por número).
-  console.log('[handle-contact-sync] smb_app_state_sync recebido:', JSON.stringify(rawValue ?? null).slice(0, 2000))
+  // vez a cada 24h por número). stringifyForLog: redige BSUID/username SEMPRE (a Meta já
+  // os manda em todo webhook); sem esses campos é o `JSON.stringify(...).slice(...)` de sempre.
+  console.log('[handle-contact-sync] smb_app_state_sync recebido:', stringifyForLog(rawValue, 2000))
 
   const value = rawValue as ContactSyncValue | undefined
   const items = (value?.state_sync ?? []).filter((i) => i?.type === 'contact')
+  const bsuidOn = bsuidSupportEnabled()
+  // Vínculos a gravar DEPOIS do `completed` do log de sync (achado da revisão da Task 30:
+  // gravar no meio do laço, com banco lento, adiaria o `completed` e reintroduziria o
+  // "Sincronizando 0%"). Orçamento total de tempo em linkIdentities.
+  const pendingLinks: LinkParams[] = []
   for (const item of items) {
     const phone = item?.contact?.phone_number
     if (!phone) {
-      console.warn('[handle-contact-sync] item sem contact.phone_number reconhecível -- payload real:', JSON.stringify(item).slice(0, 300))
+      // Contato só com BSUID (usuário com username): `whatsapp_synced_contacts.phone`
+      // é NOT NULL (v1) e um lead que já tivesse esse BSUID ligado não ganha nada
+      // aqui -- segue pulado, como hoje.
+      console.warn('[handle-contact-sync] item sem contact.phone_number reconhecível -- payload real:', stringifyForLog(item, 300))
       continue
     }
 
@@ -77,6 +100,18 @@ export async function handleContactSync(
     // 523 -- reentrega/duplicata do mesmo contato apenas sobrescreve a linha
     // existente (idempotente), nunca duplica nem erra.
     if (error) console.error('[handle-contact-sync] falha ao gravar contato sincronizado:', error.message)
+
+    // Vínculo oportunista (best-effort, depois da gravação): o TELEFONE achou um
+    // lead e o contato trouxe o BSUID -- captura o par enquanto o telefone ainda
+    // vem. Só leads que já existem (nunca cria lead) e com teto por entrega.
+    const contactBsuid = bsuidOn ? sanitizeBsuid(item.contact?.user_id) : null
+    if (lead && contactBsuid && pendingLinks.length < MAX_IDENTITY_LINKS_PER_SYNC) {
+      pendingLinks.push({
+        orgId, leadId: lead.id, wabaId: wabaId ?? null,
+        bsuid: contactBsuid, parentBsuid: sanitizeBsuid(item.contact?.parent_user_id),
+        username: item.contact?.username ?? null, via: 'contacts',
+      })
+    }
   }
 
   // smb_app_state_sync é um sync de disparo ÚNICO (não paginado como
@@ -91,6 +126,9 @@ export async function handleContactSync(
     .update({ status: 'completed', progress: 100, completed_at: new Date().toISOString() })
     .eq('instance_id', instanceId).eq('sync_type', 'smb_app_state_sync').eq('phase', 0)
   if (logError) console.error('[handle-contact-sync] falha ao marcar sync de contatos como concluído:', logError.message)
+
+  // Por último, depois de tudo que o sync já garantia: os vínculos BSUID (best-effort, com orçamento).
+  await linkIdentities(supabase, pendingLinks)
 }
 
 // findLead copiada EXATAMENTE de meta-whatsapp-webhook/index.ts:655-688

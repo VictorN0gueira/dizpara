@@ -20,14 +20,23 @@
 
 const WINDOW_HOURS = 24
 
+// BSUID (Task 19 do plano docs/superpowers/plans/2026-10-05-bsuid-adaptacao-plan.md):
+// lead SEM telefone (usuário com username) não tem como ser achado por `phone`.
+// O BSUID entra como ÚLTIMO passo e SÓ quando não há telefone -- com telefone, a
+// ordem de sempre (telefone -> lead_id) fica exatamente como era.
+
 // deno-lint-ignore no-explicit-any
-async function lastInboundAt(supabase: any, filter: { instanceId: string; phone?: string; leadId?: string }): Promise<string | null | undefined> {
+async function lastInboundAt(supabase: any, filter: { instanceId: string; phone?: string; leadId?: string; bsuid?: string }): Promise<string | null | undefined> {
   let query = supabase
     .from('whatsapp_messages')
     .select('sent_at')
     .eq('instance_id', filter.instanceId)
     .eq('direction', 'inbound')
-  query = filter.leadId ? query.eq('lead_id', filter.leadId) : query.eq('phone', filter.phone)
+  query = filter.leadId
+    ? query.eq('lead_id', filter.leadId)
+    : filter.bsuid
+      ? query.eq('contact_bsuid', filter.bsuid)
+      : query.eq('phone', filter.phone)
   const { data, error } = await query.order('sent_at', { ascending: false }).limit(1).maybeSingle()
   if (error) {
     console.error('[window-check] falha ao consultar última mensagem inbound (fail-open):', error.message)
@@ -37,15 +46,32 @@ async function lastInboundAt(supabase: any, filter: { instanceId: string; phone?
 }
 
 // deno-lint-ignore no-explicit-any
-export async function isWithin24hWindow(supabase: any, instanceId: string, phone: string, leadId?: string): Promise<boolean> {
-  const byPhone = await lastInboundAt(supabase, { instanceId, phone })
-  if (byPhone === undefined) return true // fail-open em erro de query (mesma filosofia de sempre)
-  if (byPhone) return isRecentEnough(byPhone)
+export async function isWithin24hWindow(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  instanceId: string,
+  // `null`/`undefined`/'' só para lead sem telefone (BSUID); com telefone, tudo como sempre.
+  phone: string | null | undefined,
+  leadId?: string,
+  bsuid?: string | null,
+): Promise<boolean> {
+  if (phone) {
+    const byPhone = await lastInboundAt(supabase, { instanceId, phone })
+    if (byPhone === undefined) return true // fail-open em erro de query (mesma filosofia de sempre)
+    if (byPhone) return isRecentEnough(byPhone)
+  }
 
   if (leadId) {
     const byLead = await lastInboundAt(supabase, { instanceId, leadId })
     if (byLead === undefined) return true
     if (byLead) return isRecentEnough(byLead)
+  }
+
+  // Último passo, só sem telefone: mensagens do lead gravadas só com BSUID.
+  if (!phone && bsuid) {
+    const byBsuid = await lastInboundAt(supabase, { instanceId, bsuid })
+    if (byBsuid === undefined) return true
+    if (byBsuid) return isRecentEnough(byBsuid)
   }
 
   return false

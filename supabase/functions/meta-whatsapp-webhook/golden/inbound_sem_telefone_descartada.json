@@ -1,0 +1,16 @@
+[
+  {
+    "method": "GET",
+    "target": "/rest/v1/whatsapp_instances?select=id,org_id,phone_number_id&phone_number_id=eq.PNID-1&provider=eq.meta_official",
+    "body": null
+  },
+  {
+    "method": "POST",
+    "target": "/rest/v1/rpc/check_webhook_rate_limit",
+    "body": {
+      "p_instance_id": "inst-1",
+      "p_kind": "meta_message",
+      "p_limit": 120
+    }
+  }
+]

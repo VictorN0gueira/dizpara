@@ -26,6 +26,7 @@ export type WhatsAppErrorKind =
   | 'media_unavailable'       // Fase 3: mídia de header/carrossel inválida ou expirada na Meta (132007/131008/131009)
   | 'meta_marketing_limited'  // Fase 3: limite de mensagens de marketing da conta atingido (131049)
   | 'marketing_opted_out'     // Fase 3: destinatário optou por não receber mensagens de marketing (131050)
+  | 'bsuid_unsupported'       // BSUID: este tipo de mensagem (ex.: template de autenticação) não pode ir para contato sem telefone visível (131062) — permanente
   | 'unknown'
 
 export type EmailErrorKind =
@@ -288,6 +289,7 @@ export const ERROR_KIND_LABEL: Record<string, string> = {
   meta_quality_red:       'Instância com qualidade Baixa na Meta',
   meta_org_blocked:       'Canal oficial bloqueado administrativamente',
   meta_plan_ineligible:   'Plano não inclui o canal oficial da Meta',
+  bsuid_unsupported:      'Contato sem telefone visível: este tipo de mensagem não pode ser enviado a ele',
   // Email
   recipient_invalid:      'E-mail inválido',
   recipient_inexistent:   'E-mail inexistente',

@@ -1,0 +1,33 @@
+[
+  {
+    "method": "GET",
+    "target": "/rest/v1/whatsapp_instances?select=id,org_id&phone_number_id=eq.PNID-1&provider=eq.meta_official",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/rest/v1/leads?select=id,unsubscribed_whatsapp&org_id=eq.org-1&phone_digits=in.(5581999990001,81999990001,558199990001,8199990001)&order=created_at.desc&limit=1",
+    "body": null
+  },
+  {
+    "method": "POST",
+    "target": "/rest/v1/whatsapp_synced_contacts?on_conflict=instance_id,phone",
+    "body": {
+      "instance_id": "inst-1",
+      "org_id": "org-1",
+      "phone": "5581999990001",
+      "matched_lead_id": "lead-1",
+      "removed_at": null,
+      "synced_at": "2026-10-07T18:00:00.000Z"
+    }
+  },
+  {
+    "method": "PATCH",
+    "target": "/rest/v1/whatsapp_history_sync_log?instance_id=eq.inst-1&sync_type=eq.smb_app_state_sync&phase=eq.0",
+    "body": {
+      "status": "completed",
+      "progress": 100,
+      "completed_at": "2026-10-07T18:00:00.000Z"
+    }
+  }
+]

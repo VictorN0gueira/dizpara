@@ -20,9 +20,17 @@
 // confirmado ao vivo em produção (permite ajuste rápido se a forma não
 // bater).
 
+import { bsuidSupportEnabled } from '../_shared/whatsapp/bsuid-flags.ts'
+import { findLeadByIdentity, linkIdentities, sanitizeBsuid, type LinkParams } from '../_shared/whatsapp/lead-identity.ts'
+import { stringifyForLog } from '../_shared/whatsapp/log-redact.ts'
+
 interface EchoMessage {
   from?: string
   to?: string
+  // BSUID (Meta, abril/2026): `to` pode vir omitido (usuário com username);
+  // `to_user_id` vem sempre. Só lidos com BSUID_SUPPORT ligado.
+  to_user_id?: string
+  to_parent_user_id?: string
   id?: string
   timestamp?: string
   text?: { body?: string }
@@ -44,26 +52,44 @@ export async function handleMessageEcho(
   instanceId: string,
   orgId: string,
   rawValue: Record<string, unknown> | undefined,
+  // BSUID: WABA (`entry.id`) onde o par BSUID <-> lead é visto. Opcional e só usado ligado.
+  wabaId?: string,
 ): Promise<void> {
   // Log do payload cru -- ver "INCERTEZA REAL" acima. Sem stateful tracking
   // de "primeira execução" (não há onde persistir isso barato), loga sempre;
   // volume esperado é baixo (só orgs em modo coexistência mandando mensagem
-  // pelo próprio celular). `JSON.stringify(undefined)` retorna o valor
-  // `undefined` (não a string "undefined") -- `?? null` evita `.slice` num
-  // `undefined` se o webhook mandar `change.value` ausente.
-  console.log('[handle-echo] smb_message_echoes recebido:', JSON.stringify(rawValue ?? null).slice(0, 2000))
+  // pelo próprio celular). `?? null` (dentro de stringifyForLog) evita
+  // `.slice` num `undefined` se o webhook mandar `change.value` ausente.
+  // stringifyForLog: redige BSUID/username SEMPRE (a Meta já os manda em todo webhook);
+  // sem esses campos o texto é exatamente o `JSON.stringify(...).slice(...)` de sempre.
+  console.log('[handle-echo] smb_message_echoes recebido:', stringifyForLog(rawValue, 2000))
 
   const value = rawValue as EchoValue | undefined
   const echoes = value?.messages ?? []
+  const bsuidOn = bsuidSupportEnabled()
+  // Vínculos a gravar DEPOIS de processar todos os echoes (orçamento total de tempo).
+  const pendingLinks: LinkParams[] = []
   for (const echo of echoes) {
     const contactPhone = echo?.to
     const wamid = echo?.id
-    if (!contactPhone || !wamid) {
-      console.warn('[handle-echo] echo sem `to`/`id` reconhecível -- payload real:', JSON.stringify(echo).slice(0, 300))
+    // Identificadores VALIDADOS antes de qualquer uso (achado da revisão da Task 30): BSUID fora
+    // do padrão vira `null` e nunca derruba o INSERT (CHECK da 602). Desligado: sempre null.
+    const toBsuid = bsuidOn ? sanitizeBsuid(echo?.to_user_id) : null
+    const toParentBsuid = bsuidOn ? sanitizeBsuid(echo?.to_parent_user_id) : null
+    // Sem `to`, o contato só é identificável por `to_user_id` válido (o pai sozinho violaria o CHECK).
+    if ((!contactPhone && !toBsuid) || !wamid) {
+      console.warn('[handle-echo] echo sem `to`/`id` reconhecível -- payload real:', stringifyForLog(echo, 300))
       continue
     }
 
-    const lead = await findLead(supabase, contactPhone, orgId)
+    // Telefone presente => caminho de HOJE (findLead por telefone, inalterado).
+    // O BSUID só entra onde o echo seria descartado: sem `to`, ou com telefone
+    // que não acha lead.
+    const leadByPhone = contactPhone ? await findLead(supabase, contactPhone, orgId) : null
+    let lead = leadByPhone
+    if (!lead && (toBsuid || toParentBsuid)) {
+      lead = await findLeadByIdentity(supabase, { orgId, bsuid: toBsuid, parentBsuid: toParentBsuid })
+    }
     if (!lead) {
       // Echo é o PRIMEIRO evento de um contato (dono mandou msg antes do
       // lead escrever) OU é conversa pessoal sem lead correspondente --
@@ -72,6 +98,12 @@ export async function handleMessageEcho(
       continue
     }
 
+    // Colunas de contato: objeto VAZIO (nenhuma chave nova no INSERT) com o
+    // interruptor desligado ou sem BSUID válido no echo.
+    const contactCols = (toBsuid || toParentBsuid)
+      ? { contact_bsuid: toBsuid, contact_parent_bsuid: toParentBsuid }
+      : {}
+
     const body = echo?.text?.body ?? (echo?.type && echo.type !== 'text' ? `[${echo.type}]` : '')
 
     const { error } = await supabase.from('whatsapp_messages').insert({
@@ -79,6 +111,7 @@ export async function handleMessageEcho(
       instance_id: instanceId,
       lead_id: lead.id,
       phone: contactPhone,
+      ...contactCols,
       direction: 'outbound',
       body,
       external_id: wamid,
@@ -92,7 +125,17 @@ export async function handleMessageEcho(
     if (error && !String(error.message ?? '').includes('duplicate key')) {
       console.error('[handle-echo] falha ao gravar echo:', error.message)
     }
+
+    // Vínculo oportunista: o TELEFONE achou o lead e o echo trouxe o BSUID -- captura o par
+    // enquanto o telefone ainda vem. Gravado no fim, com orçamento total de tempo.
+    if (leadByPhone && toBsuid) {
+      pendingLinks.push({
+        orgId, leadId: leadByPhone.id, wabaId: wabaId ?? null,
+        bsuid: toBsuid, parentBsuid: toParentBsuid, via: 'coexistence',
+      })
+    }
   }
+  await linkIdentities(supabase, pendingLinks)
 }
 
 // findLead copiada EXATAMENTE de meta-whatsapp-webhook/index.ts:654-687

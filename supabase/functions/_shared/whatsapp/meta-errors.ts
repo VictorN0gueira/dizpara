@@ -50,6 +50,7 @@ export function classifyMetaError(rawBody: string): WhatsAppErrorKind {
     case 131049: return 'meta_marketing_limited' // Fase 3: limite de mensagens de marketing da conta atingido
     case 131050: return 'marketing_opted_out' // Fase 3: destinatário optou por não receber mensagens de marketing
     case 131042: return 'billing_not_configured'
+    case 131062: return 'bsuid_unsupported' // BSUID (abril/2026): "recipients por BSUID não são suportados para esta mensagem" (ex.: template de autenticação)
     default: return 'unknown'
   }
 }

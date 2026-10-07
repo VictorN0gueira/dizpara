@@ -104,3 +104,50 @@ Deno.test('recordOutbound - erro no insert eh logado e nao lanca', async () => {
   }
   assertEquals(threw, false)
 })
+
+// ─── BSUID (Task 20 do plano docs/superpowers/plans/2026-10-05-bsuid-adaptacao-plan.md) ───
+// Parâmetros opcionais: sem eles o INSERT é EXATAMENTE o de sempre (mesmas chaves).
+
+Deno.test('recordOutbound BSUID - sem bsuid, o payload tem EXATAMENTE as chaves de sempre (nenhuma coluna nova)', async () => {
+  const { supabase, getPayload } = fakeSupabase()
+  await recordOutbound({ supabase, ...BASE, renderedText: 'Oi', waMessageId: 'wamid.9', variant: 'free', interactive: null })
+  assertEquals(Object.keys(getPayload() as Record<string, unknown>).sort(), [
+    'body', 'direction', 'external_id', 'instance_id', 'lead_id', 'org_id', 'phone', 'sent_at', 'status', 'variant',
+  ])
+})
+
+Deno.test('recordOutbound BSUID - telefone e BSUID: grava os dois (contact_bsuid / contact_parent_bsuid) e mantém o resto', async () => {
+  const { supabase, getPayload } = fakeSupabase()
+  await recordOutbound({
+    supabase, ...BASE, renderedText: 'Oi', waMessageId: 'wamid.10', variant: 'template', interactive: null,
+    bsuid: 'US.13491208655302741918', parentBsuid: 'US.ENT.11815799212886844830',
+  })
+  const payload = getPayload() as Record<string, unknown>
+  assertEquals(payload.phone, '5581999999999')
+  assertEquals(payload.contact_bsuid, 'US.13491208655302741918')
+  assertEquals(payload.contact_parent_bsuid, 'US.ENT.11815799212886844830')
+  assertEquals(payload.body, 'Oi')
+})
+
+Deno.test('recordOutbound BSUID - lead SEM telefone: grava só o BSUID, sem a chave phone', async () => {
+  const { supabase, getPayload } = fakeSupabase()
+  await recordOutbound({
+    supabase, orgId: 'org-1', instanceId: 'inst-1', leadId: 'lead-1', phone: null,
+    renderedText: 'Oi', waMessageId: 'wamid.11', variant: 'free', interactive: null, bsuid: 'US.13491208655302741918',
+  })
+  const payload = getPayload() as Record<string, unknown>
+  assertEquals('phone' in payload && payload.phone !== null && payload.phone !== undefined, false)
+  assertEquals(payload.contact_bsuid, 'US.13491208655302741918')
+  assertEquals(payload.contact_parent_bsuid, null)
+})
+
+Deno.test('recordOutbound BSUID - telefone + só o BSUID pai: grava contact_parent_bsuid e contact_bsuid nulo (o CHECK da 602 exige phone OU contact_bsuid, então o pai NUNCA vai sozinho sem telefone: os motores só passam o BSUID próprio da identidade)', async () => {
+  const { supabase, getPayload } = fakeSupabase()
+  await recordOutbound({
+    supabase, ...BASE, renderedText: 'Oi', waMessageId: 'wamid.12', variant: 'free', interactive: null, parentBsuid: 'US.ENT.11815799212886844830',
+  })
+  const payload = getPayload() as Record<string, unknown>
+  assertEquals(payload.phone, '5581999999999')
+  assertEquals(payload.contact_bsuid, null)
+  assertEquals(payload.contact_parent_bsuid, 'US.ENT.11815799212886844830')
+})

@@ -1,0 +1,71 @@
+[
+  {
+    "method": "GET",
+    "target": "/rest/v1/whatsapp_instances?select=id,org_id,phone_number_id&phone_number_id=eq.PNID-1&provider=eq.meta_official",
+    "body": null
+  },
+  {
+    "method": "POST",
+    "target": "/rest/v1/rpc/check_webhook_rate_limit",
+    "body": {
+      "p_instance_id": "inst-1",
+      "p_kind": "meta_message",
+      "p_limit": 120
+    }
+  },
+  {
+    "method": "POST",
+    "target": "/rest/v1/whatsapp_webhook_dedup",
+    "body": {
+      "org_id": "org-1",
+      "external_id": "wamid.golden.in1"
+    }
+  },
+  {
+    "method": "GET",
+    "target": "/rest/v1/leads?select=id,unsubscribed_whatsapp&org_id=eq.org-1&phone_digits=in.(5581999990001,81999990001,558199990001,8199990001)&order=created_at.desc&limit=1",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/rest/v1/leads?select=name,notes&id=eq.lead-1",
+    "body": null
+  },
+  {
+    "method": "PATCH",
+    "target": "/rest/v1/leads?id=eq.lead-1",
+    "body": {
+      "unsubscribed_whatsapp": true,
+      "unsubscribed_at": "2026-10-07T18:00:00.000Z",
+      "unsubscribed_reason": "opt_out",
+      "notes": "Descadastrado via WhatsApp (API oficial) em 07/10/2026 15:00 (horário de Brasília).\n\nO lead respondeu pedindo para parar de receber mensagens."
+    }
+  },
+  {
+    "method": "POST",
+    "target": "/rest/v1/whatsapp_messages",
+    "body": {
+      "org_id": "org-1",
+      "instance_id": "inst-1",
+      "lead_id": "lead-1",
+      "phone": "5581999990001",
+      "direction": "inbound",
+      "body": "PARAR",
+      "external_id": "wamid.golden.in1",
+      "status": "delivered",
+      "sent_at": "2026-10-07T18:00:00.000Z"
+    }
+  },
+  {
+    "method": "POST",
+    "target": "/rest/v1/notifications",
+    "body": {
+      "org_id": "org-1",
+      "title": "🚫 Lead Golden se descadastrou do WhatsApp",
+      "body": "Respondeu pedindo para parar de receber mensagens. Envios futuros para este contato foram bloqueados automaticamente.",
+      "type": "warning",
+      "link": "/leads?id=lead-1",
+      "category": "leads"
+    }
+  }
+]

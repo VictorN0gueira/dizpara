@@ -1,0 +1,109 @@
+[
+  {
+    "method": "GET",
+    "target": "/rest/v1/whatsapp_instances?select=id,org_id,phone_number_id&phone_number_id=eq.PNID-1&provider=eq.meta_official",
+    "body": null
+  },
+  {
+    "method": "POST",
+    "target": "/rest/v1/rpc/check_webhook_rate_limit",
+    "body": {
+      "p_instance_id": "inst-1",
+      "p_kind": "meta_message",
+      "p_limit": 120
+    }
+  },
+  {
+    "method": "POST",
+    "target": "/rest/v1/whatsapp_webhook_dedup",
+    "body": {
+      "org_id": "org-1",
+      "external_id": "wamid.golden.in1"
+    }
+  },
+  {
+    "method": "GET",
+    "target": "/rest/v1/leads?select=id,unsubscribed_whatsapp&org_id=eq.org-1&phone_digits=in.(5581999990001,81999990001,558199990001,8199990001)&order=created_at.desc&limit=1",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/rest/v1/leads?select=unsubscribed_whatsapp&id=eq.lead-1",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/rest/v1/campaign_recipients?select=id,sent_at,campaign_id,whatsapp_instance_id,campaigns!inner(id,campaign_type,whatsapp_instance_id,interactive)&lead_id=eq.lead-1&step_id=is.null&status=in.(enviado,abriu,clicou)&order=sent_at.desc&limit=5",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/rest/v1/campaign_recipients?select=id,sent_at,campaign_id,campaigns!inner(id,campaign_type),campaign_steps!inner(whatsapp_instance_id,interactive)&lead_id=eq.lead-1&campaign_steps.whatsapp_instance_id=eq.inst-1&step_id=not.is.null&status=in.(enviado,abriu,clicou)&order=sent_at.desc&limit=1",
+    "body": null
+  },
+  {
+    "method": "POST",
+    "target": "/rest/v1/rpc/increment_lead_score",
+    "body": {
+      "p_lead_id": "lead-1",
+      "p_delta": 20,
+      "p_factor": "whatsapp_replied"
+    }
+  },
+  {
+    "method": "POST",
+    "target": "/rest/v1/whatsapp_messages",
+    "body": {
+      "org_id": "org-1",
+      "instance_id": "inst-1",
+      "lead_id": "lead-1",
+      "phone": "5581999990001",
+      "direction": "inbound",
+      "body": "Olá, tenho interesse",
+      "external_id": "wamid.golden.in1",
+      "status": "delivered",
+      "sent_at": "2026-10-07T18:00:00.000Z"
+    }
+  },
+  {
+    "method": "HEAD",
+    "target": "/rest/v1/whatsapp_messages?select=id&lead_id=eq.lead-1&instance_id=eq.inst-1&direction=eq.inbound&created_at=gte.2026-10-07T17:59:50.000Z",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/rest/v1/whatsapp_messages?select=direction,body,sent_at&instance_id=eq.inst-1&phone=eq.5581999990001&org_id=eq.org-1&sent_at=gte.2026-10-04T18:00:00.000Z&lead_id=not.is.null&order=sent_at.desc&limit=10",
+    "body": null
+  },
+  {
+    "method": "POST",
+    "target": "/functions/v1/trigger-processor",
+    "body": {
+      "event": "message_received",
+      "lead_id": "lead-1",
+      "org_id": "org-1",
+      "instance_id": "inst-1",
+      "message_body": "Olá, tenho interesse",
+      "message_history": [],
+      "interactive_reply": null,
+      "interactive_options": [],
+      "declared_intent": null
+    }
+  },
+  {
+    "method": "POST",
+    "target": "/rest/v1/rpc/get_meta_token",
+    "body": {
+      "p_instance_id": "inst-1"
+    }
+  },
+  {
+    "method": "POST",
+    "target": "graph.facebook.com/v21.0/PNID-1/messages",
+    "body": {
+      "messaging_product": "whatsapp",
+      "status": "read",
+      "message_id": "wamid.golden.in1"
+    }
+  }
+]

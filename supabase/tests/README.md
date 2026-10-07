@@ -25,6 +25,16 @@ dentro de uma transação com `ROLLBACK` no final.
   `BEGIN;`, cole a migration e depois este arquivo a partir do primeiro `BEGIN;` — o `ROLLBACK`
   dele desfaz tudo (o dry-run da 601 foi feito assim, com os privilégios das 4 roles conferidos).
 
+- `whatsapp_lead_identities_test.sql` — cobre as migrations 602 e 603 (BSUID): privilégios da tabela
+  `lead_whatsapp_identities` (só `service_role` escreve; `anon`/PUBLIC nem leem), isolamento por org e herança da
+  visibilidade de `leads` (R1-R6), `whatsapp_messages` aceitando mensagem sem telefone **só com BSUID** e continuando a
+  aceitar a de sempre (M1-M4), e `erase_lead_data` apagando identidades e mensagens por BSUID (inclusive `lead_id`
+  NULL e BSUID pai) sem tocar vizinho nem outra org (E1-E9). **Self-contido**: orgs, usuários, leads e mensagens
+  efêmeros (nada na org real). ATENÇÃO: a conta de teste `55d5c7d9…` é **admin de plataforma**, então NÃO serve para
+  provar isolamento entre orgs (a policy a deixa ler tudo de propósito) — o teste usa usuários efêmeros não-admin e
+  só usa a conta real no R4. Para o dry-run das migrations: `BEGIN;`, cole a 602, a 603 e este arquivo a partir do
+  primeiro `CREATE TEMP TABLE`; o `ROLLBACK` dele desfaz tudo (o dry-run da 602/603 foi feito assim: 33 PASS).
+
 Para rodar: abra uma transação (`BEGIN;`), cole o script, confira a tabela de
 resultados (`_r` ou `_r2`, conforme o script), e sempre finalize com
 `ROLLBACK;` (nunca `COMMIT`).

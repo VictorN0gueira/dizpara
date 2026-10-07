@@ -23,6 +23,10 @@ Deno.test('classifyMetaError - mapeia cada código de erro real da Meta pro kind
   assertEquals(classifyMetaError(errorJson(131009)), 'media_unavailable')
   assertEquals(classifyMetaError(errorJson(131049)), 'meta_marketing_limited')
   assertEquals(classifyMetaError(errorJson(131050)), 'marketing_opted_out')
+  // BSUID (abril/2026): "recipients por BSUID não são suportados para esta mensagem"
+  // (ex.: template de autenticação) -- permanente, nunca adianta retentar.
+  assertEquals(classifyMetaError(errorJson(131062)), 'bsuid_unsupported')
+  assertEquals(isTransientError('bsuid_unsupported'), false)
 })
 
 Deno.test('classifyMetaError - código desconhecido cai em unknown', () => {

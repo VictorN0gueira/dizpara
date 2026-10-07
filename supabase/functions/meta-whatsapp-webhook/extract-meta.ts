@@ -31,8 +31,26 @@ export type MetaMessageType =
   | 'text' | 'image' | 'video' | 'audio' | 'document' | 'sticker'
   | 'location' | 'contacts' | 'button' | 'interactive' | 'system' | 'unsupported'
 
+// Mensagem `system` (BSUID, abril/2026): `type = 'user_changed_user_id'` avisa que o
+// usuário trocou de número e a Meta gerou um BSUID novo (`user_id`). `wa_id` pode
+// vir omitido (usuário com username). `body` carrega o NOME do usuário e os dois
+// BSUIDs ("User <nome> changed from <antigo> to <novo>") -- nunca logar.
+export interface MetaSystemMessage {
+  body?: string
+  wa_id?: string
+  user_id?: string
+  parent_user_id?: string
+  type?: string
+}
+
 export interface MetaMessage {
-  from: string
+  // OPCIONAL desde abril/2026 (BSUID, Meta): `from` some quando o usuário
+  // adotou username e não há interação por telefone nos últimos 30 dias nem
+  // contato na contact book. `from_user_id` (BSUID) vem sempre.
+  // Ver docs/superpowers/specs/2026-10-05-bsuid-adaptacao-design.md.
+  from?: string
+  from_user_id?: string
+  from_parent_user_id?: string
   id: string
   timestamp: string
   type: MetaMessageType
@@ -47,6 +65,7 @@ export interface MetaMessage {
   button?: MetaTemplateButtonClick
   interactive?: MetaInteractive
   context?: MetaMessageContext
+  system?: MetaSystemMessage
 }
 
 // `pricing` só vem preenchido em status de mensagem que a Meta considera
@@ -65,7 +84,12 @@ export interface MetaStatus {
   id: string
   status: 'sent' | 'delivered' | 'read' | 'failed'
   timestamp: string
-  recipient_id: string
+  // OPCIONAL (BSUID): some quando o envio foi para um BSUID e o telefone não
+  // pode ser incluído. `recipient_user_id` vem sempre (exceto `failed`
+  // enviado para telefone). Nenhum handler atual lê `recipient_id`.
+  recipient_id?: string
+  recipient_user_id?: string
+  recipient_parent_user_id?: string
   errors?: Array<{ code?: number; title?: string; message?: string }>
   pricing?: MetaStatusPricing
 }

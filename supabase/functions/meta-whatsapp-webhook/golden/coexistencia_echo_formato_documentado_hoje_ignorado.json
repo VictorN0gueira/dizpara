@@ -1,0 +1,7 @@
+[
+  {
+    "method": "GET",
+    "target": "/rest/v1/whatsapp_instances?select=id,org_id&phone_number_id=eq.PNID-1&provider=eq.meta_official",
+    "body": null
+  }
+]

@@ -25,6 +25,7 @@ Toda migration nova mora em `supabase/migrations/NNN_nome_descritivo.sql`, numer
    ```bash
    cat /root/NNN_nome.sql | docker exec -i dizpara_supabase-db-1 psql -U postgres -d postgres
    ```
+   ⚠️ **Migration com verificação interna (`DO $$ … RAISE EXCEPTION`) ou que depende de outra (ex.: 602 → 603 do BSUID) exige `psql -v ON_ERROR_STOP=1`** (`… psql -v ON_ERROR_STOP=1 -U postgres -d postgres`). O `psql` sem isso **segue executando** depois de um erro: a tabela/coluna já commitada fica no ar e a verificação que deveria ter parado tudo não para nada. Nunca coloque `BEGIN`/`COMMIT` dentro do arquivo (no dry-run o `COMMIT` do arquivo commitaria de verdade). Aplique fora do horário dos crons quando a migration fizer `ALTER TABLE` em tabela quente (pede lock exclusivo e espera transação longa).
 4. Migrations aplicadas ficam gravadas nos **dados** do Postgres — sobrevivem a restart/redeploy de containers.
 
 ## 2. Atualizar uma Edge Function (`supabase/functions/*/index.ts`)

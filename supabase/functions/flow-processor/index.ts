@@ -24,6 +24,7 @@ import { sendEvolutionWithDigitFallback } from '../_shared/whatsapp/evolution-se
 import { dispatchMetaMessage } from '../_shared/whatsapp/meta-dispatch.ts'
 import { resolveMetaInteractive } from '../_shared/whatsapp/meta-interactive-resolve.ts'
 import { recordOutbound } from '../_shared/whatsapp/record-outbound.ts'
+import { resolveBsuidFallback, resolveBsuidForPhonelessLead, type BsuidRecipient } from '../_shared/whatsapp/recipient-resolve.ts'
 import { resolveMessageMode, type MessageMode } from '../_shared/whatsapp/message-mode.ts'
 import type { TemplateBindings } from '../_shared/whatsapp/template-bindings.ts'
 import { isAllowedLeadStatus } from '../_shared/pipeline-stages.ts'
@@ -953,7 +954,16 @@ async function executeActionNode(
       const instanceId = String(payload.instance_id ?? '')
       const target = payload.target === 'group' ? 'group' : 'lead'
       const groupJid = String(payload.group_jid ?? '').trim()
-      const hasDestination = target === 'group' ? !!groupJid : !!lead.phone
+      let hasDestination = target === 'group' ? !!groupJid : !!lead.phone
+      // BSUID (Task 25 do plano docs/superpowers/plans/2026-10-05-bsuid-adaptacao-plan.md):
+      // lead SEM telefone hoje não tem destino e o nó "passa" sem enviar. Só ganha destino
+      // se a instância do nó for Meta e o lead tiver identidade BSUID utilizável --
+      // interruptor desligado: `null` sem nenhuma consulta e `hasDestination` fica como era.
+      let bsuidRecipient: BsuidRecipient | null = null
+      if (!hasDestination && target === 'lead') {
+        bsuidRecipient = await resolveBsuidForPhonelessLead(supabase, orgId, lead.id, instanceId)
+        hasDestination = bsuidRecipient !== null
+      }
       const mentionsEveryOne = target === 'group' && payload.mention_all === true
       const mediaUrl = String(payload.media_url ?? '').trim()
       const mediaType = String(payload.media_type ?? '') as 'image' | 'video' | 'document' | ''
@@ -996,7 +1006,7 @@ async function executeActionNode(
         // BUG-9 FIX: verificar org_id para evitar uso cross-org de instâncias WhatsApp
         const { data: instance } = await supabase
           .from('whatsapp_instances')
-          .select('instance_name, evolution_url, status, connected_at, risk_profile, provider, phone_number_id, quality_rating, messaging_limit_tier, billing_status')
+          .select('instance_name, evolution_url, status, connected_at, risk_profile, provider, phone_number_id, quality_rating, messaging_limit_tier, billing_status, waba_id')
           .eq('id', instanceId)
           .eq('org_id', orgId)
           .single()
@@ -1047,7 +1057,13 @@ async function executeActionNode(
             throw new Error('API oficial do WhatsApp não suporta envio para grupos')
           }
           const number = normalizeBrazilianPhone(lead.phone ?? '')
-          if (!number) {
+          // Telefone presente mas inválido (o lead sem telefone já foi resolvido acima): com
+          // BSUID_SUPPORT ligado o destinatário vai por identificador oculto em vez de
+          // falhar. Telefone válido: nenhuma consulta; interruptor desligado: `null` imediato.
+          if (!number && !bsuidRecipient) {
+            bsuidRecipient = await resolveBsuidFallback(supabase, orgId, lead.id, lead, (instance as { waba_id?: string | null }).waba_id)
+          }
+          if (!number && !bsuidRecipient) {
             // Nao loga em dry-run/"testar noh" -- shouldSkipRealEffect logo
             // abaixo ja segue a mesma regra pros logs de sucesso/falha do
             // envio real; sem esse guard, testar um noh com lead de telefone
@@ -1131,7 +1147,9 @@ async function executeActionNode(
                 mode,
                 instanceId,
                 phoneNumberId: instance.phone_number_id ?? '',
-                to: number,
+                // Telefone (de sempre) OU BSUID -- nunca os dois (provider.ts: `to` vence).
+                to: number ?? undefined,
+                recipientBsuid: bsuidRecipient?.recipientBsuid,
                 lead,
                 leadId: lead.id,
                 officialTemplate: officialTemplate ?? undefined,
@@ -1165,6 +1183,8 @@ async function executeActionNode(
               // garantia, preservado dentro de record-outbound.ts).
               await recordOutbound({
                 supabase, orgId, instanceId, leadId: lead.id, phone: number,
+                // Por BSUID: `phone` fica null e grava contact_bsuid (Task 20); senão, como sempre.
+                bsuid: bsuidRecipient?.identityBsuid,
                 renderedText: dispatchResult.renderedText, waMessageId: dispatchResult.result.waMessageId ?? null,
                 variant: dispatchResult.variant,
                 // nodeInteractive.interactive (ver acima) -- hoje é sempre

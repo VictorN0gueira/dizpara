@@ -104,7 +104,8 @@ export async function handleStatuses(supabase: any, statuses: MetaStatus[], orgI
             .eq('wa_message_id', st.id).eq('org_id', orgId).eq('status', 'enviado')
             .maybeSingle()
           if (recipientError) {
-            console.error(`[meta-whatsapp-webhook] falha ao buscar recipient pra avaliar pausa de billing (wamid=${st.id}): ${recipientError.message} -- pausa pode não ter sido aplicada`)
+            // wamid truncado de propósito: o id embute o telefone em base64 e o log não tem retenção.
+            console.error(`[meta-whatsapp-webhook] falha ao buscar recipient pra avaliar pausa de billing (wamid=…${String(st.id).slice(-6)}): ${recipientError.message} -- pausa pode não ter sido aplicada`)
           }
           if (recipient) {
             const { data: campaign, error: campaignError } = await supabase

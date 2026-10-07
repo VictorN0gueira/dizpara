@@ -1,0 +1,47 @@
+[
+  {
+    "method": "GET",
+    "target": "/rest/v1/whatsapp_instances?select=id,org_id,phone_number_id&phone_number_id=eq.PNID-1&provider=eq.meta_official",
+    "body": null
+  },
+  {
+    "method": "POST",
+    "target": "/rest/v1/rpc/check_webhook_rate_limit",
+    "body": {
+      "p_instance_id": "inst-1",
+      "p_kind": "meta_message",
+      "p_limit": 120
+    }
+  },
+  {
+    "method": "GET",
+    "target": "/rest/v1/campaign_recipients?select=campaign_id&wa_message_id=eq.wamid.golden.out1&org_id=eq.org-1",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/rest/v1/whatsapp_conversation_prices?select=price_usd&country=eq.BR&category=eq.MARKETING&effective_from=lte.2026-10-07&order=effective_from.desc&limit=1",
+    "body": null
+  },
+  {
+    "method": "PATCH",
+    "target": "/rest/v1/campaign_recipients?wa_message_id=eq.wamid.golden.out1&org_id=eq.org-1&delivered_at=is.null",
+    "body": {
+      "delivered_at": "2026-10-07T18:00:00.000Z"
+    }
+  },
+  {
+    "method": "POST",
+    "target": "/rest/v1/whatsapp_official_usage_log",
+    "body": {
+      "org_id": "org-1",
+      "instance_id": "inst-1",
+      "wamid": "wamid.golden.out1",
+      "category": "MARKETING",
+      "country": "BR",
+      "cost_usd": 0,
+      "billable": true,
+      "campaign_id": null
+    }
+  }
+]

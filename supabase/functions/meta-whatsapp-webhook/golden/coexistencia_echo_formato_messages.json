@@ -1,0 +1,27 @@
+[
+  {
+    "method": "GET",
+    "target": "/rest/v1/whatsapp_instances?select=id,org_id&phone_number_id=eq.PNID-1&provider=eq.meta_official",
+    "body": null
+  },
+  {
+    "method": "GET",
+    "target": "/rest/v1/leads?select=id,unsubscribed_whatsapp&org_id=eq.org-1&phone_digits=in.(5581999990001,81999990001,558199990001,8199990001)&order=created_at.desc&limit=1",
+    "body": null
+  },
+  {
+    "method": "POST",
+    "target": "/rest/v1/whatsapp_messages",
+    "body": {
+      "org_id": "org-1",
+      "instance_id": "inst-1",
+      "lead_id": "lead-1",
+      "phone": "5581999990001",
+      "direction": "outbound",
+      "body": "Resposta pelo app",
+      "external_id": "wamid.golden.echo2",
+      "status": "delivered",
+      "sent_at": "2026-10-07T18:00:00.000Z"
+    }
+  }
+]

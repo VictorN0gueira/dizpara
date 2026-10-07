@@ -38,7 +38,14 @@ export interface RecordOutboundParams {
   orgId: string
   instanceId: string
   leadId: string
-  phone: string
+  // `null`/`undefined` só para lead SEM telefone (usuário com username, enviado
+  // por BSUID -- Task 20 do plano docs/superpowers/plans/2026-10-05-bsuid-adaptacao-plan.md).
+  // Todos os chamadores de hoje continuam passando o telefone.
+  phone?: string | null
+  /** BSUID do destinatário (grava `contact_bsuid`). Só quando houver; ausente = payload idêntico ao de sempre. */
+  bsuid?: string | null
+  /** BSUID pai do destinatário (grava `contact_parent_bsuid`). */
+  parentBsuid?: string | null
   renderedText: string
   waMessageId: string | null
   variant: 'template' | 'free'
@@ -66,6 +73,12 @@ export async function recordOutbound(params: RecordOutboundParams): Promise<void
   // sempre (coluna fica NULL, nunca grava um valor explícito por engano).
   if (params.variant === 'free' && params.interactive) {
     payload.interactive_sent = params.interactive
+  }
+  // Colunas de contato por BSUID (migration 602): só quando houver BSUID -- sem
+  // ele o INSERT tem exatamente as mesmas chaves de sempre.
+  if (params.bsuid || params.parentBsuid) {
+    payload.contact_bsuid = params.bsuid ?? null
+    payload.contact_parent_bsuid = params.parentBsuid ?? null
   }
   const { error } = await params.supabase.from('whatsapp_messages').insert(payload)
   // Achado silent-failure-hunter 2026-09-30: continua sem lançar de propósito

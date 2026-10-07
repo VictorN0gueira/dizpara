@@ -33,6 +33,9 @@ const PERMANENT_ERRORS = new Set([
   'media_unavailable',
   'meta_marketing_limited',
   'marketing_opted_out',
+  // BSUID (131062): a Meta recusa este tipo de mensagem para destinatário só com
+  // BSUID -- retentar nunca muda o motivo.
+  'bsuid_unsupported',
 ])
 
 // Erros transitórios: problema de infra/rede — vale tentar de novo até 3x

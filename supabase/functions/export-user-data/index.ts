@@ -5,6 +5,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { corsApp } from '../_shared/cors.ts'
+import { fetchIdentitiesForExport, fetchMessagesForExport } from '../_shared/whatsapp/lgpd-export.ts'
 
 Deno.serve(async (req) => {
   // Fase 20.3: consolida a 3ª implementação de CORS deste projeto (allowlist
@@ -209,13 +210,15 @@ Deno.serve(async (req) => {
     // (leads/campaigns) — best-effort, não é uma garantia de "tudo, sempre".
 
     // 9. Mensagens de WhatsApp — conteúdo das conversas com os leads da org
-    const { data: whatsappMessages, error: waMsgErr } = await adminClient
-      .from('whatsapp_messages')
-      .select('id, lead_id, phone, direction, body, media_url, media_type, status, sent_at, created_at')
-      .eq('org_id', orgId)
-      .order('created_at', { ascending: false })
-      .limit(10000)
+    // BSUID (Task 28): inclui contact_bsuid/contact_parent_bsuid; se o schema ainda não
+    // os tem, refaz a consulta com as colunas de sempre (o export nunca regride).
+    const { data: whatsappMessages, error: waMsgErr } = await fetchMessagesForExport(adminClient, orgId, 10000)
     if (waMsgErr) console.error('[export-user-data] falha ao exportar mensagens WhatsApp:', waMsgErr.message)
+
+    // 9b. Identidades do WhatsApp (BSUID/username) -- dado pessoal que o DizPara guarda
+    // sobre os contatos da org (LGPD art. 5º I): entra na portabilidade.
+    const { data: whatsappIdentities, error: waIdentErr } = await fetchIdentitiesForExport(adminClient, orgId, 10000)
+    if (waIdentErr) console.error('[export-user-data] falha ao exportar identidades WhatsApp:', waIdentErr.message)
 
     // 10. Destinatários de campanha — histórico de envio por lead
     const { data: campaignRecipientsExport, error: recipErr } = await adminClient
@@ -278,6 +281,7 @@ Deno.serve(async (req) => {
       tags: tags ?? [],
       whatsapp_instances: whatsappInstances ?? [],
       whatsapp_messages: whatsappMessages ?? [],
+      whatsapp_identities: whatsappIdentities ?? [],
       campaign_recipients: campaignRecipientsExport ?? [],
       terms_acceptances: termsAcceptances ?? [],
       activity_log: activityLog ?? [],
@@ -292,6 +296,7 @@ Deno.serve(async (req) => {
         tags: (tags ?? []).length,
         team_members: (teamProfiles ?? []).length,
         whatsapp_messages: (whatsappMessages ?? []).length,
+        whatsapp_identities: (whatsappIdentities ?? []).length,
         campaign_recipients: (campaignRecipientsExport ?? []).length,
         terms_acceptances: (termsAcceptances ?? []).length,
         activity_log: (activityLog ?? []).length,

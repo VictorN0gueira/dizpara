@@ -40,7 +40,14 @@ export interface MetaTemplateParams {
 export interface MetaSendParams {
   instanceId: string
   phoneNumberId: string
-  to: string // telefone E.164, sem formatação (ex.: "5581999999999")
+  // telefone E.164, sem formatação (ex.: "5581999999999"). Opcional desde a Task 21
+  // do plano BSUID (docs/superpowers/plans/2026-10-05-bsuid-adaptacao-plan.md):
+  // lead sem telefone é enviado por `recipientBsuid`. Os dois juntos: o telefone
+  // vence (nunca mandar os dois -- a Meta também prioriza `to`).
+  to?: string
+  // BSUID do destinatário (`recipient` na Graph API). Só é usado quando `to` é
+  // `undefined`; com `to` definido (mesmo vazio) o corpo é exatamente o de sempre.
+  recipientBsuid?: string
   text?: string
   mediaUrl?: string
   mediaType?: 'image' | 'video' | 'document' | 'audio'
@@ -61,6 +68,12 @@ export interface MetaSendResult {
 
 // deno-lint-ignore no-explicit-any
 export async function sendViaMetaOfficial(supabase: any, params: MetaSendParams): Promise<MetaSendResult> {
+  // Sem destinatário nenhum (nem `to` nem BSUID): falha aqui, antes de qualquer
+  // rede -- nem o token é buscado. Com `to` definido (mesmo vazio) nada muda.
+  if (params.to === undefined && !params.recipientBsuid) {
+    return { ok: false, status: 0, rawError: 'Destinatário ausente: nem telefone nem BSUID informados' }
+  }
+
   // Validação de parâmetros de template roda ANTES de qualquer chamada de
   // rede -- inclusive antes da busca do token via RPC abaixo -- pra nunca
   // gastar nem essa RPC num payload que a Meta rejeitaria de qualquer jeito.
@@ -85,7 +98,11 @@ export async function sendViaMetaOfficial(supabase: any, params: MetaSendParams)
     return { ok: false, status: 0, rawError: 'Token de acesso da Meta não encontrado para esta instância' }
   }
 
-  const body: Record<string, unknown> = { messaging_product: 'whatsapp', to: params.to }
+  // Telefone definido => o corpo de SEMPRE (`to`). Só sem `to` o destinatário
+  // vai por BSUID: `recipient_type: "individual"` + `recipient`, sem `to`.
+  const body: Record<string, unknown> = params.to !== undefined
+    ? { messaging_product: 'whatsapp', to: params.to }
+    : { messaging_product: 'whatsapp', recipient_type: 'individual', recipient: params.recipientBsuid }
   if (params.interactiveBody) {
     // Fase 3 (Bloco 2b): corpo pronto (montado por buildMetaInteractiveMessage)
     // -- mesclado direto na raiz do payload, ignorando text/template/mediaUrl.

@@ -14,6 +14,7 @@ import { parseTemplateComponents } from '../_shared/whatsapp/template-parse.ts'
 import { dispatchMetaMessage, type OfficialTemplateRow } from '../_shared/whatsapp/meta-dispatch.ts'
 import { resolveMetaInteractive } from '../_shared/whatsapp/meta-interactive-resolve.ts'
 import { recordOutbound } from '../_shared/whatsapp/record-outbound.ts'
+import { resolveBsuidFallback, type BsuidRecipient } from '../_shared/whatsapp/recipient-resolve.ts'
 import { getWarmupState, clampSpeed, stepDownSpeed, applyVolumeRange } from '../_shared/warmup.ts'
 import { isRiskProfile, isUnrestricted, getHealthThrottle, DEFAULT_RISK_PROFILE, type RiskProfile } from '../_shared/risk-profile.ts'
 import { chipPersona } from '../_shared/chip-persona.ts'
@@ -1724,6 +1725,9 @@ Deno.serve(async (req) => {
         } | null
 
         let phone: string
+        // BSUID (Task 24): destinatário por identificador oculto -- só preenchido
+        // para instância Meta, sem telefone válido e com BSUID_SUPPORT ligado.
+        let bsuidRecipientMulti: BsuidRecipient | null = null
         if (isGroupMulti) {
           // WhatsApp API Oficial (Bloco B): grupos nunca existiram na
           // plataforma da Meta — bloqueia ANTES de checar o JID, mesmo
@@ -1782,7 +1786,15 @@ Deno.serve(async (req) => {
             totalFailedMulti++
             continue
           }
-          if (!lead.phone) {
+          // BSUID (Task 24 do plano docs/superpowers/plans/2026-10-05-bsuid-adaptacao-plan.md):
+          // só instância Meta, só com BSUID_SUPPORT ligado e só quando o lead NÃO tem
+          // telefone válido -- aí o destinatário vai por identificador oculto em vez
+          // de falhar com missing_phone/invalid_phone. Telefone válido ou interruptor
+          // desligado: `null` com ZERO consultas, e as 3 guardas abaixo ficam como sempre.
+          if (isMetaOfficialInst) {
+            bsuidRecipientMulti = await resolveBsuidFallback(supabase, campaign.org_id, recipient.lead_id as string, lead, instData.waba_id)
+          }
+          if (!lead.phone && !bsuidRecipientMulti) {
             await supabase.from('campaign_recipients').update({
               status: 'falhou',
               error_msg: 'Lead não tem telefone cadastrado.',
@@ -1792,7 +1804,8 @@ Deno.serve(async (req) => {
             continue
           }
           const thirtyDaysAgoMulti = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
-          if (lead.whatsapp_valid === false &&
+          if (!bsuidRecipientMulti &&
+              lead.whatsapp_valid === false &&
               lead.whatsapp_validated_at &&
               lead.whatsapp_validated_at > thirtyDaysAgoMulti) {
             await supabase.from('campaign_recipients').update({
@@ -1803,8 +1816,10 @@ Deno.serve(async (req) => {
             totalFailedMulti++
             continue
           }
-          const normalizedPhoneMulti = normalizeBrazilianPhone(lead.phone)
-          if (!normalizedPhoneMulti) {
+          // Destinatário por BSUID: sem telefone nesta mensagem (`phone` fica '' e NÃO é
+          // usado no ramo Meta, que manda `recipientBsuid` em vez de `to`).
+          const normalizedPhoneMulti = bsuidRecipientMulti ? '' : normalizeBrazilianPhone(lead.phone as string)
+          if (normalizedPhoneMulti === null) {
             await supabase.from('campaign_recipients').update({
               status: 'falhou',
               error_msg: `Telefone inválido após normalização: "${lead.phone}".`,
@@ -1971,7 +1986,9 @@ Deno.serve(async (req) => {
               mode: effectiveModeMulti,
               instanceId: config.instance_id,
               phoneNumberId: instData.phone_number_id ?? '',
-              to: phone,
+              // Telefone (de sempre) OU BSUID -- nunca os dois (provider.ts: `to` vence).
+              to: bsuidRecipientMulti ? undefined : phone,
+              recipientBsuid: bsuidRecipientMulti?.recipientBsuid,
               lead,
               leadId: recipient.lead_id ?? undefined,
               officialTemplate: effectiveTemplateMulti,
@@ -1998,7 +2015,10 @@ Deno.serve(async (req) => {
             if (!isGroupMulti) {
               await recordOutbound({
                 supabase, orgId: campaign.org_id, instanceId: config.instance_id,
-                leadId: recipient.lead_id as string, phone,
+                leadId: recipient.lead_id as string,
+                // Por BSUID: sem telefone e com contact_bsuid (Task 20); senão, como sempre.
+                phone: bsuidRecipientMulti ? null : phone,
+                bsuid: bsuidRecipientMulti?.identityBsuid,
                 renderedText: dispatchResultMulti.renderedText, waMessageId: waMessageIdMulti,
                 // Bloco 7 (Fase 3) previa este campo pro dia em que este call
                 // site montasse uma InteractiveMessage de verdade -- agora
@@ -2802,6 +2822,8 @@ Deno.serve(async (req) => {
     } | null
 
     let phone: string
+    // BSUID (Task 24): ver comentário equivalente no modo multi-instância acima.
+    let bsuidRecipientLegacy: BsuidRecipient | null = null
     if (isGroupLegacy) {
       // WhatsApp API Oficial (Bloco B): mesmo bloqueio do modo multi-instância acima.
       if (isMetaOfficialLegacy) {
@@ -2864,7 +2886,14 @@ Deno.serve(async (req) => {
         continue
       }
 
-      if (!lead.phone) {
+      // BSUID (Task 24): só instância Meta, só com BSUID_SUPPORT ligado e só quando o
+      // lead NÃO tem telefone válido -- aí o destinatário vai por identificador oculto
+      // em vez de falhar. Telefone válido ou interruptor desligado: `null` com ZERO
+      // consultas, e as 3 guardas abaixo ficam como sempre.
+      if (isMetaOfficialLegacy) {
+        bsuidRecipientLegacy = await resolveBsuidFallback(supabase, campaign.org_id, recipient.lead_id as string, lead, instance?.waba_id)
+      }
+      if (!lead.phone && !bsuidRecipientLegacy) {
         await supabase.from('campaign_recipients').update({
           status: 'falhou',
           error_msg: 'Lead não tem telefone cadastrado.',
@@ -2876,7 +2905,8 @@ Deno.serve(async (req) => {
 
       // Pular leads com número confirmado inválido no WhatsApp (cache 30 dias)
       const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
-      if (lead.whatsapp_valid === false &&
+      if (!bsuidRecipientLegacy &&
+          lead.whatsapp_valid === false &&
           lead.whatsapp_validated_at &&
           lead.whatsapp_validated_at > thirtyDaysAgo) {
         await supabase.from('campaign_recipients').update({
@@ -2889,8 +2919,10 @@ Deno.serve(async (req) => {
       }
 
       // Normalizar número: DDI + DDD válido (Fase 8.5 — ver _shared/phone-normalize.ts)
-      const normalizedPhone = normalizeBrazilianPhone(lead.phone)
-      if (!normalizedPhone) {
+      // Destinatário por BSUID: sem telefone nesta mensagem (`phone` fica '' e NÃO é
+      // usado no ramo Meta, que manda `recipientBsuid` em vez de `to`).
+      const normalizedPhone = bsuidRecipientLegacy ? '' : normalizeBrazilianPhone(lead.phone as string)
+      if (normalizedPhone === null) {
         await supabase.from('campaign_recipients').update({
           status: 'falhou',
           error_msg: `Telefone inválido após normalização: "${lead.phone}".`,
@@ -3012,7 +3044,9 @@ Deno.serve(async (req) => {
           mode: effectiveModeLegacy,
           instanceId: instance!.id,
           phoneNumberId: instance!.phone_number_id ?? '',
-          to: phone,
+          // Telefone (de sempre) OU BSUID -- nunca os dois (provider.ts: `to` vence).
+          to: bsuidRecipientLegacy ? undefined : phone,
+          recipientBsuid: bsuidRecipientLegacy?.recipientBsuid,
           lead,
           leadId: recipient.lead_id ?? undefined,
           officialTemplate: effectiveTemplateLegacy,
@@ -3034,7 +3068,10 @@ Deno.serve(async (req) => {
         if (!isGroupLegacy) {
           await recordOutbound({
             supabase, orgId: campaign.org_id, instanceId: instance!.id,
-            leadId: recipient.lead_id as string, phone,
+            leadId: recipient.lead_id as string,
+            // Por BSUID: sem telefone e com contact_bsuid (Task 20); senão, como sempre.
+            phone: bsuidRecipientLegacy ? null : phone,
+            bsuid: bsuidRecipientLegacy?.identityBsuid,
             renderedText: dispatchResultLegacy.renderedText, waMessageId: waMessageIdLegacy,
             // Bloco 7 (Fase 3) previa este campo pro dia em que este call
             // site montasse uma InteractiveMessage de verdade -- agora monta
