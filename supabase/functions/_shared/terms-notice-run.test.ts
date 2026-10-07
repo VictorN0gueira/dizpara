@@ -55,6 +55,17 @@ Deno.test('parse: dry_run + test_recipient juntos é ambíguo; e-mail de teste i
   if (r.ok) assertEquals(r.value.testRecipient, 'a@b.com')
 })
 
+Deno.test('parse: dry_run presente e NAO booleano e recusado (um "teste" nunca vira envio real por engano)', () => {
+  for (const dry_run of ['true', 'false', 'yes', 1, 0, null, {}, []]) {
+    const r = ok({ dry_run })
+    assert(!r.ok, String(dry_run))
+    if (!r.ok) assertEquals(r.status, 422)
+  }
+  assert(ok({ dry_run: true }).ok)
+  assert(ok({ dry_run: false }).ok)
+  assert(ok().ok) // ausente continua valendo (envio real)
+})
+
 // ── helpers puros ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Deno.test('needsNotice: só quem aceitou uma versão ANTERIOR (null = nunca aceitou, não é avisado por e-mail)', () => {
   assertEquals(needsNotice('2026-10c-accept', VERSION), true)
@@ -89,18 +100,29 @@ function harness(opts: {
   failFor?: string[]
   truncated?: boolean
   clockStepMs?: number
+  /** Reservas 'sending' vencidas (a chamada que reservou caiu antes de gravar o resultado). */
+  stale?: { userId: string; reservedAt: string }[]
+  /** userIds cujo e-mail consta como enviado no transactional_send_log. */
+  delivered?: string[]
+  /** userIds para os quais a checagem do log lanca erro (nao da pra saber se saiu). */
+  deliveryCheckFails?: string[]
 }): Harness {
   const h: Harness = { deps: null as unknown as NoticeDeps, sent: [], claims: [], finished: [] }
-  const claimed = new Set(opts.notified ?? [])
+  // 'sending' ou 'sent' = o indice unico parcial da 604; 'failed' libera a vaga.
+  const active = new Set(opts.notified ?? [])
   let clock = 0
   h.deps = {
     listUsers: () => Promise.resolve({ users: opts.users, truncated: opts.truncated ?? false }),
-    notifiedUserIds: () => Promise.resolve(new Set(opts.notified ?? [])),
+    notifiedUserIds: () => Promise.resolve(new Set(active)),
     getEmail: id => Promise.resolve(opts.emails[id] ?? null),
+    listStaleReservations: () => Promise.resolve(opts.stale ?? []),
+    wasDelivered: id => opts.deliveryCheckFails?.includes(id)
+      ? Promise.reject(new Error('log indisponivel'))
+      : Promise.resolve(opts.delivered?.includes(id) ?? false),
     claim: id => {
       h.claims.push(id)
-      if (claimed.has(id)) return Promise.resolve('already')
-      claimed.add(id)
+      if (active.has(id)) return Promise.resolve('already')
+      active.add(id)
       return Promise.resolve('claimed')
     },
     send: a => {
@@ -111,6 +133,7 @@ function harness(opts: {
     },
     finish: (userId, r) => {
       h.finished.push({ userId, status: r.status, error: r.status === 'failed' ? r.error : undefined })
+      if (r.status === 'failed') active.delete(userId)
       return Promise.resolve()
     },
     nowMs: () => clock,
@@ -200,6 +223,45 @@ Deno.test('runNotice: dry_run não reserva, não envia, não grava — só conta
   assertEquals(r.pending, 2)
   assertEquals(r.masked, ['a***@x.com', '(sem e-mail)'])
   assert(!JSON.stringify(r).includes('ana@x.com'))
+})
+
+const STALE = [{ userId: 'a', reservedAt: '2026-10-10T11:00:00Z' }]
+
+Deno.test('runNotice: reserva VENCIDA sem envio confirmado volta para a fila e o usuario e avisado na MESMA chamada', async () => {
+  const h = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' }, notified: ['a'], stale: STALE })
+  const r = await runNotice(req(), h.deps)
+  assertEquals(h.finished[0], { userId: 'a', status: 'failed', error: 'reserva expirada' })
+  assertEquals(h.sent.map(s => s.to), ['a@x.com'])
+  assertEquals(r.sent, 1)
+  assertEquals(r.staleReleased, 1)
+})
+
+Deno.test('runNotice: reserva vencida CUJO e-mail o log mostra como enviado vira sent e NAO e reenviada (sem e-mail em dobro)', async () => {
+  const h = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' }, notified: ['a'], stale: STALE, delivered: ['a'] })
+  const r = await runNotice(req(), h.deps)
+  assertEquals(h.finished.map(f => f.status), ['sent'])
+  assertEquals(h.sent.length, 0)
+  assertEquals(r.staleRecovered, 1)
+  assertEquals(r.eligible, 0)
+})
+
+Deno.test('runNotice: se NAO da pra saber se o e-mail saiu (log indisponivel), a reserva fica como esta — nunca reenvia no escuro — e os demais seguem', async () => {
+  const h = harness({
+    users: [U('a', '2026-10c-accept'), U('b', '2026-10c-accept')],
+    emails: { a: 'a@x.com', b: 'b@x.com' },
+    notified: ['a'], stale: STALE, deliveryCheckFails: ['a'],
+  })
+  const r = await runNotice(req(), h.deps)
+  assertEquals(h.sent.map(s => s.to), ['b@x.com'])
+  assertEquals(h.finished.filter(f => f.userId === 'a').length, 0)
+  assertEquals(r.staleUnresolved, 1)
+})
+
+Deno.test('runNotice: dry_run NAO mexe em reserva vencida (nada de escrita)', async () => {
+  const h = harness({ users: [U('a', '2026-10c-accept')], emails: { a: 'a@x.com' }, notified: ['a'], stale: STALE })
+  const r = await runNotice(req({ dryRun: true }), h.deps)
+  assertEquals(h.finished.length, 0)
+  assertEquals(r.staleReleased + r.staleRecovered + r.staleUnresolved, 0)
 })
 
 Deno.test('runNotice: lista truncada é sinalizada', async () => {

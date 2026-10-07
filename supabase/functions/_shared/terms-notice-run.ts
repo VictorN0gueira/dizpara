@@ -47,6 +47,9 @@ export function parseNoticeRequest(body: unknown, nowMs: number): ParseResult {
     if (typeof c !== 'string' || c.trim() === '' || c.length > MAX_CHANGE_CHARS) return bad(`cada item de changes precisa ter de 1 a ${MAX_CHANGE_CHARS} caracteres`)
     changes.push(c.trim())
   }
+  // `dry_run` e a trava de seguranca de uma acao IRREVERSIVEL (e-mail a clientes): presente e nao booleano ("true" como texto) nao pode
+  // virar envio real em silencio quando a aprovacao do texto ja estiver ligada.
+  if ('dry_run' in b && typeof b.dry_run !== 'boolean') return bad('dry_run precisa ser true ou false (booleano)')
   const dryRun = b.dry_run === true
   const testRecipient = typeof b.test_recipient === 'string' && b.test_recipient !== '' ? b.test_recipient : null
   if (b.test_recipient != null && b.test_recipient !== '' && (testRecipient === null || !EMAIL_RE.test(testRecipient))) return bad('test_recipient inválido')
@@ -83,7 +86,13 @@ export interface NoticeDeps {
   send(args: { to: string; name: string; isTest: boolean }): Promise<SendResult>
   finish(userId: string, result: FinishResult): Promise<void>
   nowMs(): number
+  /** Reservas 'sending' vencidas: a chamada que reservou caiu (60 s, OOM, deploy) antes de gravar o resultado. */
+  listStaleReservations(): Promise<StaleReservation[]>
+  /** O e-mail desta reserva chegou a sair? (transactional_send_log, gravado pelo send-transactional-email.) Lanca se nao der pra saber. */
+  wasDelivered(userId: string, reservedAt: string): Promise<boolean>
 }
+
+export interface StaleReservation { userId: string; reservedAt: string }
 
 export interface NoticeResult {
   eligible: number
@@ -92,16 +101,46 @@ export interface NoticeResult {
   alreadyClaimed: number
   pending: number
   truncated: boolean
+  /** Reservas vencidas devolvidas a fila (sem envio confirmado). */
+  staleReleased: number
+  /** Reservas vencidas cujo e-mail o log confirma como enviado (viraram `sent`, nao reenviam). */
+  staleRecovered: number
+  /** Reservas vencidas que nao deu pra resolver (log indisponivel): ficam como estao, a proxima chamada tenta de novo. */
+  staleUnresolved: number
   masked?: string[]
 }
 
 const firstName = (u: NoticeUser) => (u.name ?? '').trim().split(/\s+/)[0] || 'cliente'
 
+// Reserva 'sending' vencida = a chamada que a fez caiu antes de gravar o resultado. Sem tratar, o indice unico parcial a manteria "avisada"
+// para sempre e a pessoa seria bloqueada na vigencia sem ter recebido o e-mail. Antes de liberar, confere se o e-mail chegou a SAIR: se saiu,
+// vira `sent` (nunca reenvia); se nao saiu, vira `failed` e volta a fila; se nao da pra saber, nao mexe (nunca reenvia no escuro).
+async function resolveStaleReservations(deps: NoticeDeps, tally: Pick<NoticeResult, 'staleReleased' | 'staleRecovered' | 'staleUnresolved'>): Promise<void> {
+  for (const stale of await deps.listStaleReservations()) {
+    try {
+      if (await deps.wasDelivered(stale.userId, stale.reservedAt)) {
+        await deps.finish(stale.userId, { status: 'sent', messageId: null })
+        tally.staleRecovered++
+      } else {
+        await deps.finish(stale.userId, { status: 'failed', error: 'reserva expirada' })
+        tally.staleReleased++
+      }
+    } catch (e) {
+      tally.staleUnresolved++
+      console.warn(`[terms-notice] reserva vencida sem resolucao (user ${stale.userId}): ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+}
+
 export async function runNotice(req: NoticeRequest, deps: NoticeDeps): Promise<NoticeResult> {
+  const start = deps.nowMs()
+  const stale = { staleReleased: 0, staleRecovered: 0, staleUnresolved: 0 }
+  // dry_run nao escreve nada: so a chamada real resolve reservas vencidas (antes de ler quem ja foi avisado).
+  if (!req.dryRun) await resolveStaleReservations(deps, stale)
   const { users, truncated } = await deps.listUsers()
   const notified = await deps.notifiedUserIds()
   const todo = users.filter(u => needsNotice(u.terms_version, req.version) && !notified.has(u.id))
-  const result: NoticeResult = { eligible: todo.length, sent: 0, failed: 0, alreadyClaimed: 0, pending: todo.length, truncated }
+  const result: NoticeResult = { eligible: todo.length, sent: 0, failed: 0, alreadyClaimed: 0, pending: todo.length, truncated, ...stale }
 
   if (req.dryRun) {
     result.masked = []
@@ -112,7 +151,6 @@ export async function runNotice(req: NoticeRequest, deps: NoticeDeps): Promise<N
     return result
   }
 
-  const start = deps.nowMs()
   let processed = 0
   for (const u of todo) {
     if (deps.nowMs() - start + PER_SEND_WORST_CASE_MS > BUDGET_MS) break

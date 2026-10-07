@@ -50,13 +50,36 @@ function buildDeps(supabase: any, req: NoticeRequest): NoticeDeps {
       const { data, error } = await supabase.auth.admin.getUserById(userId)
       return error ? null : (data?.user?.email ?? null)
     },
-    async claim(userId) {
-      // Reserva abandonada (queda depois de reservar) é liberada depois de 10 min, para a pessoa não ficar sem aviso para sempre.
-      await supabase
+    async listStaleReservations() {
+      const { data, error } = await supabase
         .from('terms_notices')
-        .update({ status: 'failed', error: 'reserva expirada' })
-        .eq('user_id', userId).eq('version', req.version).eq('status', 'sending')
+        .select('user_id, sent_at')
+        .eq('version', req.version)
+        .eq('status', 'sending')
         .lt('sent_at', new Date(Date.now() - STALE_CLAIM_MS).toISOString())
+      if (error) throw new Error(`terms_notices (reservas vencidas): ${error.message}`)
+      return (data ?? []).map((r: { user_id: string; sent_at: string }) => ({ userId: r.user_id, reservedAt: r.sent_at }))
+    },
+    // O e-mail saiu? O send-transactional-email grava cada envio aceito pelo SMTP em transactional_send_log (destinatário + hora).
+    // Erro (auth ou log) LANÇA: "não sei" nunca vira "não saiu", senão a liberação reenviaria no escuro.
+    async wasDelivered(userId, reservedAt) {
+      const { data: auth, error: authError } = await supabase.auth.admin.getUserById(userId)
+      if (authError) throw new Error(`auth.admin.getUserById: ${authError.message}`)
+      const email = auth?.user?.email
+      if (!email) return false
+      const { data, error } = await supabase
+        .from('transactional_send_log')
+        .select('id')
+        .eq('channel', 'email')
+        .eq('send_type', 'terms_update_notice')
+        .eq('status', 'sent')
+        .eq('recipient', email)
+        .gte('created_at', reservedAt)
+        .limit(1)
+      if (error) throw new Error(`transactional_send_log: ${error.message}`)
+      return (data ?? []).length > 0
+    },
+    async claim(userId) {
       const { error } = await supabase.from('terms_notices').insert({
         user_id: userId, version: req.version, effective_at: req.effectiveAt, status: 'sending',
       })
