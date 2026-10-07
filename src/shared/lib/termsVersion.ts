@@ -36,9 +36,38 @@
 //    nova não for estritamente maior.
 export const TERMS_VERSION = '2026-10d-accept'
 
-// Data de publicação desta versão (horário de Brasília) e o resumo do que mudou — mostrados no TermsGate para quem já aceitou uma
-// versão anterior. Atualize os DOIS junto com TERMS_VERSION e com as datas "Última atualização" de Termos.tsx, Privacidade.tsx e LGPD.tsx.
-export const TERMS_PUBLISHED_AT = '07/10/2026'
+// Duas datas por versão (seção 10 da Política): PUBLICAÇÃO (o texto fica visível) e VIGÊNCIA (o modal passa a bloquear).
+//  - 'relevante': e-mail 30 dias antes + vigência >= publicação + 30 dias (nova espécie de dado, nova finalidade, novo subprocessador,
+//    menos direito do titular ou mais retenção). Para os testes que travam isso, ver termsVersion.test.ts.
+//  - 'informativa': vigência = publicação (comportamento anterior): reescrita/esclarecimento, sem e-mail.
+// Datas em ISO COM fuso de Brasília. A versão atual entra como 'informativa' (nada muda até alguém marcar a próxima como 'relevante').
+export type TermsReleaseKind = 'relevante' | 'informativa'
+export interface TermsRelease {
+  readonly kind: TermsReleaseKind
+  readonly publishedAt: string
+  readonly effectiveAt: string
+}
+export const TERMS_NOTICE_DAYS = 30
+export const TERMS_RELEASE: TermsRelease = {
+  kind: 'informativa',
+  publishedAt: '2026-10-07T00:00:00-03:00',
+  effectiveAt: '2026-10-07T00:00:00-03:00',
+}
+
+// dd/mm/aaaa no fuso de Brasília (Intl, não "agora − 3 h"): o servidor e o navegador podem estar em UTC.
+export function formatTermsDate(iso: string): string {
+  return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(iso))
+}
+
+// Data de publicação (derivada de TERMS_RELEASE) e o resumo do que mudou — mostrados no TermsGate para quem já aceitou uma versão
+// anterior. Atualize TERMS_RELEASE e TERMS_CHANGES junto com TERMS_VERSION e com as datas "Última atualização" de Termos.tsx,
+// Privacidade.tsx e LGPD.tsx.
+export const TERMS_PUBLISHED_AT = formatTermsDate(TERMS_RELEASE.publishedAt)
+
+// Linha das páginas públicas ("Em vigor a partir de …"): só quando a vigência é depois da publicação.
+export function termsEffectiveLine(release: TermsRelease = TERMS_RELEASE): string | null {
+  return Date.parse(release.effectiveAt) > Date.parse(release.publishedAt) ? `Em vigor a partir de ${formatTermsDate(release.effectiveAt)}` : null
+}
 
 // Cada item diz em QUAL VERSÃO entrou (`since`): o modal mostra só o que é novo para quem já aceitou uma versão anterior, em vez de despejar
 // o histórico inteiro (a lista acumulada deixava o modal gigante). Toda versão nova TEM de trazer ao menos 1 item com `since === TERMS_VERSION`

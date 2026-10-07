@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { isTermsVersionAccepted, termsChangesForDisplay, termsChangesSince, TERMS_CHANGES, TERMS_CHANGES_COLLAPSED_COUNT, TERMS_PUBLISHED_AT, TERMS_VERSION } from './termsVersion'
+import {
+  formatTermsDate, isTermsVersionAccepted, termsChangesForDisplay, termsChangesSince, termsEffectiveLine,
+  TERMS_CHANGES, TERMS_CHANGES_COLLAPSED_COUNT, TERMS_NOTICE_DAYS, TERMS_PUBLISHED_AT, TERMS_RELEASE, TERMS_VERSION,
+  type TermsRelease,
+} from './termsVersion'
 
 // Todas as versões já publicadas, da mais antiga para a mais nova. A atual TEM que ser a última e maior que todas as outras: o
 // servidor (record_terms_acceptance, migration 589) e o cliente comparam como TEXTO ordenado, então uma versão "mais nova" que
@@ -213,5 +217,45 @@ describe('termsChangesForDisplay', () => {
       const recolhido = termsChangesForDisplay(aceita).slice(0, TERMS_CHANGES_COLLAPSED_COUNT).map(c => c.text)
       for (const item of atuais) expect(recolhido).toContain(item.text)
     }
+  })
+})
+
+// Data de VIGÊNCIA (separada da de publicação): a seção 10 da Política promete e-mail 30 dias antes e bloqueio só na vigência.
+describe('TERMS_RELEASE (data de vigência)', () => {
+  const DAY = 24 * 60 * 60 * 1000
+
+  it('as datas são ISO válidas com fuso, e a vigência nunca vem antes da publicação', () => {
+    for (const iso of [TERMS_RELEASE.publishedAt, TERMS_RELEASE.effectiveAt]) {
+      expect(Number.isNaN(Date.parse(iso))).toBe(false)
+      expect(iso).toMatch(/[+-]\d{2}:\d{2}$/)
+    }
+    expect(Date.parse(TERMS_RELEASE.effectiveAt)).toBeGreaterThanOrEqual(Date.parse(TERMS_RELEASE.publishedAt))
+  })
+
+  it('relevante: vigência >= publicação + 30 dias; informativa: vigência = publicação', () => {
+    const diff = Date.parse(TERMS_RELEASE.effectiveAt) - Date.parse(TERMS_RELEASE.publishedAt)
+    if (TERMS_RELEASE.kind === 'relevante') expect(diff).toBeGreaterThanOrEqual(TERMS_NOTICE_DAYS * DAY)
+    else expect(diff).toBe(0)
+  })
+
+  it('TERMS_PUBLISHED_AT é a data de publicação em Brasília (dd/mm/aaaa)', () => {
+    expect(TERMS_PUBLISHED_AT).toBe(formatTermsDate(TERMS_RELEASE.publishedAt))
+    expect(TERMS_PUBLISHED_AT).toBe('07/10/2026')
+  })
+
+  it('formatTermsDate usa Brasília, não UTC', () => {
+    expect(formatTermsDate('2026-10-07T00:30:00-03:00')).toBe('07/10/2026')
+    expect(formatTermsDate('2026-10-07T02:30:00Z')).toBe('06/10/2026') // 23:30 de 06/10 em Brasília
+  })
+
+  it('termsEffectiveLine só aparece quando a vigência é DEPOIS da publicação', () => {
+    const informativa: TermsRelease = { kind: 'informativa', publishedAt: '2026-10-07T00:00:00-03:00', effectiveAt: '2026-10-07T00:00:00-03:00' }
+    const relevante: TermsRelease = { kind: 'relevante', publishedAt: '2026-10-07T00:00:00-03:00', effectiveAt: '2026-11-06T00:00:00-03:00' }
+    expect(termsEffectiveLine(informativa)).toBeNull()
+    expect(termsEffectiveLine(relevante)).toBe('Em vigor a partir de 06/11/2026')
+  })
+
+  it('a versão atual entra como INFORMATIVA (R1): sem mudar o comportamento de hoje', () => {
+    expect(TERMS_RELEASE.kind).toBe('informativa')
   })
 })
