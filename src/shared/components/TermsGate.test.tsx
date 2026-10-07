@@ -30,7 +30,7 @@ const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: toastError } }))
 
 import { TermsGate } from './TermsGate'
-import { TERMS_CHANGES, TERMS_CHANGES_COLLAPSED_COUNT, TERMS_VERSION } from '@/shared/lib/termsVersion'
+import { TERMS_CHANGES, TERMS_CHANGES_COLLAPSED_COUNT, TERMS_VERSION, termsChangesForDisplay } from '@/shared/lib/termsVersion'
 
 let root: Root
 let container: HTMLDivElement
@@ -192,7 +192,8 @@ describe('TermsGate — "O que mudou" curto (o modal passava da tela e cortava o
 
   it('quem aceitou uma versão antiga vê só os 3 primeiros itens, com o botão "Ver todas as mudanças (N)" recolhido', () => {
     render()
-    expect(visibleChangeTexts()).toEqual(TERMS_CHANGES.slice(0, TERMS_CHANGES_COLLAPSED_COUNT).map(c => c.text))
+    const esperados = termsChangesForDisplay(OLD_VERSION).slice(0, TERMS_CHANGES_COLLAPSED_COUNT).map(c => c.text)
+    expect([...visibleChangeTexts()].sort()).toEqual([...esperados].sort())
     const botao = seeAllButton()!
     expect(botao.textContent).toContain(`Ver todas as mudanças (${TERMS_CHANGES.length})`)
     expect(botao.getAttribute('aria-expanded')).toBe('false')
@@ -215,7 +216,9 @@ describe('TermsGate — "O que mudou" curto (o modal passava da tela e cortava o
     const controls = seeAllButton()!.getAttribute('aria-controls')!
     expect(controls).toBeTruthy()
     expect(container.querySelector(`#${controls}`)?.tagName).toBe('UL')
-    expect(container.textContent).not.toContain(TERMS_CHANGES[TERMS_CHANGES.length - 1].text)
+    for (const escondido of termsChangesForDisplay(OLD_VERSION).slice(TERMS_CHANGES_COLLAPSED_COUNT)) {
+      expect(container.textContent).not.toContain(escondido.text)
+    }
   })
 
   it('perfil sem versão reconhecível (backfill) vê TODOS os itens disponíveis, nada some por engano', () => {
@@ -237,5 +240,22 @@ describe('TermsGate — "O que mudou" curto (o modal passava da tela e cortava o
     const paragrafo = sair.closest('p')
     expect(paragrafo?.textContent).toContain('Não concorda?')
     expect(paragrafo?.querySelector('a[href="mailto:contato@vnone.com.br"]')).toBeTruthy()
+  })
+})
+
+describe('TermsGate — a nova coleta de dado nunca fica atrás de "Ver todas as mudanças" (parecer jurídico 07/10/2026, item 4.8)', () => {
+  it('quem aceitou uma versão ANTIGA vê os itens da versão atual logo de início, sem expandir', () => {
+    render() // perfil na versão antiga (OLD_VERSION): lista cheia, recolhida
+    for (const item of TERMS_CHANGES.filter(c => c.since === TERMS_VERSION)) {
+      expect(container.textContent).toContain(item.text)
+    }
+    expect(seeAllButton()!.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('o item da versão atual é o PRIMEIRO da lista', () => {
+    render()
+    const primeiro = container.querySelector('#terms-gate-changes li')?.textContent
+    expect(primeiro).toBe(termsChangesForDisplay(OLD_VERSION)[0].text)
+    expect(TERMS_CHANGES.find(c => c.text === primeiro)?.since).toBe(TERMS_VERSION)
   })
 })

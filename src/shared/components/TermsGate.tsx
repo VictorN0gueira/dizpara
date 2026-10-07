@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { Logo } from '@/shared/ui/Logo'
 import { useOrg } from '@/app/providers/OrgContext'
 import { useAuth } from '@/app/providers/AuthContext'
-import { TERMS_CHANGES_COLLAPSED_COUNT, TERMS_PUBLISHED_AT, termsChangesSince } from '@/shared/lib/termsVersion'
+import { TERMS_CHANGES_COLLAPSED_COUNT, TERMS_PUBLISHED_AT, termsChangesForDisplay } from '@/shared/lib/termsVersion'
 
 export function TermsGate() {
   const { loading, termsAccepted, acceptTerms, profile } = useOrg()
@@ -76,7 +76,7 @@ export function TermsGate() {
 
   // "O que mudou" CURTO: só o que entrou depois da versão que este usuário aceitou (a lista acumulada passava da tela e cortava o botão
   // Aceitar, 2026-10-07) e, se ainda houver muitos, recolhido em N itens com "Ver todas as mudanças". Nada fica escondido: um clique mostra tudo.
-  const changes = termsChangesSince(profile?.terms_version)
+  const changes = termsChangesForDisplay(profile?.terms_version)
   const hasMoreChanges = changes.length > TERMS_CHANGES_COLLAPSED_COUNT
   const shownChanges = showAllChanges || !hasMoreChanges ? changes : changes.slice(0, TERMS_CHANGES_COLLAPSED_COUNT)
 

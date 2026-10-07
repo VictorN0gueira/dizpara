@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isTermsVersionAccepted, termsChangesSince, TERMS_CHANGES, TERMS_CHANGES_COLLAPSED_COUNT, TERMS_PUBLISHED_AT, TERMS_VERSION } from './termsVersion'
+import { isTermsVersionAccepted, termsChangesForDisplay, termsChangesSince, TERMS_CHANGES, TERMS_CHANGES_COLLAPSED_COUNT, TERMS_PUBLISHED_AT, TERMS_VERSION } from './termsVersion'
 
 // Todas as versões já publicadas, da mais antiga para a mais nova. A atual TEM que ser a última e maior que todas as outras: o
 // servidor (record_terms_acceptance, migration 589) e o cliente comparam como TEXTO ordenado, então uma versão "mais nova" que
@@ -173,5 +173,45 @@ describe('termsChangesSince', () => {
     const shown = termsChangesSince(previous)
     expect(shown.length).toBeGreaterThan(0)
     expect(shown.every(c => c.since === TERMS_VERSION)).toBe(true)
+  })
+})
+
+// Ordem de exibição: o MAIS NOVO primeiro. A nova coleta de dado (ex.: BSUID em 10d) não pode ficar escondida atrás de "Ver todas as
+// mudanças" para quem aceitou uma versão antiga (condição do parecer jurídico de 07/10/2026, item 4.8).
+describe('termsChangesForDisplay', () => {
+  const CHANGES = [
+    { since: '2026-10b-accept', text: 'b1' },
+    { since: '2026-10b-accept', text: 'b2' },
+    { since: '2026-10c-accept', text: 'c1' },
+    { since: '2026-10d-accept', text: 'd1' },
+  ]
+  const texts = (accepted: string | null | undefined) => termsChangesForDisplay(accepted, CHANGES).map(c => c.text)
+
+  it('versão mais nova primeiro; dentro da mesma versão, a ordem original', () => {
+    expect(texts('2026-09-accept')).toEqual(['d1', 'c1', 'b1', 'b2'])
+  })
+
+  it('respeita o filtro por versão aceita (só o que é novo)', () => {
+    expect(texts('2026-10c-accept')).toEqual(['d1'])
+    expect(texts('2026-10b-accept')).toEqual(['d1', 'c1'])
+  })
+
+  it('sem versão aceita reconhecível: tudo, também com o mais novo primeiro', () => {
+    expect(texts(null)).toEqual(['d1', 'c1', 'b1', 'b2'])
+  })
+
+  it('não altera a lista original (imutável)', () => {
+    const before = CHANGES.map(c => c.text)
+    termsChangesForDisplay('2026-09-accept', CHANGES)
+    expect(CHANGES.map(c => c.text)).toEqual(before)
+  })
+
+  it('com os itens reais: os itens da versão atual aparecem entre os primeiros recolhidos, para QUALQUER versão aceita antiga', () => {
+    const atuais = TERMS_CHANGES.filter(c => c.since === TERMS_VERSION)
+    expect(atuais.length).toBeLessThanOrEqual(TERMS_CHANGES_COLLAPSED_COUNT)
+    for (const aceita of PUBLISHED_VERSIONS.slice(0, -1)) {
+      const recolhido = termsChangesForDisplay(aceita).slice(0, TERMS_CHANGES_COLLAPSED_COUNT).map(c => c.text)
+      for (const item of atuais) expect(recolhido).toContain(item.text)
+    }
   })
 })

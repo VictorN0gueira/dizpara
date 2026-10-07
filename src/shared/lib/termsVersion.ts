@@ -95,6 +95,16 @@ export function termsChangesSince(
   return newer.length > 0 ? newer : changes
 }
 
+// Ordem de EXIBIÇÃO no modal: o item mais NOVO primeiro (e, dentro da mesma versão, a ordem original). Assim uma coleta nova de dado nunca
+// fica escondida atrás de "Ver todas as mudanças" para quem aceitou uma versão antiga — condição apontada no parecer jurídico de
+// 07/10/2026 (item 4.8). A ordenação é estável e NÃO altera a lista de origem.
+export function termsChangesForDisplay(
+  acceptedVersion: string | null | undefined,
+  changes: readonly TermsChange[] = TERMS_CHANGES,
+): readonly TermsChange[] {
+  return [...termsChangesSince(acceptedVersion, changes)].sort((a, b) => (a.since < b.since ? 1 : a.since > b.since ? -1 : 0))
+}
+
 // O usuário aceitou os termos vigentes? Igualdade com a versão do bundle OU perfil com versão MAIS NOVA.
 //
 // Por que "mais nova" conta: o SPA não recarrega sozinho, então uma aba aberta antes de uma publicação roda um bundle com a constante
