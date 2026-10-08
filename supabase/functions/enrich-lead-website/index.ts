@@ -91,6 +91,14 @@ Deno.serve(async (req: Request) => {
     return cached
   }
 
+  // Lista de domínios bloqueados por pedido do dono do site (migration 606). Recebe o ORIGIN já normalizado pelo núcleo; rejeitar =
+  // falha fechada (o núcleo vira retry), nunca ler o site sem saber se está bloqueado.
+  const isDomainBlocked = async (origin: string): Promise<boolean> => {
+    const { data, error } = await svc.rpc('_site_enrich_blocked', { p_website: origin })
+    if (error) throw new Error(error.message)
+    return data === true
+  }
+
   const settle = async (a: SettleArgs): Promise<void> => {
     const { data, error } = await svc.rpc('settle_lead_enrichment', {
       p_queue_id: a.queueId, p_attempt: a.attempt, p_outcome: a.outcome, p_reason: a.reason, p_contacts: a.contacts,
@@ -110,7 +118,7 @@ Deno.serve(async (req: Request) => {
         if (error) throw new Error(error.message)
         return (data ?? []) as ClaimedRow[]
       },
-      processRow: (row, canContinue) => processRow(row, { fetchPage, settle, now: () => Date.now(), canContinue, orgEnabled: siteEnrichEnabledForOrg, orgActive, rowBudgetMs: ROW_BUDGET_MS }),
+      processRow: (row, canContinue) => processRow(row, { fetchPage, settle, now: () => Date.now(), canContinue, orgEnabled: siteEnrichEnabledForOrg, orgActive, isDomainBlocked, rowBudgetMs: ROW_BUDGET_MS }),
       now: () => Date.now(),
     }, { batchSize: BATCH_SIZE, startBudgetMs: START_BUDGET_MS, extraPageBudgetMs: EXTRA_PAGE_BUDGET_MS })
     return json(summary)

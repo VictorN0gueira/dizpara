@@ -150,6 +150,67 @@ Deno.test('pagamento em dia: lê o site normalmente', async () => {
   assertEquals(settled[0].outcome, 'done')
 })
 
+// ── lista de domínios bloqueados por pedido do dono do site (migration 606) ──────────────────────────────────────────────────────
+// A consulta usa o ORIGIN que o worker de fato buscaria (já normalizado pelo `new URL`: minúsculas, punycode, sem caminho/credenciais),
+// não o texto cru de leads.website — assim entradas esquisitas (CRLF, "\", "//host", IDN em Unicode) não escapam do bloqueio.
+
+Deno.test('domínio bloqueado: skipped/domain_blocked, NENHUM pedido de rede; a consulta recebe o origin normalizado', async () => {
+  const asked: string[] = []
+  const { deps, settled, fetched } = mk({})
+  await processRow(row({ website: '  HTTP://WWW.Loja.COM.br/contato?x=1  ' }), { ...deps, isDomainBlocked: (origin) => { asked.push(origin); return Promise.resolve(true) } })
+  assertEquals(asked, ['https://www.loja.com.br'])
+  assertEquals(fetched.length, 0)
+  assertEquals([settled[0].outcome, settled[0].reason], ['skipped', 'domain_blocked'])
+})
+
+Deno.test('IDN em Unicode é consultado em punycode (o que o fetch realmente usaria), não no texto cru', async () => {
+  const asked: string[] = []
+  const { deps } = mk({})
+  await processRow(row({ website: 'https://café.com.br/contato' }), { ...deps, isDomainBlocked: (origin) => { asked.push(origin); return Promise.resolve(false) } })
+  assertEquals(asked, ['https://xn--caf-dma.com.br'])
+})
+
+Deno.test('site não bloqueado segue o fluxo normal e a consulta é feita UMA vez', async () => {
+  let calls = 0
+  const { deps, settled } = mk({
+    'https://loja.com.br/robots.txt': ok('https://loja.com.br/robots.txt', ROBOTS_OK),
+    'https://loja.com.br/': ok('https://loja.com.br/', HOME),
+  })
+  await processRow(row(), { ...deps, isDomainBlocked: () => { calls++; return Promise.resolve(false) } })
+  assertEquals(calls, 1)
+  assertEquals(settled[0].outcome, 'done')
+})
+
+Deno.test('consulta da lista que falha (banco fora): retry/worker_error — falha FECHADA, nunca lê o site sem saber se está bloqueado', async () => {
+  const { deps, settled, fetched } = mk({})
+  await processRow(row(), { ...deps, isDomainBlocked: () => Promise.reject(new Error('rpc down')) })
+  assertEquals(fetched.length, 0)
+  assertEquals([settled[0].outcome, settled[0].reason], ['retry', 'worker_error'])
+})
+
+Deno.test('site inválido ou rede social nem consulta a lista (já são recusados antes, sem rede)', async () => {
+  let calls = 0
+  for (const website of ['semponto', 'https://www.instagram.com/loja', 'https://www.ifood.com.br/delivery/x']) {
+    const { deps, settled, fetched } = mk({})
+    await processRow(row({ website }), { ...deps, isDomainBlocked: () => { calls++; return Promise.resolve(false) } })
+    assertEquals(fetched.length, 0, website)
+    assert(settled[0].outcome === 'skipped', website)
+  }
+  assertEquals(calls, 0)
+})
+
+Deno.test('a ordem das barreiras é lançamento da org → pagamento → lista de domínios (a mais barata e a mais geral primeiro)', async () => {
+  const order: string[] = []
+  const { deps } = mk({})
+  await processRow(row(), {
+    ...deps,
+    orgEnabled: () => { order.push('enabled'); return true },
+    orgActive: () => { order.push('active'); return Promise.resolve(true) },
+    isDomainBlocked: () => { order.push('blocked'); return Promise.resolve(true) },
+  })
+  assertEquals(order, ['enabled', 'active', 'blocked'])
+})
+
 Deno.test('o robots.txt sai marcado (robots=true) e todo pedido leva o sinal do prazo da linha', async () => {
   const seen: Array<[string, boolean | undefined, boolean]> = []
   const { deps } = mk({})

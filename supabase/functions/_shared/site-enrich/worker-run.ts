@@ -8,7 +8,7 @@
 //    não seguram o lote além disso;
 //  * recurso da plataforma só para organização com pagamento em dia (o worker roda como service_role e ignora o portão do banco).
 
-import { enrichFromWebsite, type FoundContacts } from './enrich-run.ts'
+import { enrichFromWebsite, normalizeWebsite, type FoundContacts } from './enrich-run.ts'
 import type { FetchOptions, FetchResult } from './fetch-site.ts'
 
 export interface ClaimedRow {
@@ -45,6 +45,12 @@ export interface RowDeps {
   orgEnabled?: (orgId: string) => boolean
   /** a organização está com pagamento em dia? Rejeitar = falha fechada (retry), nunca ler o site no escuro. Ausente = não checa. */
   orgActive?: (orgId: string) => Promise<boolean>
+  /**
+   * O domínio está na lista de bloqueio (pedido do dono do site, migration 606)? Recebe o ORIGIN que seria buscado, já normalizado pelo
+   * `new URL` (minúsculas, punycode, sem caminho nem credenciais) — nunca o texto cru de leads.website, para entradas esquisitas não
+   * escaparem do bloqueio. Rejeitar = falha fechada (retry), nunca ler o site sem saber. Ausente = não checa.
+   */
+  isDomainBlocked?: (origin: string) => Promise<boolean>
   /** prazo total da linha (todas as páginas, redirects e corpos). */
   rowBudgetMs?: number
 }
@@ -104,6 +110,20 @@ async function decide(row: ClaimedRow, deps: RowDeps, signal: AbortSignal, finis
     if (!active) return finish({ outcome: 'skipped', reason: 'payment_required', ...none })
   }
   if (!row.website || !row.website.trim()) return finish({ outcome: 'skipped', reason: 'no_website', ...none })
+  if (deps.isDomainBlocked) {
+    // só consulta o que de fato seria lido: URL inválida, rede social e plataforma já são recusadas por enrichFromWebsite, sem rede
+    const norm = normalizeWebsite(row.website)
+    if (norm.ok) {
+      let blocked: boolean
+      try {
+        blocked = await deps.isDomainBlocked(norm.origin)
+      } catch (e) {
+        console.error('[enrich-lead-website] consulta da lista de domínios bloqueados falhou:', e instanceof Error ? e.name : 'erro')
+        return finish({ outcome: 'retry', reason: 'worker_error', ...none })
+      }
+      if (blocked) return finish({ outcome: 'skipped', reason: 'domain_blocked', ...none })
+    }
+  }
   return await readSite(row.website, deps, signal, finish)
 }
 
