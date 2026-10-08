@@ -182,6 +182,9 @@ export type PermissionKey =
   // has_permission() em SQL e de _shared/permissions.ts, então nenhuma delas
   // precisa de regra nova.
   | 'can_manage_api_tokens'
+  // "Enriquecer pelo site" (migration 607). Owner/admin: true; member: TRUE por padrão (como as demais permissões de uso do dia a dia) —
+  // por isso entra nas listas MEMBER_DEFAULT_TRUE de OrgContext.hasPermission, do has_permission() em SQL e de _shared/permissions.ts.
+  | 'can_enrich_leads'
 
 export interface DbProfile {
   id: string
@@ -280,7 +283,8 @@ export interface DbWhatsAppInstance {
   waba_health: Record<string, unknown> | null
 }
 
-export type LeadEmailSource = 'google_maps' | 'manual' | 'csv' | 'rdap' | null
+// 'website' = achado nas páginas públicas do próprio site do lead (enriquecimento pelo site, migrations 605–607)
+export type LeadEmailSource = 'google_maps' | 'manual' | 'csv' | 'rdap' | 'website' | null
 
 export interface ScoreFactor {
   factor: string   // ex: 'rating_excellent', 'has_email'
@@ -316,6 +320,13 @@ export interface DbLead {
   city: string | null
   state: string | null
   website: string | null
+  // Enriquecimento pelo site do lead (migrations 605–607). OPCIONAIS: as listas não selecionam estas colunas; só o modal do lead as lê.
+  instagram_url?: string | null
+  facebook_url?: string | null
+  linkedin_url?: string | null
+  whatsapp_link?: string | null
+  site_enriched_at?: string | null
+  site_enriched_result?: string | null
   rating: number | null
   review_count: number | null
   business_status: string | null

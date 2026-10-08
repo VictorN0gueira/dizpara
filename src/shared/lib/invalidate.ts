@@ -31,6 +31,7 @@ export function invalidateLeads(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['form-responses'] })          // respostas de formulários
   qc.invalidateQueries({ queryKey: ['pipeline'] })                // Pipeline Kanban — todas as colunas
   qc.invalidateQueries({ queryKey: ['pipeline-mobile'] })         // Pipeline Kanban — colunas mobile
+  qc.invalidateQueries({ queryKey: ['lead-site-data'] })          // bloco "Enriquecer pelo site" do modal do lead (redes sociais, última leitura)
 }
 
 export function invalidateGroups(qc: QueryClient) {

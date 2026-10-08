@@ -572,7 +572,8 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       key === 'can_access_radar' ||
       key === 'can_access_pipeline' ||
       key === 'can_access_calendar' ||
-      key === 'can_access_smart_lists'
+      key === 'can_access_smart_lists' ||
+      key === 'can_enrich_leads'
     )
   }
 

@@ -44,6 +44,7 @@ import { downloadLeadsCsv } from '@/shared/lib/leadsExport'
 import { runInIdChunks, fetchInIdChunks } from '@/shared/lib/idChunks'
 import { useAutoEnrichLeadData } from '@/shared/hooks/useAutoEnrichLeadData'
 import { useLeadEnrichmentActions } from '@/shared/hooks/useLeadEnrichmentActions'
+import { BulkSiteEnrichButton } from '@/features/leads/components/BulkSiteEnrichButton'
 import { AmbiguousEmailPickerDialog } from '@/features/leads/components/AmbiguousEmailPickerDialog'
 import { useOrg } from '@/app/providers/OrgContext'
 import { canUseAiQualify } from '@/shared/lib/planFeatures'
@@ -2185,6 +2186,8 @@ export default function LeadsPage() {
                   {findingCnpjRdap ? <CircleNotch size={13} className="animate-spin" /> : <IdentificationCard size={13} />}
                   {findingCnpjRdap ? 'Buscando…' : 'Descobrir CNPJ'}
                 </Button>
+                {/* Enriquecimento pelo site do lead (migrations 605–607): só aparece com o recurso liberado e a permissão can_enrich_leads */}
+                <BulkSiteEnrichButton leads={leads} selected={selected} onDone={() => invalidateLeads(qc)} />
                 {(() => {
                   // Enriquecer CNPJ só funciona pra leads que JÁ têm um CNPJ
                   // cadastrado (a função consulta a Receita Federal pelo

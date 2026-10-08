@@ -20,6 +20,7 @@ import { Button } from '@/shared/ui/button'
 import { useAlertDialog } from '@/shared/ui/alert-dialog'
 import { GroupIcon } from '@/features/leads/LeadGroups'
 import { AiNoteCard } from './AiNoteCard'
+import { LeadSiteEnrichment } from './LeadSiteEnrichment'
 import { LeadScoreBadge } from './LeadScoreBadge'
 import { MemberAvatar } from '@/shared/ui/MemberAvatar'
 import { CustomSelect } from '@/shared/ui/custom-select'
@@ -975,6 +976,8 @@ export function LeadDetailModal({ lead, stages, onClose, onEdit }: {
                 <Globe size={9} /> Email obtido automaticamente do domínio
               </p>
             )}
+            {/* Enriquecimento pelo site do lead (migrations 605–607): redes sociais achadas, origem do e-mail e o botão de pedir leitura */}
+            <LeadSiteEnrichment key={lead.id} lead={lead} />
           </Section>
 
           {/* Origem: formulário de captura */}

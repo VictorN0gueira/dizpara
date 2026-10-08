@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CircleNotch, Link, CreditCard, Lightning, Megaphone, ClipboardText, Crosshair, Kanban, Calendar, Funnel, Export, Trash, Code } from '@phosphor-icons/react'
+import { CircleNotch, Link, CreditCard, Lightning, Megaphone, ClipboardText, Crosshair, Kanban, Calendar, Funnel, Export, Trash, Code, Globe } from '@phosphor-icons/react'
 import { cn } from '@/shared/lib/utils'
 import type { DbOrgMember, PermissionKey } from '@/shared/types/database'
 
@@ -109,6 +109,13 @@ const PERMISSION_GROUPS: Array<{
         description: 'Deletar leads individualmente ou em massa',
         icon: Trash,
         memberDefault: false,
+      },
+      {
+        key: 'can_enrich_leads',
+        label: 'Enriquecer pelo site',
+        description: 'Ler o site público do lead para achar e-mail e redes sociais (usa a cota mensal da organização)',
+        icon: Globe,
+        memberDefault: true,
       },
     ],
   },
