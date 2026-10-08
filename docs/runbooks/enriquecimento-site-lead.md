@@ -125,7 +125,9 @@ Onde o cliente enxerga isso (todas leem as constantes acima, nenhuma tem número
 | Changelog | `src/features/legal/Changelog.tsx` | release v1.13.0 (oculta até o dia) |
 | Ajuda, Termos, Política, LGPD, `/bot` | `src/features/legal/*` | texto legal (versão `2026-10e-accept`) |
 
-**Antes da vigência** todas essas superfícies dizem "a partir de 12/11/2026" (nunca prometem um botão que o cliente não vê); **depois**, passam a falar no presente sem deploy
+**Antes da vigência** todas essas superfícies dizem "a partir de 12/11/2026" (nunca prometem um botão que o cliente não vê) — **exceto as telas LOGADAS de uma organização que já tem o recurso liberado** pelo interruptor do banco
+(`get_my_site_enrich_status().enabled`; hoje só a do dono): cards e tabela da Billing, nota de downgrade e aviso de upgrade/downgrade tiram a data (`stripSiteEnrichDate`), porque para ela o botão já funciona.
+A Landing (pública) e os e-mails seguem com a data para todos; **depois**, passam a falar no presente sem deploy
 (o corte é por relógio: `isSiteEnrichOpen` / `siteEnrichOpensLabel`). A data existe em **TRÊS camadas independentes que precisam ser a mesma**, e nada as sincroniza além de testes de paridade:
 
 1. `SITE_ENRICH_OPENS_AT` em `src/shared/lib/siteEnrichment.ts` (frontend);
