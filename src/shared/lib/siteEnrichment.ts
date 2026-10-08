@@ -62,6 +62,16 @@ export function siteEnrichQuotaText(plan: Plan, nowMs: number = Date.now()): str
   return isSiteEnrichOpen(nowMs) ? base : `${base} (${siteEnrichOpensLabel()})`
 }
 
+/**
+ * Tira a data "a partir de 12/11/2026" de um texto de plano. Para telas LOGADAS de uma organização que JÁ tem o recurso liberado (interruptor do banco,
+ * `get_my_site_enrich_status().enabled`, antes da vigência — hoje só a organização do dono): o relógio diz "ainda não abriu" para todo mundo, mas para ela
+ * o botão já funciona. Cobre as 3 formas do texto: "… (a partir de …)", "… (leituras/mês, a partir de …)" e "… (…; a partir de …)".
+ */
+export function stripSiteEnrichDate(text: string): string {
+  const label = siteEnrichOpensLabel()
+  return text.split(` (${label})`).join('').split(`, ${label})`).join(')').split(`; ${label})`).join(')')
+}
+
 /** Estado para a tela (RPC `get_my_site_enrich_status`): o botão só aparece com `enabled` E `can_enrich`. */
 export interface SiteEnrichStatus {
   enabled: boolean

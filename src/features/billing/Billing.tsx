@@ -41,7 +41,8 @@ import {
   CursorClick,
   Globe,
 } from '@phosphor-icons/react'
-import { siteEnrichDowngradeNote, siteEnrichQuotaText } from '@/shared/lib/siteEnrichment'
+import { SITE_ENRICH_OPENS_AT, siteEnrichDowngradeNote, siteEnrichQuotaText, stripSiteEnrichDate } from '@/shared/lib/siteEnrichment'
+import { useSiteEnrichStatus } from '@/shared/hooks/useSiteEnrichStatus'
 import type { Plan as PlanSlug } from '@/shared/types/database'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -799,6 +800,11 @@ export default function BillingPage() {
     whatsappCampaignsUsed, whatsappCampaignLimit, extraWhatsappCampaigns,
     leadsStored, leadsStorageCap, storagePercent, isOverStorageCap,
   } = useOrg()
+  // Organização que JÁ tem o enriquecimento pelo site liberado (interruptor do banco, antes da vigência de 12/11/2026): para ela os textos de plano
+  // não levam a data — o relógio diz "ainda não abriu", mas o botão dela já funciona.
+  const { data: enrichStatus } = useSiteEnrichStatus()
+  const enrichLive = enrichStatus?.enabled === true
+  const showEnrich = (text: string) => (enrichLive ? stripSiteEnrichDate(text) : text)
   const [showTable, setShowTable] = useState(false)
   const [showCancelModal, setShowCancelModal] = useState(false)
   const [canceling, setCanceling] = useState(false)
@@ -1527,7 +1533,7 @@ export default function BillingPage() {
                   {/* Features */}
                   <ul className="space-y-3 mb-6">
                     {p.features.map((f, i) => (
-                      <FeatureLine key={i} feature={f} dark={isDark} />
+                      <FeatureLine key={i} feature={enrichLive ? { ...f, text: stripSiteEnrichDate(f.text) } : f} dark={isDark} />
                     ))}
                   </ul>
                 </div>
@@ -1700,7 +1706,7 @@ export default function BillingPage() {
                     key={row.label}
                     className={`border-b border-border/40 last:border-0 ${i % 2 === 0 ? 'bg-muted/20' : 'bg-white dark:bg-card'}`}
                   >
-                    <td className="px-5 py-3.5 text-sm text-foreground font-medium">{row.label}</td>
+                    <td className="px-5 py-3.5 text-sm text-foreground font-medium">{showEnrich(row.label)}</td>
                     <td className="px-4 py-3.5 text-center"><TableCell value={row.basico} /></td>
                     <td className="px-4 py-3.5 text-center"><TableCell value={row.inicial} /></td>
                     <td className="px-4 py-3.5 text-center"><TableCell value={row.pro} /></td>
@@ -1979,7 +1985,7 @@ export default function BillingPage() {
         const targetStorageCap = STORAGE_CAP_LIMITS[downgradeConfirm.planKey as keyof typeof STORAGE_CAP_LIMITS]
         const willExceedStorage = leadsStored > targetStorageCap
         // Cota de enriquecimento pelo site do plano de destino (null quando não diminui): ver siteEnrichDowngradeNote.
-        const enrichNote = siteEnrichDowngradeNote(plan, downgradeConfirm.planKey as PlanSlug)
+        const enrichNote = siteEnrichDowngradeNote(plan, downgradeConfirm.planKey as PlanSlug, enrichLive ? Date.parse(SITE_ENRICH_OPENS_AT) : undefined)
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <div

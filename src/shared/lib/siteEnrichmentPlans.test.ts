@@ -8,6 +8,7 @@ import {
   siteEnrichDowngradeNote,
   siteEnrichOpensLabel,
   siteEnrichQuotaText,
+  stripSiteEnrichDate,
 } from './siteEnrichment'
 import { TERMS_RELEASE } from './termsVersion'
 
@@ -115,6 +116,20 @@ describe('siteEnrichDowngradeNote (diálogo de downgrade do Billing)', () => {
     expect(note).toContain('30.000')
     expect(note).toContain('400')
     expect(note).not.toMatch(/já usou neste mês/i)
+  })
+})
+
+describe('stripSiteEnrichDate (organização que já tem o recurso liberado antes da vigência)', () => {
+  it('tira a data das 3 formas do texto: bullet, linha da matriz e parêntese composto', () => {
+    expect(stripSiteEnrichDate(siteEnrichQuotaText('inicial', BEFORE))).toBe('900 leituras/mês')
+    expect(stripSiteEnrichDate('Enriquecimento de leads pelo site: 900 leituras/mês (a partir de 12/11/2026)')).toBe('Enriquecimento de leads pelo site: 900 leituras/mês')
+    expect(stripSiteEnrichDate('Enriquecimento de leads pelo site (leituras/mês, a partir de 12/11/2026)')).toBe('Enriquecimento de leads pelo site (leituras/mês)')
+    expect(stripSiteEnrichDate('Usar o botão (usa a cota mensal da organização; a partir de 12/11/2026)')).toBe('Usar o botão (usa a cota mensal da organização)')
+  })
+
+  it('não mexe em texto sem a data', () => {
+    expect(stripSiteEnrichDate('Leads capturados/mês via Google Maps')).toBe('Leads capturados/mês via Google Maps')
+    expect(stripSiteEnrichDate('Enriquecimento de leads pelo site (leituras/mês)')).toBe('Enriquecimento de leads pelo site (leituras/mês)')
   })
 })
 

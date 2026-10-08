@@ -10,6 +10,8 @@ import { Link } from 'react-router-dom'
 import { useOrg } from '@/app/providers/OrgContext'
 import type { Plan } from '@/shared/types/database'
 import { diffPlanFeatures, type PlanFeatureDiff } from '@/shared/lib/planFeatures'
+import { stripSiteEnrichDate } from '@/shared/lib/siteEnrichment'
+import { useSiteEnrichStatus } from '@/shared/hooks/useSiteEnrichStatus'
 
 // ─── Ordem dos planos ─────────────────────────────────────────────────────────
 const PLAN_ORDER: Record<Plan, number> = { basico: -1, inicial: 0, pro: 1, business: 2 }
@@ -56,6 +58,9 @@ export function PlanChangeNotification() {
 // interno.
 function FeatureDiffList({ diffs, tone }: { diffs: PlanFeatureDiff[]; tone: 'gain' | 'loss' }) {
   const [expanded, setExpanded] = useState(false)
+  // Organização que JÁ tem o enriquecimento pelo site liberado (antes da vigência): a linha dela não leva a data "a partir de 12/11/2026".
+  const { data: enrichStatus } = useSiteEnrichStatus()
+  const enrichLive = enrichStatus?.enabled === true
   const visible = expanded ? diffs : diffs.slice(0, 5)
   const remaining = diffs.length - 5
 
@@ -73,7 +78,7 @@ function FeatureDiffList({ diffs, tone }: { diffs: PlanFeatureDiff[]; tone: 'gai
             ) : (
               <CheckCircle size={11} weight="fill" className="flex-shrink-0 text-emerald-500 dark:text-emerald-400" />
             )}
-            <span className="flex-1">{d.label}</span>
+            <span className="flex-1">{enrichLive ? stripSiteEnrichDate(d.label) : d.label}</span>
             {typeof d.from === 'string' && typeof d.to === 'string' && (
               <span className="flex-shrink-0 text-[11px] text-muted-foreground">
                 {d.from} &rarr; {d.to}
