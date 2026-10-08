@@ -19,6 +19,8 @@ e2e/prod/.auth
 # Peso morto no contexto de build: nada aqui é necessário pra compilar o front.
 docs
 instrucoes
+# Pacote N8N e skill do Claude Code (têm node_modules próprio): não entram no build do front.
+integrations
 test-results
 playwright-report-prod
 playwright-report-local
