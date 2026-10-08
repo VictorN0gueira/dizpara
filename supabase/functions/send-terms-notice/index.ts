@@ -29,7 +29,7 @@ function buildDeps(supabase: any, req: NoticeRequest): NoticeDeps {
     async listUsers() {
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, name, terms_version')
+        .select('id, name, terms_version, email_marketing_opt_in')
         .not('terms_version', 'is', null)
         .order('created_at', { ascending: true })
         .limit(USERS_LIMIT + 1)

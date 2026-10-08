@@ -31,6 +31,8 @@ export interface NoticeRequest {
   changes: string[]
   dryRun: boolean
   testRecipient: string | null
+  /** Só avisa quem está com "Novidades e promoções" marcado (`profiles.email_marketing_opt_in = true`). Padrão: desligado (todos que precisam). */
+  onlyMarketingOptIn: boolean
 }
 
 export type ParseResult =
@@ -64,8 +66,11 @@ export function parseNoticeRequest(body: unknown, nowMs: number): ParseResult {
   const testRecipient = typeof b.test_recipient === 'string' && b.test_recipient !== '' ? b.test_recipient : null
   if (b.test_recipient != null && b.test_recipient !== '' && (testRecipient === null || !EMAIL_RE.test(testRecipient))) return bad('test_recipient inválido')
   if (dryRun && testRecipient) return bad('dry_run e test_recipient não podem ser usados juntos')
+  // Define PARA QUEM o e-mail vai: texto ("true"), número ou null nunca podem mudar o escopo do envio em silêncio.
+  if ('only_marketing_opt_in' in b && typeof b.only_marketing_opt_in !== 'boolean') return bad('only_marketing_opt_in precisa ser true ou false (booleano)')
+  const onlyMarketingOptIn = b.only_marketing_opt_in === true
 
-  return { ok: true, value: { version: b.version, effectiveAt: b.effective_at, changes, dryRun, testRecipient } }
+  return { ok: true, value: { version: b.version, effectiveAt: b.effective_at, changes, dryRun, testRecipient, onlyMarketingOptIn } }
 }
 
 /** Precisa do aviso quem aceitou uma versão ANTERIOR (ordenação bit a bit, igual ao servidor). `null` = nunca aceitou: não é avisado. */
@@ -77,7 +82,7 @@ export function needsNotice(userVersion: string | null, version: string): boolea
 // maskEmail vive em mask-email.ts (tambem usado pelo log do send-transactional-email); reexportado aqui por compatibilidade.
 export { maskEmail }
 
-export interface NoticeUser { id: string; name: string | null; terms_version: string | null }
+export interface NoticeUser { id: string; name: string | null; terms_version: string | null; email_marketing_opt_in?: boolean | null }
 
 // `ambiguous`: timeout/conexao caida — o SMTP PODE ter aceitado o e-mail (recusa definitiva nao e ambigua).
 export type SendResult = { ok: true; messageId: string | null } | { ok: false; error: string; ambiguous?: boolean }
@@ -153,7 +158,8 @@ export async function runNotice(req: NoticeRequest, deps: NoticeDeps): Promise<N
   if (!req.dryRun) await resolveStaleReservations(deps, stale)
   const { users, truncated } = await deps.listUsers()
   const notified = await deps.notifiedUserIds()
-  const todo = users.filter(u => needsNotice(u.terms_version, req.version) && !notified.has(u.id))
+  // Com o filtro ligado só `=== true` passa: nulo/ausente (coluna não lida) fica de FORA, nunca "provavelmente quer receber".
+  const todo = users.filter(u => needsNotice(u.terms_version, req.version) && !notified.has(u.id) && (!req.onlyMarketingOptIn || u.email_marketing_opt_in === true))
   const result: NoticeResult = { eligible: todo.length, sent: 0, failed: 0, alreadyClaimed: 0, pending: todo.length, truncated, sendUnresolved: 0, inFlight: 0, ...stale }
 
   if (req.dryRun) {

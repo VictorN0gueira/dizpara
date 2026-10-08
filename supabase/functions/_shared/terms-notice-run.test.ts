@@ -20,7 +20,21 @@ function ok(over: Record<string, unknown> = {}) {
 Deno.test('parse: pedido válido', () => {
   const r = ok()
   assert(r.ok)
-  if (r.ok) assertEquals(r.value, { version: VERSION, effectiveAt: EFFECTIVE_OK, changes: ['Item A'], dryRun: false, testRecipient: null })
+  if (r.ok) assertEquals(r.value, { version: VERSION, effectiveAt: EFFECTIVE_OK, changes: ['Item A'], dryRun: false, testRecipient: null, onlyMarketingOptIn: false })
+})
+
+Deno.test('parse: only_marketing_opt_in liga o filtro; padrão é desligado; texto ("true") é recusado (o escopo do envio nunca muda por engano)', () => {
+  const on = ok({ only_marketing_opt_in: true })
+  assert(on.ok)
+  if (on.ok) assertEquals(on.value.onlyMarketingOptIn, true)
+  const off = ok({ only_marketing_opt_in: false })
+  assert(off.ok)
+  if (off.ok) assertEquals(off.value.onlyMarketingOptIn, false)
+  for (const v of ['true', 1, null, 'yes']) {
+    const r = ok({ only_marketing_opt_in: v })
+    assert(!r.ok, `only_marketing_opt_in=${JSON.stringify(v)} devia ser recusado`)
+    if (!r.ok) assertEquals(r.status, 422)
+  }
 })
 
 Deno.test('parse: a vigência precisa ser >= agora + 30 dias, com limite INCLUSIVO (relógio do servidor)', () => {
@@ -123,7 +137,7 @@ interface Harness {
 }
 
 function req(over: Partial<NoticeRequest> = {}): NoticeRequest {
-  return { version: VERSION, effectiveAt: EFFECTIVE_OK, changes: ['Item A'], dryRun: false, testRecipient: null, ...over }
+  return { version: VERSION, effectiveAt: EFFECTIVE_OK, changes: ['Item A'], dryRun: false, testRecipient: null, onlyMarketingOptIn: false, ...over }
 }
 
 function harness(opts: {
@@ -191,7 +205,41 @@ function harness(opts: {
   return h
 }
 
-const U = (id: string, terms_version: string | null, name = id): NoticeUser => ({ id, name, terms_version })
+const U = (id: string, terms_version: string | null, name = id, email_marketing_opt_in?: boolean | null): NoticeUser =>
+  ({ id, name, terms_version, email_marketing_opt_in })
+
+Deno.test('runNotice: only_marketing_opt_in — avisa SÓ quem está com "Novidades e promoções" marcado; false e nulo ficam de fora (falha fechada)', async () => {
+  const users = [
+    U('opt-in', '2026-10c-accept', 'opt-in', true),
+    U('opt-out', '2026-10c-accept', 'opt-out', false),
+    U('sem-valor', '2026-10c-accept', 'sem-valor', null),
+    U('ausente', '2026-10c-accept', 'ausente'),
+    U('opt-in-ja-na-nova', VERSION, 'opt-in-ja-na-nova', true),
+  ]
+  const emails = { 'opt-in': 'in@x.com', 'opt-out': 'out@x.com', 'sem-valor': 'sv@x.com', ausente: 'au@x.com', 'opt-in-ja-na-nova': 'nova@x.com' }
+
+  const dry = harness({ users, emails })
+  const d = await runNotice(req({ onlyMarketingOptIn: true, dryRun: true }), dry.deps)
+  assertEquals(d.eligible, 1)
+  assertEquals(d.masked?.length, 1)
+
+  const h = harness({ users, emails })
+  const r = await runNotice(req({ onlyMarketingOptIn: true }), h.deps)
+  assertEquals(h.sent.map(s => s.to), ['in@x.com'])
+  assertEquals(r.eligible, 1)
+  assertEquals(r.sent, 1)
+  assertEquals(h.claims, ['opt-in'])
+})
+
+Deno.test('runNotice: sem only_marketing_opt_in o comportamento é o de sempre — o campo é ignorado e todos os que precisam são avisados', async () => {
+  const h = harness({
+    users: [U('a', '2026-10c-accept', 'a', true), U('b', '2026-10c-accept', 'b', false), U('c', '2026-10c-accept', 'c', null)],
+    emails: { a: 'a@x.com', b: 'b@x.com', c: 'c@x.com' },
+  })
+  const r = await runNotice(req({ onlyMarketingOptIn: false }), h.deps)
+  assertEquals(h.sent.map(s => s.to), ['a@x.com', 'b@x.com', 'c@x.com'])
+  assertEquals(r.eligible, 3)
+})
 
 Deno.test('runNotice: avisa só quem precisa, 1 e-mail cada, e registra o resultado', async () => {
   const h = harness({
