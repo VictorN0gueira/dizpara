@@ -9,6 +9,26 @@ export const PLAN_LIMITS: Record<string, number> = {
   business: 15000,
 }
 
+// Enriquecimento de leads pelo site: leituras por mês e por plano (usado nos e-mails de compra e troca de plano).
+// IMPORTANTE: manter em sync com (travado por plan-limits-enrichment.test.ts, que lê os dois):
+//   - migration 605_lead_site_enrichment.sql (plan_resource_limit, 'lead_enrichment_monthly')
+//   - src/shared/lib/siteEnrichment.ts SITE_ENRICH_LIMITS
+// Business tem valor FIXO (30.000): não existe ajuste por organização para esta cota.
+export const LEAD_ENRICHMENT_LIMITS: Record<string, number> = {
+  basico: 400,
+  inicial: 900,
+  pro: 2600,
+  business: 30000,
+}
+
+// Quando o recurso abre para TODOS os clientes (vigência do texto legal 2026-10e-accept). Mesma data de
+// src/shared/lib/siteEnrichment.ts SITE_ENRICH_OPENS_AT e de site_enrich_config.effective_at (banco) — nada as sincroniza sozinho.
+export const SITE_ENRICH_OPENS_AT = '2026-11-12T00:00:00-03:00'
+
+export function isSiteEnrichOpen(nowMs: number = Date.now()): boolean {
+  return nowMs >= Date.parse(SITE_ENRICH_OPENS_AT)
+}
+
 // Limites de Fluxos PLUS por plano.
 // IMPORTANTE: manter em sync com:
 //   - migration 230_flow_automations_plan_limit.sql

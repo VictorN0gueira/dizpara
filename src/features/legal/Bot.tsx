@@ -15,7 +15,7 @@ export const BOT_CONTACT_EMAIL = 'contato@vnone.com.br'
 
 const rules = [
   { icon: ShieldCheck, title: 'Respeitamos o robots.txt', desc: 'Antes de qualquer página, lemos o robots.txt do site. Se ele proíbe o DizParaBot (ou robôs em geral) de acessar a página inicial, não lemos nada.' },
-  { icon: Clock, title: 'Ritmo de cortesia', desc: 'Em regra, no máximo uma página por segundo no mesmo site. O robô lê o site de um lead quando o cliente do DizPara capta esse lead pela busca ou pede a leitura; se o site não responder, tenta de novo até 3 vezes em poucos minutos. O mesmo lead só é relido a pedido do cliente, depois de pelo menos 24 horas. Um mesmo site pode ser lido mais de uma vez se houver vários leads ou clientes do DizPara com ele.' },
+  { icon: Clock, title: 'Ritmo de cortesia', desc: 'Em regra, no máximo uma página por segundo no mesmo site. O robô lê o site de um lead quando o cliente do DizPara capta esse lead pela busca ou pede a leitura; se o site não responder, faz até 3 tentativas no total, em poucos minutos. O mesmo lead só é relido a pedido do cliente, depois de pelo menos 24 horas. Um mesmo site pode ser lido mais de uma vez se houver vários leads ou clientes do DizPara com ele.' },
   { icon: Prohibit, title: 'Pouco e só o necessário', desc: 'Lemos a página inicial e, só se não houver nela um e-mail de contato utilizável, até duas páginas de contato ou "sobre" do mesmo site. Não seguimos links para outros sites.' },
 ]
 
@@ -40,7 +40,7 @@ export default function BotPage() {
           </div>
           <p className="text-white/70 max-w-2xl text-lg leading-relaxed">
             O DizParaBot é o robô da plataforma DizPara (dizpara.com). Ele lê a <strong className="text-white">página inicial</strong> e, se necessário,
-            {' '}<strong className="text-white">até duas páginas de contato</strong> do site de uma empresa que um cliente do DizPara cadastrou como lead, para localizar o e-mail de contato e os links dos perfis da empresa em redes sociais.
+            {' '}<strong className="text-white">até duas páginas de contato ou "sobre"</strong> do site de uma empresa que um cliente do DizPara cadastrou como lead, para localizar o e-mail de contato e os links dos perfis da empresa em redes sociais.
           </p>
         </div>
       </section>
@@ -76,7 +76,7 @@ export default function BotPage() {
             <h2 className="text-xl font-bold text-foreground mb-3">O que fazemos com o que o robô encontra</h2>
             <ul className="text-sm text-muted-foreground leading-relaxed space-y-2 list-disc pl-5">
               <li>Guardamos, no cadastro do lead do nosso cliente, apenas o e-mail de contato e os links de perfil da empresa (Instagram, Facebook, LinkedIn de empresa) e de WhatsApp encontrados. Não guardamos o conteúdo das páginas.</li>
-              <li>Ignoramos e-mails de outros domínios (agência, plataforma), caixas de privacidade, jurídico, RH e caixas automáticas.</li>
+              <li>Ignoramos e-mails de outros domínios (agência, plataforma), caixas de privacidade, jurídico, RH e caixas automáticas. E-mails de webmail (como o Gmail) só valem quando vêm de um link "mailto:" do próprio site.</li>
               <li>Não lemos o site de leads descadastrados, em pausa ou descartados no cadastro do cliente do DizPara, nem o de domínios que pediram para não ser lidos (lista de bloqueio acima).</li>
             </ul>
           </div>

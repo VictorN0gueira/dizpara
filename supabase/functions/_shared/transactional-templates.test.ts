@@ -4,6 +4,8 @@ import {
   paymentActionRequiredTemplate,
   paymentBlockedTemplate,
   paymentFailedTemplate,
+  planChangeTemplate,
+  purchaseTemplate,
   refundProcessedTemplate,
   renewalReminderTemplate,
   termsUpdateNoticeTemplate,
@@ -252,4 +254,44 @@ Deno.test('terms_update_notice: modo teste prefixa o assunto com [TESTE]', () =>
   const teste = termsUpdateNoticeTemplate({ userName: 'Ana', effectiveAt: '2026-11-06T00:00:00-03:00', changes: ['x'], isTest: true })
   assert(!real.subject.startsWith('[TESTE]'))
   assert(teste.subject.startsWith('[TESTE] '))
+})
+
+// ── Enriquecimento de leads pelo site nos e-mails de plano (cota por plano; abre em 12/11/2026) ─────────────────────────────────
+const ENRICH_BEFORE = Date.parse('2026-11-11T23:59:59-03:00')
+const ENRICH_OPEN = Date.parse('2026-11-12T00:00:00-03:00')
+
+Deno.test('purchase - mostra a cota de enriquecimento do plano contratado e a data de abertura enquanto o recurso não abriu', () => {
+  const { html } = purchaseTemplate({ userName: 'Ana', plan: 'inicial', currentPeriodEnd: PERIOD_END, nowMs: ENRICH_BEFORE })
+  assertStringIncludes(html, 'Enriquecimento de leads pelo site')
+  assertStringIncludes(html, '900 leituras/mês')
+  assertStringIncludes(html, 'a partir de 12/11/2026')
+})
+
+Deno.test('purchase - depois da abertura some a data e fica só a cota', () => {
+  const { html } = purchaseTemplate({ userName: 'Ana', plan: 'pro', currentPeriodEnd: PERIOD_END, nowMs: ENRICH_OPEN })
+  assertStringIncludes(html, '2.600 leituras/mês')
+  assert(!html.includes('a partir de 12/11/2026'))
+})
+
+Deno.test('planChange - upgrade mostra a cota nova (e a data antes da abertura)', () => {
+  const before = planChangeTemplate({ userName: 'Ana', fromPlan: 'basico', toPlan: 'pro', direction: 'upgrade', currentPeriodEnd: PERIOD_END, nowMs: ENRICH_BEFORE })
+  assertStringIncludes(before.html, 'enriquecimento de leads pelo site')
+  assertStringIncludes(before.html, '2.600 leituras')
+  assertStringIncludes(before.html, 'a partir de 12/11/2026')
+  const open = planChangeTemplate({ userName: 'Ana', fromPlan: 'basico', toPlan: 'pro', direction: 'upgrade', currentPeriodEnd: PERIOD_END, nowMs: ENRICH_OPEN })
+  assertStringIncludes(open.html, '2.600 leituras')
+  assert(!open.html.includes('a partir de 12/11/2026'))
+})
+
+Deno.test('planChange - downgrade mostra a cota reduzida e o efeito sobre o que já foi usado no mês (recurso aberto)', () => {
+  const { html } = planChangeTemplate({ userName: 'Ana', fromPlan: 'pro', toPlan: 'inicial', direction: 'downgrade', currentPeriodEnd: PERIOD_END, nowMs: ENRICH_OPEN })
+  assertStringIncludes(html, '900 leituras')
+  assertStringIncludes(html, 'já usado neste mês continua contando')
+})
+
+Deno.test('planChange - downgrade ANTES da abertura não fala de uso do mês (o recurso ainda não está liberado)', () => {
+  const { html } = planChangeTemplate({ userName: 'Ana', fromPlan: 'business', toPlan: 'basico', direction: 'downgrade', currentPeriodEnd: PERIOD_END, nowMs: ENRICH_BEFORE })
+  assertStringIncludes(html, '400 leituras')
+  assertStringIncludes(html, 'a partir de 12/11/2026')
+  assert(!html.includes('já usado neste mês'))
 })

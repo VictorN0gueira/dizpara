@@ -39,7 +39,10 @@ import {
   ChatsCircle,
   Database,
   CursorClick,
+  Globe,
 } from '@phosphor-icons/react'
+import { siteEnrichDowngradeNote, siteEnrichQuotaText } from '@/shared/lib/siteEnrichment'
+import type { Plan as PlanSlug } from '@/shared/types/database'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 interface Feature {
@@ -121,6 +124,7 @@ const plans: Plan[] = [
     features: [
       { icon: MapPin, text: '200 leads/mês via Google Maps' },
       { icon: Database, text: 'Base de até 1.500 leads guardados' },
+      { icon: Globe, text: `Enriquecimento de leads pelo site: ${siteEnrichQuotaText('basico')}` },
       { icon: Broadcast, text: 'Radar de Oportunidades: 1 monitor' },
       { icon: EnvelopeSimple, text: '1 conta de e-mail SMTP' },
       { icon: MegaphoneSimple, text: 'Campanhas de e-mail ilimitadas' },
@@ -156,6 +160,7 @@ const plans: Plan[] = [
     features: [
       { icon: MapPin, text: '450 leads/mês via Google Maps' },
       { icon: Database, text: 'Base de até 3.500 leads guardados' },
+      { icon: Globe, text: `Enriquecimento de leads pelo site: ${siteEnrichQuotaText('inicial')}` },
       { icon: Broadcast, text: 'Radar de Oportunidades: 3 monitores' },
       { icon: WhatsappLogo, text: '2 conexões WhatsApp' },
       { icon: SealCheck, text: 'WhatsApp API Oficial (Meta) — até 10 templates aprovados' },
@@ -200,6 +205,7 @@ const plans: Plan[] = [
       { icon: Sparkle, text: 'Transcrição de áudio do WhatsApp' },
       { icon: MapPin, text: '1.300 leads/mês via Google Maps' },
       { icon: Database, text: 'Base de até 10.000 leads guardados' },
+      { icon: Globe, text: `Enriquecimento de leads pelo site: ${siteEnrichQuotaText('pro')}` },
       { icon: Broadcast, text: 'Radar de Oportunidades: 10 monitores' },
       { icon: WhatsappLogo, text: '5 conexões WhatsApp' },
       { icon: SealCheck, text: 'WhatsApp API Oficial (Meta) — até 30 templates aprovados' },
@@ -232,6 +238,7 @@ const plans: Plan[] = [
     features: [
       { icon: MapPin, text: 'Leads via Google Maps sob medida' },
       { icon: Database, text: 'Base de leads sob medida' },
+      { icon: Globe, text: `Enriquecimento de leads pelo site: ${siteEnrichQuotaText('business')}` },
       { icon: Broadcast, text: 'Radar de Oportunidades ilimitado' },
       { icon: EnvelopeSimple, text: 'Contas de e-mail conforme demanda' },
       { icon: WhatsappLogo, text: 'Múltiplas instâncias WhatsApp' },
@@ -1971,6 +1978,8 @@ export default function BillingPage() {
         const targetPlan = plans.find(pl => pl.key === downgradeConfirm.planKey)
         const targetStorageCap = STORAGE_CAP_LIMITS[downgradeConfirm.planKey as keyof typeof STORAGE_CAP_LIMITS]
         const willExceedStorage = leadsStored > targetStorageCap
+        // Cota de enriquecimento pelo site do plano de destino (null quando não diminui): ver siteEnrichDowngradeNote.
+        const enrichNote = siteEnrichDowngradeNote(plan, downgradeConfirm.planKey as PlanSlug)
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <div
@@ -2010,6 +2019,14 @@ export default function BillingPage() {
                     )}
                   </p>
                 </div>
+                {enrichNote && (
+                  <div className="flex items-start gap-2.5" data-testid="downgrade-site-enrich-note">
+                    <div className="w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 bg-amber-100 dark:bg-amber-900/50">
+                      <Warning size={8} weight="bold" className="text-amber-500" />
+                    </div>
+                    <p className="text-sm text-muted-foreground">{enrichNote}</p>
+                  </div>
+                )}
                 <div className="flex items-start gap-2.5">
                   <div className="w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 bg-green-100 dark:bg-green-900/50">
                     <Check size={8} weight="bold" className="text-green-500" />

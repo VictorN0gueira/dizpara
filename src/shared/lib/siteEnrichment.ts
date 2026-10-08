@@ -2,8 +2,65 @@
 // um pedido, a soma dos lotes e o filtro dos links de rede social que viram <a href>. Nada aqui fala com a rede: o servidor decide
 // elegibilidade, cota e permissão (RPC `request_lead_enrichment`); a tela só traduz o que ele respondeu.
 
+import type { Plan } from '@/shared/types/database'
+
 /** Teto de leads por pedido na RPC `request_lead_enrichment` (o servidor recusa acima disso). */
 export const SITE_ENRICH_MAX_PER_REQUEST = 200
+
+// ── Cota por plano e abertura do recurso (telas de plano, upgrade/downgrade, landing) ───────────────────────────────────────────
+// Cota mensal de leituras por plano: MESMOS valores de `plan_resource_limit(plano, 'lead_enrichment_monthly')` (migration 605) e de
+// `LEAD_ENRICHMENT_LIMITS` em supabase/functions/_shared/plan-limits.ts (e-mails) — espelho manual, travado por
+// siteEnrichmentPlans.test.ts (frontend x migration mais recente) e por plan-limits-enrichment.test.ts (backend x migration mais recente). Business NÃO tem ajuste por
+// organização nesta cota: o valor abaixo é o real, não um "sob consulta".
+export const SITE_ENRICH_LIMITS: Record<Plan, number> = { basico: 400, inicial: 900, pro: 2600, business: 30000 }
+
+/**
+ * Quando o recurso abre para TODOS os clientes: a vigência do texto legal (Termos/Política `2026-10e-accept`, aviso de 30 dias).
+ * Tem de ser a MESMA data de `site_enrich_config.effective_at` (banco) e de `SITE_ENRICH_OPENS_AT` em plan-limits.ts (e-mails):
+ * nada as sincroniza sozinho (runbook docs/runbooks/enriquecimento-site-lead.md). Até lá, toda tela que o anuncia diz a data.
+ */
+export const SITE_ENRICH_OPENS_AT = '2026-11-12T00:00:00-03:00'
+
+export function isSiteEnrichOpen(nowMs: number = Date.now()): boolean {
+  return nowMs >= Date.parse(SITE_ENRICH_OPENS_AT)
+}
+
+/** "a partir de 12/11/2026" (data no fuso de Brasília, igual ao banco e aos textos legais). */
+export function siteEnrichOpensLabel(): string {
+  const date = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(SITE_ENRICH_OPENS_AT))
+  return `a partir de ${date}`
+}
+
+/**
+ * Rótulo da linha da matriz de planos (tabelas da Landing/Billing e diffs de upgrade/downgrade). Calculado ao carregar a página:
+ * antes da abertura traz a data; depois, não (uma aba aberta atravessando 12/11 só atualiza ao recarregar — aceitável).
+ */
+export function siteEnrichMatrixLabel(nowMs: number = Date.now()): string {
+  const base = 'Enriquecimento de leads pelo site (leituras/mês'
+  return isSiteEnrichOpen(nowMs) ? `${base})` : `${base}, ${siteEnrichOpensLabel()})`
+}
+
+/**
+ * Nota do diálogo "Confirmar downgrade" (Billing): o que muda na cota de enriquecimento. `null` quando a cota não diminui.
+ * Com o recurso aberto, descreve o comportamento REAL do servidor: o contador do mês não é zerado na troca de plano, então quem já usou
+ * mais que o novo teto fica sem poder enfileirar até o mês seguinte (`quota_exhausted`). Antes da abertura só diz o que vai valer.
+ */
+export function siteEnrichDowngradeNote(from: Plan, to: Plan, nowMs: number = Date.now()): string | null {
+  const before = SITE_ENRICH_LIMITS[from]
+  const after = SITE_ENRICH_LIMITS[to]
+  if (after >= before) return null
+  const fmt = (n: number) => n.toLocaleString('pt-BR')
+  if (!isSiteEnrichOpen(nowMs)) {
+    return `Enriquecimento de leads pelo site (${siteEnrichOpensLabel()}): sua cota passará de ${fmt(before)} para ${fmt(after)} leituras por mês.`
+  }
+  return `Enriquecimento de leads pelo site: a cota mensal passa de ${fmt(before)} para ${fmt(after)} leituras. O que você já usou neste mês continua contando: se já atingiu ou passou do novo limite, novos pedidos ficam pausados até o próximo mês.`
+}
+
+/** "900 leituras/mês" — e, enquanto o recurso não abriu, "900 leituras/mês (a partir de 12/11/2026)". */
+export function siteEnrichQuotaText(plan: Plan, nowMs: number = Date.now()): string {
+  const base = `${SITE_ENRICH_LIMITS[plan].toLocaleString('pt-BR')} leituras/mês`
+  return isSiteEnrichOpen(nowMs) ? base : `${base} (${siteEnrichOpensLabel()})`
+}
 
 /** Estado para a tela (RPC `get_my_site_enrich_status`): o botão só aparece com `enabled` E `can_enrich`. */
 export interface SiteEnrichStatus {
@@ -194,7 +251,7 @@ export function describeEnrichmentCompletion(result: string | null | undefined):
   switch (result) {
     case 'found': return { kind: 'success', message: 'Leitura do site concluída: encontramos contato no site. Veja os dados no lead.' }
     case 'empty': return { kind: 'info', message: 'Leitura do site concluída: nada de contato foi encontrado nesse site.' }
-    case 'skipped': return { kind: 'info', message: 'Esse site não pôde ser lido (o robots.txt dele pode proibir, ou o endereço não é de uma empresa).' }
+    case 'skipped': return { kind: 'info', message: 'Esse site não pôde ser lido (o robots.txt dele pode proibir, o endereço pode não ser de uma empresa, ou o site pode estar fora do ar ou bloqueando robôs).' }
     case 'failed': return { kind: 'error', message: 'A leitura do site falhou. Tente de novo mais tarde.' }
     default: return { kind: 'info', message: 'A leitura do site terminou, sem um resultado que possamos mostrar.' }
   }

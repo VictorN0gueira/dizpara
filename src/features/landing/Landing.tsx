@@ -76,7 +76,9 @@ import {
   Sparkle,
   ChatsCircle,
   CursorClick,
+  Globe,
 } from '@phosphor-icons/react'
+import { isSiteEnrichOpen, siteEnrichOpensLabel, siteEnrichQuotaText } from '@/shared/lib/siteEnrichment'
 import { Button } from '@/shared/ui/button'
 import { Logo } from '@/shared/ui/Logo'
 import { ThemeToggle } from '@/shared/ui/theme-toggle'
@@ -228,6 +230,16 @@ const features = [
   },
   {
     tier: 'chip' as const,
+    icon: Globe,
+    // O recurso abre para os clientes em 12/11/2026 (vigência dos novos Termos): até lá a Landing diz a data em vez de prometer já, e depois
+    // da data (relógio, sem deploy) ela some. O chip só mostra o título, então é o TÍTULO que leva a data; a descrição repete a regra.
+    title: isSiteEnrichOpen() ? 'Contatos direto do site do lead' : `Contatos direto do site do lead (${siteEnrichOpensLabel()})`,
+    description: `O DizPara lê o site público do negócio, respeitando o robots.txt, para achar e-mail, Instagram, Facebook, LinkedIn e WhatsApp — dentro de uma cota mensal do seu plano${isSiteEnrichOpen() ? '' : ` (${siteEnrichOpensLabel()})`}.`,
+    color: 'text-sky-500',
+    bg: 'bg-sky-500/10',
+  },
+  {
+    tier: 'chip' as const,
     icon: ArrowsLeftRight,
     title: 'Sequências multicanal',
     description: 'Crie cadências automáticas que combinam E-mail e WhatsApp, com condições de avanço entre as etapas.',
@@ -271,6 +283,7 @@ const plans = [
     features: [
       { text: `${BASICO_LEADS_MES} leads capturados/mês via Google Maps`, included: true },
       { text: 'Base de até 1.500 leads guardados', included: true },
+      { text: `Enriquecimento de leads pelo site: ${siteEnrichQuotaText('basico')}`, included: true },
       { text: 'Radar de Oportunidades: 1 monitor', included: true },
       { text: '1 conta de e-mail SMTP', included: true },
       { text: 'Campanhas de e-mail ilimitadas', included: true },
@@ -304,6 +317,7 @@ const plans = [
     features: [
       { text: '450 leads capturados/mês via Google Maps', included: true },
       { text: 'Base de até 3.500 leads guardados', included: true },
+      { text: `Enriquecimento de leads pelo site: ${siteEnrichQuotaText('inicial')}`, included: true },
       { text: 'Radar de Oportunidades: 3 monitores', included: true },
       { text: '2 conexões WhatsApp', included: true },
       { text: 'WhatsApp API Oficial (Meta) — até 10 templates aprovados', included: true },
@@ -344,6 +358,7 @@ const plans = [
       { text: 'Transcrição de áudio do WhatsApp', included: true },
       { text: '1.300 leads capturados/mês via Google Maps', included: true },
       { text: 'Base de até 10.000 leads guardados', included: true },
+      { text: `Enriquecimento de leads pelo site: ${siteEnrichQuotaText('pro')}`, included: true },
       { text: 'Radar de Oportunidades: 10 monitores', included: true },
       { text: '5 conexões WhatsApp', included: true },
       { text: 'WhatsApp API Oficial (Meta) — até 30 templates aprovados', included: true },

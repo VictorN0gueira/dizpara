@@ -22,13 +22,13 @@
 
 ## Tarefas
 
-- [ ] T1 N8N: conferir e revogar o token de QA; remover o pacote e as referências (README de `integrations/`, `docs/api/README.md`, CLAUDE.md, `.dockerignore`).
-- [ ] T2 Constantes e paridade: `SITE_ENRICH_OPENS_AT`, `SITE_ENRICH_LIMITS` (front + `plan-limits.ts`), testes lendo a migration 605.
-- [ ] T3 `PLAN_FEATURE_MATRIX`: linha nova (alimenta Landing, Billing e os diffs de upgrade/downgrade).
-- [ ] T4 Cards de plano (Landing e Billing) e destaque na Landing.
-- [ ] T5 Diálogo de downgrade do Billing: nota da cota nova.
-- [ ] T6 E-mails: compra e troca de plano.
-- [ ] T7 Changelog com filtro por data.
-- [ ] T8 Docs: README, `docs/ARQUITETURA.md`, runbooks.
-- [ ] T9 Firewall de egress: inspeção, regra com reversão, verificação, runbook.
+- [x] T1 N8N: conferir e revogar o token de QA; remover o pacote e as referências (README de `integrations/`, `docs/api/README.md`, CLAUDE.md, `.dockerignore`).
+- [x] T2 Constantes e paridade: `SITE_ENRICH_OPENS_AT`, `SITE_ENRICH_LIMITS` (front + `plan-limits.ts`), testes lendo a migration 605.
+- [x] T3 `PLAN_FEATURE_MATRIX`: linha nova (alimenta Landing, Billing e os diffs de upgrade/downgrade).
+- [x] T4 Cards de plano (Landing e Billing) e destaque na Landing.
+- [x] T5 Diálogo de downgrade do Billing: nota da cota nova.
+- [x] T6 E-mails: compra e troca de plano.
+- [x] T7 Changelog com filtro por data.
+- [x] T8 Docs: README, `docs/ARQUITETURA.md`, runbooks.
+- [x] T9 Firewall de egress: inspeção, regra com reversão, verificação, runbook.
 - [ ] T10 Revisão independente, build + testes, deploy (front e back), conferência ao vivo, commit/push, memória.

@@ -47,7 +47,7 @@ O DizPara é um SaaS B2B de prospecção. O usuário captura leads via Google Ma
 **Captura e organização de leads**
 - Busca de leads no Google Maps (Places API New), com dedup automática por `place_id` e cache semântico das buscas
 - Importação por CSV e Google Sheets, enriquecimento por CNPJ, score e sinais de qualidade por lead
-- **Enriquecimento pelo site do lead** *(desligado até a vigência do texto legal; interruptor no banco, `site_enrich_config`)*: um worker lê a home e, se faltar e-mail, até 2 páginas de contato do site do próprio lead (obedecendo ao `robots.txt`, no ritmo de cortesia por site) e grava e-mail, Instagram, Facebook, LinkedIn da empresa e WhatsApp divulgados publicamente. Dispara na captura pela busca ou pelo botão "Enriquecer pelo site" (permissão `can_enrich_leads`). Cota mensal por plano, nunca sobrescreve dado existente e respeita quem pediu para parar. Ver [docs/runbooks/enriquecimento-site-lead.md](docs/runbooks/enriquecimento-site-lead.md)
+- **Enriquecimento pelo site do lead** *(abre para os clientes em **12/11/2026**, a vigência do texto legal `2026-10e-accept`; até lá só a organização do dono usa, e o interruptor vive no banco, `site_enrich_config`)*: um worker lê a home e, se ela não trouxer um e-mail utilizável, até 2 páginas de contato ou "sobre" do site do próprio lead (obedecendo ao `robots.txt`, no ritmo de cortesia por site) e grava e-mail, Instagram, Facebook, LinkedIn da empresa e WhatsApp divulgados publicamente. Dispara na captura pela busca (manual, agendada ou pela API; exceto Radar) ou pelo botão "Enriquecer pelo site" (permissão `can_enrich_leads`). **Cota mensal por plano: 400 / 900 / 2.600 / 30.000 leituras** (Básico / Starter / Pro / Business); a vaga volta se o site nem chegou a ser acessado. Nunca sobrescreve dado existente e respeita quem pediu para parar. O robô se identifica como `DizParaBot` e a página pública `/bot` explica como o dono de um site pede para não ser lido. Ver [docs/runbooks/enriquecimento-site-lead.md](docs/runbooks/enriquecimento-site-lead.md)
 - Grupos, Smart Lists (segmentos dinâmicos: os filtros são reavaliados a cada ocorrência de uma campanha recorrente; em campanha avulsa ou agendada o público é resolvido na criação e fica congelado) e tags
 - **Radar de oportunidades:** monitores que varrem o Maps periodicamente e levam os negócios novos do seu nicho para uma Caixa de Oportunidades, onde você aceita ou recusa (com aceite automático opcional por critérios como sem site, com telefone ou nota mínima). Os achados já consomem a cota mensal de leads
 - Formulários de captura com página pública hospedada e métricas de conversão
@@ -150,6 +150,7 @@ Limites principais por plano (o Business é definido sob medida por organizaçã
 | Recurso | Básico | Starter | Pro | Business |
 |---|---|---|---|---|
 | Leads capturados por mês | 200 | 450 | 1.300 | sob medida |
+| Enriquecimento pelo site (leituras/mês, a partir de 12/11/2026) | 400 | 900 | 2.600 | 30.000 (fixo) |
 | Conexões WhatsApp | — | 2 | 5 | sob medida |
 | Campanhas WhatsApp por mês | — | 50 | 150 | sob medida |
 | Templates da API oficial | — | 10 | 30 | sob medida |
@@ -167,7 +168,7 @@ E-mail não tem cota por disparo. Os demais limites (Radar, formulários, membro
 | 350 por R$145 | 500 por R$119 | 25 por R$40 |
 | 700 por R$290 | 2.000 por R$329 | 60 por R$90 |
 
-Assinantes anteriores à última reprecificação mantêm o valor que contrataram. Preços e limites podem mudar. Na cobrança valem os Price IDs do Stripe (`supabase/functions/_shared/stripe-prices.ts`). Os limites aplicados pelo banco ficam em `plan_resource_limit()` e `get_org_resource_limit()`, com overrides por organização em `organizations.*_limit`; o frontend espelha esses limites em `src/app/providers/OrgContext.tsx` e `src/shared/lib/planFeatures.ts`, e o backend em `supabase/functions/_shared/plan-limits.ts`. Os preços de exibição estão duplicados em `src/features/billing/Billing.tsx`, `src/features/landing/Landing.tsx` e `supabase/functions/_shared/transactional-templates.ts`: ao reprecificar, atualize os três.
+Assinantes anteriores à última reprecificação mantêm o valor que contrataram. Preços e limites podem mudar. Na cobrança valem os Price IDs do Stripe (`supabase/functions/_shared/stripe-prices.ts`). Os limites aplicados pelo banco ficam em `plan_resource_limit()` e `get_org_resource_limit()`, com overrides por organização em `organizations.*_limit`; o frontend espelha esses limites em `src/app/providers/OrgContext.tsx` e `src/shared/lib/planFeatures.ts`, e o backend em `supabase/functions/_shared/plan-limits.ts`. A cota do enriquecimento pelo site tem espelhos próprios (`SITE_ENRICH_LIMITS` em `src/shared/lib/siteEnrichment.ts` e `LEAD_ENRICHMENT_LIMITS` no `plan-limits.ts`), guardados por testes que leem a migration 605. Os preços de exibição estão duplicados em `src/features/billing/Billing.tsx`, `src/features/landing/Landing.tsx` e `supabase/functions/_shared/transactional-templates.ts`: ao reprecificar, atualize os três.
 
 ---
 

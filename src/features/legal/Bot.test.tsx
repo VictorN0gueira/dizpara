@@ -72,8 +72,9 @@ describe('página /bot (DizParaBot)', () => {
     expect(text).toMatch(/até duas páginas/i)
     // só dois caminhos enfileiram a leitura (collect-leads na captura e o botão do cliente, migration 607); o botão exige 24 h desde a anterior DO MESMO LEAD
     expect(text).toMatch(/mesmo lead só é relido a pedido do cliente, depois de pelo menos 24 horas/i)
-    // falha passageira reagenda a mesma linha (max_attempts = 3, migration 605) e o limite de 24 h é por lead, não por site
-    expect(text).toMatch(/até 3 vezes/i)
+    // falha passageira reagenda a mesma linha (max_attempts = 3, migration 605: 3 tentativas NO TOTAL, não 3 retentativas) e o limite de 24 h é por lead, não por site
+    expect(text).toMatch(/até 3 tentativas no total/i)
+    expect(text).not.toMatch(/tenta de novo até 3 vezes/i)
     expect(text).toMatch(/mais de uma vez/i)
   })
 

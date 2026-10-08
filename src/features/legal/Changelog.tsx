@@ -1,6 +1,7 @@
 import { Tag, Sparkle, Bug, Lightning, Wrench } from '@phosphor-icons/react'
 import PublicLayout from '@/shared/components/layout/PublicLayout'
 import { useMeta } from '@/shared/hooks/useMeta'
+import { formatReleaseDate, isReleasePublished } from './changelogDates'
 
 type ChangeType = 'new' | 'improvement' | 'fix' | 'breaking'
 
@@ -16,7 +17,35 @@ interface Release {
   changes: Change[]
 }
 
+// Release com data FUTURA fica oculta até a meia-noite de Brasília do dia dela (changelogDates.isReleasePublished): a v1.13.0 foi escrita antes
+// e só aparece em 12/11/2026, quando o enriquecimento pelo site abre para os clientes (vigência dos novos Termos).
 const releases: Release[] = [
+  {
+    version: '1.13.0',
+    date: '2026-11-12',
+    highlight: 'Contatos direto do site do lead',
+    changes: [
+      { type: 'new', text: 'Botão "Enriquecer pelo site" no detalhe do lead e na seleção em massa de Leads: o DizPara lê a página inicial do site público do negócio — e, se ela não trouxer um e-mail utilizável, até 2 páginas de contato ou "sobre" do mesmo site — para achar e-mail, Instagram, Facebook, LinkedIn (página da empresa) e WhatsApp. Antes de tudo consulta o robots.txt e não lê o que ele proíbe' },
+      { type: 'new', text: 'Os leads captados pela busca no Google Maps (exceto os do Radar de Oportunidades) também são lidos automaticamente, usando a mesma cota' },
+      { type: 'new', text: 'Cota mensal de leituras por plano: Básico 400, Starter 900, Pro 2.600 e Business 30.000. Se o endereço for inválido, não existir ou for de rede social ou marketplace, a vaga volta; se o robô chegou a pedir a página, ela fica gasta. A cota renova todo mês' },
+      { type: 'new', text: 'Nova permissão por membro da equipe ("Enriquecer pelo site") para decidir quem pode usar o botão de enriquecimento (a leitura automática dos leads captados pela busca não depende dela)' },
+      { type: 'new', text: 'Página pública dizpara.com/bot explica o robô (DizParaBot) e como o dono de um site pede para não ser lido' },
+      { type: 'improvement', text: 'Termos de Uso, Política de Privacidade, LGPD e Ajuda atualizados para descrever a leitura de sites públicos' },
+    ],
+  },
+  {
+    version: '1.12.0',
+    date: '2026-10-03',
+    highlight: 'API pública e webhooks',
+    changes: [
+      { type: 'new', text: 'API REST pública (api.dizpara.com/v1) com token Bearer por usuário e escopos de acesso: ler e criar leads, buscar no Google Maps, disparar campanhas e gerir formulários, grupos e tags' },
+      { type: 'new', text: 'Webhooks de saída assinados (HMAC) avisam o seu sistema quando um lead é criado ou atualizado, muda de etapa, responde no WhatsApp, quando uma campanha termina ou um formulário é enviado' },
+      { type: 'new', text: 'Nova área "API e Integrações" no app: tokens, webhooks, histórico de entregas e referência interativa com exemplos cURL, Postman e N8N' },
+      { type: 'improvement', text: 'Busca no Google Maps e disparo de campanha exigem o header Idempotency-Key: se a sua automação repetir a chamada depois de uma resposta de sucesso, a cota não é cobrada de novo' },
+      { type: 'improvement', text: 'Lembretes por e-mail 7 e 1 dia antes da renovação automática da assinatura e avisos de cartão recusado, cancelamento agendado e reembolso' },
+      { type: 'fix', text: 'O botão "Acessar portal" da Cobrança (Stripe) voltou a abrir o portal de gerenciamento da assinatura' },
+    ],
+  },
   {
     version: '1.11.0',
     date: '2026-09-23',
@@ -183,6 +212,8 @@ const typeConfig: Record<ChangeType, { label: string; icon: React.ElementType; b
 }
 
 export default function ChangelogPage() {
+  // Calculado a cada render: a release com data futura aparece sozinha no dia dela, sem deploy.
+  const published = releases.filter((release) => isReleasePublished(release.date))
   useMeta({
     title: 'Changelog',
     description: 'Acompanhe as atualizações e novidades do DizPara. Histórico completo de melhorias, correções e novas funcionalidades da plataforma.',
@@ -212,10 +243,10 @@ export default function ChangelogPage() {
       <section className="py-16 bg-background">
         <div className="max-w-3xl mx-auto px-4 sm:px-6">
           <div className="space-y-10">
-            {releases.map((release, i) => (
+            {published.map((release, i) => (
               <div key={release.version} className="relative">
                 {/* Timeline line */}
-                {i < releases.length - 1 && (
+                {i < published.length - 1 && (
                   <div className="absolute left-6 top-16 bottom-0 w-px bg-border" />
                 )}
 
@@ -237,7 +268,7 @@ export default function ChangelogPage() {
                         </span>
                       )}
                       <span className="text-xs text-muted-foreground">
-                        {new Date(release.date).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })}
+                        {formatReleaseDate(release.date)}
                       </span>
                     </div>
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { diffPlanFeatures, canUseAiQualify, canUseOfficialWhatsApp } from '../planFeatures'
+import { diffPlanFeatures, canUseAiQualify, canUseOfficialWhatsApp, PLAN_FEATURE_MATRIX } from '../planFeatures'
+import { SITE_ENRICH_LIMITS, siteEnrichMatrixLabel } from '../siteEnrichment'
 
 describe('diffPlanFeatures', () => {
   it('retorna array vazio quando from e to são o mesmo plano', () => {
@@ -24,8 +25,10 @@ describe('diffPlanFeatures', () => {
     expect(emailCampaigns).toBeUndefined()
   })
 
-  it('detecta TODAS as diferenças ao pular vários tiers (business -> basico = 23 linhas mudam)', () => {
-    // 23, não mais 21: a API pública (2026-10-02) adicionou 2 linhas de limite
+  it('detecta TODAS as diferenças ao pular vários tiers (business -> basico = 24 linhas mudam)', () => {
+    // 24, não mais 23: o enriquecimento de leads pelo site (2026-10-08, migration 605)
+    // entrou na matriz com cota por plano (400/900/2.600/30.000), que diverge
+    // entre business e basico. Antes: 23, não mais 21: a API pública (2026-10-02) adicionou 2 linhas de limite
     // ("Tokens de API" 1/2/5/20 e "Webhooks de saída" 1/3/10/25), ambas
     // divergem entre business e basico. Antes: 21, não mais 22: migration 535 (2026-09-30, pedido do usuário: remover
     // restrição de tipo nativa/oficial em conexões WhatsApp) removeu a linha
@@ -39,7 +42,36 @@ describe('diffPlanFeatures', () => {
     // Cloud API)" à matriz, que também divergia entre business (true) e
     // basico (false).
     const diffs = diffPlanFeatures('business', 'basico')
-    expect(diffs).toHaveLength(23)
+    expect(diffs).toHaveLength(24)
+  })
+
+  it('enriquecimento pelo site: linha na matriz com a cota real de cada plano (alimenta Landing, Billing e os diffs de upgrade/downgrade)', () => {
+    const row = PLAN_FEATURE_MATRIX.find(r => r.label.startsWith('Enriquecimento de leads pelo site'))
+    expect(row).toBeDefined()
+    expect(row!.basico).toBe(SITE_ENRICH_LIMITS.basico.toLocaleString('pt-BR'))
+    expect(row!.inicial).toBe(SITE_ENRICH_LIMITS.inicial.toLocaleString('pt-BR'))
+    expect(row!.pro).toBe(SITE_ENRICH_LIMITS.pro.toLocaleString('pt-BR'))
+    expect(row!.business).toBe(SITE_ENRICH_LIMITS.business.toLocaleString('pt-BR'))
+  })
+
+  it('enriquecimento pelo site: a linha vem logo depois da capacidade da base de leads', () => {
+    const labels = PLAN_FEATURE_MATRIX.map(r => r.label)
+    const base = labels.indexOf('Base de leads (capacidade total)')
+    expect(labels[base + 1].startsWith('Enriquecimento de leads pelo site')).toBe(true)
+  })
+
+  it('o rótulo anuncia a data de abertura antes da vigência e a omite depois', () => {
+    const before = Date.parse('2026-11-11T23:59:59-03:00')
+    const at = Date.parse('2026-11-12T00:00:00-03:00')
+    expect(siteEnrichMatrixLabel(before)).toBe('Enriquecimento de leads pelo site (leituras/mês, a partir de 12/11/2026)')
+    expect(siteEnrichMatrixLabel(at)).toBe('Enriquecimento de leads pelo site (leituras/mês)')
+  })
+
+  it('upgrade e downgrade mostram a mudança de cota (inicial <-> pro)', () => {
+    const find = (from: 'inicial' | 'pro', to: 'inicial' | 'pro') =>
+      diffPlanFeatures(from, to).find(d => d.label.startsWith('Enriquecimento de leads pelo site'))
+    expect(find('inicial', 'pro')).toMatchObject({ from: '900', to: '2.600' })
+    expect(find('pro', 'inicial')).toMatchObject({ from: '2.600', to: '900' })
   })
 
   it('preserva a ordem original da PLAN_FEATURE_MATRIX (não reordena por relevância)', () => {

@@ -13,6 +13,7 @@
 
 import { canUseOfficialWhatsApp } from './plan-features.ts'
 import { brtDateKey } from './brt-time.ts'
+import { LEAD_ENRICHMENT_LIMITS, SITE_ENRICH_OPENS_AT, isSiteEnrichOpen } from './plan-limits.ts'
 
 const APP_URL = 'https://dizpara.com'
 
@@ -87,6 +88,18 @@ const PLAN_STORAGE_CAP: Record<string, string> = {
 // Migration 536: business vira string 'personalizado' (limite configurável
 // por org) em vez de número fixo.
 const PLAN_TEMPLATE_LIMITS: Record<string, string> = { basico: '0', inicial: '10', pro: '30', business: 'personalizado' }
+
+// Enriquecimento de leads pelo site: cota mensal do plano ("900 leituras/mês"). O recurso abre para os clientes em 12/11/2026 (vigência dos
+// novos Termos): antes disso o e-mail diz a data em vez de prometer o recurso já. Business tem valor FIXO (30.000). Valores e data são
+// espelhos de plan-limits.ts (travados por plan-limits-enrichment.test.ts). Vazio para plano desconhecido.
+function siteEnrichQuota(plan: string): string {
+  const limit = LEAD_ENRICHMENT_LIMITS[plan]
+  return limit === undefined ? '' : `${limit.toLocaleString('pt-BR')} leituras/mês`
+}
+
+function siteEnrichOpensLabel(): string {
+  return `a partir de ${new Date(SITE_ENRICH_OPENS_AT).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric' })}`
+}
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, c => ({
@@ -174,8 +187,14 @@ export function purchaseTemplate(opts: {
   plan: string
   currentPeriodEnd: string
   amountPaidBrl?: string
+  /** Só para teste: o instante "agora" (decide se o enriquecimento pelo site já abriu). */
+  nowMs?: number
 }): { subject: string; html: string } {
   const planLabel = PLAN_LABELS[opts.plan] ?? opts.plan
+  const enrichQuota = siteEnrichQuota(opts.plan)
+  const enrichLine = enrichQuota
+    ? `<p style="margin:6px 0 0;color:#52525b;font-size:13px">Enriquecimento de leads pelo site: ${enrichQuota}${isSiteEnrichOpen(opts.nowMs) ? '' : ` (${siteEnrichOpensLabel()})`}</p>`
+    : ''
   // Fase 27.6 (Ultimate Code Review, ALTO): sempre usava PLAN_PRICES (preço
   // mensal cheio) rotulado com "/mês" — quem paga anual (-10%, valor à vista
   // diferente) ou um price ID legado recebia o e-mail com preço e período
@@ -196,6 +215,7 @@ export function purchaseTemplate(opts: {
         <p style="margin:0 0 4px;color:#71717a;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Plano contratado</p>
         <p style="margin:0;color:#0A0A93;font-size:20px;font-weight:800">${planLabel}</p>
         <p style="margin:8px 0 0;color:#52525b;font-size:13px">${planPrice} · ${planLeads} leads/mês${opts.plan !== 'basico' ? ` · ${planWhatsappCampaigns} campanhas de WhatsApp/mês` : ''}</p>
+        ${enrichLine}
         <p style="margin:6px 0 0;color:#71717a;font-size:12px">Próxima cobrança: ${nextBilling}</p>
       </td></tr>
     </table>
@@ -530,6 +550,8 @@ export function planChangeTemplate(opts: {
   toPlan: string
   direction: 'upgrade' | 'downgrade'
   currentPeriodEnd: string
+  /** Só para teste: o instante "agora" (decide se o enriquecimento pelo site já abriu). */
+  nowMs?: number
 }): { subject: string; html: string } {
   const fromLabel = PLAN_LABELS[opts.fromPlan] ?? opts.fromPlan
   const toLabel = PLAN_LABELS[opts.toPlan] ?? opts.toPlan
@@ -569,17 +591,26 @@ export function planChangeTemplate(opts: {
   const lostOfficialChannel = !toHasOfficial && fromHasOfficial
     ? ' <strong>Conexões e templates do WhatsApp API Oficial (Meta) foram removidos</strong> — volte a ter acesso fazendo upgrade a qualquer momento.'
     : ''
+  // Enriquecimento de leads pelo site: a cota do plano novo. Antes de 12/11/2026 diz a data de abertura; depois, num downgrade que
+  // REDUZ a cota, explica o efeito real: o contador do mês não zera na troca de plano (quem já passou do novo teto fica sem pedir
+  // até o mês seguinte).
+  const toEnrichQuota = siteEnrichQuota(opts.toPlan)
+  const enrichOpen = isSiteEnrichOpen(opts.nowMs)
+  const enrichShrinks = (LEAD_ENRICHMENT_LIMITS[opts.toPlan] ?? 0) < (LEAD_ENRICHMENT_LIMITS[opts.fromPlan] ?? 0)
+  const enrichSentence = toEnrichQuota
+    ? ` Sua cota de <strong>enriquecimento de leads pelo site</strong> passa a ser de <strong>${toEnrichQuota}</strong>${enrichOpen ? '' : ` (${siteEnrichOpensLabel()})`}.${!isUp && enrichShrinks && enrichOpen ? ' O total <strong>já usado neste mês continua contando</strong>: se ele já atingiu ou passou do novo limite, novos pedidos ficam pausados até o próximo mês.' : ''}`
+    : ''
   const extra = isUp
     ? `<table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;margin:0 0 24px">
         <tr><td style="padding:14px 18px">
           <p style="margin:0;color:#166534;font-size:13px;font-weight:700">✓ Novos recursos já liberados</p>
-          <p style="margin:4px 0 0;color:#15803d;font-size:12px">Seu limite de leads, conexões de WhatsApp, contas de e-mail, <strong>monitores do Radar de Oportunidades</strong> e <strong>Fluxos PLUS (${toFlows} fluxos)</strong> foram ampliados conforme o plano ${toLabel}. Sua <strong>base de leads</strong> também passa a guardar até <strong>${toStorageCap}</strong>.${gainedWhatsappGroups}${gainedOfficialChannel}</p>
+          <p style="margin:4px 0 0;color:#15803d;font-size:12px">Seu limite de leads, conexões de WhatsApp, contas de e-mail, <strong>monitores do Radar de Oportunidades</strong> e <strong>Fluxos PLUS (${toFlows} fluxos)</strong> foram ampliados conforme o plano ${toLabel}. Sua <strong>base de leads</strong> também passa a guardar até <strong>${toStorageCap}</strong>.${gainedWhatsappGroups}${gainedOfficialChannel}${enrichSentence}</p>
         </td></tr>
        </table>`
     : `<table cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;margin:0 0 24px">
         <tr><td style="padding:14px 18px">
           <p style="margin:0;color:#92400e;font-size:13px;font-weight:700">Atenção aos novos limites</p>
-          <p style="margin:4px 0 0;color:#b45309;font-size:12px">Os limites do plano ${toLabel} passam a valer agora. Se você estiver acima do novo limite de leads, a captura fica pausada até o próximo ciclo. Sua <strong>base de leads</strong> passa a ter capacidade de <strong>${toStorageCap}</strong> — se você já tiver mais leads guardados que isso, nenhum lead é apagado: só a criação de leads novos fica pausada até você liberar espaço ou fazer upgrade. <strong>Fluxos PLUS: você passa a ter ${toFlows} fluxo(s) — os excedentes foram pausados automaticamente</strong> e podem ser reativados ao fazer upgrade.${lostWhatsappGroups}${lostOfficialChannel} Seus dados continuam preservados.</p>
+          <p style="margin:4px 0 0;color:#b45309;font-size:12px">Os limites do plano ${toLabel} passam a valer agora. Se você estiver acima do novo limite de leads, a captura fica pausada até o próximo ciclo. Sua <strong>base de leads</strong> passa a ter capacidade de <strong>${toStorageCap}</strong> — se você já tiver mais leads guardados que isso, nenhum lead é apagado: só a criação de leads novos fica pausada até você liberar espaço ou fazer upgrade. <strong>Fluxos PLUS: você passa a ter ${toFlows} fluxo(s) — os excedentes foram pausados automaticamente</strong> e podem ser reativados ao fazer upgrade.${lostWhatsappGroups}${lostOfficialChannel}${enrichSentence} Seus dados continuam preservados.</p>
         </td></tr>
        </table>`
 

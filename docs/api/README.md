@@ -138,7 +138,7 @@ Os limites do **plano** valem para a API como valem para o app. O que cada açã
 
 | Rota | O que consome | Se estourar |
 |---|---|---|
-| `POST /leads/search` | Cota mensal de **captura de leads** (`leads_used` + pacotes extras). Resultados duplicados também contam. | `402 quota_exceeded` (cota) ou `402 plan_limit_reached` (base cheia) |
+| `POST /leads/search` | Cota mensal de **captura de leads** (`leads_used` + pacotes extras). Resultados duplicados também contam. **A partir de 12/11/2026** os leads novos que têm site também entram na fila do enriquecimento pelo site e gastam, depois da captura, a cota mensal de **enriquecimento** (`lead_enrichment_monthly`; não depende da permissão "Enriquecer pelo site"). | `402 quota_exceeded` (cota) ou `402 plan_limit_reached` (base cheia) |
 | `POST /campaigns/:id/dispatch` | **1 vaga** da cota mensal de **campanhas WhatsApp** (por campanha, não por mensagem; repetir o disparo da mesma campanha não cobra de novo) + limites diários e aquecimento do número | `402 quota_exceeded` |
 | `POST /campaigns/:id/restart` | Zera a campanha e a volta a rascunho: **uma nova vaga** é cobrada no próximo disparo. `resume` só retoma a campanha já cobrada | `402 quota_exceeded` (no disparo seguinte) |
 | `POST /leads`, `POST /forms/:slug/submissions` | Espaço na **base de leads** do plano (`leads_storage_cap`) | `402 plan_limit_reached` |

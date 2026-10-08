@@ -1,4 +1,5 @@
 import type { Plan } from '@/shared/types/database'
+import { SITE_ENRICH_LIMITS, siteEnrichMatrixLabel } from '@/shared/lib/siteEnrichment'
 
 // Fase 5.4 do plano original (destravado 2026-07-30): Landing.tsx e Billing.tsx
 // mantinham DUAS tabelas comparativas de plano separadas (`tableFeatures` e
@@ -45,6 +46,15 @@ export interface PlanFeatureRow {
 export const PLAN_FEATURE_MATRIX: PlanFeatureRow[] = [
   { label: 'Leads capturados/mês via Google Maps', basico: '200', inicial: '450', pro: '1.300', business: 'Sob consulta' },
   { label: 'Base de leads (capacidade total)', basico: '1.500', inicial: '3.500', pro: '10.000', business: 'Sob consulta' },
+  // Enriquecimento pelo site do lead (migrations 605–608): cota mensal REAL por plano, inclusive Business (30.000, sem ajuste por
+  // organização). O recurso abre para os clientes em 12/11/2026: até lá o rótulo traz a data (siteEnrichMatrixLabel).
+  {
+    label: siteEnrichMatrixLabel(),
+    basico: SITE_ENRICH_LIMITS.basico.toLocaleString('pt-BR'),
+    inicial: SITE_ENRICH_LIMITS.inicial.toLocaleString('pt-BR'),
+    pro: SITE_ENRICH_LIMITS.pro.toLocaleString('pt-BR'),
+    business: SITE_ENRICH_LIMITS.business.toLocaleString('pt-BR'),
+  },
   { label: 'Radar de Oportunidades (monitores)', basico: '1', inicial: '3', pro: '10', business: 'Sob consulta' },
   { label: 'Fluxos PLUS (automações visuais)', basico: '1', inicial: '5', pro: '10', business: 'Sob consulta' },
   { label: 'Conexões WhatsApp', basico: '—', inicial: '2', pro: '5', business: 'Sob consulta' },

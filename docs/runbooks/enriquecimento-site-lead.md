@@ -1,13 +1,13 @@
 # Enriquecimento de leads pelo site do próprio lead
 
-> O worker `enrich-lead-website` lê a **home** do site de cada lead (e, só se faltar e-mail, até **2 páginas de contato**), obedece ao `robots.txt` e grava
+> O worker `enrich-lead-website` lê a **home** do site de cada lead (e, só se a home não trouxer um e-mail utilizável, até **2 páginas de contato ou "sobre"**), obedece ao `robots.txt` e grava
 > **e-mail + Instagram + Facebook + LinkedIn (empresa) + WhatsApp** divulgados publicamente. Banco: migration `605_lead_site_enrichment.sql`. Código:
 > `supabase/functions/enrich-lead-website/` (cola) e `supabase/functions/_shared/site-enrich/` (lógica, toda testada). Interruptor: **no banco**
 > (`site_enrich_config`, migration 607 — sem variável de ambiente, sem recriar contêiner). **Nasce DESLIGADO.**
 
 ## Como funciona
 
-1. **Entrada.** Dois caminhos, nenhum outro: (a) `collect-leads` (busca manual, **exceto Radar**) chama `enqueue_lead_enrichment` com os leads novos; (b) o botão
+1. **Entrada.** Dois caminhos, nenhum outro: (a) `collect-leads` (toda captura que passa por ele, **exceto Radar**: busca manual, buscas agendadas e `POST /leads/search` da API pública) chama `enqueue_lead_enrichment` com os leads novos, SEM conferir `can_enrich_leads` (roda como `service_role`); (b) o botão
    "Enriquecer pelo site" (modal do lead e barra em lote de `/leads`) chama a RPC `request_lead_enrichment` (migration 607). As duas passam pela MESMA checagem
    `site_enrich_enabled_for(org)` dentro do enqueue; o gancho de captura só continua chamando enquanto a resposta não for `not_enabled`. **Não existe releitura
    automática**: a janela de 30 dias de `enqueue_lead_enrichment` só vale para chamadas sem `p_force` e hoje ninguém as faz; o botão passa `p_force=true` e a
@@ -43,8 +43,9 @@ Nada disto é opcional. Enquanto faltar qualquer item, o interruptor fica só co
       código têm de dizer a mesma coisa (1 página/s, até 2 páginas de contato, leitura só na captura ou a pedido, 24 h entre leituras).
 - [ ] Avaliação de legítimo interesse (LIA) deste tratamento em `docs/compliance/`. A **lista de domínios que pediram para não ser lidos** já existe (migration 606,
       seção abaixo).
-- [ ] Firewall de egress do container de Edge Functions (DOCKER-USER) bloqueando 169.254/16 e RFC1918: o `classifyWebhookHost` valida o DNS, mas o `fetch`
-      resolve de novo (limite de DNS rebinding documentado em `fetch-site.ts`; o corpo nunca volta ao usuário, só e-mail/URLs canônicas são gravados).
+- [x] **Firewall de egress do container de Edge Functions (DOCKER-USER) bloqueando 169.254/16 e RFC1918 — FEITO e persistente em 08/10/2026** (unidade `dizpara-egress.service`): o `classifyWebhookHost`
+      valida o DNS, mas o `fetch` resolve de novo (limite de DNS rebinding documentado em `fetch-site.ts`; o corpo nunca volta ao usuário, só e-mail/URLs canônicas são gravados). Desenho, exceção do DNAT,
+      instalação com auto-rollback e armadilhas: [filtro-egress-vps.md](filtro-egress-vps.md).
 
 ## Ligar / desligar (interruptor no banco: sem env, sem recriar contêiner)
 
@@ -65,7 +66,8 @@ SELECT * FROM public.site_enrich_config_events ORDER BY id DESC LIMIT 10;
 ```
 
 - **A vigência abre sozinha**: quando `now() >= effective_at` e `enabled = true`, todas as organizações passam a poder usar — nenhum deploy nem comando nesse dia. No dia, publique
-  a entrada no Changelog (`src/features/legal/Changelog.tsx`; deixada de fora de propósito até lá para não anunciar um botão que ninguém vê).
+  nada: a entrada do Changelog (v1.13.0, `src/features/legal/Changelog.tsx`) já está escrita e **fica oculta até a meia-noite de Brasília de 12/11/2026**
+  (`changelogDates.isReleasePublished`), aparecendo sozinha. Se a vigência mudar, mude também a `date` dessa release (seção "Onde o recurso aparece").
 - **Desligar vale na hora para novas entradas e em até ~1 min para a fila**: a captura e o botão param no mesmo instante (o enqueue responde `not_enabled`). O worker lê o
   interruptor geral no início de cada invocação e o por organização uma vez por invocação (≤ ~45 s), então linhas já reivindicadas terminam. Com o geral desligado ele nem
   reivindica (as linhas esperam e são processadas ao religar); organização fora do lançamento tem a linha encerrada `skipped/org_not_enabled`, vaga devolvida e lead NÃO marcado.
@@ -87,8 +89,46 @@ SELECT * FROM public.site_enrich_config_events ORDER BY id DESC LIMIT 10;
   (cota de teste, 30.000/mês no plano dela).
 - Backend: `enrich-lead-website`, `collect-leads`, `_shared/site-enrich/worker-run.ts` e `_shared/permissions.ts` deployados (md5 conferido; as 73 funções sem 5xx, sem diferença
   contra o baseline). Frontend: chunks com `2026-10e-accept`, `Enriquecer pelo site` e `DizParaBot` conferidos no site público.
-- Aviso de 30 dias: `dry_run` (3 destinatários elegíveis, todos pendentes) e `test_recipient` (1 e-mail `[TESTE]` ao dono) feitos; **envio real NÃO feito** — as três variáveis da trava
-  (`TERMS_NOTICE_TEXT_APPROVED`, `TERMS_NOTICE_VERSION`, `TERMS_NOTICE_EFFECTIVE_AT`) seguem ausentes, de propósito, até o OK por escrito do advogado humano ao texto do e-mail.
+- Aviso de 30 dias: `dry_run` e `test_recipient` (1 e-mail `[TESTE]` ao dono) feitos e, **em 08/10/2026, o envio real foi feito por ordem expressa do dono**, só para quem está com
+  "Novidades e promoções" marcado (`only_marketing_opt_in: true`): 2 elegíveis, 2 `sent`, repetir a chamada dá 0 elegíveis. As três variáveis da trava
+  (`TERMS_NOTICE_TEXT_APPROVED`, `TERMS_NOTICE_VERSION`, `TERMS_NOTICE_EFFECTIVE_AT`) ficaram LIGADAS no servidor para esta versão e esta vigência — detalhes em
+  [aviso-mudanca-termos.md](aviso-mudanca-termos.md).
+- **Firewall de egress (08/10/2026, noite):** 18/18 probes de dentro do container de funções (11 destinos legítimos abrem, inclusive Evolution e `dizpara.com` pelo hairpin; metadata, `10.x`, `192.168.x`, CGNAT e `172.16/12`
+  fora do Docker são recusados em ≤ 0,4 s), health das 73 funções sem nenhuma diferença contra o baseline, e **prova pelo caminho real do produto com o filtro ligado**: lead de teste com o site do próprio DizPara →
+  `request_lead_enrichment` como `authenticated` → o worker real leu o site e gravou Instagram, LinkedIn e WhatsApp (`result = found`, 1 tentativa, ~10 s) → lead e linha de fila de teste apagados
+  (mais **1 unidade da cota do mês da org do dono gasta**: 4 de 30.000). O 1º `apply` do dia reverteu sozinho porque dois probes do meu teste eram inválidos (o Docker já descarta o acesso direto a IP de container no `raw/PREROUTING`);
+  o 2º passou e foi finalizado.
+- O pacote N8N (`integrations/n8n-nodes-dizpara`) foi **removido** por decisão do dono (continua no histórico do git, commit `34af92d5`); só a skill do Claude Code
+  (`integrations/`) permanece. A API pública não mudou.
+
+## Onde o recurso aparece para o cliente (e as datas espelhadas)
+
+Cota por plano: **400 / 900 / 2.600 / 30.000** leituras/mês (Básico / Starter / Pro / Business) = 2× o teto mensal de captura (200 / 450 / 1.300 / 15.000). Vem do `CASE` de
+`plan_resource_limit` (migration 605, `lead_enrichment_monthly`) e tem **dois espelhos manuais**: `SITE_ENRICH_LIMITS` (`src/shared/lib/siteEnrichment.ts`) e
+`LEAD_ENRICHMENT_LIMITS` (`supabase/functions/_shared/plan-limits.ts`). Dois testes leem a migration e quebram se qualquer um divergir
+(`src/shared/lib/siteEnrichmentPlans.test.ts`, `supabase/functions/_shared/plan-limits-enrichment.test.ts`). Mudou a cota de um plano: migration + os 2 espelhos + o texto da Ajuda
+no mesmo commit (e a pergunta "isso vale para quem já é cliente?" — o limite aplicado é o do banco).
+
+Onde o cliente enxerga isso (todas leem as constantes acima, nenhuma tem número próprio):
+
+| Superfície | Arquivo | O que mostra |
+|---|---|---|
+| Landing: chip de recursos e bullet dos cards Básico/Starter/Pro | `src/features/landing/Landing.tsx` | "Contatos direto do site do lead" e "Enriquecimento de leads pelo site: N leituras/mês" |
+| Tela de planos (cards + tabela comparativa) | `src/features/billing/Billing.tsx`, `PLAN_FEATURE_MATRIX` em `src/shared/lib/planFeatures.ts` | bullet por plano e linha "Enriquecimento de leads pelo site (leituras/mês…)" |
+| Upgrade (modal) e downgrade (card de confirmação) | `diffPlanFeatures` (usa a matriz) e `siteEnrichDowngradeNote` | a linha da matriz muda sozinha; no downgrade que **reduz** a cota um aviso âmbar diz que o já usado no mês continua contando e que pedidos novos pausam até virar o mês |
+| E-mails de compra e de troca de plano | `supabase/functions/_shared/transactional-templates.ts` (`purchaseTemplate`, `planChangeTemplate`) | linha com a cota do plano; na troca, a frase de upgrade/downgrade |
+| Changelog | `src/features/legal/Changelog.tsx` | release v1.13.0 (oculta até o dia) |
+| Ajuda, Termos, Política, LGPD, `/bot` | `src/features/legal/*` | texto legal (versão `2026-10e-accept`) |
+
+**Antes da vigência** todas essas superfícies dizem "a partir de 12/11/2026" (nunca prometem um botão que o cliente não vê); **depois**, passam a falar no presente sem deploy
+(o corte é por relógio: `isSiteEnrichOpen` / `siteEnrichOpensLabel`). A data existe em **TRÊS camadas independentes que precisam ser a mesma**, e nada as sincroniza além de testes de paridade:
+
+1. `SITE_ENRICH_OPENS_AT` em `src/shared/lib/siteEnrichment.ts` (frontend);
+2. `SITE_ENRICH_OPENS_AT` em `supabase/functions/_shared/plan-limits.ts` (e-mails; `plan-limits-enrichment.test.ts` compara com o frontend);
+3. `site_enrich_config.effective_at` (banco, quem de fato libera o uso) — `site_enrich_set_config`.
+
+E ainda `TERMS_RELEASE.effectiveAt` (`src/shared/lib/termsVersion.ts`, quando o modal passa a bloquear) e a `date` da release v1.13.0 do Changelog. **Mudou a vigência: 6 pontos, na mesma tarefa**
+(as três camadas, `TERMS_RELEASE`, o Changelog e o texto "12/11/2026" da Ajuda, que vem de `TERMS_RELEASE`).
 
 ## Botão, permissão e limites (migration 607)
 
@@ -114,11 +154,15 @@ SELECT * FROM public.site_enrich_config_events ORDER BY id DESC LIMIT 10;
 - **`can_enrich_leads` nasce `true` para membro** (como as demais permissões de uso diário) e a cota é da organização: um membro consegue gastar a cota do mês com
   alguns pedidos, e a captura automática deixa de enriquecer até o mês virar. `false` só impede o BOTÃO — o gancho de `collect-leads` não olha a permissão de quem captou.
   Decisão: manter o padrão e revogar por membro se preciso (Configurações → permissões). Custo se estiver errado: cota consumida por um membro.
-- **Firewall de egress é pré-requisito para abrir a clientes** (já listado acima): o `classifyWebhookHost` valida o DNS, mas o `fetch` resolve de novo; com o botão, qualquer
-  membro cadastra um `website` arbitrário e o desfecho (`found`/`empty`/`skipped`) vira um oráculo de alcance em 80/443. Bloqueie 169.254/16 e as redes privadas do host **sem**
-  cortar as redes do Docker usadas entre os contêineres (Kong, banco): revise as regras antes de aplicar.
-- **Business = 30.000 leituras/mês fixo** (não existe override por organização para `lead_enrichment_monthly` em `get_org_resource_limit`); a Ajuda diz isso.
-- A leitura tenta de novo sozinha até 3 vezes em poucos minutos quando o site falha de forma passageira (`max_attempts`); a `/bot` e a Política dizem isso.
+- **Firewall de egress era pré-requisito para abrir a clientes e está no ar** (ver [filtro-egress-vps.md](filtro-egress-vps.md)): o `classifyWebhookHost` valida o DNS, mas o `fetch` resolve de novo; com o botão, qualquer
+  membro cadastra um `website` arbitrário e o desfecho (`found`/`empty`/`skipped`) vira um oráculo de alcance em 80/443. O filtro recusa 169.254/16 e as redes privadas **sem** cortar a comunicação interna
+  da stack nem o tráfego redirecionado pelo Docker para portas publicadas (Evolution e o próprio site voltam pelo IP público do servidor). Resta o limite documentado lá: o container ainda alcança as portas do próprio host
+  que já são públicas (`INPUT`).
+- **Business = 30.000 leituras/mês fixo** (não existe override por organização para `lead_enrichment_monthly` em `get_org_resource_limit`, que cai no `ELSE NULL`); a Ajuda lista "Business 30.000" e o README diz "fixo".
+- A leitura faz **até 3 tentativas no total** (`max_attempts = 3`, ou seja, 2 retentativas, com espera de 60 s e 120 s) em poucos minutos quando o site falha de forma passageira; a `/bot` diz "até 3 tentativas no total".
+- **A página pré-renderizada de `/`, `/ajuda` e `/changelog` é gerada no BUILD** (`scripts/generate-seo.mjs`): o HTML estático (o que um crawler sem JavaScript vê) fica com a data do dia do build — "a partir de 12/11/2026" na Landing e sem a v1.13.0 no
+  Changelog. Quem abre o site no navegador vê o certo na hora (o relógio é lido no cliente, sem hidratação). **Dispare um build do frontend no dia da vigência (ou logo depois)** para o HTML estático acompanhar; não é bloqueante.
+- Um 4xx (403, desafio de CDN) ao buscar o `robots.txt` vale como "tudo permitido" (padrão RFC 9309; `enrich-run.ts`): só um `Disallow` lido de fato bloqueia. Um site que mostra `Disallow` só para humanos e devolve 403 ao robô seria lido se a home abrir.
 
 ## Pedido do dono de um site para NÃO ser lido (migration 606)
 

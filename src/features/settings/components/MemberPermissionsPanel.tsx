@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CircleNotch, Link, CreditCard, Lightning, Megaphone, ClipboardText, Crosshair, Kanban, Calendar, Funnel, Export, Trash, Code, Globe } from '@phosphor-icons/react'
 import { cn } from '@/shared/lib/utils'
+import { isSiteEnrichOpen, siteEnrichOpensLabel } from '@/shared/lib/siteEnrichment'
 import type { DbOrgMember, PermissionKey } from '@/shared/types/database'
 
 const PERMISSION_GROUPS: Array<{
@@ -113,7 +114,9 @@ const PERMISSION_GROUPS: Array<{
       {
         key: 'can_enrich_leads',
         label: 'Enriquecer pelo site',
-        description: 'Ler o site público do lead para achar e-mail e redes sociais (usa a cota mensal da organização)',
+        // Só decide quem usa o BOTÃO: a leitura automática dos leads captados pela busca não confere esta permissão (collect-leads roda como service_role).
+        // O recurso abre para todos os clientes em 12/11/2026; até lá o item aparece com a data, em vez de prometer algo que ainda não está liberado.
+        description: `Usar o botão que lê o site público do lead para achar e-mail e redes sociais (usa a cota mensal da organização${isSiteEnrichOpen() ? '' : `; ${siteEnrichOpensLabel()}`})`,
         icon: Globe,
         memberDefault: true,
       },
