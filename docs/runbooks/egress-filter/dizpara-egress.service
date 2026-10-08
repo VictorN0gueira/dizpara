@@ -1,0 +1,16 @@
+# Instalado em /etc/systemd/system/dizpara-egress.service. Reaplica o filtro de egress do bridge do Supabase depois do Docker.
+# PartOf: quando o Docker reinicia, esta unidade para (remove o filtro) e sobe de novo (reaplica) — as regras do Docker sao recriadas.
+[Unit]
+Description=DizPara - filtro de egress do bridge do Supabase (DOCKER-USER)
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/dizpara-egress-apply
+ExecStop=/usr/local/sbin/dizpara-egress-rollback
+
+[Install]
+WantedBy=multi-user.target
