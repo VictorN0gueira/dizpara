@@ -5,11 +5,11 @@
 // RPC `settle_lead_enrichment` (migration 605). É só a cola: a lógica vive em `_shared/site-enrich/*`, toda testada.
 //
 // Chamado pelo cron `dizpara-lead-enrichment-heartbeat` (a cada minuto, só quando há trabalho devido) com X-Internal-Token — nunca
-// pelo navegador. Termina sozinho em ~40 s (o runtime mata aos 60 s). Desligado por padrão: BUSINESS_SITE_ENRICH=on liga.
+// pelo navegador. Termina sozinho em ~40 s (o runtime mata aos 60 s). Desligado por padrão: o interruptor vive no BANCO
+// (`site_enrich_config`, migration 607) e só se liga por `site_enrich_set_config` — nenhuma variável de ambiente decide isto.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { classifyWebhookHost } from '../_shared/api/url-guard.ts'
 import { safeFetch } from '../_shared/site-enrich/fetch-site.ts'
-import { siteEnrichEnabled, siteEnrichEnabledForOrg } from '../_shared/site-enrich/flag.ts'
 import { waitForSlot, type RateLimitDeps } from '../_shared/site-enrich/rate-limit.ts'
 import { runWorkerLoop } from '../_shared/site-enrich/worker-loop.ts'
 import { processRow, type ClaimedRow, type PageOptions, type SettleArgs } from '../_shared/site-enrich/worker-run.ts'
@@ -51,10 +51,33 @@ Deno.serve(async (req: Request) => {
   const internalToken = req.headers.get('x-internal-token') ?? ''
   if (!INTERNAL_FUNCTION_TOKEN || internalToken !== INTERNAL_FUNCTION_TOKEN) return json({ error: 'Unauthorized' }, 401)
 
-  // Desligado: não reivindica nada (as linhas ficam na fila). O cron continua chamando enquanto houver trabalho devido, é barato.
-  if (!siteEnrichEnabled()) return json({ enabled: false })
-
   const svc = createClient(SUPABASE_URL_ENV, SUPABASE_SERVICE_ROLE_KEY)
+
+  // Interruptor geral desligado: não reivindica nada (as linhas ficam na fila). O cron continua chamando enquanto houver trabalho
+  // devido, é barato. Falha ao ler = falha fechada (503): nunca reivindicar sem saber se está ligado.
+  const { data: cfg, error: cfgErr } = await svc.from('site_enrich_config').select('enabled').maybeSingle()
+  if (cfgErr) {
+    console.error('[enrich-lead-website] leitura do interruptor falhou:', cfgErr.message)
+    return json({ error: 'config_unavailable' }, 503)
+  }
+  if (cfg?.enabled !== true) return json({ enabled: false })
+
+  // Liberação por organização (ligado E antecipada OU vigência já passada — decidido no banco, `site_enrich_enabled_for`): uma
+  // consulta por org por invocação. Rejeita se o banco falhar, e o núcleo trata como retry (falha fechada).
+  const enabledByOrg = new Map<string, Promise<boolean>>()
+  const orgEnabled = (orgId: string): Promise<boolean> => {
+    let cached = enabledByOrg.get(orgId)
+    if (!cached) {
+      cached = (async () => {
+        const { data, error } = await svc.rpc('site_enrich_enabled_for', { p_org_id: orgId })
+        if (error) throw new Error(error.message)
+        return data === true
+      })()
+      enabledByOrg.set(orgId, cached)
+      cached.catch(() => enabledByOrg.delete(orgId)) // erro não fica no cache: a próxima linha da org tenta de novo
+    }
+    return cached
+  }
 
   const limiter: RateLimitDeps = {
     check: async (key, max, windowSeconds) => {
@@ -118,7 +141,7 @@ Deno.serve(async (req: Request) => {
         if (error) throw new Error(error.message)
         return (data ?? []) as ClaimedRow[]
       },
-      processRow: (row, canContinue) => processRow(row, { fetchPage, settle, now: () => Date.now(), canContinue, orgEnabled: siteEnrichEnabledForOrg, orgActive, isDomainBlocked, rowBudgetMs: ROW_BUDGET_MS }),
+      processRow: (row, canContinue) => processRow(row, { fetchPage, settle, now: () => Date.now(), canContinue, orgEnabled, orgActive, isDomainBlocked, rowBudgetMs: ROW_BUDGET_MS }),
       now: () => Date.now(),
     }, { batchSize: BATCH_SIZE, startBudgetMs: START_BUDGET_MS, extraPageBudgetMs: EXTRA_PAGE_BUDGET_MS })
     return json(summary)

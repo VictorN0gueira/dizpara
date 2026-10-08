@@ -41,6 +41,10 @@ BEGIN;
 CREATE TEMP TABLE _r (id text, status text, msg text);
 CREATE TEMP TABLE _ids (k text PRIMARY KEY, v uuid);
 
+-- 607: o enqueue exige o interruptor do banco ligado e com vigência cumprida. Aberto só DENTRO desta transação (ROLLBACK no fim): em produção
+-- o interruptor continua como estava.
+SELECT public.site_enrich_set_config(true, now() - interval '1 day', '{}', true) IS NOT NULL AS interruptor_aberto_na_transacao;
+
 CREATE FUNCTION pg_temp._rec(p_id text, p_ok boolean, p_msg text) RETURNS void LANGUAGE sql AS
 $$ INSERT INTO _r VALUES (p_id, CASE WHEN p_ok IS TRUE THEN 'PASS' ELSE 'FAIL' END, p_msg) $$;
 
@@ -165,7 +169,7 @@ BEGIN
   f  := pg_temp._mk(v_other, 'T-F', 'https://exemplo-f.com.br');
   g1 := pg_temp._mk(v_org, 'T-G1', 'https://exemplo-g1.com.br');
   g2 := pg_temp._mk(v_org, 'T-G2', 'https://exemplo-g2.com.br');
-  UPDATE public.leads SET site_enriched_at = now() WHERE id = d;
+  UPDATE public.leads SET site_enriched_at = now() - interval '3 days' WHERE id = d;   -- dentro da janela de 30 dias, fora do mínimo de 24 h da releitura forçada
   UPDATE public.leads SET lgpd_erased_at = now() WHERE id = e;
   INSERT INTO _ids VALUES ('a', a), ('d', d), ('org', v_org);
 
@@ -494,7 +498,7 @@ BEGIN
   -- L1: erase_lead_data
   n1 := pg_temp._mk(v_org, 'T-N1', 'https://exemplo-n1.com.br');
   UPDATE public.leads SET instagram_url = 'https://www.instagram.com/n1/', facebook_url = 'https://www.facebook.com/n1page',
-    linkedin_url = 'https://www.linkedin.com/company/n1/', whatsapp_link = 'https://wa.me/5511988887777', site_enriched_at = now(), site_enriched_result = 'found' WHERE id = n1;
+    linkedin_url = 'https://www.linkedin.com/company/n1/', whatsapp_link = 'https://wa.me/5511988887777', site_enriched_at = now() - interval '3 days', site_enriched_result = 'found' WHERE id = n1;
   PERFORM public.enqueue_lead_enrichment(v_org, ARRAY[n1], 0, true);
   r := public.erase_lead_data(n1, v_org);
   SELECT * INTO v_row FROM public.leads WHERE id = n1;

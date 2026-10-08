@@ -41,8 +41,11 @@ export interface RowDeps {
   now: () => number
   /** orçamento de tempo do worker: devolve false quando não vale pedir mais uma página. */
   canContinue?: () => boolean
-  /** a organização está no lançamento (BUSINESS_SITE_ENRICH_ORGS)? Ausente = todas. Síncrono e sem rede: vem antes do pagamento. */
-  orgEnabled?: (orgId: string) => boolean
+  /**
+   * O recurso está liberado para esta organização (interruptor do banco, `site_enrich_enabled_for`, migration 607)? Vem antes do
+   * pagamento. Rejeitar = falha fechada (retry), nunca ler o site sem saber se a organização está liberada. Ausente = não checa.
+   */
+  orgEnabled?: (orgId: string) => boolean | Promise<boolean>
   /** a organização está com pagamento em dia? Rejeitar = falha fechada (retry), nunca ler o site no escuro. Ausente = não checa. */
   orgActive?: (orgId: string) => Promise<boolean>
   /**
@@ -98,7 +101,16 @@ export async function processRow(row: ClaimedRow, deps: RowDeps): Promise<RowRes
 
 async function decide(row: ClaimedRow, deps: RowDeps, signal: AbortSignal, finish: (p: Partial_) => SettleArgs): Promise<SettleArgs> {
   const none = { contacts: null, pages: null, bytes: null }
-  if (deps.orgEnabled && !deps.orgEnabled(row.org_id)) return finish({ outcome: 'skipped', reason: 'org_not_enabled', ...none })
+  if (deps.orgEnabled) {
+    let enabled: boolean
+    try {
+      enabled = await deps.orgEnabled(row.org_id)
+    } catch (e) {
+      console.error('[enrich-lead-website] consulta do interruptor falhou:', e instanceof Error ? e.name : 'erro')
+      return finish({ outcome: 'retry', reason: 'worker_error', ...none })
+    }
+    if (!enabled) return finish({ outcome: 'skipped', reason: 'org_not_enabled', ...none })
+  }
   if (deps.orgActive) {
     let active: boolean
     try {

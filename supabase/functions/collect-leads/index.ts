@@ -5,7 +5,6 @@ import { logError } from '../_shared/log-error.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { embedTexts } from '../_shared/embeddings.ts'
 import { enqueueAndWait } from '../_shared/google-api-queue-client.ts'
-import { siteEnrichEnabledForOrg } from '../_shared/site-enrich/flag.ts'
 import {
   CACHE_TTL_DAYS,
   TRIGRAM_QUERY_THRESHOLD,
@@ -1318,16 +1317,16 @@ Deno.serve(async (req) => {
       // usando o IP residencial dele, que passa.
 
       // Enriquecimento pelo site do próprio lead (e-mail + redes sociais, migration 605): enfileira os leads novos e o worker
-      // `enrich-lead-website` (cron de 1 min) faz a leitura. DESLIGADO por padrão (BUSINESS_SITE_ENRICH=on liga). Melhor esforço: a
-      // captura já terminou e cobrou a cota — falha aqui só vira aviso, nunca derruba a resposta. O RPC valida pagamento e cota
-      // mensal por conta própria. Modo Radar fica de fora: o lead nasce em triagem e só ganha enriquecimento se for aceito.
-      if (siteEnrichEnabledForOrg(profile.org_id)) {
-        for (let i = 0; i < insertedIds.length; i += 500) {
-          const { error: enrichErr } = await serviceClient.rpc('enqueue_lead_enrichment', {
-            p_org_id: profile.org_id, p_lead_ids: insertedIds.slice(i, i + 500),
-          })
-          if (enrichErr) console.warn('[collect-leads] enqueue_lead_enrichment falhou:', enrichErr.message)
-        }
+      // `enrich-lead-website` (cron de 1 min) faz a leitura. Melhor esforço: a captura já terminou e cobrou a cota — falha aqui só
+      // vira aviso, nunca derruba a resposta. Quem decide se está ligado é o BANCO (interruptor `site_enrich_config`, migration 607):
+      // o RPC devolve `not_enabled` sem enfileirar nem cobrar, e isto aqui para de chamar. Ele também valida pagamento e cota mensal
+      // por conta própria. Modo Radar fica de fora: o lead nasce em triagem e só ganha enriquecimento se for aceito.
+      for (let i = 0; i < insertedIds.length; i += 500) {
+        const { data: enrichRes, error: enrichErr } = await serviceClient.rpc('enqueue_lead_enrichment', {
+          p_org_id: profile.org_id, p_lead_ids: insertedIds.slice(i, i + 500),
+        })
+        if (enrichErr) { console.warn('[collect-leads] enqueue_lead_enrichment falhou:', enrichErr.message); continue }
+        if ((enrichRes as { error?: string } | null)?.error === 'not_enabled') break
       }
     }
 

@@ -18,8 +18,9 @@ export type PermissionKey =
   | 'can_export_leads'
   | 'can_delete_leads'
   | 'can_manage_api_tokens'
+  | 'can_enrich_leads'
 
-// Lista em runtime das mesmas 12 chaves do union acima -- necessária pra
+// Lista em runtime das mesmas 13 chaves do union acima -- necessária pra
 // código que recebe `permissions` como JSON não confiável (ex.: payload de
 // admin-actions/index.ts) e precisa filtrar chaves desconhecidas antes de
 // gravar no banco, já que um `type` não existe em tempo de execução.
@@ -36,6 +37,7 @@ export const PERMISSION_KEYS: readonly PermissionKey[] = [
   'can_export_leads',
   'can_delete_leads',
   'can_manage_api_tokens',
+  'can_enrich_leads',
 ]
 
 const MEMBER_DEFAULT_TRUE: ReadonlySet<PermissionKey> = new Set([
@@ -45,6 +47,7 @@ const MEMBER_DEFAULT_TRUE: ReadonlySet<PermissionKey> = new Set([
   'can_access_pipeline',
   'can_access_calendar',
   'can_access_smart_lists',
+  'can_enrich_leads',
 ])
 
 export function hasPermission(

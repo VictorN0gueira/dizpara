@@ -27,6 +27,9 @@
 BEGIN;
 CREATE TEMP TABLE _r (id text, status text, msg text);
 
+-- 607: o enqueue exige o interruptor do banco ligado e com vigência cumprida. Aberto só DENTRO desta transação (ROLLBACK no fim).
+SELECT public.site_enrich_set_config(true, now() - interval '1 day', '{}', true) IS NOT NULL AS interruptor_aberto_na_transacao;
+
 CREATE FUNCTION pg_temp._rec(p_id text, p_ok boolean, p_msg text) RETURNS void LANGUAGE sql AS
 $$ INSERT INTO _r VALUES (p_id, CASE WHEN p_ok IS TRUE THEN 'PASS' ELSE 'FAIL' END, p_msg) $$;
 

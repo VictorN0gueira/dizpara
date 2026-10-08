@@ -112,17 +112,38 @@ Deno.test('plataforma/marketplace no campo website: skipped/platform_site sem re
   assertEquals([settled[0].outcome, settled[0].reason], ['skipped', 'platform_site'])
 })
 
-Deno.test('organização fora do lançamento (lista BUSINESS_SITE_ENRICH_ORGS): skipped/org_not_enabled, sem rede e sem sequer consultar o pagamento', async () => {
+Deno.test('organização fora do lançamento (interruptor do banco): skipped/org_not_enabled, sem rede e sem sequer consultar o pagamento', async () => {
   const asked: string[] = []
   const { deps, settled, fetched } = mk({})
-  await processRow(row(), { ...deps, orgEnabled: () => false, orgActive: (orgId) => { asked.push(orgId); return Promise.resolve(true) } })
+  await processRow(row(), { ...deps, orgEnabled: () => Promise.resolve(false), orgActive: (orgId) => { asked.push(orgId); return Promise.resolve(true) } })
   assertEquals(fetched.length, 0)
   assertEquals(asked, [])
   assertEquals([settled[0].outcome, settled[0].reason], ['skipped', 'org_not_enabled'])
   // habilitada: segue o fluxo normal
   const ok2 = mk({ 'https://loja.com.br/robots.txt': fail('http_5xx', true) })
-  await processRow(row(), { ...ok2.deps, orgEnabled: () => true })
+  await processRow(row(), { ...ok2.deps, orgEnabled: () => Promise.resolve(true) })
   assertEquals(ok2.settled[0].outcome, 'retry')
+})
+
+Deno.test('o interruptor do banco falha (consulta rejeitada): retry/worker_error, sem rede e sem consultar o pagamento — nunca lê o site no escuro', async () => {
+  const asked: string[] = []
+  const { deps, settled, fetched } = mk({})
+  const r = await processRow(row(), {
+    ...deps,
+    orgEnabled: () => Promise.reject(new Error('db down')),
+    orgActive: (orgId) => { asked.push(orgId); return Promise.resolve(true) },
+  })
+  assert(r.settled)
+  assertEquals(fetched.length, 0)
+  assertEquals(asked, [])
+  assertEquals([settled[0].outcome, settled[0].reason], ['retry', 'worker_error'])
+})
+
+Deno.test('o interruptor lançando exceção SÍNCRONA também vira retry/worker_error (não derruba o lote)', async () => {
+  const { deps, settled, fetched } = mk({})
+  await processRow(row(), { ...deps, orgEnabled: () => { throw new Error('boom') } })
+  assertEquals(fetched.length, 0)
+  assertEquals([settled[0].outcome, settled[0].reason], ['retry', 'worker_error'])
 })
 
 Deno.test('organização sem pagamento em dia: skipped/payment_required e NENHUM pedido a site de terceiro (recurso da plataforma)', async () => {
