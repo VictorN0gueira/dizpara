@@ -31,4 +31,4 @@
 - [x] T7 Changelog com filtro por data.
 - [x] T8 Docs: README, `docs/ARQUITETURA.md`, runbooks.
 - [x] T9 Firewall de egress: inspeção, regra com reversão, verificação, runbook.
-- [ ] T10 Revisão independente, build + testes, deploy (front e back), conferência ao vivo, commit/push, memória.
+- [x] T10 Revisão independente, build + testes, deploy (front e back), conferência ao vivo, commit/push, memória.

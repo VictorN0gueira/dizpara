@@ -98,6 +98,11 @@ SELECT * FROM public.site_enrich_config_events ORDER BY id DESC LIMIT 10;
   `request_lead_enrichment` como `authenticated` → o worker real leu o site e gravou Instagram, LinkedIn e WhatsApp (`result = found`, 1 tentativa, ~10 s) → lead e linha de fila de teste apagados
   (mais **1 unidade da cota do mês da org do dono gasta**: 4 de 30.000). O 1º `apply` do dia reverteu sozinho porque dois probes do meu teste eram inválidos (o Docker já descarta o acesso direto a IP de container no `raw/PREROUTING`);
   o 2º passou e foi finalizado.
+- **Superfícies do cliente deployadas (08/10/2026, noite):** backend — `_shared/plan-limits.ts` e `_shared/transactional-templates.ts` (md5 conferido; os 8 `index.ts` que os importam já eram idênticos; 73 funções sem diferença
+  e sem 5xx contra o baseline; compra e troca de plano enviados como teste à org de teste e aceitos pelo SMTP). Frontend — build do Easypanel em ~2 min, imagem/container novos, strings literais nos chunks públicos
+  (`Landing`, `Billing`, `Bot`, `MemberPermissionsPanel`, `Changelog`) e conferência em Chromium nas páginas públicas: `/changelog` NÃO mostra a v1.13.0 (a mais recente é a v1.12.0; datas sem recuar um dia), a Landing diz
+  "a partir de 12/11/2026" no chip e no bullet do Starter, `/bot` com "até 3 tentativas no total". Duas revisões independentes (código e fato-check de texto) acharam e eu corrigi: permissão visível sem data, Landing que
+  manteria a data depois de 12/11, textos do Changelog/Bot imprecisos, testes de paridade que liam só a migration 605 e não prendiam a data aos Termos.
 - O pacote N8N (`integrations/n8n-nodes-dizpara`) foi **removido** por decisão do dono (continua no histórico do git, commit `34af92d5`); só a skill do Claude Code
   (`integrations/`) permanece. A API pública não mudou.
 
