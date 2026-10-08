@@ -1320,7 +1320,9 @@ Deno.serve(async (req) => {
       // `enrich-lead-website` (cron de 1 min) faz a leitura. Melhor esforço: a captura já terminou e cobrou a cota — falha aqui só
       // vira aviso, nunca derruba a resposta. Quem decide se está ligado é o BANCO (interruptor `site_enrich_config`, migration 607):
       // o RPC devolve `not_enabled` sem enfileirar nem cobrar, e isto aqui para de chamar. Ele também valida pagamento e cota mensal
-      // por conta própria. Modo Radar fica de fora: o lead nasce em triagem e só ganha enriquecimento se for aceito.
+      // por conta própria. Não confere `can_enrich_leads` (roda como service_role): a permissão só vale para o botão. Vale para toda captura que
+      // passa por aqui (manual, agendada e POST /leads/search da API). Modo Radar fica de fora e continua de fora depois de aceito: nada
+      // enfileira em `radar_accept_opportunity` — só esta captura e o botão chamam o enqueue.
       for (let i = 0; i < insertedIds.length; i += 500) {
         const { data: enrichRes, error: enrichErr } = await serviceClient.rpc('enqueue_lead_enrichment', {
           p_org_id: profile.org_id, p_lead_ids: insertedIds.slice(i, i + 500),
