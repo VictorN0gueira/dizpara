@@ -23,6 +23,30 @@ const HOME = 'https://loja.com.br/'
 const ROBOTS = 'https://loja.com.br/robots.txt'
 const noRobots = { [ROBOTS]: bad('http_4xx', false, 404) }
 
+// ── marketplaces e agregadores: o "site" do lead é uma página DENTRO da plataforma (achado da revisão de segurança) ───────────────
+Deno.test('normalizeWebsite: marketplace/agregador/mapa/delivery => platform_site (a home seria a da PLATAFORMA, com o SAC dela)', () => {
+  for (const w of ['https://www.ifood.com.br/delivery/recife-pe/loja-x/abc', 'mercadolivre.com.br/loja', 'https://pt.olx.com.br/x', 'https://www.tripadvisor.com.br/Restaurant_Review-x',
+    'https://www.doctoralia.com.br/dr-fulano', 'https://www.guiamais.com.br/recife/loja', 'https://www.apontador.com.br/local/x', 'https://shopee.com.br/loja',
+    'https://www.amazon.com.br/s?k=x', 'https://www.booking.com/hotel/br/x.html', 'https://www.telelistas.net/pe/recife/x']) {
+    assertEquals(normalizeWebsite(w), { ok: false, reason: 'platform_site' }, w)
+  }
+  // site próprio de negócio continua valendo, inclusive em subdomínio de construtor de sites
+  assertEquals(normalizeWebsite('https://minhaloja.wixsite.com/inicio'), { ok: true, origin: 'https://minhaloja.wixsite.com' })
+  assertEquals(normalizeWebsite('https://lojaexemplo.com.br/ifood'), { ok: true, origin: 'https://lojaexemplo.com.br' })
+})
+
+Deno.test('o robots.txt é pedido com a opção robots=true (content-type livre); as demais páginas, não', async () => {
+  const calls: Array<[string, boolean | undefined]> = []
+  const deps: EnrichDeps = {
+    fetchPage: (url, opts) => {
+      calls.push([url, opts?.robots])
+      return Promise.resolve(url.endsWith('/robots.txt') ? okPage(url, 'User-agent: *\nDisallow:') : okPage(url, '<a href="mailto:contato@loja.com.br">x</a>'))
+    },
+  }
+  await enrichFromWebsite('https://loja.com.br', deps)
+  assertEquals(calls, [['https://loja.com.br/robots.txt', true], ['https://loja.com.br/', undefined]])
+})
+
 // ── normalização do que o lead tem em "website" ──────────────────────────────────────────────────────────────────────────────
 Deno.test('normalizeWebsite: sem esquema vira https; caminho, query, porta e www ficam só na origem', () => {
   assertEquals(normalizeWebsite('loja.com.br'), { ok: true, origin: 'https://loja.com.br' })

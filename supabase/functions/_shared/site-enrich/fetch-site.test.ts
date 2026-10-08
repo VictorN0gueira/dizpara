@@ -143,6 +143,47 @@ Deno.test('timeout e erro de rede são retentáveis; erro de TLS não', async ()
   assertEquals(await safeFetch('https://loja.com.br/', tls.deps), { ok: false, reason: 'tls', retryable: false })
 })
 
+// ── prazo por lead (achado da revisão de segurança): cada salto reiniciava os 10 s e o corpo podia pingar para sempre ──────────────────
+function neverEndingBody(): Response {
+  const stream = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new TextEncoder().encode('<html>')) } }) // nunca fecha
+  return new Response(stream, { status: 200, headers: { 'content-type': 'text/html' } })
+}
+
+Deno.test('corpo que nunca termina (slow loris): o prazo do lead interrompe a LEITURA e devolve timeout retentável', async () => {
+  const { deps } = mk([() => neverEndingBody()])
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 40)
+  try {
+    assertEquals(await safeFetch('https://loja.com.br/', deps, { signal: controller.signal }), { ok: false, reason: 'timeout', retryable: true })
+  } finally {
+    clearTimeout(timer)
+  }
+})
+
+Deno.test('prazo já esgotado antes do primeiro salto: nenhuma conexão é aberta', async () => {
+  const { deps, calls } = mk([html()])
+  const controller = new AbortController()
+  controller.abort()
+  assertEquals(await safeFetch('https://loja.com.br/', deps, { signal: controller.signal }), { ok: false, reason: 'timeout', retryable: true })
+  assertEquals(calls.length, 0)
+})
+
+Deno.test('o prazo vale para a corrente inteira de redirects: esgotado no meio, o próximo salto não abre conexão', async () => {
+  const controller = new AbortController()
+  const { deps, calls } = mk([() => { controller.abort(); return redirect('https://www.loja.com.br/x') }, html()])
+  assertEquals(await safeFetch('http://loja.com.br/', deps, { signal: controller.signal }), { ok: false, reason: 'timeout', retryable: true })
+  assertEquals(calls.length, 1)
+})
+
+Deno.test('robots.txt servido com content-type estranho (octet-stream) é lido quando anyContentType=true; sem a opção segue not_html', async () => {
+  const octet = () => new Response('User-agent: *\nDisallow: /', { status: 200, headers: { 'content-type': 'application/octet-stream' } })
+  const { deps } = mk([octet])
+  const r = await safeFetch('https://loja.com.br/robots.txt', deps, { anyContentType: true })
+  assert(r.ok)
+  if (r.ok) assertEquals(r.body, 'User-agent: *\nDisallow: /')
+  assertEquals(await safeFetch('https://loja.com.br/robots.txt', mk([octet]).deps), { ok: false, reason: 'not_html', retryable: false })
+})
+
 Deno.test('charset ISO-8859-1 declarado no content-type é decodificado (sites brasileiros antigos)', async () => {
   const bytes = new Uint8Array([0x63, 0x6f, 0x6e, 0x74, 0x61, 0x74, 0x6f, 0x20, 0xe7, 0xe3, 0x6f]) // "contato ção" em latin1
   const { deps } = mk([new Response(bytes, { status: 200, headers: { 'content-type': 'text/html; charset=iso-8859-1' } })])

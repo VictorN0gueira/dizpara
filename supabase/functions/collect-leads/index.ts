@@ -5,6 +5,7 @@ import { logError } from '../_shared/log-error.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { embedTexts } from '../_shared/embeddings.ts'
 import { enqueueAndWait } from '../_shared/google-api-queue-client.ts'
+import { siteEnrichEnabledForOrg } from '../_shared/site-enrich/flag.ts'
 import {
   CACHE_TTL_DAYS,
   TRIGRAM_QUERY_THRESHOLD,
@@ -1315,6 +1316,19 @@ Deno.serve(async (req) => {
       // compartilhado das Edge Functions é bloqueado pelo registro.br (403).
       // O frontend (useAutoEnrichLeadEmails) faz do navegador do admin
       // usando o IP residencial dele, que passa.
+
+      // Enriquecimento pelo site do próprio lead (e-mail + redes sociais, migration 605): enfileira os leads novos e o worker
+      // `enrich-lead-website` (cron de 1 min) faz a leitura. DESLIGADO por padrão (BUSINESS_SITE_ENRICH=on liga). Melhor esforço: a
+      // captura já terminou e cobrou a cota — falha aqui só vira aviso, nunca derruba a resposta. O RPC valida pagamento e cota
+      // mensal por conta própria. Modo Radar fica de fora: o lead nasce em triagem e só ganha enriquecimento se for aceito.
+      if (siteEnrichEnabledForOrg(profile.org_id)) {
+        for (let i = 0; i < insertedIds.length; i += 500) {
+          const { error: enrichErr } = await serviceClient.rpc('enqueue_lead_enrichment', {
+            p_org_id: profile.org_id, p_lead_ids: insertedIds.slice(i, i + 500),
+          })
+          if (enrichErr) console.warn('[collect-leads] enqueue_lead_enrichment falhou:', enrichErr.message)
+        }
+      }
     }
 
     // Notificação de conclusão — Header (via Realtime) avisa o usuário mesmo que ele

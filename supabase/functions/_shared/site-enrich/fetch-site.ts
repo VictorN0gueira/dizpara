@@ -21,6 +21,13 @@ export interface FetchDeps {
   classifyHost: (url: string) => Promise<HostClass>
 }
 
+export interface FetchOptions {
+  /** prazo TOTAL do lead (todos os saltos e a leitura do corpo): esgotado, a busca termina com 'timeout' retentável. */
+  signal?: AbortSignal
+  /** aceita qualquer content-type (robots.txt costuma sair como octet-stream; tratá-lo como "não é HTML" seria fail-open). */
+  anyContentType?: boolean
+}
+
 export type FetchFailure =
   | 'bad_url' | 'bad_port' | 'blocked_host' | 'unresolved'
   | 'redirect_external' | 'too_many_redirects'
@@ -58,14 +65,39 @@ function decode(bytes: Uint8Array, contentType: string): string {
   }
 }
 
-async function readLimited(res: Response, max: number): Promise<{ bytes: Uint8Array; truncated: boolean }> {
+/** sinal que aborta quando QUALQUER um dos dados abortar (AbortSignal.any não existe em todas as versões do runtime). */
+function anySignal(signals: AbortSignal[]): AbortSignal {
+  const controller = new AbortController()
+  for (const s of signals) {
+    if (s.aborted) { controller.abort(); break }
+    s.addEventListener('abort', () => controller.abort(), { once: true })
+  }
+  return controller.signal
+}
+
+async function readLimited(res: Response, max: number, signal: AbortSignal): Promise<{ bytes: Uint8Array; truncated: boolean }> {
   const reader = res.body?.getReader()
   if (!reader) return { bytes: new Uint8Array(0), truncated: false }
+  // A leitura compete com o sinal: um servidor que manda 1 byte por vez para sempre (slow loris) não segura o worker, e isso não
+  // depende de o fetch real abortar o stream sozinho (o teste usa um stream que nunca fecha).
+  const aborted = new Promise<never>((_resolve, reject) => {
+    const abort = () => reject(new DOMException('aborted', 'AbortError'))
+    if (signal.aborted) abort()
+    else signal.addEventListener('abort', abort, { once: true })
+  })
+  aborted.catch(() => {}) // a rejeição é tratada pelo Promise.race abaixo; isto só evita "unhandled" quando a leitura termina antes
   const chunks: Uint8Array[] = []
   let total = 0
   let truncated = false
   for (;;) {
-    const { done, value } = await reader.read()
+    let step: ReadableStreamReadResult<Uint8Array>
+    try {
+      step = await Promise.race([reader.read(), aborted])
+    } catch (e) {
+      reader.cancel().catch(() => {})
+      throw e
+    }
+    const { done, value } = step
     if (done) break
     if (total + value.length > max) {
       chunks.push(value.slice(0, max - total))
@@ -91,11 +123,13 @@ function classifyThrow(e: unknown): FetchResult {
   return fail('network', true)
 }
 
-export async function safeFetch(rawUrl: string, deps: FetchDeps): Promise<FetchResult> {
+export async function safeFetch(rawUrl: string, deps: FetchDeps, opts: FetchOptions = {}): Promise<FetchResult> {
   let url = rawUrl
   let originHost = ''
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    // prazo do lead esgotado: não abre conexão nova (cada salto reiniciava os 10 s do pedido e o total não tinha teto)
+    if (opts.signal?.aborted) return fail('timeout', true)
     let u: URL
     try { u = new URL(url) } catch { return fail('bad_url') }
     if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password) return fail('bad_url')
@@ -106,12 +140,13 @@ export async function safeFetch(rawUrl: string, deps: FetchDeps): Promise<FetchR
     if (cls === 'blocked') return fail('blocked_host')
     if (cls === 'unresolved') return fail('unresolved')
 
+    const hopSignal = opts.signal ? anySignal([AbortSignal.timeout(FETCH_TIMEOUT_MS), opts.signal]) : AbortSignal.timeout(FETCH_TIMEOUT_MS)
     let res: Response
     try {
       res = await deps.fetchImpl(u.href, {
         method: 'GET',
         redirect: 'manual',
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal: hopSignal,
         headers: { 'User-Agent': BOT_UA, 'Accept': 'text/html,application/xhtml+xml,text/plain;q=0.8', 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.5' },
       })
     } catch (e) {
@@ -146,13 +181,13 @@ export async function safeFetch(rawUrl: string, deps: FetchDeps): Promise<FetchR
     }
 
     const contentType = (res.headers.get('content-type') ?? '').toLowerCase()
-    if (contentType && !(contentType.includes('html') || contentType.includes('xml') || contentType.startsWith('text/'))) {
+    if (!opts.anyContentType && contentType && !(contentType.includes('html') || contentType.includes('xml') || contentType.startsWith('text/'))) {
       await discard(res)
       return fail('not_html')
     }
 
     try {
-      const { bytes, truncated } = await readLimited(res, MAX_BODY_BYTES)
+      const { bytes, truncated } = await readLimited(res, MAX_BODY_BYTES, hopSignal)
       return { ok: true, status, url: u.href, body: decode(bytes, contentType), truncated }
     } catch (e) {
       return classifyThrow(e)

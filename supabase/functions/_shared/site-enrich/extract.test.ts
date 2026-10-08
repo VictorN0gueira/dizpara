@@ -166,8 +166,56 @@ Deno.test('pickBestEmail: caixa de função (contato, vendas) vence nome pessoal
   assertEquals(pickBestEmail([E('a1@loja.com.br', 'own', true), E('b2@loja.com.br', 'own', true)]), 'a1@loja.com.br')
 })
 
-Deno.test('pickBestEmail: noreply/postmaster/abuse/webmaster são descartados; privacidade/LGPD ficam por último', () => {
+Deno.test('pickBestEmail: caixas automáticas e de privacidade/DPO/jurídico/RH/ouvidoria NUNCA são escolhidas, nem "por falta de coisa melhor"', () => {
   assertEquals(pickBestEmail([E('noreply@loja.com.br', 'own', true), E('no-reply@loja.com.br', 'own', true), E('postmaster@loja.com.br', 'own')]), null)
   assertEquals(pickBestEmail([E('privacidade@loja.com.br', 'own', true), E('lgpd@loja.com.br', 'own', true), E('maria@loja.com.br', 'own', false)]), 'maria@loja.com.br')
-  assertEquals(pickBestEmail([E('lgpd@loja.com.br', 'own', true)]), 'lgpd@loja.com.br') // melhor que nada
+  // prospecção comercial para a caixa do encarregado/RH/jurídico é o pior alvo possível (LGPD e reputação): sem outro candidato, null
+  for (const local of ['lgpd', 'dpo', 'privacidade', 'privacy', 'encarregado', 'juridico', 'legal', 'rh', 'vagas', 'recrutamento', 'trabalheconosco', 'ouvidoria', 'compliance', 'dpo.empresa', 'rh-sp']) {
+    assertEquals(pickBestEmail([E(`${local}@loja.com.br`, 'own', true)]), null, local)
+  }
+})
+
+Deno.test('pickBestEmail: webmail só vale quando veio de mailto: (e-mail de depoimento/desenvolvedor em texto corrido não é do negócio)', () => {
+  assertEquals(pickBestEmail([E('depoimento.cliente@gmail.com', 'webmail', false)]), null)
+  assertEquals(pickBestEmail([E('lojaexemplo@gmail.com', 'webmail', true)]), 'lojaexemplo@gmail.com')
+  assertEquals(pickBestEmail([E('depoimento@gmail.com', 'webmail', false), E('lojaexemplo@hotmail.com', 'webmail', true)]), 'lojaexemplo@hotmail.com')
+  // domínio próprio em texto corrido continua valendo
+  assertEquals(pickBestEmail([E('contato@loja.com.br', 'own', false)]), 'contato@loja.com.br')
+})
+
+// ── validade do endereço (achados da revisão de segurança) ───────────────────────────────────────────────────────────────────────
+/** codifica como o Cloudflare (XOR com a chave): só para fabricar o HTML do teste. */
+function cf(text: string, key = 0x42): string {
+  return key.toString(16).padStart(2, '0') + [...text].map((c) => (c.charCodeAt(0) ^ key).toString(16).padStart(2, '0')).join('')
+}
+
+Deno.test('e-mail decodificado do Cloudflare passa pela MESMA validação: espaço, quebra de linha e lixo não viram endereço', () => {
+  assertEquals(addrs(`<span data-cfemail="${cf('contato@lojaexemplo.com.br')}"></span>`), ['contato@lojaexemplo.com.br'])
+  assertEquals(addrs(`<span data-cfemail="${cf('x y@lojaexemplo.com.br')}"></span>`), [])
+  assertEquals(addrs(`<span data-cfemail="${cf('a\r\nBcc: v@evil.example@lojaexemplo.com.br')}"></span>`), [])
+  assertEquals(addrs(`<a href="/cdn-cgi/l/email-protection#${cf('<b>@lojaexemplo.com.br')}">x</a>`), [])
+})
+
+Deno.test('local-part sem "%" e começando por letra/dígito: href malformado (%20joao@...) e "-joao@..." não viram endereço', () => {
+  assertEquals(addrs('<p>veja %20joao@lojaexemplo.com.br aqui</p>'), [])
+  assertEquals(addrs('<p>-joao@lojaexemplo.com.br e +joao@lojaexemplo.com.br e _joao@lojaexemplo.com.br</p>'), [])
+  assertEquals(addrs('<p>joao_silva+vendas@lojaexemplo.com.br</p>'), ['joao_silva+vendas@lojaexemplo.com.br'])
+})
+
+// ── escolha do handle social ──────────────────────────────────────────────────────────────────────────────────────────────────────
+Deno.test('handle sem letra/dígito ("...", "___") é ignorado e o próximo perfil válido é usado', () => {
+  assertEquals(ex('<a href="https://www.instagram.com/.../">x</a> <a href="https://www.instagram.com/___">y</a> <a href="https://www.instagram.com/lojaexemplo">z</a>').instagram,
+    'https://www.instagram.com/lojaexemplo/')
+  assertEquals(ex('<a href="https://www.facebook.com/...">x</a> <a href="https://www.facebook.com/lojaexemplo">z</a>').facebook,
+    'https://www.facebook.com/lojaexemplo')
+  assertEquals(ex('<a href="https://www.instagram.com/.../">x</a>').instagram, null)
+})
+
+Deno.test('o perfil mais citado vence o crédito de agência que aparece primeiro; empate fica com o primeiro', () => {
+  const html = '<a href="https://instagram.com/agenciaweb">feito por</a> '
+    + '<a href="https://instagram.com/lojaexemplo">ig</a> <a href="https://www.instagram.com/lojaexemplo/">ig2</a>'
+  assertEquals(ex(html).instagram, 'https://www.instagram.com/lojaexemplo/')
+  assertEquals(ex('<a href="https://instagram.com/primeiro">a</a> <a href="https://instagram.com/segundo">b</a>').instagram, 'https://www.instagram.com/primeiro/')
+  const fb = '<a href="https://facebook.com/agenciaweb1">x</a> <a href="https://facebook.com/lojaexemplo">y</a> <a href="https://m.facebook.com/lojaexemplo">z</a>'
+  assertEquals(ex(fb).facebook, 'https://www.facebook.com/lojaexemplo')
 })

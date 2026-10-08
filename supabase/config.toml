@@ -70,6 +70,10 @@ verify_jwt = false
 [functions.reconcile-subscriptions]
 verify_jwt = false
 
+# Worker do enriquecimento de leads pelo site do lead (migration 605): chamado só pelo pg_cron (heartbeat de 1 min) com X-Internal-Token
+[functions.enrich-lead-website]
+verify_jwt = false
+
 # Webhook do Stripe: o Stripe NÃO envia JWT do Supabase. A segurança é feita pela
 # verificação da assinatura (constructEventAsync) dentro da função. Com verify_jwt=true
 # o gateway bloqueia o Stripe com 401 e NENHUM evento de pagamento é processado.

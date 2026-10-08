@@ -70,7 +70,11 @@ export function decodeCfEmail(hex: string): string | null {
 
 // ── e-mail ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // lookbehind: o local-part só começa num limite; {1,64}: nunca varre uma corrida longa a cada posição (evita O(n²)).
-const EMAIL_RE = /(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]{1,64}@((?:[A-Za-z0-9\-]{1,63}\.){1,8}[A-Za-z]{2,24})(?![A-Za-z0-9\-])/g
+// '%' fica no lookbehind e FORA do local-part: "%20joao@x.com" (href malformado) não vira "20joao@x.com" nem "%20joao@x.com".
+const EMAIL_RE = /(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._+\-]{1,64}@((?:[A-Za-z0-9\-]{1,63}\.){1,8}[A-Za-z]{2,24})(?![A-Za-z0-9\-])/g
+// Validação ancorada de TODO endereço aceito, venha de onde vier (texto, mailto, JSON-LD ou data-cfemail decodificado — este último
+// é uma sequência de bytes arbitrária e nunca passou pelo EMAIL_RE). Local-part começa por letra/dígito. O banco repete a regra.
+const STRICT_EMAIL_RE = /^[A-Za-z0-9][A-Za-z0-9._+\-]{0,63}@(?:[A-Za-z0-9\-]{1,63}\.){1,8}[A-Za-z]{2,24}$/
 const MAILTO_RE = /href\s*=\s*["']\s*mailto:([^"'>\s]{1,300})/gi
 const CF_ATTR_RE = /data-cfemail\s*=\s*["']([0-9a-fA-F]{4,400})["']/g
 const CF_HREF_RE = /email-protection#([0-9a-fA-F]{4,400})/g
@@ -101,6 +105,7 @@ function stripWww(host: string): string {
 }
 
 function acceptableAddress(address: string): boolean {
+  if (address.length > 254 || !STRICT_EMAIL_RE.test(address)) return false
   const at = address.lastIndexOf('@')
   const local = address.slice(0, at)
   const domain = address.slice(at + 1)
@@ -153,13 +158,23 @@ const WA_ME_RE = /wa\.me\/\+?(\d{10,15})(?!\d)/gi
 const WA_SEND_RE = /(?:api\.|web\.)?whatsapp\.com\/send\/?\?[^"'\s<>]{0,300}/gi
 const WA_PHONE_RE = /phone=(?:%2B|\+)?(\d{10,15})(?!\d)/i
 
-function firstHandle(text: string, re: RegExp, accept: (handle: string) => boolean): string | null {
+/**
+ * Escolhe o perfil da empresa entre os links da página: o mais CITADO vence (o crédito "feito por <agência>" costuma aparecer uma vez,
+ * no rodapé; o perfil do negócio aparece no topo, no rodapé e nos ícones) e o empate fica com o primeiro do documento. O handle precisa
+ * ter ao menos uma letra/dígito ("...", "___" passariam na regex, mas o banco os recusaria e o perfil bom seguinte se perderia).
+ */
+function bestHandle(text: string, re: RegExp, accept: (handle: string) => boolean): string | null {
+  const seen = new Map<string, { handle: string; count: number }>() // Map preserva a ordem de inserção: o empate fica com o primeiro
   for (const m of text.matchAll(re)) {
-    const handle = m[1].toLowerCase()
-    if (SKIP_HANDLE.has(handle) || handle.endsWith('.php')) continue
-    if (accept(handle)) return m[1]
+    const lower = m[1].toLowerCase()
+    if (SKIP_HANDLE.has(lower) || lower.endsWith('.php') || !/[a-z0-9]/.test(lower) || !accept(lower)) continue
+    const known = seen.get(lower)
+    if (known) known.count++
+    else seen.set(lower, { handle: m[1], count: 1 })
   }
-  return null
+  let best: { handle: string; count: number } | null = null
+  for (const candidate of seen.values()) if (!best || candidate.count > best.count) best = candidate
+  return best ? best.handle : null
 }
 
 function firstWhatsapp(text: string): string | null {
@@ -176,9 +191,9 @@ export function extractSiteContacts(html: string, siteHost: string): SiteContact
   const raw = stripBlocks(stripBlocks(html.slice(0, MAX_HTML_CHARS), '<!--', '-->'), '<style', '</style>')
   const text = unescapeJson(decodeEntities(raw))
 
-  const ig = firstHandle(text, IG_RE, () => true)
-  const fb = firstHandle(text, FB_RE, (h) => !/^\d+$/.test(h))
-  const li = firstHandle(text, LI_RE, () => true)
+  const ig = bestHandle(text, IG_RE, () => true)
+  const fb = bestHandle(text, FB_RE, (h) => !/^\d+$/.test(h))
+  const li = bestHandle(text, LI_RE, () => true)
 
   return {
     emails: collectEmails(raw, text, siteHost),
@@ -190,8 +205,12 @@ export function extractSiteContacts(html: string, siteHost: string): SiteContact
 }
 
 // ── escolha do e-mail a gravar ─────────────────────────────────────────────────────────────────────────────────────────────────
-const JUNK_RE = /^(no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer-daemon|postmaster|abuse|webmaster|hostmaster|bounces?)(?:[._+-].*)?$/
-const PRIVACY_RE = /^(privacidade|privacy|lgpd|dpo|encarregado|titular|protecaodedados)(?:[._+-].*)?$/
+// Caixas que NUNCA são alvo de prospecção: automáticas (noreply...) e as de função interna/regulatória. Mandar oferta comercial para o
+// encarregado de dados (dpo/lgpd), o RH (vagas), o jurídico ou a ouvidoria é o pior alvo possível — LGPD e reputação do remetente —,
+// então elas não entram nem "por falta de coisa melhor": sem outro candidato o lead fica sem e-mail.
+const JUNK_RE = new RegExp('^(?:no[-_.]?reply|do[-_.]?not[-_.]?reply|mailer-daemon|postmaster|abuse|webmaster|hostmaster|bounces?|'
+  + 'privacidade|privacy|lgpd|dpo|encarregado|titular|protecaodedados|juridico|legal|compliance|ouvidoria|'
+  + 'rh|recrutamento|vagas|trabalheconosco|curriculo|curriculos)(?:[._+-].*)?$')
 const ROLE_ORDER = ['contato', 'comercial', 'vendas', 'atendimento', 'contact', 'sales', 'info', 'ola', 'hello', 'faleconosco', 'sac',
   'orcamento', 'orcamentos', 'relacionamento', 'administrativo', 'adm']
 
@@ -201,17 +220,18 @@ function roleRank(local: string): number {
 }
 
 /**
- * Escolhe UM e-mail para gravar no lead (ou null). "other" (agência, plataforma, terceiro) nunca é escolhido; caixas automáticas
- * (noreply, postmaster...) são descartadas; privacidade/LGPD só entram se não houver nada melhor.
+ * Escolhe UM e-mail para gravar no lead (ou null). "other" (agência, plataforma, terceiro) nunca é escolhido; caixas automáticas e de
+ * função interna (noreply, privacidade/DPO, RH, jurídico...) são descartadas; webmail só quando veio de um link mailto: (e-mail de
+ * depoimento ou do desenvolvedor, em texto corrido, não é do negócio). Domínio próprio vale mesmo em texto corrido.
  * Ordem: domínio próprio > webmail; caixa de função (contato, vendas...) > nome pessoal; mailto > texto; ordem de descoberta.
  */
 export function pickBestEmail(emails: ExtractedEmail[]): string | null {
   const ranked = emails
     .map((e, index) => ({ e, index, local: e.address.slice(0, e.address.lastIndexOf('@')) }))
-    .filter(({ e, local }) => e.kind !== 'other' && !JUNK_RE.test(local))
+    .filter(({ e, local }) => e.kind !== 'other' && !(e.kind === 'webmail' && !e.fromMailto) && !JUNK_RE.test(local))
     .map((c) => ({
       ...c,
-      key: [c.e.kind === 'own' ? 0 : 1, PRIVACY_RE.test(c.local) ? 1 : 0, roleRank(c.local), c.e.fromMailto ? 0 : 1, c.index],
+      key: [c.e.kind === 'own' ? 0 : 1, roleRank(c.local), c.e.fromMailto ? 0 : 1, c.index],
     }))
   ranked.sort((a, b) => {
     for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return a.key[i] - b.key[i]

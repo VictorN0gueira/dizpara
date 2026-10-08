@@ -14,7 +14,9 @@ export const ROBOTS_TOKEN = 'dizparabot'
 const MAX_EXTRA_PAGES = 2
 
 export interface EnrichDeps {
-  fetchPage: (url: string) => Promise<FetchResult>
+  /** `opts.robots` marca o pedido do robots.txt (content-type livre: um robots servido como octet-stream não pode virar "tudo permitido"). */
+  fetchPage: (url: string, opts?: { robots?: boolean }) => Promise<FetchResult>
+
   /** orçamento de tempo do worker: devolve false quando não vale começar outra página. */
   canContinue?: () => boolean
 }
@@ -29,7 +31,7 @@ export interface FoundContacts {
 
 export type RetryReason = 'timeout' | 'network' | 'http_429' | 'http_5xx'
 export type SkipReason =
-  | 'invalid_url' | 'social_site' | 'robots_disallow'
+  | 'invalid_url' | 'social_site' | 'platform_site' | 'robots_disallow'
   | 'bad_url' | 'bad_port' | 'blocked_host' | 'unresolved' | 'redirect_external' | 'too_many_redirects' | 'tls'
   | 'cdn_challenge' | 'http_403' | 'http_4xx' | 'not_html'
 
@@ -43,7 +45,16 @@ export type EnrichOutcome =
 const NOT_A_SITE = ['instagram.com', 'facebook.com', 'fb.com', 'fb.me', 'wa.me', 'whatsapp.com', 'linktr.ee', 'tiktok.com', 'youtube.com', 'youtu.be',
   'linkedin.com', 'twitter.com', 'x.com', 't.me', 'telegram.me', 'google.com', 'goo.gl', 'g.page', 'bit.ly']
 
-export type NormalizedWebsite = { ok: true; origin: string } | { ok: false; reason: 'invalid_url' | 'social_site' }
+// Marketplaces, delivery, avaliação e diretórios: o Google Maps costuma devolver a página DO negócio DENTRO da plataforma
+// (ifood.com.br/delivery/.../loja-x). Como só a origem é lida, a "home" seria a da PLATAFORMA — e o SAC, o DPO e o Instagram dela
+// seriam gravados em centenas de leads. Construtor de sites (wixsite.com, etc.) NÃO entra: ali o subdomínio é do próprio negócio.
+const PLATFORM_SITES = ['ifood.com.br', 'ifood.com', 'rappi.com.br', 'mercadolivre.com.br', 'mercadolibre.com', 'olx.com.br', 'shopee.com.br',
+  'americanas.com.br', 'amazon.com.br', 'amazon.com', 'magazineluiza.com.br', 'casasbahia.com.br', 'tripadvisor.com.br', 'tripadvisor.com',
+  'booking.com', 'airbnb.com.br', 'airbnb.com', 'doctoralia.com.br', 'doctoralia.com', 'guiamais.com.br', 'apontador.com.br',
+  'telelistas.net', 'yelp.com', 'foursquare.com', 'uber.com', 'ubereats.com', '99app.com', 'sympla.com.br', 'getninjas.com.br',
+  'workana.com', 'cylex.com.br', 'solutudo.com.br', 'achei.com.br', 'maplink.com.br', 'waze.com', 'maps.apple.com']
+
+export type NormalizedWebsite = { ok: true; origin: string } | { ok: false; reason: 'invalid_url' | 'social_site' | 'platform_site' }
 
 export function normalizeWebsite(raw: string): NormalizedWebsite {
   const text = (raw ?? '').trim()
@@ -54,6 +65,7 @@ export function normalizeWebsite(raw: string): NormalizedWebsite {
   const host = u.hostname.toLowerCase().replace(/\.$/, '')
   if (!host.includes('.') || !/^[a-z0-9.-]+$/.test(host)) return { ok: false, reason: 'invalid_url' }
   if (NOT_A_SITE.some((d) => host === d || host.endsWith(`.${d}`))) return { ok: false, reason: 'social_site' }
+  if (PLATFORM_SITES.some((d) => host === d || host.endsWith(`.${d}`))) return { ok: false, reason: 'platform_site' }
   return { ok: true, origin: `https://${host}` }
 }
 
@@ -122,10 +134,10 @@ export async function enrichFromWebsite(website: string, deps: EnrichDeps): Prom
   let origin = norm.origin
 
   // 1) robots.txt — também decide https × http (site sem TLS válido cai para http: só lemos conteúdo público, nada sensível é enviado)
-  let robotsRes = await deps.fetchPage(`${origin}/robots.txt`)
+  let robotsRes = await deps.fetchPage(`${origin}/robots.txt`, { robots: true })
   if (!robotsRes.ok && (robotsRes.reason === 'network' || robotsRes.reason === 'tls') && origin.startsWith('https://')) {
     origin = `http://${origin.slice('https://'.length)}`
-    robotsRes = await deps.fetchPage(`${origin}/robots.txt`)
+    robotsRes = await deps.fetchPage(`${origin}/robots.txt`, { robots: true })
   }
   let rules = parseRobots('', ROBOTS_TOKEN)
   if (robotsRes.ok) rules = parseRobots(robotsRes.body, ROBOTS_TOKEN)

@@ -85,3 +85,13 @@ Deno.test('arquivo gigante ou padrões patológicos não travam', () => {
   assert(performance.now() - t0 < 1_000)
   assertEquals(typeof parseRobots(t, BOT).allows('/'), 'boolean')
 })
+
+Deno.test('o teto de regras vale POR GRUPO: milhares de regras de outros bots não apagam as regras do nosso grupo', () => {
+  const others = Array.from({ length: 2_500 }, (_, i) => `Disallow: /outro${i}/`).join('\n')
+  const t = `User-agent: googlebot\n${others}\n\nUser-agent: dizparabot\nDisallow: /privado\n`
+  assertEquals(allows(t, '/privado/x'), false)
+  assertEquals(allows(t, '/publico'), true)
+  // e o mesmo vale para o grupo "*" quando não há grupo nosso
+  const star = `User-agent: googlebot\n${others}\n\nUser-agent: *\nDisallow: /privado\n`
+  assertEquals(allows(star, '/privado/x'), false)
+})

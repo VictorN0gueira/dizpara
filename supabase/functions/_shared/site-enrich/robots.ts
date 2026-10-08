@@ -42,7 +42,6 @@ export function parseRobots(text: string, botToken: string): RobotsRules {
   const groups: Group[] = []
   let current: Group | null = null
   let lastWasRule = false
-  let ruleCount = 0
 
   for (const rawLine of text.slice(0, MAX_BYTES).split(/\r\n|\n|\r/)) {
     const hash = rawLine.indexOf('#')
@@ -58,11 +57,12 @@ export function parseRobots(text: string, botToken: string): RobotsRules {
       lastWasRule = false
     } else if (field === 'allow' || field === 'disallow') {
       lastWasRule = true
-      if (!current || !value || ruleCount >= MAX_RULES) continue
+      // teto POR GRUPO (não global): um robots.txt com milhares de regras de outros bots antes do grupo do nosso não pode fazer as
+      // regras do nosso grupo serem ignoradas (fail-open). O tamanho total já é limitado por MAX_BYTES.
+      if (!current || !value || current.rules.length >= MAX_RULES) continue
       if (value.length > MAX_PATTERN || (value[0] !== '/' && value[0] !== '*')) continue
       if (value.split('*').length - 1 > MAX_STARS) continue
       current.rules.push({ allow: field === 'allow', pattern: value })
-      ruleCount++
     }
   }
 
