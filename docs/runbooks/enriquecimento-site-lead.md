@@ -2,13 +2,16 @@
 
 > O worker `enrich-lead-website` lê a **home** do site de cada lead (e, só se faltar e-mail, até **2 páginas de contato**), obedece ao `robots.txt` e grava
 > **e-mail + Instagram + Facebook + LinkedIn (empresa) + WhatsApp** divulgados publicamente. Banco: migration `605_lead_site_enrichment.sql`. Código:
-> `supabase/functions/enrich-lead-website/` (cola) e `supabase/functions/_shared/site-enrich/` (lógica, toda testada). Interruptor: `BUSINESS_SITE_ENRICH`
-> (ver [docs/ENV.md](../ENV.md)). **Nasce DESLIGADO.**
+> `supabase/functions/enrich-lead-website/` (cola) e `supabase/functions/_shared/site-enrich/` (lógica, toda testada). Interruptor: **no banco**
+> (`site_enrich_config`, migration 607 — sem variável de ambiente, sem recriar contêiner). **Nasce DESLIGADO.**
 
 ## Como funciona
 
-1. **Entrada.** `collect-leads` (busca manual) chama `enqueue_lead_enrichment` com os leads novos quando o flag está ligado para a organização. Tudo em
-   `service_role`: nenhum usuário chama nada daqui (o botão "Enriquecer agora" é a Fase 3, migration 606).
+1. **Entrada.** Dois caminhos, nenhum outro: (a) `collect-leads` (busca manual, **exceto Radar**) chama `enqueue_lead_enrichment` com os leads novos; (b) o botão
+   "Enriquecer pelo site" (modal do lead e barra em lote de `/leads`) chama a RPC `request_lead_enrichment` (migration 607). As duas passam pela MESMA checagem
+   `site_enrich_enabled_for(org)` dentro do enqueue; o gancho de captura só continua chamando enquanto a resposta não for `not_enabled`. **Não existe releitura
+   automática**: a janela de 30 dias de `enqueue_lead_enrichment` só vale para chamadas sem `p_force` e hoje ninguém as faz; o botão passa `p_force=true` e a
+   releitura exige no mínimo **24 h** desde a última leitura do lead.
 2. **Fila** `lead_enrichment_queue` (não guarda o site; o `claim` lê `leads.website` na hora). Um lead tem no máximo uma linha ativa. A cota mensal
    (`lead_enrichment_monthly`: 400 / 900 / 2.600 / 30.000 leituras por mês para Básico / Starter / Pro / Business) é cobrada na entrada.
 3. **Worker** (cron `dizpara-lead-enrichment-heartbeat`, 1 min, só se há trabalho devido): `claim` justo entre organizações → lê o site → `settle`.
@@ -24,34 +27,83 @@ Só quando **nenhum pedido chegou ao site de terceiro** (URL inválida, rede soc
 (worker, pagamento, lead apagado, organização fora do lançamento). Se o site foi consultado (robots, 4xx, TLS, timeout...), a vaga fica gasta — senão
 "enfileira → lê robots → pula → estorna" custaria zero e abriria sondagem ilimitada de sites alheios.
 
-## Pré-condições para ligar PARA CLIENTES
+## Pré-condições para abrir PARA CLIENTES
 
-Nada disto é opcional. Enquanto faltar qualquer item, use a lista `BUSINESS_SITE_ENRICH_ORGS` (só a organização do dono).
+Nada disto é opcional. Enquanto faltar qualquer item, o interruptor fica só com a organização do dono (`early_org_ids`, seção abaixo).
 
-- [ ] Migration 605 aplicada em produção e Edge Functions (`enrich-lead-website`, `collect-leads` e os `_shared/site-enrich/*` + `_shared/api/url-guard.ts`) no servidor,
-      comparados por `md5` (CRLF normalizado) — ver [deploy-backend-vps.md](deploy-backend-vps.md).
-- [ ] **Texto legal aprovado por advogado humano** (Política seções 2/4; Termos seções 2/8) e `TERMS_VERSION` subida pelo procedimento de
-      [aviso-mudanca-termos.md](aviso-mudanca-termos.md). O rascunho fica em `docs/compliance/` (não versionado).
-- [ ] **Página pública `/bot` no ar** explicando o `DizParaBot`, o respeito ao `robots.txt` e um e-mail de contato/opt-out do dono do site. O User-Agent
-      (`DizParaBot/1.0 (+https://dizpara.com/bot)`) aponta para ela; hoje o nginx devolveria o shell da SPA. **O componente está pronto e testado**
-      (`src/features/legal/Bot.tsx`) mas a rota NÃO está registrada de propósito (texto sujeito ao OK do advogado): depois do OK, acrescente
-      `const BotPage = lazy(() => import('@/features/legal/Bot'))` e `<Route path="/bot" element={<BotPage />} />` em `src/app/App.tsx` (junto de `/lgpd`),
-      faça o deploy do frontend e confirme o chunk por uma string literal nova (`DizParaBot`), como manda o CLAUDE.md.
+- [x] Migrations 605, 606, 607 e 608 aplicadas em produção, com os 3 testes SQL (`supabase/tests/lead_site_enrichment_test.sql`, `site_enrich_blocklist_test.sql`,
+      `site_enrich_phase3_test.sql`) passando AO VIVO.
+- [ ] Edge Functions (`enrich-lead-website`, `collect-leads`, `_shared/site-enrich/*`, `_shared/permissions.ts` — importado por 11 funções — e `_shared/api/url-guard.ts`)
+      no servidor, comparadas por `md5` (CRLF normalizado) e com boot-health contra baseline — ver [deploy-backend-vps.md](deploy-backend-vps.md).
+- [ ] **Texto legal aprovado por advogado humano** (Política seções 2/4/5/8/9; Termos seções 2/8; LGPD; Ajuda; `/bot`) e a versão `2026-10e-accept` publicada
+      como `relevante` pelo procedimento de [aviso-mudanca-termos.md](aviso-mudanca-termos.md): e-mail de aviso **30 dias antes** de `TERMS_RELEASE.effectiveAt`
+      (`2026-11-12`). O rascunho para o advogado fica em `docs/compliance/` (não versionado).
+- [ ] **Página pública `/bot` no ar** (`src/features/legal/Bot.tsx`, rota registrada em `src/app/App.tsx`). O User-Agent (`DizParaBot/1.0 (+https://dizpara.com/bot)`)
+      aponta para ela. Depois do deploy do frontend, confirme o chunk por uma string literal (`DizParaBot`) como manda o CLAUDE.md. O texto da página e o do
+      código têm de dizer a mesma coisa (1 página/s, até 2 páginas de contato, leitura só na captura ou a pedido, 24 h entre leituras).
 - [ ] Avaliação de legítimo interesse (LIA) deste tratamento em `docs/compliance/`. A **lista de domínios que pediram para não ser lidos** já existe (migration 606,
       seção abaixo).
 - [ ] Firewall de egress do container de Edge Functions (DOCKER-USER) bloqueando 169.254/16 e RFC1918: o `classifyWebhookHost` valida o DNS, mas o `fetch`
       resolve de novo (limite de DNS rebinding documentado em `fetch-site.ts`; o corpo nunca volta ao usuário, só e-mail/URLs canônicas são gravados).
 
-## Ligar / desligar (qualquer mudança de env exige RECRIAR o container)
+## Ligar / desligar (interruptor no banco: sem env, sem recriar contêiner)
 
-`docker compose restart functions` **não relê** variável nova. Adicione `BUSINESS_SITE_ENRICH: ${BUSINESS_SITE_ENRICH:-}` e
-`BUSINESS_SITE_ENRICH_ORGS: ${BUSINESS_SITE_ENRICH_ORGS:-}` ao `docker-compose.dizpara-secrets.yml`, grave os valores no `.env` do compose e rode
-`up -d --no-deps functions`. Confirme com `docker exec dizpara_supabase-functions-1 printenv BUSINESS_SITE_ENRICH` (só o valor; não é segredo).
+`site_enrich_config` tem UMA linha: `enabled`, `effective_at` (vigência do texto legal) e `early_org_ids` (organizações que usam ANTES da vigência).
+`site_enrich_enabled_for(org)` = `enabled AND (org ∈ early_org_ids OR now() >= effective_at)`. O gancho de captura, o worker, o botão e a RPC do usuário leem
+essa mesma função; erro na consulta = falha fechada (o worker devolve 503 / a linha vira `retry`). Só `site_enrich_set_config` muda o estado (nem o
+`service_role` escreve na tabela) e cada chamada deixa um evento em `site_enrich_config_events` (só o estado, sem dado pessoal).
 
-- **Prova só com a organização do dono:** `BUSINESS_SITE_ENRICH=on` e `BUSINESS_SITE_ENRICH_ORGS=<id da org do dono>`.
-- **Desligar:** esvazie `BUSINESS_SITE_ENRICH` e recrie. As linhas pendentes ficam na fila (o cron chama o worker, que responde `enabled:false`); se for desligar de
-  vez, encerre-as: `UPDATE lead_enrichment_queue SET status='skipped', completed_at=now(), result_reason='org_not_enabled' WHERE status='pending'` e devolva as
-  vagas (`UPDATE lead_enrichment_usage_monthly SET count = greatest(count - <n>, 0) ...`) — ou simplesmente deixe: ao religar o worker as processa.
+```sql
+-- prova só com a organização do dono, ANTES da vigência (vigência futura não precisa de p_open_now)
+SELECT public.site_enrich_set_config(true, '2026-11-12T00:00:00-03:00', ARRAY['<id-da-org-do-dono>']::uuid[]);
+-- abrir para TODOS na hora (vigência já passada): exige p_open_now => true, trava contra erro de data (o texto legal tem aviso de 30 dias)
+SELECT public.site_enrich_set_config(true, now(), '{}', true);
+-- desligar: SÓ desliga; vigência e antecipadas continuam gravadas
+SELECT public.site_enrich_set_config(false);
+SELECT * FROM public.site_enrich_config;
+SELECT * FROM public.site_enrich_config_events ORDER BY id DESC LIMIT 10;
+```
+
+- **A vigência abre sozinha**: quando `now() >= effective_at` e `enabled = true`, todas as organizações passam a poder usar — nenhum deploy nem comando nesse dia. No dia, publique
+  a entrada no Changelog (`src/features/legal/Changelog.tsx`; deixada de fora de propósito até lá para não anunciar um botão que ninguém vê).
+- **Desligar vale na hora para novas entradas e em até ~1 min para a fila**: a captura e o botão param no mesmo instante (o enqueue responde `not_enabled`). O worker lê o
+  interruptor geral no início de cada invocação e o por organização uma vez por invocação (≤ ~45 s), então linhas já reivindicadas terminam. Com o geral desligado ele nem
+  reivindica (as linhas esperam e são processadas ao religar); organização fora do lançamento tem a linha encerrada `skipped/org_not_enabled`, vaga devolvida e lead NÃO marcado.
+- **Religar** grava de novo o que for passado: informe a vigência e as antecipadas outra vez (`site_enrich_set_config(true, '<vigência>', ARRAY[...])`).
+- As variáveis `BUSINESS_SITE_ENRICH` e `BUSINESS_SITE_ENRICH_ORGS` (Fase 1) foram **aposentadas**: nada mais as lê. Se ainda estiverem no `docker-compose.dizpara-secrets.yml`
+  / `.env` do servidor, podem sair (vazias, não fazem nada).
+- Se o envio do e-mail de aviso atrasar além de **13/10/2026**, o servidor recusa a vigência de 12/11 (menos de 30 dias): remarque `TERMS_RELEASE.effectiveAt` em
+  `src/shared/lib/termsVersion.ts`, republique o frontend e acerte `effective_at` aqui antes de enviar.
+
+## Botão, permissão e limites (migration 607)
+
+- RPCs do usuário (`authenticated`; `anon` e `PUBLIC` sem EXECUTE): `get_my_site_enrich_status()` (alimenta a tela: `enabled`, `can_enrich`, cota) e
+  `request_lead_enrichment(p_lead_ids)`. A **organização vem sempre de `my_org_id()`**, nunca do cliente; pagamento em dia (`assert_org_payment_ok`) e permissão
+  `can_enrich_leads` (padrão **true** para membro, como as demais de uso diário) são checados antes de qualquer outra coisa.
+- Limites: 200 leads por pedido, **10 pedidos/min por usuário** e **30/min por organização** (`check_rate_limit`), releitura do mesmo LEAD só depois de **24 h**; a cota
+  mensal continua valendo (e o botão NÃO fura opt-out, descarte, lead apagado, domínio bloqueado nem organização sem pagamento).
+- **As 24 h são conferidas na FILA (migration 608), não só em `leads.site_enriched_at`**: essa coluna qualquer membro grava (a RLS de `leads` libera UPDATE em tudo), e zerá-la
+  furava o intervalo. A fila só o servidor escreve (retenção de 7 dias). Linha encerrada por motivo que não diz nada sobre o site (`c_untouched_reasons` = a lista de reembolso
+  do `settle`: `worker_error`, `payment_required`, `domain_blocked`…) não segura o lead. As 24 h são por LEAD, não por site: dois leads (ou duas organizações) com o mesmo
+  site geram duas leituras.
+- **O `claim` não devolve o site de quem parou depois de enfileirado** (608): descadastro de e-mail/WhatsApp, pausa e descarte viram `no_website` (vaga devolvida, lead não marcado).
+  Antes isso só era conferido no enqueue e DEPOIS da leitura.
+- **Permissão nova tem espelhos manuais**: `has_permission` (SQL), `api_profile_has_permission` (SQL, 565 — a 607 já a atualizou), `_shared/permissions.ts`,
+  `OrgContext.hasPermission`, `PermissionKey` em `src/shared/types/database.ts` e `MemberPermissionsPanel`. Esquecer um deles não dá erro: a UI e o banco passam a discordar.
+- A UI está em `src/features/leads/components/LeadSiteEnrichment.tsx` (modal) e `BulkSiteEnrichButton.tsx` (lote); a lógica pura (textos, lotes, parse das respostas,
+  `safeSocialHref`) em `src/shared/lib/siteEnrichment.ts`. Os links de rede social só viram `<a href>` se forem **https do domínio exato** da rede (nunca `javascript:`,
+  `data:`, credenciais ou domínio de fachada); o valor vem de site de terceiro.
+
+## Decisões e limites conhecidos (revisões de 08/10/2026)
+
+- **`can_enrich_leads` nasce `true` para membro** (como as demais permissões de uso diário) e a cota é da organização: um membro consegue gastar a cota do mês com
+  alguns pedidos, e a captura automática deixa de enriquecer até o mês virar. `false` só impede o BOTÃO — o gancho de `collect-leads` não olha a permissão de quem captou.
+  Decisão: manter o padrão e revogar por membro se preciso (Configurações → permissões). Custo se estiver errado: cota consumida por um membro.
+- **Firewall de egress é pré-requisito para abrir a clientes** (já listado acima): o `classifyWebhookHost` valida o DNS, mas o `fetch` resolve de novo; com o botão, qualquer
+  membro cadastra um `website` arbitrário e o desfecho (`found`/`empty`/`skipped`) vira um oráculo de alcance em 80/443. Bloqueie 169.254/16 e as redes privadas do host **sem**
+  cortar as redes do Docker usadas entre os contêineres (Kong, banco): revise as regras antes de aplicar.
+- **Business = 30.000 leituras/mês fixo** (não existe override por organização para `lead_enrichment_monthly` em `get_org_resource_limit`); a Ajuda diz isso.
+- A leitura tenta de novo sozinha até 3 vezes em poucos minutos quando o site falha de forma passageira (`max_attempts`); a `/bot` e a Política dizem isso.
 
 ## Pedido do dono de um site para NÃO ser lido (migration 606)
 
