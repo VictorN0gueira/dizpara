@@ -8,6 +8,7 @@ import {
 } from '@phosphor-icons/react'
 import PublicLayout from '@/shared/components/layout/PublicLayout'
 import { useMeta } from '@/shared/hooks/useMeta'
+import { formatTermsDate, TERMS_RELEASE } from '@/shared/lib/termsVersion'
 
 /* ─── helpers ─────────────────────────────────────────────────────────── */
 
@@ -306,6 +307,56 @@ const SECTIONS: Section[] = [
 
             <Callout type="warning">
               Os dados vêm direto do Google Maps e refletem o que o Google tem cadastrado — o DizPara não verifica se o estabelecimento ainda está em atividade. Às vezes o Google mantém na base um negócio que já fechou ou mudou de endereço/telefone; se isso acontecer com algum lead, é só excluí-lo da sua base.
+            </Callout>
+          </>
+        ),
+      },
+      {
+        id: 'enriquecer-site',
+        title: 'Enriquecendo leads pelo site',
+        keywords: ['enriquecer', 'site', 'e-mail', 'email', 'instagram', 'facebook', 'linkedin', 'whatsapp', 'robô', 'robo', 'dizparabot', 'robots.txt', 'cota'],
+        body: (
+          <>
+            <P>O Google Maps nem sempre traz o e-mail da empresa. O enriquecimento pelo site resolve parte disso: um robô do DizPara (o DizParaBot) lê o site público do próprio lead e procura o e-mail de contato, os perfis da empresa no Instagram, no Facebook e no LinkedIn e o link de WhatsApp.</P>
+
+            <Callout type="info">
+              Este recurso é liberado para os clientes a partir de {formatTermsDate(TERMS_RELEASE.effectiveAt)}, junto com a atualização da Política de Privacidade e dos Termos de Uso. Até lá, o botão "Enriquecer pelo site" não aparece.
+            </Callout>
+
+            <H2>Como pedir</H2>
+            <Steps items={[
+              'Para um lead: abra o lead e, no bloco "Contato", clique em "Enriquecer pelo site".',
+              'Para vários: na página de Leads, selecione os leads e clique em "Enriquecer pelo site" na barra de ações em lote (acima de 10 leads, o DizPara pede a sua confirmação antes, porque cada lead gasta cota).',
+              'Aguarde alguns minutos (mais, se forem muitos leads). O que o robô achar aparece no próprio lead, e o e-mail ganha o selo "E-mail encontrado no site do lead".',
+            ]} />
+            <P>Os leads que você capta pela busca (exceto os do Radar de Oportunidades) também entram na fila sozinhos, sem você precisar pedir.</P>
+
+            <H2>O que o robô lê</H2>
+            <ul className="space-y-2 my-3 text-sm text-muted-foreground list-disc list-inside">
+              <li>O arquivo robots.txt do site: se ele proíbe o DizParaBot (ou robôs em geral) de ler a página inicial, o robô não lê nada.</li>
+              <li>A página inicial e, só se ela não tiver um e-mail utilizável, até duas páginas de contato ou "sobre" do mesmo site.</li>
+              <li>Nada é guardado além do que ele encontra: o conteúdo das páginas não é salvo.</li>
+            </ul>
+
+            <H2>O que ele grava, e o que ele ignora</H2>
+            <ul className="space-y-2 my-3 text-sm text-muted-foreground list-disc list-inside">
+              <li>O e-mail só entra se o lead ainda não tinha um, e só se for do próprio domínio do site (ou um webmail indicado por um link "mailto:"). Nunca sobrescreve um e-mail que já estava lá.</li>
+              <li>Caixas de privacidade, jurídico, RH e caixas automáticas são descartadas, mesmo que sejam o único e-mail da página.</li>
+              <li>Um contato que já existe em outro lead da sua organização não é gravado de novo (costuma ser contato de plataforma ou de agência).</li>
+              <li>O LinkedIn só é gravado quando é página de empresa, nunca perfil de pessoa.</li>
+              <li>Não são lidos: leads descadastrados, em pausa ou descartados; sites de redes sociais e páginas dentro das plataformas de marketplace e delivery que conhecemos; e sites cujo dono pediu para não ser lido.</li>
+            </ul>
+
+            <H2>Cota e limites</H2>
+            <P>Cada lead que entra na fila gasta 1 da sua cota mensal de enriquecimento, que renova no início de cada mês: Básico 400, Starter 900, Pro 2.600 e Business 30.000. A leitura automática dos leads captados pela busca usa a mesma cota. Se o robô nem chega a acessar o site (endereço inválido, por exemplo), a vaga é devolvida.</P>
+            <P>O mesmo lead só pode ser lido de novo depois de 24 horas, e cada pessoa pode fazer até 10 pedidos por minuto (a organização, até 30).</P>
+
+            <Callout type="warning">
+              O e-mail vem do site da empresa e pode ser genérico, desatualizado ou de um terceiro. Confira antes de uma campanha grande e respeite sempre os pedidos de descadastro. Quem pode usar o botão é definido nas permissões de cada membro, em Configurações ("Enriquecer pelo site").
+            </Callout>
+
+            <Callout type="tip">
+              Você é dono de um site e não quer ser lido pelo DizParaBot? Veja <a href="/bot" className="underline">dizpara.com/bot</a>.
             </Callout>
           </>
         ),

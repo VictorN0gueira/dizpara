@@ -26,6 +26,11 @@
 // jurídico em 07/10/2026; a redação final foi ajustada depois da fato-checagem contra o código (captura antecipada, mensagem de quem ainda não
 // foi visto, aviso de PARAR só para texto).
 //
+// 2026-10e-accept (2026-10-08): enriquecimento de leads pelo site. Um robô do DizPara (DizParaBot, dizpara.com/bot) lê o site público da empresa do
+// lead para achar e-mail, perfis de redes sociais e link de WhatsApp — nova FONTE de dado e novos campos, por isso 'relevante' (aviso de 30 dias;
+// a funcionalidade só abre para os clientes na vigência, o interruptor é o banco: site_enrich_set_config, migration 607). Política seções 2, 4, 5,
+// 8 e 9; Termos seções 2 e 8; LGPD (base legal).
+//
 // COMO NUMERAR UMA NOVA VERSÃO (o servidor e o cliente comparam como TEXTO ordenado, bit a bit):
 //  - outro mês: 'AAAA-MM-accept' (ex.: '2026-11-accept');
 //  - mesmo mês de uma versão já publicada: uma LETRA depois do mês — '2026-10b-accept', '2026-10c-accept'. O hífen ordena ANTES
@@ -34,13 +39,15 @@
 //  - NUNCA um sufixo de DIA ('2026-10-05-accept'): '0' ordena antes de 'a', a versão "nova" fica MENOR que a atual, o re-aceite
 //    não é forçado e o servidor a trata como regressão. termsVersion.test.ts guarda a lista de versões publicadas e quebra se a
 //    nova não for estritamente maior.
-export const TERMS_VERSION = '2026-10d-accept'
+export const TERMS_VERSION = '2026-10e-accept'
 
 // Duas datas por versão (seção 10 da Política): PUBLICAÇÃO (o texto fica visível) e VIGÊNCIA (o modal passa a bloquear).
 //  - 'relevante': e-mail 30 dias antes + vigência >= publicação + 30 dias (nova espécie de dado, nova finalidade, novo subprocessador,
 //    menos direito do titular ou mais retenção). Para os testes que travam isso, ver termsVersion.test.ts.
 //  - 'informativa': vigência = publicação (comportamento anterior): reescrita/esclarecimento, sem e-mail.
-// Datas em ISO COM fuso de Brasília. A versão atual entra como 'informativa' (nada muda até alguém marcar a próxima como 'relevante').
+// Datas em ISO COM fuso de Brasília. A versão atual (10e) é 'relevante': o e-mail de aviso tem de sair com 30 dias ou mais de antecedência da
+// vigência — o servidor (send-terms-notice) recusa menos que isso, então se o envio atrasar além de 13/10/2026 a vigência abaixo tem de ser
+// remarcada (e o frontend republicado) ANTES de enviar. As 10b a 10d foram 'informativa'.
 export type TermsReleaseKind = 'relevante' | 'informativa'
 export interface TermsRelease {
   readonly kind: TermsReleaseKind
@@ -52,10 +59,10 @@ export interface TermsRelease {
 }
 export const TERMS_NOTICE_DAYS = 30
 export const TERMS_RELEASE: TermsRelease = {
-  kind: 'informativa',
-  publishedAt: '2026-10-07T00:00:00-03:00',
-  effectiveAt: '2026-10-07T00:00:00-03:00',
-  inForceVersion: '2026-10c-accept',
+  kind: 'relevante',
+  publishedAt: '2026-10-08T00:00:00-03:00',
+  effectiveAt: '2026-11-12T00:00:00-03:00',
+  inForceVersion: '2026-10d-accept',
 }
 
 // dd/mm/aaaa no fuso de Brasília (Intl, não "agora − 3 h"): o servidor e o navegador podem estar em UTC.
@@ -110,6 +117,10 @@ export const TERMS_CHANGES: readonly TermsChange[] = [
   {
     since: '2026-10d-accept',
     text: 'WhatsApp oficial: guardamos o identificador que a Meta fornece de um lead já cadastrado (e o @usuário), mesmo enquanto o telefone aparece, para reconhecer a conversa se ele ocultar o telefone; apagados com o lead (Política, seções 2, 5, 8 e 9).',
+  },
+  {
+    since: '2026-10e-accept',
+    text: 'Enriquecimento de leads pelo site: um robô do DizPara passa a ler o site público da empresa dos leads que você capta pela busca (exceto os do Radar) ou que você pedir para achar e-mail, perfis de redes sociais e WhatsApp, dentro de uma cota mensal do seu plano. Só vale para os clientes a partir da data de vigência (Política, seções 2, 4, 5, 8 e 9; Termos, seções 2 e 8).',
   },
 ]
 

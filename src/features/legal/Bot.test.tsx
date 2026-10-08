@@ -64,11 +64,34 @@ describe('página /bot (DizParaBot)', () => {
     expect(text).toMatch(/respeitamos o robots\.txt/i)
   })
 
-  it('não promete nada que o robô não cumpre: limites reais (1 página por segundo, até 2 páginas de contato, 1 leitura a cada 30 dias)', async () => {
+  it('não promete nada que o robô não cumpre: limites reais (1 página por segundo, até 2 páginas de contato, releitura só a pedido e com 24 h de intervalo)', async () => {
     await renderPage()
     const text = container.textContent ?? ''
-    expect(text).toMatch(/uma página por segundo/i)
+    // melhor esforço, não garantia: o worker segue sem a vaga depois de 3 s de espera (rate-limit.ts) e a chave é por hostname literal
+    expect(text).toMatch(/em regra, no máximo uma página por segundo/i)
     expect(text).toMatch(/até duas páginas/i)
-    expect(text).toMatch(/30 dias/)
+    // só dois caminhos enfileiram a leitura (collect-leads na captura e o botão do cliente, migration 607); o botão exige 24 h desde a anterior DO MESMO LEAD
+    expect(text).toMatch(/mesmo lead só é relido a pedido do cliente, depois de pelo menos 24 horas/i)
+    // falha passageira reagenda a mesma linha (max_attempts = 3, migration 605) e o limite de 24 h é por lead, não por site
+    expect(text).toMatch(/até 3 vezes/i)
+    expect(text).toMatch(/mais de uma vez/i)
+  })
+
+  it('as páginas extras só são lidas sem e-mail UTILIZÁVEL (o gatilho do código não é "sem nenhum e-mail")', async () => {
+    await renderPage()
+    expect(container.textContent ?? '').toMatch(/e-mail de contato utilizável/i)
+  })
+
+  it('o descadastro vale no cadastro do cliente (quem se descadastrou numa organização continua lead de outra)', async () => {
+    await renderPage()
+    expect(container.textContent ?? '').toMatch(/descadastrados, em pausa ou descartados no cadastro do cliente/i)
+  })
+
+  it('não afirma uma frequência que o código não tem (nem "a cada 30 dias" nem "uma vez por mês"): não existe releitura automática', async () => {
+    await renderPage()
+    const text = container.textContent ?? ''
+    expect(text).not.toMatch(/a cada 30 dias/i)
+    expect(text).not.toMatch(/depois de 30 dias/i)
+    expect(text).not.toMatch(/só acontece se o cliente/i) // frase antiga: escondia as repetições automáticas por falha passageira
   })
 })

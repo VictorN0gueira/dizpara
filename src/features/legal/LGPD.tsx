@@ -15,7 +15,7 @@ const rights = [
 
 const bases = [
   { label: 'Execução de contrato', desc: 'Art. 7º, V — dados necessários para prestar o serviço contratado (conta, campanhas, leads), incluindo o envio de mensagens pelo canal de WhatsApp escolhido por você — Evolution API ou API oficial do WhatsApp Business Platform (Meta Cloud API).' },
-  { label: 'Legítimo interesse', desc: 'Art. 7º, IX — segurança da plataforma, prevenção a fraudes e abuso, e a coleta de dados públicos de estabelecimentos comerciais via Google Maps para prospecção B2B (dados de pessoa jurídica/profissional).' },
+  { label: 'Legítimo interesse', desc: 'Art. 7º, IX — segurança da plataforma, prevenção a fraudes e abuso, e a coleta de dados públicos de estabelecimentos comerciais via Google Maps, bem como a leitura automatizada, no site da própria empresa prospectada, das informações de contato que ela mesma divulga publicamente, para prospecção B2B (dados de pessoa jurídica/profissional).' },
   { label: 'Consentimento', desc: 'Art. 7º, I — comunicações de marketing e newsletter (opt-in explícito).' },
   { label: 'Obrigação legal', desc: 'Art. 7º, II — registros fiscais e contábeis obrigatórios por lei.' },
   { label: 'Exercício regular de direitos', desc: 'Art. 7º, VI — guarda do resumo mínimo de uma organização suspensa manualmente e depois excluída (3 anos) e dos registros de reembolso e de prevenção a fraude, para defesa em eventual disputa judicial, administrativa ou arbitral (detalhes na Política de Privacidade, seção 8).' },
@@ -48,7 +48,7 @@ export default function LGPDPage() {
           <p className="text-white/70 max-w-2xl text-lg leading-relaxed">
             O DizPara adota as práticas descritas nesta página para atender à Lei Geral de Proteção de Dados Pessoais (LGPD). Entenda como tratamos seus dados e como exercer seus direitos.
           </p>
-          <p className="text-white/60 mt-4">Última atualização: 07 de outubro de 2026</p>
+          <p className="text-white/60 mt-4">Última atualização: 08 de outubro de 2026</p>
           {termsEffectiveLine() && <p className="text-white/60">{termsEffectiveLine()}</p>}
         </div>
       </section>

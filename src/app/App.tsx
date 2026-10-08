@@ -133,6 +133,7 @@ const AjudaPage      = lazy(() => import('@/features/legal/Ajuda'))
 const TermosPage     = lazy(() => import('@/features/legal/Termos'))
 const PrivacidadePage = lazy(() => import('@/features/legal/Privacidade'))
 const LGPDPage       = lazy(() => import('@/features/legal/LGPD'))
+const BotPage        = lazy(() => import('@/features/legal/Bot'))
 const SobrePage      = lazy(() => import('@/features/legal/Sobre'))
 const BlogPage       = lazy(() => import('@/features/legal/Blog'))
 const BlogPostPage   = lazy(() => import('@/features/legal/BlogPost'))
@@ -254,6 +255,8 @@ export default function App() {
         <Route path="/termos" element={<TermosPage />} />
         <Route path="/privacidade" element={<PrivacidadePage />} />
         <Route path="/lgpd" element={<LGPDPage />} />
+        {/* Página que o User-Agent do DizParaBot aponta (enriquecimento de leads pelo site): o dono de um site chega aqui sem login */}
+        <Route path="/bot" element={<BotPage />} />
         <Route path="/sobre" element={<SobrePage />} />
         <Route path="/blog" element={<BlogPage />} />
         <Route path="/blog/:slug" element={<BlogPostPage />} />

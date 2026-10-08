@@ -5,8 +5,9 @@ import { useMeta } from '@/shared/hooks/useMeta'
 
 // Página pública que o User-Agent do robô aponta (`DizParaBot/1.0 (+https://dizpara.com/bot)`, supabase/functions/_shared/site-enrich/fetch-site.ts).
 // Quem chega aqui é o DONO de um site que viu o robô nos logs: precisa entender o que ele faz e como pedir para NÃO ser lido.
-// Os limites citados (1 pedido por segundo, até 2 páginas de contato, 1 leitura a cada 30 dias, sem guardar o conteúdo) são os do código
-// (rate-limit/enrich-run/migration 605) — mude aqui e lá juntos. Texto sujeito à revisão do advogado antes de a rota /bot ser registrada.
+// Os limites citados (1 pedido por segundo, até 2 páginas de contato, leitura só na captura pela busca ou a pedido do cliente, com no mínimo
+// 24 h entre leituras do mesmo lead, sem guardar o conteúdo) são os do código (rate-limit/enrich-run/collect-leads/migrations 605 e 607) —
+// mude aqui e lá juntos. NÃO existe releitura automática periódica (só as tentativas por falha passageira): a janela de 30 dias de enqueue_lead_enrichment só vale para chamadas sem p_force. A rota /bot está registrada em App.tsx; o texto desta página é o que o advogado revisa (docs/compliance/). Falha passageira reagenda a mesma linha até max_attempts=3 (migration 605) e as 24 h do botão são por LEAD, não por site.
 
 export const BOT_USER_AGENT = 'DizParaBot/1.0 (+https://dizpara.com/bot)'
 export const BOT_ROBOTS_SNIPPET = 'User-agent: DizParaBot\nDisallow: /'
@@ -14,8 +15,8 @@ export const BOT_CONTACT_EMAIL = 'contato@vnone.com.br'
 
 const rules = [
   { icon: ShieldCheck, title: 'Respeitamos o robots.txt', desc: 'Antes de qualquer página, lemos o robots.txt do site. Se ele proíbe o DizParaBot (ou robôs em geral) de acessar a página inicial, não lemos nada.' },
-  { icon: Clock, title: 'Ritmo de cortesia', desc: 'No máximo uma página por segundo no mesmo site, e o mesmo site é lido no máximo uma vez a cada 30 dias.' },
-  { icon: Prohibit, title: 'Pouco e só o necessário', desc: 'Lemos a página inicial e, só se não houver e-mail de contato nela, até duas páginas de contato ou "sobre" do mesmo site. Não seguimos links para outros sites.' },
+  { icon: Clock, title: 'Ritmo de cortesia', desc: 'Em regra, no máximo uma página por segundo no mesmo site. O robô lê o site de um lead quando o cliente do DizPara capta esse lead pela busca ou pede a leitura; se o site não responder, tenta de novo até 3 vezes em poucos minutos. O mesmo lead só é relido a pedido do cliente, depois de pelo menos 24 horas. Um mesmo site pode ser lido mais de uma vez se houver vários leads ou clientes do DizPara com ele.' },
+  { icon: Prohibit, title: 'Pouco e só o necessário', desc: 'Lemos a página inicial e, só se não houver nela um e-mail de contato utilizável, até duas páginas de contato ou "sobre" do mesmo site. Não seguimos links para outros sites.' },
 ]
 
 export default function BotPage() {
@@ -76,7 +77,7 @@ export default function BotPage() {
             <ul className="text-sm text-muted-foreground leading-relaxed space-y-2 list-disc pl-5">
               <li>Guardamos, no cadastro do lead do nosso cliente, apenas o e-mail de contato e os links de perfil da empresa (Instagram, Facebook, LinkedIn de empresa) e de WhatsApp encontrados. Não guardamos o conteúdo das páginas.</li>
               <li>Ignoramos e-mails de outros domínios (agência, plataforma), caixas de privacidade, jurídico, RH e caixas automáticas.</li>
-              <li>Não lemos o site de quem já pediu para não ser contatado.</li>
+              <li>Não lemos o site de leads descadastrados, em pausa ou descartados no cadastro do cliente do DizPara, nem o de domínios que pediram para não ser lidos (lista de bloqueio acima).</li>
             </ul>
           </div>
 

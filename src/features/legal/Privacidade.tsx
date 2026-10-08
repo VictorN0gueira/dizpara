@@ -36,6 +36,7 @@ Dados de formulários públicos:
 
 Dados de terceiros:
 • Informações de empresas obtidas via Google Maps Places API (nome, telefone, e-mail, endereço, website, avaliação, Place ID, foto do estabelecimento — armazenada em local privado, com acesso restrito por link assinado escopado à sua organização)
+• Informações de contato que a própria empresa divulga publicamente no seu site, quando o enriquecimento de leads pelo site está liberado para a sua organização: e-mail de contato, links dos perfis da empresa no Instagram, no Facebook e no LinkedIn (somente páginas de empresa) e link de WhatsApp. Um robô do DizPara (DizParaBot, descrito em dizpara.com/bot) lê a página inicial do site do lead e, se não encontrar um e-mail utilizável, até duas páginas de contato ou "sobre" do mesmo site, respeitando o robots.txt dele. Guardamos no lead apenas esses campos, mais a data e o resultado da leitura — não guardamos o conteúdo das páginas — e nunca sobrescrevemos um dado que o lead já tinha. A leitura acontece nos leads que você capta pela busca de leads (exceto os do Radar de Oportunidades) e nos que você manda enriquecer; ela não é feita em quem já pediu para não ser contatado, está em pausa ou foi descartado.
 
 Dados gerados pelo uso da plataforma e por agentes de IA:
 • Histórico de buscas de leads: os termos e a localização que você pesquisa ficam salvos, para você reencontrar buscas anteriores.
@@ -57,7 +58,7 @@ Dados gerados pelo uso da plataforma e por agentes de IA:
   {
     title: '4. Base legal para o tratamento (LGPD)',
     body: `• Execução de contrato (art. 7º, V): dados necessários para prestar o serviço contratado
-• Legítimo interesse (art. 7º, IX): segurança da plataforma, prevenção a fraudes, e a coleta de dados públicos de estabelecimentos comerciais via Google Maps para fins de prospecção B2B (dados de pessoa jurídica/profissional, não de pessoa física em contexto pessoal)
+• Legítimo interesse (art. 7º, IX): segurança da plataforma, prevenção a fraudes, e a coleta de dados públicos de estabelecimentos comerciais via Google Maps, bem como a leitura automatizada, no site da própria empresa prospectada, das informações de contato que ela mesma divulga publicamente, para fins de prospecção B2B (dados de pessoa jurídica/profissional, não de pessoa física em contexto pessoal)
 • Consentimento (art. 7º, I): comunicações de marketing
 • Cumprimento de obrigação legal (art. 7º, II): registros fiscais e contábeis
 • Exercício regular de direitos (art. 7º, VI): guarda do resumo mínimo de uma organização suspensa manualmente pelo DizPara e depois excluída pelo responsável (por 3 anos) e dos registros de reembolso e de prevenção a fraude (seção 8), para defesa em eventual disputa judicial, administrativa ou arbitral`,
@@ -67,7 +68,7 @@ Dados gerados pelo uso da plataforma e por agentes de IA:
     body: `Nossa infraestrutura principal roda em um servidor próprio (self-hosted), não em serviços gerenciados de nuvem (a exceção são as cópias de segurança, guardadas no armazenamento da Cloudflare, abaixo) — corrigimos aqui uma imprecisão de versões anteriores desta política, que citavam incorretamente "Supabase Inc." e "AWS sa-east-1" como local de tratamento.
 
 Seus dados podem ser tratados pelos seguintes subprocessadores:
-• Servidor de infraestrutura: banco de dados, autenticação e Edge Functions rodam em VPS próprio, contratado no Brasil. A conexão do seu WhatsApp (Evolution API) roda como um serviço hospedado nesse mesmo VPS — não é um servidor de terceiro à parte.
+• Servidor de infraestrutura: banco de dados, autenticação e Edge Functions rodam em VPS próprio, contratado no Brasil. A conexão do seu WhatsApp (Evolution API) roda como um serviço hospedado nesse mesmo VPS — não é um servidor de terceiro à parte. A leitura dos sites das empresas que você prospecta (enriquecimento de leads pelo site, seção 2) é feita por esse mesmo servidor; nenhum subprocessador novo participa dela (as cópias de segurança do banco, acima, passam a conter esses campos como os demais dados do lead).
 • Stripe Inc. (EUA): processamento de pagamentos (certificação PCI DSS nível 1).
 • Cloudflare, Inc. (EUA): rede de entrega e proteção (proxy/CDN e mitigação de ataques) na frente do site e da API, por onde passa o tráfego de acesso — inclusive o endereço IP de quem acessa — e armazenamento das cópias de segurança do banco de dados (armazenamento de objetos Cloudflare R2, com localização preferencial na região leste da América do Norte, na jurisdição padrão da Cloudflare).
 • Google LLC: API de busca de leads (Places API); consulta de dados públicos de CNPJ (publica.cnpj.ws) quando você usa o enriquecimento automático; métricas de uso do site (Google Analytics 4 — somente mediante seu consentimento no aviso de cookies; o GA4 não armazena o endereço IP completo do visitante por padrão).
@@ -116,6 +117,7 @@ Comunicação de incidentes: em caso de incidente de segurança que possa acarre
 • Leads criados há mais de 12 meses, exceto os já marcados como qualificados, que não tenham envio, resposta ou mensagem registrados: anonimizados automaticamente, preservando o registro apenas para integridade de relatórios históricos.
 • Mensagens de WhatsApp (60 dias) e registros operacionais de campanhas concluídas (90 dias): a limpeza roda em ciclos periódicos, então o apagamento efetivo pode levar algumas semanas além desses prazos.
 • Identificadores do WhatsApp (BSUID e @usuário): mantidos enquanto o lead existir e apagados quando o lead é excluído ou anonimizado — inclusive pela anonimização automática de leads sem atividade (acima) — e junto com a conta, na exclusão da conta. As mensagens associadas seguem os prazos de retenção de mensagens desta seção.
+• Enriquecimento de leads pelo site: o e-mail, os links de perfis e o link de WhatsApp gravados no lead seguem a retenção do lead — são apagados quando o lead é excluído ou anonimizado, inclusive pela anonimização automática acima. Os registros técnicos da leitura (organização, lead, resultado e contagens, sem o conteúdo das páginas) ficam por até 90 dias; a fila de trabalho, por 7 dias depois de concluída; e o contador mensal da cota, por 13 meses. A lista de sites que pediram para não ser lidos guarda só o domínio, o motivo e a data do pedido (nunca dados de quem pediu) e é mantida enquanto o pedido valer.
 • Histórico de atividades da organização (inclui as alterações feitas pela API pública — criar, editar, excluir, disparar e buscar —, com o usuário e o token usados): 60 dias; eventos financeiros e de equipe: 365 dias. Histórico de entregas de webhooks de saída: 7 dias (entregues) ou 30 dias (demais).
 • Outros registros operacionais: conversas e eventos do agente de IA, de campanhas e de formulários (90 dias); notificações (30 a 90 dias); eventos de conexões de WhatsApp (180 dias); respostas guardadas para evitar duplicidade em chamadas da API (24 horas).
 • Logs de auditoria das ações dos administradores da plataforma: 2 anos.
@@ -132,13 +134,13 @@ Comunicação de incidentes: em caso de incidente de segurança que possa acarre
 • Revogar consentimento a qualquer momento
 • Opor-se a tratamentos baseados em legítimo interesse
 
-Se você é cliente do DizPara (usuário da plataforma), exporte ou exclua os dados da sua conta em "Meus dados" (dizpara.com/conta, com login — disponível mesmo com a conta bloqueada por falta de pagamento; a exclusão cabe ao responsável pela conta). Se você é titular de dados de um lead captado por um de nossos clientes, exerça seus direitos de forma automática (exclusão, correção, oposição ou revogação de consentimento) em dizpara.com/meus-dados, sem precisar de login. Se a única informação que você tem sobre a sua relação com um de nossos clientes é o seu nome de usuário do WhatsApp (e não o seu e-mail ou telefone), escreva para contato@vnone.com.br informando o @usuário e o nome da empresa que falou com você: o pedido é tratado manualmente, pois o formulário automático confirma a identidade pelo e-mail. Para outras dúvidas: contato@vnone.com.br. Respondemos no prazo legal de 15 dias (LGPD Art. 19, II).`,
+Se você é cliente do DizPara (usuário da plataforma), exporte ou exclua os dados da sua conta em "Meus dados" (dizpara.com/conta, com login — disponível mesmo com a conta bloqueada por falta de pagamento; a exclusão cabe ao responsável pela conta). Se você é titular de dados de um lead captado por um de nossos clientes, exerça seus direitos de forma automática (exclusão, correção, oposição ou revogação de consentimento) em dizpara.com/meus-dados, sem precisar de login. Se a única informação que você tem sobre a sua relação com um de nossos clientes é o seu nome de usuário do WhatsApp (e não o seu e-mail ou telefone), escreva para contato@vnone.com.br informando o @usuário e o nome da empresa que falou com você: o pedido é tratado manualmente, pois o formulário automático confirma a identidade pelo e-mail. Se você é dono de um site e não quer que ele seja lido pelo nosso robô (DizParaBot), veja dizpara.com/bot ou escreva para contato@vnone.com.br com o endereço do site. Para outras dúvidas: contato@vnone.com.br. Respondemos no prazo legal de 15 dias (LGPD Art. 19, II).`,
   },
   {
     title: '10. Alterações nesta política',
     body: `Podemos atualizar esta política periodicamente. Quando a mudança for relevante, avisamos por e-mail com 30 dias de antecedência da data em que ela passa a valer e, a partir dessa data, pedimos o seu novo aceite no primeiro acesso à plataforma. Mudanças exigidas por lei, ou que apenas descrevam com mais clareza algo que já fazemos, podem valer desde a publicação; nesses casos, o aviso é dado na própria plataforma, com novo aceite no primeiro acesso, e a data de "Última atualização" abaixo é atualizada. Se você não concordar, pode cancelar a assinatura e exportar seus dados (ou, sendo o responsável pela conta, excluí-la; seção 9) antes de a mudança valer, ou assim que tomar conhecimento dela.
 
-Última atualização: 07 de outubro de 2026.`,
+Última atualização: 08 de outubro de 2026.`,
   },
 ]
 
@@ -165,7 +167,7 @@ export default function PrivacidadePage() {
               <h1 className="text-3xl font-extrabold text-white">Política de Privacidade</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 07 de outubro de 2026</p>
+          <p className="text-white/60">Última atualização: 08 de outubro de 2026</p>
           {termsEffectiveLine() && <p className="text-white/60">{termsEffectiveLine()}</p>}
         </div>
       </section>

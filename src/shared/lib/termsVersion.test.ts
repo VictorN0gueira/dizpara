@@ -9,7 +9,7 @@ import {
 // servidor (record_terms_acceptance, migration 589) e o cliente comparam como TEXTO ordenado, então uma versão "mais nova" que
 // ordena ANTES da anterior (ex.: '2026-10-05-accept' < '2026-10-accept', porque '0' < 'a') não força o re-aceite e, pior, o servidor
 // a trata como regressão. Quem publicar uma nova versão acrescenta aqui — e este teste falha se a ordem estiver errada.
-const PUBLISHED_VERSIONS = ['2026-05-accept', '2026-07-accept', '2026-09-accept', '2026-10-accept', '2026-10b-accept', '2026-10c-accept', '2026-10d-accept']
+const PUBLISHED_VERSIONS = ['2026-05-accept', '2026-07-accept', '2026-09-accept', '2026-10-accept', '2026-10b-accept', '2026-10c-accept', '2026-10d-accept', '2026-10e-accept']
 
 describe('TERMS_VERSION (versão publicada)', () => {
   it('segue o formato AAAA-MM[letra]-accept (o servidor e o cliente só ordenam certo assim)', () => {
@@ -65,6 +65,8 @@ describe('revisão dentro do mesmo mês (sufixo de letra antes de "-accept")', (
     expect(isTermsVersionAccepted('2026-10c-accept', '2026-10b-accept')).toBe(true)
     expect(isTermsVersionAccepted('2026-10c-accept', '2026-10d-accept')).toBe(false)
     expect(isTermsVersionAccepted('2026-10d-accept', '2026-10c-accept')).toBe(true)
+    expect(isTermsVersionAccepted('2026-10d-accept', '2026-10e-accept')).toBe(false)
+    expect(isTermsVersionAccepted('2026-10e-accept', '2026-10d-accept')).toBe(true)
   })
 
   it('armadilha: sufixo de DATA depois do mês ordena ANTES da versão sem sufixo e NÃO força o re-aceite', () => {
@@ -240,7 +242,7 @@ describe('TERMS_RELEASE (data de vigência)', () => {
 
   it('TERMS_PUBLISHED_AT é a data de publicação em Brasília (dd/mm/aaaa)', () => {
     expect(TERMS_PUBLISHED_AT).toBe(formatTermsDate(TERMS_RELEASE.publishedAt))
-    expect(TERMS_PUBLISHED_AT).toBe('07/10/2026')
+    expect(TERMS_PUBLISHED_AT).toBe('08/10/2026')
   })
 
   it('formatTermsDate usa Brasília, não UTC', () => {
@@ -255,7 +257,25 @@ describe('TERMS_RELEASE (data de vigência)', () => {
     expect(termsEffectiveLine(relevante)).toBe('Em vigor a partir de 06/11/2026')
   })
 
-  it('a versão atual entra como INFORMATIVA (R1): sem mudar o comportamento de hoje', () => {
-    expect(TERMS_RELEASE.kind).toBe('informativa')
+  // 2026-10e: enriquecimento de leads pelo site. Nova FONTE de dado (site do lead) e novos campos (perfis sociais, link de WhatsApp) =>
+  // 'relevante': e-mail 30 dias antes + a funcionalidade só abre para os clientes na vigência (runbook aviso-mudanca-termos.md).
+  it('a versão atual é RELEVANTE: vigência com pelo menos 30 dias de folga e aviso aos que aceitaram a versão anterior', () => {
+    expect(TERMS_RELEASE.kind).toBe('relevante')
+    expect(TERMS_RELEASE.inForceVersion).toBe(PUBLISHED_VERSIONS[PUBLISHED_VERSIONS.length - 2])
+    expect(termsEffectiveLine()).toBe('Em vigor a partir de 12/11/2026')
+  })
+
+  it('a vigência cai às 00:00 de Brasília e com folga sobre os 30 dias (o e-mail pode sair alguns dias depois da publicação)', () => {
+    expect(TERMS_RELEASE.effectiveAt).toBe('2026-11-12T00:00:00-03:00')
+    const slack = Date.parse(TERMS_RELEASE.effectiveAt) - Date.parse(TERMS_RELEASE.publishedAt) - TERMS_NOTICE_DAYS * 24 * 60 * 60 * 1000
+    expect(slack).toBeGreaterThanOrEqual(2 * 24 * 60 * 60 * 1000)
+  })
+
+  it('o item do "O que mudou" da versão atual descreve o enriquecimento pelo site e diz que só vale na vigência', () => {
+    const atuais = TERMS_CHANGES.filter(c => c.since === TERMS_VERSION)
+    expect(atuais.length).toBeGreaterThanOrEqual(1)
+    const text = atuais.map(c => c.text).join(' ')
+    expect(text).toMatch(/enriquecimento de leads pelo site/i)
+    expect(text).toMatch(/vigência/i)
   })
 })

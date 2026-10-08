@@ -15,6 +15,7 @@ Estes termos devem ser lidos em conjunto com nossa Política de Privacidade e co
     body: `O DizPara é uma plataforma SaaS (Software as a Service) de captura e disparo de leads que oferece:
 
 • Coleta de dados de empresas via Google Maps Places API, incluindo nome, telefone, e-mail, endereço e avaliações;
+• Enriquecimento de leads pelo site: leitura automatizada, no site da própria empresa que você prospecta, das informações de contato que ela divulga publicamente (e-mail, perfis da empresa em redes sociais e link de WhatsApp), para completar o cadastro dos leads da sua organização, dentro de uma cota mensal que varia conforme o plano;
 • Disparo de campanhas por e-mail via servidor SMTP configurado pelo próprio usuário;
 • Disparo de mensagens via WhatsApp — conexão não-oficial via QR code (Evolution API) ou conexão oficial via API Oficial do WhatsApp Business Platform (Meta Cloud API);
 • Dashboard de acompanhamento de métricas de campanhas;
@@ -84,7 +85,7 @@ Seus dados (leads capturados, conteúdo de campanhas, configurações) permanece
   },
   {
     title: '8. Limitação de Responsabilidade',
-    body: `O DizPara não se responsabiliza por: (a) resultados de vendas ou conversões geradas via campanhas; (b) suspensão de números WhatsApp por violação das políticas da Meta — ver seção 5 acima para o tratamento específico deste risco; (c) bloqueios de e-mail por provedores receptores (spam filters); (d) precisão ou completude dos dados fornecidos pelo Google Maps — em especial, o Google Maps pode continuar listando estabelecimentos que já fecharam ou mudaram de endereço/telefone, e o DizPara reflete a informação como recebida do Google, sem verificação própria de que o negócio ainda está em atividade.
+    body: `O DizPara não se responsabiliza por: (a) resultados de vendas ou conversões geradas via campanhas; (b) suspensão de números WhatsApp por violação das políticas da Meta — ver seção 5 acima para o tratamento específico deste risco; (c) bloqueios de e-mail por provedores receptores (spam filters); (d) precisão ou completude dos dados fornecidos pelo Google Maps ou lidos do site da própria empresa — em especial, o Google Maps pode continuar listando estabelecimentos que já fecharam ou mudaram de endereço/telefone, e o site pode estar desatualizado ou divulgar o contato de um terceiro (agência, contador, plataforma) ou de uma pessoa específica; o DizPara reflete a informação como a recebeu, sem verificação própria de que o negócio ainda está em atividade ou de que o contato lhe pertence ou continua válido. Cabe a você respeitar o descadastro e a base legal ao usar esses contatos.
 
 A responsabilidade máxima do DizPara está limitada ao valor pago nos últimos 3 meses de assinatura.`,
   },
@@ -118,7 +119,7 @@ Caso alguma disposição destes termos seja considerada inválida ou inexequíve
 
 Alterações destes termos seguem o procedimento da seção 10 da Política de Privacidade (aviso por e-mail com 30 dias de antecedência para mudanças relevantes e novo aceite no primeiro acesso depois da vigência, ressalvadas as mudanças exigidas por lei ou que apenas esclareçam o que já fazemos).
 
-Última atualização: 07 de outubro de 2026.`,
+Última atualização: 08 de outubro de 2026.`,
   },
 ]
 
@@ -146,7 +147,7 @@ export default function TermosPage() {
               <h1 className="text-3xl font-extrabold text-white">Termos de Uso</h1>
             </div>
           </div>
-          <p className="text-white/60">Última atualização: 07 de outubro de 2026</p>
+          <p className="text-white/60">Última atualização: 08 de outubro de 2026</p>
           {termsEffectiveLine() && <p className="text-white/60">{termsEffectiveLine()}</p>}
         </div>
       </section>
