@@ -4,6 +4,10 @@
 >
 > Peças: `TERMS_RELEASE` (`src/shared/lib/termsVersion.ts`) · `termsGateState` (`src/shared/lib/termsGate.ts`) · `TermsGate` (modo bloqueante/opcional) · `TermsNoticeBanner` · tabela `terms_notices` (migration 604) · Edge Function `send-terms-notice` · e-mail `terms_update_notice`.
 
+## Registro de envio
+
+- **`2026-10e-accept` (enriquecimento de leads pelo site, `relevante`, vigência 12/11/2026):** enviado em 08/10/2026 por ordem expressa do dono ("Os emails estao aprovados sim, pode enviar, mas apenas para usuarios que estiver com a opcao marcada"), com `only_marketing_opt_in: true`. Resultado: 2 elegíveis, **2 `sent`** (com `message_id`), 0 falhas; repetir a chamada deu 0 elegíveis. As três variáveis da trava (seção 7) ficaram LIGADAS no servidor para esta versão e esta vigência.
+
 ## Estado de partida (2026-10-07)
 
 A versão publicada (`2026-10d-accept`) entrou como **`informativa`** (`TERMS_RELEASE.kind`): vigência = publicação, nenhum aviso, nada muda para ninguém. **Nenhuma etapa abaixo é executada sem ordem expressa do dono.**
@@ -54,6 +58,7 @@ unset TOKEN
 - `dry_run: true` → `{ eligible, pending, masked: ["j***@dominio.com", …] }`.
 - `test_recipient: "dono@…"` (sem `dry_run`) → `{ ok: true }`.
 - Envio real: o mesmo corpo sem `dry_run`/`test_recipient`.
+- `only_marketing_opt_in: true` (booleano; texto/número/`null` dão 422): só avisa quem tem `profiles.email_marketing_opt_in = true` ("Novidades e promoções" em Configurações → Comunicações por e-mail). `false`, nulo ou coluna não lida ficam de FORA. Vale também no `dry_run`, então a contagem prévia é a real. **Atenção ao efeito:** quem desmarcou a opção NÃO recebe o e-mail de 30 dias (continua vendo o banner no app antes da vigência e o modal depois); a seção 10 da Política promete o aviso por e-mail, então usar o filtro é uma escolha do dono, não o padrão. O padrão sem o campo continua sendo "todos que precisam".
 - Respostas esperadas de erro: `403` (token ausente/errado), `422` (vigência < 30 dias, versão fora de `AAAA-MM[letra]-accept`, `changes` vazio), `412` (texto não aprovado, ou versão/vigência diferentes das aprovadas no ambiente), `429` (limite 20/h; falha fechada), `503` (ambiente incompleto, ou `test_recipient` que o SMTP não aceitou). `effective_at` precisa ser ISO **com fuso** e uma data que exista no calendário (`2026-11-10T00:00:00-03:00`); sem fuso ou `2026-11-31` dão 422.
 - Não cole o JSON de resposta com e-mails em ticket/chat: `masked` já é a forma segura.
 
