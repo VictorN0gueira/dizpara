@@ -42,9 +42,7 @@ Authorization: Bearer dzp_live_<64 caracteres>
 Aba **Authorization** → Type **Bearer Token** → cole o token. Dica: guarde-o numa variável de ambiente (`{{dizpara_token}}`) e use `Bearer {{dizpara_token}}`.
 
 ### N8N
-Nó **HTTP Request** → **Authentication: Generic Credential Type** → **Header Auth** → *Name:* `Authorization`, *Value:* `Bearer dzp_live_SEU_TOKEN`. (Crie a credencial uma vez e reutilize em todos os nós.)
-
-Há também um pacote de nós prontos, [`integrations/n8n-nodes-dizpara`](../../integrations/n8n-nodes-dizpara/README.md): o nó **DizPara** (leads, busca no Google Maps, campanhas — com `Idempotency-Key` estável para que um *Retry on Fail* não cobre a cota de novo) e o gatilho **DizPara Trigger**, que cria o endpoint de webhook ao ativar o workflow e confere a assinatura de cada entrega. O pacote ainda **não está publicado** no npm: hoje é instalado a partir do repositório.
+Nó **HTTP Request** → **Authentication: Generic Credential Type** → **Header Auth** → *Name:* `Authorization`, *Value:* `Bearer dzp_live_SEU_TOKEN`. (Crie a credencial uma vez e reutilize em todos os nós.) Nas rotas que gastam cota (`POST /leads/search`, `POST /campaigns/:id/dispatch`) envie um `Idempotency-Key` **fixo por execução, item e passada do nó** (no *Loop Over Items* o mesmo nó roda várias vezes na mesma execução): assim um *Retry on Fail* não cobra a cota de novo. Só respostas de sucesso (2xx) ficam guardadas; depois de um erro, confira `GET /me` antes de repetir.
 
 ### Claude Code
 A skill [`integrations/claude-skill-dizpara-leads`](../../integrations/claude-skill-dizpara-leads/SKILL.md) ensina o Claude Code a operar a API: lê o token só de `DIZPARA_TOKEN`, pergunta antes de gastar cota ou disparar mensagens, usa `Idempotency-Key` e respeita rate limit e paginação. Copie a pasta para `~/.claude/skills/dizpara-leads/` (ou `.claude/skills/` do projeto). A tabela de rotas dela (`references/routes.md`) é gerada de `docs/api/openapi.json` por `scripts/gen_reference.py` — regenere depois de mudar a API.

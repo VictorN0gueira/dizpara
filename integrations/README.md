@@ -4,16 +4,12 @@ Conectores que consomem a **API pública** do DizPara (`https://api.dizpara.com/
 
 | Pasta | O que é | Estado |
 |---|---|---|
-| [`n8n-nodes-dizpara/`](n8n-nodes-dizpara/README.md) | Nó **DizPara** (leads, busca no Google Maps, campanhas) e gatilho **DizPara Trigger** (webhooks assinados) para o N8N | Pacote privado, **não publicado** |
 | [`claude-skill-dizpara-leads/`](claude-skill-dizpara-leads/SKILL.md) | Skill do Claude Code que opera a API com as salvaguardas de cota, idempotência e LGPD | Copiar para `~/.claude/skills/` |
 
-## Testes
-
-A lógica pura do pacote N8N (`lib/api.ts`, `lib/signature.ts`) tem testes Vitest (`*.test.ts`) que rodam com a suíte da raiz: `pnpm test`. O `tsc` do pacote é separado: `cd n8n-nodes-dizpara && npm install && npm run typecheck`.
+> Havia também um pacote de nós do N8N (`n8n-nodes-dizpara`). Foi **removido em 08/10/2026** por decisão do dono: quem usa o N8N continua integrando pelo nó **HTTP Request** (ver [docs/api/README.md](../docs/api/README.md#n8n)). O código segue no histórico do git (`git checkout 34af92d5 -- integrations/n8n-nodes-dizpara`).
 
 ## Regras
 
 - **Nunca** colar token real (`dzp_live_…`), segredo de webhook (`whsec_…`) ou IP de infraestrutura aqui: a pasta é versionada.
-- Mudou uma rota ou um escopo da API? Regenere a tabela da skill: `python integrations/claude-skill-dizpara-leads/scripts/gen_reference.py` (lê `docs/api/openapi.json`) e confira o nó N8N (`lib/api.ts`, `buildRequest`).
-- Publicar o pacote no npm ou abrir um repositório público é decisão do dono do produto; `package.json` está `private: true` e `UNLICENSED` de propósito.
+- Mudou uma rota ou um escopo da API? Regenere a tabela da skill: `python integrations/claude-skill-dizpara-leads/scripts/gen_reference.py` (lê `docs/api/openapi.json`).
 - A pasta fica fora do build do frontend (`.dockerignore`).
