@@ -74,6 +74,21 @@ SELECT * FROM public.site_enrich_config_events ORDER BY id DESC LIMIT 10;
   / `.env` do servidor, podem sair (vazias, não fazem nada).
 - Se o envio do e-mail de aviso atrasar além de **13/10/2026**, o servidor recusa a vigência de 12/11 (menos de 30 dias): remarque `TERMS_RELEASE.effectiveAt` em
   `src/shared/lib/termsVersion.ts`, republique o frontend e acerte `effective_at` aqui antes de enviar.
+- **A data do banco e a do frontend são INDEPENDENTES**: `site_enrich_config.effective_at` (quando a funcionalidade abre) e `TERMS_RELEASE.effectiveAt` (quando o modal passa a
+  bloquear) precisam ser a mesma data; nada as sincroniza. Mudou uma, mude a outra na mesma tarefa.
+
+### Estado e provas de 08/10/2026 (noite)
+
+- Interruptor: `enabled = true`, `effective_at = 2026-11-12T00:00:00-03:00`, `early_org_ids = [org do dono]` (1 evento na trilha). Só a org do dono usa hoje; as demais continuam `enabled: false`
+  (conferido com `get_my_site_enrich_status()` de um usuário de outra organização, em transação somente-leitura).
+- Prova ponta a ponta, em produção, pelo caminho do usuário: lead de teste (site `dizpara.com`, o NOSSO site — nenhum site de terceiro lido) → `request_lead_enrichment` como
+  `authenticated` (`enqueued: 1`; o mesmo pedido de novo, `enqueued: 0` sem cobrar) → o worker real, acionado pelo cron de 1 min, leu o site e gravou Instagram, LinkedIn e link de
+  WhatsApp (`result = found`; sem e-mail público no site) → fila `done`. O lead e a linha de fila de teste foram apagados; **1 unidade da cota do mês da org do dono ficou gasta**
+  (cota de teste, 30.000/mês no plano dela).
+- Backend: `enrich-lead-website`, `collect-leads`, `_shared/site-enrich/worker-run.ts` e `_shared/permissions.ts` deployados (md5 conferido; as 73 funções sem 5xx, sem diferença
+  contra o baseline). Frontend: chunks com `2026-10e-accept`, `Enriquecer pelo site` e `DizParaBot` conferidos no site público.
+- Aviso de 30 dias: `dry_run` (3 destinatários elegíveis, todos pendentes) e `test_recipient` (1 e-mail `[TESTE]` ao dono) feitos; **envio real NÃO feito** — as três variáveis da trava
+  (`TERMS_NOTICE_TEXT_APPROVED`, `TERMS_NOTICE_VERSION`, `TERMS_NOTICE_EFFECTIVE_AT`) seguem ausentes, de propósito, até o OK por escrito do advogado humano ao texto do e-mail.
 
 ## Botão, permissão e limites (migration 607)
 
