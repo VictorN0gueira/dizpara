@@ -12,6 +12,7 @@ import {
   describeSiteEnrichResult,
   formatSiteEnrichedAt,
   safeSocialHref,
+  SITE_ENRICH_WAIT_MAX_MS,
   siteEnrichResultLabel,
   type SocialKind,
 } from '@/shared/lib/siteEnrichment'
@@ -34,11 +35,10 @@ interface LeadSiteData {
 }
 
 const POLL_MS = 5_000
-// O worker roda a cada 1 min e lê até 3 páginas por lead: depois de 3 min sem resposta paramos de consultar. Alguns motivos (site proibido,
-// domínio bloqueado, falha do worker) encerram a fila SEM marcar o lead — aí a marca nunca muda e o aviso do prazo é o único retorno.
-const WAIT_MAX_MS = 3 * 60_000
-
-const WAIT_TIMEOUT_MESSAGE = 'Ainda sem resultado. Se o site não puder ser lido, o lead não é marcado — tente de novo mais tarde.'
+// O prazo cobre as 3 tentativas do servidor (ver SITE_ENRICH_WAIT_MAX_MS). Alguns motivos (pagamento pendente, recurso desligado, domínio
+// bloqueado, falha do worker) encerram a fila SEM marcar o lead: aí a marca nunca muda e este aviso é o único retorno. Site fora do ar NÃO
+// cai aqui: depois das 3 tentativas o lead é marcado como falho e o toast de erro aparece.
+const WAIT_TIMEOUT_MESSAGE = 'Ainda sem resultado. Em alguns casos (como o recurso indisponível no momento) o lead não chega a ser marcado. Tente de novo mais tarde.'
 
 const SOCIALS: Array<{ kind: SocialKind; field: keyof LeadSiteData; Icon: typeof InstagramLogo }> = [
   { kind: 'instagram', field: 'instagram_url', Icon: InstagramLogo },
@@ -60,7 +60,7 @@ interface Props {
   waitMaxMs?: number
 }
 
-export function LeadSiteEnrichment({ lead, pollMs = POLL_MS, waitMaxMs = WAIT_MAX_MS }: Props) {
+export function LeadSiteEnrichment({ lead, pollMs = POLL_MS, waitMaxMs = SITE_ENRICH_WAIT_MAX_MS }: Props) {
   const qc = useQueryClient()
   const { data: status } = useSiteEnrichStatus()
   const [requesting, setRequesting] = useState(false)
@@ -173,7 +173,7 @@ export function LeadSiteEnrichment({ lead, pollMs = POLL_MS, waitMaxMs = WAIT_MA
           {/* o custo e o andamento em TEXTO (não só em title): teclado, toque e leitor de tela não alcançam o title */}
           {quotaHint && <p className="text-[10px] text-muted-foreground/70">{quotaHint}</p>}
           <p role="status" aria-live="polite" className="text-[10px] text-muted-foreground">
-            {waiting ? 'Lendo o site do lead… pode levar alguns minutos.' : ''}
+            {waiting ? 'Lendo o site do lead… pode levar alguns minutos. Se o site estiver fora do ar, tentamos até 3 vezes (uns 6 minutos).' : ''}
           </p>
         </div>
       )}

@@ -7,6 +7,16 @@ import type { Plan } from '@/shared/types/database'
 /** Teto de leads por pedido na RPC `request_lead_enrichment` (o servidor recusa acima disso). */
 export const SITE_ENRICH_MAX_PER_REQUEST = 200
 
+// Quanto tempo a tela espera o desfecho de UM lead. Espelha o ciclo do servidor (`settle_lead_enrichment`, migration 606): até 3 tentativas,
+// com espera de 60 s e 120 s entre elas, e o cron do worker só roda a cada minuto (cada tentativa espera o próximo ciclo). Medido ao vivo com um
+// site fora do ar (503 DEPLOYMENT_PAUSED, 09/10/2026): clique 09:46, lead marcado como falho 09:52, ou seja, 6 min. Com 3 min a tela desistia antes
+// do desfecho e o resultado real nunca aparecia para quem estava olhando. Mude a política de tentativas no banco e esta conta junto.
+const SERVER_RETRY_WAITS_S = [60, 120]
+const WORKER_TICK_S = 60
+const WORKER_SLACK_S = 60
+export const SITE_ENRICH_WAIT_MAX_MS =
+  (SERVER_RETRY_WAITS_S.reduce((sum, s) => sum + s, 0) + WORKER_TICK_S * (SERVER_RETRY_WAITS_S.length + 1) + WORKER_SLACK_S) * 1000
+
 // ── Cota por plano e abertura do recurso (telas de plano, upgrade/downgrade, landing) ───────────────────────────────────────────
 // Cota mensal de leituras por plano: MESMOS valores de `plan_resource_limit(plano, 'lead_enrichment_monthly')` (migration 605) e de
 // `LEAD_ENRICHMENT_LIMITS` em supabase/functions/_shared/plan-limits.ts (e-mails) — espelho manual, travado por

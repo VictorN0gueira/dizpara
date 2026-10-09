@@ -34,6 +34,7 @@ vi.mock('@/shared/lib/supabase', () => ({
 }))
 vi.mock('sonner', () => ({ toast: { success: (m: string) => toast.success(m), info: (m: string) => toast.info(m), error: (m: string) => toast.error(m) } }))
 
+import { SITE_ENRICH_WAIT_MAX_MS } from '@/shared/lib/siteEnrichment'
 import { LeadSiteEnrichment } from './LeadSiteEnrichment'
 
 let container: HTMLDivElement
@@ -197,14 +198,27 @@ describe('espera pelo resultado (polling)', () => {
     expect(toast.success).not.toHaveBeenCalled()
   })
 
-  it('sem resultado dentro do prazo (o lead nem é marcado quando o site não pode ser lido): avisa e destrava o botão', async () => {
+  it('sem resultado dentro do prazo: avisa e destrava o botão, sem afirmar que o lead "não é marcado" (um site fora do ar é marcado como falho)', async () => {
     await renderBlock({}, FAST)
     await requestAndWait()
     await until(() => toast.info.mock.calls.length > 0, 2000)
     expect(toast.info).toHaveBeenCalledTimes(1)
     expect(toast.info.mock.calls[0][0]).toMatch(/ainda sem resultado/i)
+    // o aviso antigo dizia "se o site não puder ser lido, o lead não é marcado": falso para site fora do ar (3 falhas marcam o lead como falho)
+    expect(toast.info.mock.calls[0][0]).not.toMatch(/site não puder ser lido/i)
     expect(button()?.disabled).toBe(false)
     expect(button()?.textContent).toContain('Enriquecer pelo site')
+  })
+
+  it('o prazo padrão cobre as 3 tentativas do servidor: um site fora do ar levou 6 minutos para o lead ser marcado como falho (09/10/2026, 09:46 a 09:52)', () => {
+    // com 3 min a tela desistia antes do desfecho e o resultado real nunca aparecia para quem estava olhando
+    expect(SITE_ENRICH_WAIT_MAX_MS).toBeGreaterThanOrEqual(6 * 60_000)
+  })
+
+  it('enquanto espera, avisa que um site fora do ar é tentado até 3 vezes (senão a espera longa parece travada)', async () => {
+    await renderBlock({}, FAST)
+    await requestAndWait()
+    expect(container.querySelector('[role="status"]')?.textContent).toMatch(/até 3 vezes/i)
   })
 
   it('trocar de lead com o bloco montado larga a espera do lead anterior (sem toast falso nem botão preso)', async () => {
