@@ -72,7 +72,7 @@ const MOVES: Array<{ delay: number; cardId: string; to: ColumnId; msg: string }>
   { delay:  6500, cardId: 'c1', to: 'em_contato',  msg: 'Clínica Saúde+ respondeu à campanha' },
   { delay: 10500, cardId: 'c4', to: 'qualificado', msg: 'Studio Hair Art qualificada pela IA' },
   { delay: 14000, cardId: 'c3', to: 'em_contato',  msg: 'Pet Shop Amigo entrou em contato' },
-  { delay: 17500, cardId: 'c2', to: 'qualificado', msg: 'Academia FitLife — lead qualificado ✓' },
+  { delay: 17500, cardId: 'c2', to: 'qualificado', msg: 'Academia FitLife: lead qualificado ✓' },
   { delay: 21000, cardId: 'c5', to: 'qualificado', msg: 'Dental Prime qualificado pela IA' },
   { delay: 24500, cardId: 'c1', to: 'qualificado', msg: 'Clínica Saúde+ pronto para fechar' },
 ]

@@ -63,8 +63,8 @@ export function PriceAnchorCta({ monthly, leadsPerMonth }: PriceAnchorCtaProps) 
 
         <p className="text-white/70 text-base sm:text-lg mb-8 leading-relaxed">
           Por R$ {brl(monthly)} por mês, o DizPara garimpa {leadsPerMonth} empresas por mês no
-          Google Maps — do jeito que você procuraria no celular, só que sozinho — e dispara suas
-          campanhas de e-mail sem limite.
+          Google Maps, do jeito que você procuraria no celular, só que sozinho. As campanhas de
+          e-mail são sem limite.
         </p>
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-3 mb-8">

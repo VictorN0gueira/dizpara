@@ -50,7 +50,7 @@ function WhatsAppMockup({ isPaused, prefersReduced }: { isPaused: boolean; prefe
           >
             <p className="text-[11px] text-[#4fc3f7] font-semibold mb-0.5">Sistema</p>
             <p className="text-[12px] text-white leading-relaxed">
-              🚀 Campanha <span className="font-semibold text-[#BCE34F]">&apos;Promoção Maio&apos;</span> iniciada — 142 leads
+              🚀 Campanha <span className="font-semibold text-[#BCE34F]">&apos;Promoção Maio&apos;</span> iniciada para 142 leads
             </p>
           </div>
         </div>
@@ -65,13 +65,16 @@ function WhatsAppMockup({ isPaused, prefersReduced }: { isPaused: boolean; prefe
             className="rounded-xl rounded-tr-sm px-3 py-2 max-w-[85%]"
             style={{ background: 'rgba(37,211,102,0.18)', border: '1px solid rgba(37,211,102,0.3)' }}
           >
-            {/* Image placeholder */}
-            <div
-              className="w-full h-16 rounded-lg mb-2 flex items-center justify-center"
-              style={{ background: 'rgba(255,255,255,0.08)' }}
-            >
-              <span className="text-[10px] text-white/50">📸 imagem_promo.jpg</span>
-            </div>
+            {/* Imagem da campanha de exemplo (ilustração própria, public/campanha-promo.svg). width/height reservam o espaço e evitam
+                salto de layout; a proporção 2:1 dá ~120px de altura dentro do balão. */}
+            <img
+              src="/campanha-promo.svg"
+              alt="Imagem da campanha: paisagem ao entardecer com pins de mapa"
+              width={640}
+              height={320}
+              loading="lazy"
+              className="w-full h-auto rounded-lg mb-2"
+            />
             <p className="text-[12px] text-white leading-relaxed">
               Olá, <span className="font-bold">*João!*</span> Temos uma promoção exclusiva para você esta semana. Confira agora 👇
             </p>
@@ -155,7 +158,7 @@ function WhatsAppMockup({ isPaused, prefersReduced }: { isPaused: boolean; prefe
             <p className="text-[12px] text-white leading-relaxed">
               <span className="font-semibold text-white">Roberta P.</span> clicou em <span className="text-[#BCE34F] font-semibold">✅ Tenho interesse</span>
             </p>
-            <p className="text-[11px] text-white/70 mt-0.5">Lead qualificado automaticamente — sem gastar cota de IA</p>
+            <p className="text-[11px] text-white/70 mt-0.5">Lead qualificado automaticamente, sem gastar cota de IA</p>
           </div>
         </div>
       ),
@@ -446,7 +449,7 @@ export function CampaignAnimation() {
       icon: WhatsappLogo,
       color: '#25d366',
       bg: 'rgba(37,211,102,0.1)',
-      text: 'WhatsApp cai direto no celular do lead — um dos canais com maior taxa de leitura do Brasil',
+      text: 'O WhatsApp chega direto ao celular do lead, um dos canais com maior taxa de leitura do Brasil',
     },
     {
       icon: EnvelopeSimple,

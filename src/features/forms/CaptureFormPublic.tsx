@@ -55,7 +55,7 @@ function validateSingleField(field: CaptureFormField, value: string): string | n
     case 'phone': {
       const digits = value.replace(/\D/g, '')
       const local = digits.startsWith('55') ? digits.slice(2) : digits
-      if (local.length < 10) return 'Telefone inválido — informe DDD + número'
+      if (local.length < 10) return 'Telefone inválido: informe DDD + número'
       break
     }
     case 'number':
@@ -339,7 +339,7 @@ function ConsentNotice({
              className={`underline ${isDark ? 'hover:text-white/70' : 'hover:text-zinc-600'}`}>
             Política de Privacidade
           </a>{' '}
-          (LGPD — Lei 13.709/2018).
+          (LGPD, Lei 13.709/2018).
         </span>
       </label>
       {error && (

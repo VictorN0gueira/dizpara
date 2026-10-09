@@ -32,7 +32,7 @@ export default function MeusDadosPage() {
     setError(null)
 
     if (!email.trim()) {
-      setError('Informe seu e-mail — é como enviamos o link de confirmação.')
+      setError('Informe seu e-mail: é como enviamos o link de confirmação.')
       return
     }
     if (requestType === 'rectify' && !details.trim()) {
@@ -83,7 +83,7 @@ export default function MeusDadosPage() {
                 <h2 className="text-lg font-bold text-foreground mb-1">Confira seu e-mail</h2>
                 <p className="text-sm text-muted-foreground leading-relaxed">
                   Enviamos um link de confirmação para <strong>{email}</strong>. Clique nele para concluir sua
-                  solicitação — o link expira em 1 hora.
+                  solicitação. O link expira em 1 hora.
                 </p>
               </div>
             </div>
@@ -135,7 +135,7 @@ export default function MeusDadosPage() {
                     className="w-full border border-zinc-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-blue/30"
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    Enviamos um link de confirmação — nenhuma ação é feita sem essa confirmação.
+                    Enviamos um link de confirmação. Nenhuma ação é feita sem essa confirmação.
                   </p>
                 </div>
 
