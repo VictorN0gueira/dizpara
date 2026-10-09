@@ -57,7 +57,7 @@ async function fetchPostsFromDB(limit: number): Promise<{ posts: BlogPostData[];
 
 export default function BlogPage() {
   useMeta({
-    title: 'Blog — Prospecção B2B, Leads e WhatsApp Marketing',
+    title: 'Blog: Prospecção B2B, Leads e WhatsApp Marketing',
     description: 'Artigos práticos sobre prospecção B2B, captura de leads do Google Maps, WhatsApp marketing, campanhas de e-mail e automação de vendas para PMEs brasileiras.',
     canonical: 'https://dizpara.com/blog',
     structuredData: {

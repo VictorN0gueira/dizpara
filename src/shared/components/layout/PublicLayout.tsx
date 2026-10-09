@@ -132,7 +132,7 @@ function PublicFooter() {
 
         <div className="border-t border-border/40 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">
-            © {new Date().getFullYear()} DizPara —{' '}
+            © {new Date().getFullYear()} DizPara ·{' '}
               <a href="https://vnone.com.br" target="_blank" rel="noopener noreferrer" className="hover:underline">VN One</a>. Todos os direitos reservados.
           </p>
           <div className="flex items-center gap-4 text-xs text-muted-foreground">

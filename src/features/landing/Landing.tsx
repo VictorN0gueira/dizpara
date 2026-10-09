@@ -111,7 +111,7 @@ const features = [
     tier: 'hero' as const,
     icon: Broadcast,
     title: 'Radar de Oportunidades',
-    description: 'Pare de caçar leads manualmente. Crie um monitor do seu nicho e o DizPara varre o Google Maps toda semana, trazendo negócios novos até você — é só revisar e aceitar.',
+    description: 'Crie um monitor para o seu nicho. Toda semana o DizPara varre o Google Maps e traz os negócios novos para você revisar e aceitar.',
     color: 'text-brand-cyan',
     bg: 'bg-brand-cyan/10',
   },
@@ -119,7 +119,7 @@ const features = [
     tier: 'hero' as const,
     icon: MapPin,
     title: 'Captura via Google Maps',
-    description: 'Encontre empresas por categoria e localização. Importamos nome, telefone, site e avaliações automaticamente.',
+    description: 'Busque empresas por categoria e localização. O DizPara importa nome, telefone, site e avaliações.',
     color: 'text-brand-cyan',
     bg: 'bg-brand-cyan/10',
   },
@@ -127,7 +127,7 @@ const features = [
     tier: 'hero' as const,
     icon: WhatsappLogo,
     title: 'WhatsApp nativo ou API oficial',
-    description: 'Conecte seu número via QR code em 2 minutos — o DizPara aquece o chip automaticamente nos primeiros 10 dias para proteger contra bloqueio. Se preferir, conecte também um número oficial verificado (Meta Cloud API), sem aquecimento — ideal para quem já tem número aprovado.',
+    description: 'Conecte seu número por QR code em 2 minutos. Nos primeiros 10 dias o DizPara aquece o chip sozinho, para proteger contra bloqueio. Se preferir, conecte também um número oficial verificado (Meta Cloud API), que não precisa de aquecimento. Serve para quem já tem número aprovado.',
     color: 'text-green-500',
     bg: 'bg-green-500/10',
   },
@@ -135,7 +135,7 @@ const features = [
     tier: 'hero' as const,
     icon: CursorClick,
     title: 'Mensagens com botões (após 10 dias de aquecimento do número)',
-    description: 'Envie botões de resposta, listas, PIX e mais direto no WhatsApp — o lead responde com 1 toque, e você pode declarar a intenção de cada botão pra classificar sem gastar cota de IA (ou deixar a IA classificar a resposta automaticamente). Libera depois do aquecimento, pra proteger seu número de bloqueio.',
+    description: 'Envie botões de resposta, listas, PIX e outros formatos direto no WhatsApp. O lead responde com 1 toque. Você pode definir a intenção de cada botão para classificar a resposta sem gastar cota de IA, ou deixar a IA classificar. O recurso libera depois do aquecimento, para proteger seu número de bloqueio.',
     color: 'text-brand-blue',
     bg: 'bg-brand-blue/10',
   },
@@ -143,7 +143,7 @@ const features = [
     tier: 'hero' as const,
     icon: EnvelopeSimple,
     title: 'Disparos por E-mail',
-    description: 'Use seu próprio SMTP ou Gmail. Crie campanhas personalizadas e acompanhe entrega em tempo real.',
+    description: 'Use seu próprio SMTP ou Gmail, crie a campanha e acompanhe as entregas em tempo real.',
     color: 'text-brand-blue',
     bg: 'bg-brand-blue/10',
   },
@@ -151,7 +151,7 @@ const features = [
     tier: 'hero' as const,
     icon: Sparkle,
     title: 'Qualificação por IA',
-    description: 'Ative a automação de IA e o DizPara passa a ler cada resposta do WhatsApp com GPT-4o e qualificar os leads por você — sem você precisar ler cada conversa.',
+    description: 'Com a automação de IA ligada, o DizPara lê cada resposta do WhatsApp e qualifica o lead. Você não precisa ler cada conversa.',
     color: 'text-violet-500',
     bg: 'bg-violet-500/10',
   },
@@ -160,23 +160,15 @@ const features = [
     tier: 'chip' as const,
     icon: ChartLineUp,
     title: 'Analytics em tempo real',
-    description: 'Acompanhe envios, falhas e respostas de cada campanha com gráficos detalhados. Em e-mail, veja também aberturas e cliques.',
+    description: 'Acompanhe envios, falhas e respostas de cada campanha em gráficos. Em e-mail, veja também aberturas e cliques.',
     color: 'text-amber-500',
     bg: 'bg-amber-500/10',
   },
   {
     tier: 'chip' as const,
-    icon: Lightning,
-    title: 'Automação de campanhas',
-    description: 'Agende disparos para o melhor horário e deixe o DizPara trabalhar enquanto você foca no negócio.',
-    color: 'text-brand-lime',
-    bg: 'bg-brand-lime/10',
-  },
-  {
-    tier: 'chip' as const,
     icon: Kanban,
     title: 'Pipeline Kanban',
-    description: 'Visualize seus leads em um funil visual. Arraste cards entre colunas ou deixe as automações mover leads automaticamente.',
+    description: 'Veja seus leads em um funil. Arraste os cards entre as colunas ou deixe as automações moverem os leads.',
     color: 'text-brand-blue',
     bg: 'bg-brand-blue/10',
   },
@@ -184,7 +176,7 @@ const features = [
     tier: 'chip' as const,
     icon: Funnel,
     title: 'Smart Lists',
-    description: 'Crie segmentos dinâmicos com regras: leads quentes, sem contato há 30 dias, por cidade e muito mais.',
+    description: 'Crie segmentos dinâmicos por regra: leads quentes, leads sem contato há 30 dias, leads de uma cidade.',
     color: 'text-teal-500',
     bg: 'bg-teal-500/10',
   },
@@ -200,7 +192,7 @@ const features = [
     tier: 'chip' as const,
     icon: Database,
     title: 'Dedup inteligente',
-    description: 'Nunca importe o mesmo lead duas vezes. Detectamos duplicatas pelo ID do Google Maps automaticamente.',
+    description: 'O DizPara detecta duplicatas pelo ID do Google Maps, então o mesmo lead não entra duas vezes.',
     color: 'text-purple-500',
     bg: 'bg-purple-500/10',
   },
@@ -208,7 +200,7 @@ const features = [
     tier: 'chip' as const,
     icon: ShieldCheck,
     title: 'Multi-empresa seguro',
-    description: 'Isolamento por empresa no próprio banco, com Row Level Security protegendo o acesso direto de cada usuário aos dados da sua organização.',
+    description: 'Cada empresa só acessa os próprios dados. O isolamento é feito no banco de dados, com Row Level Security.',
     color: 'text-brand-navy dark:text-white',
     bg: 'bg-brand-navy/10',
   },
@@ -216,7 +208,7 @@ const features = [
     tier: 'chip' as const,
     icon: Export,
     title: 'Export CSV',
-    description: 'Exporte seus leads a qualquer momento no formato CSV para usar em outras ferramentas do seu stack.',
+    description: 'Exporte seus leads em CSV quando quiser e use em outras ferramentas.',
     color: 'text-rose-500',
     bg: 'bg-rose-500/10',
   },
@@ -234,7 +226,7 @@ const features = [
     // O recurso abre para os clientes em 12/11/2026 (vigência dos novos Termos): até lá a Landing diz a data em vez de prometer já, e depois
     // da data (relógio, sem deploy) ela some. O chip só mostra o título, então é o TÍTULO que leva a data; a descrição repete a regra.
     title: isSiteEnrichOpen() ? 'Contatos direto do site do lead' : `Contatos direto do site do lead (${siteEnrichOpensLabel()})`,
-    description: `O DizPara lê o site público do negócio, respeitando o robots.txt, para achar e-mail, Instagram, Facebook, LinkedIn e WhatsApp — dentro de uma cota mensal do seu plano${isSiteEnrichOpen() ? '' : ` (${siteEnrichOpensLabel()})`}.`,
+    description: `O DizPara lê o site público do negócio, respeitando o robots.txt, para achar e-mail, Instagram, Facebook, LinkedIn e WhatsApp, dentro de uma cota mensal do seu plano${isSiteEnrichOpen() ? '' : ` (${siteEnrichOpensLabel()})`}.`,
     color: 'text-sky-500',
     bg: 'bg-sky-500/10',
   },
@@ -250,7 +242,7 @@ const features = [
     tier: 'chip' as const,
     icon: ChatsCircle,
     title: 'Disparo para grupos de WhatsApp',
-    description: 'Envie campanhas direto para grupos de WhatsApp, não só para contatos individuais — texto, imagem, vídeo ou documento.',
+    description: 'Envie campanhas para grupos de WhatsApp, além de contatos individuais. Funciona com texto, imagem, vídeo e documento.',
     color: 'text-green-500',
     bg: 'bg-green-500/10',
   },
@@ -258,7 +250,7 @@ const features = [
     tier: 'chip' as const,
     icon: CalendarCheck,
     title: 'Agendamento de campanhas',
-    description: 'Programe seus disparos para o melhor horário e deixe o DizPara enviar no momento certo, sem você acompanhar.',
+    description: 'Programe os disparos para o horário que você escolher. O DizPara envia sem você precisar acompanhar.',
     color: 'text-emerald-500',
     bg: 'bg-emerald-500/10',
   },
@@ -277,7 +269,7 @@ const plans = [
     annualMonthly: 78,
     annualTotal: 936,
     period: '/mês',
-    description: 'Para começar a prospectar com o essencial',
+    description: 'Para começar a prospectar por e-mail',
     highlight: false,
     badge: null,
     features: [
@@ -311,7 +303,7 @@ const plans = [
     annualMonthly: 168,
     annualTotal: 2016,
     period: '/mês',
-    description: 'Para quem está começando a prospectar',
+    description: 'Para quem quer prospectar também por WhatsApp e IA',
     highlight: false,
     badge: null,
     features: [
@@ -320,7 +312,7 @@ const plans = [
       { text: `Enriquecimento de leads pelo site: ${siteEnrichQuotaText('inicial')}`, included: true },
       { text: 'Radar de Oportunidades: 3 monitores', included: true },
       { text: '2 conexões WhatsApp', included: true },
-      { text: 'WhatsApp API Oficial (Meta) — até 10 templates aprovados', included: true },
+      { text: 'WhatsApp API Oficial (Meta): até 10 templates aprovados', included: true },
       { text: '50 campanhas de WhatsApp/mês', included: true },
       { text: 'Campanhas para grupos de WhatsApp', included: true },
       { text: 'Mensagens com botões no WhatsApp (após aquecimento)', included: true },
@@ -349,7 +341,7 @@ const plans = [
     annualMonthly: 492,
     annualTotal: 5904,
     period: '/mês',
-    description: 'Prospecte no piloto automático — sem anúncios',
+    description: 'Para prospectar no automático, sem anúncios',
     highlight: true,
     badge: 'Mais popular',
     features: [
@@ -361,7 +353,7 @@ const plans = [
       { text: `Enriquecimento de leads pelo site: ${siteEnrichQuotaText('pro')}`, included: true },
       { text: 'Radar de Oportunidades: 10 monitores', included: true },
       { text: '5 conexões WhatsApp', included: true },
-      { text: 'WhatsApp API Oficial (Meta) — até 30 templates aprovados', included: true },
+      { text: 'WhatsApp API Oficial (Meta): até 30 templates aprovados', included: true },
       { text: '150 campanhas de WhatsApp/mês', included: true },
       { text: 'Campanhas para grupos de WhatsApp', included: true },
       { text: 'Mensagens com botões no WhatsApp (após aquecimento)', included: true },
@@ -418,7 +410,7 @@ const steps = [
     step: '01',
     icon: MapPin,
     title: 'Capture leads',
-    desc: 'Busque "clínicas médicas em Belo Horizonte" e o DizPara importa até 60 empresas por busca — nome, telefone, site e avaliações — sem nenhuma planilha.',
+    desc: 'Busque "clínicas médicas em Belo Horizonte" e o DizPara importa até 60 empresas por busca, com nome, telefone, site e avaliações, sem passar por planilha.',
     color: 'text-brand-cyan',
     bg: 'bg-brand-cyan/10',
     border: 'border-brand-cyan/20',
@@ -427,7 +419,7 @@ const steps = [
     step: '02',
     icon: MegaphoneSimple,
     title: 'Crie sua campanha',
-    desc: 'Monte um e-mail ou mensagem de WhatsApp com variáveis dinâmicas, selecione os leads e defina o horário ideal de envio.',
+    desc: 'Monte um e-mail ou uma mensagem de WhatsApp com variáveis dinâmicas, escolha os leads e defina o horário de envio.',
     color: 'text-brand-blue',
     bg: 'bg-brand-blue/10',
     border: 'border-brand-blue/20',
@@ -436,7 +428,7 @@ const steps = [
     step: '03',
     icon: ChartLineUp,
     title: 'Acompanhe resultados',
-    desc: 'Veja em tempo real quem recebeu e respondeu. Em e-mail, veja também quem abriu e clicou. Use os dados para otimizar suas próximas campanhas e escalar o que funciona.',
+    desc: 'Veja em tempo real quem recebeu e quem respondeu. Nos e-mails, veja também quem abriu e quem clicou. Use esses dados para ajustar as próximas campanhas.',
     color: 'text-brand-lime',
     bg: 'bg-brand-lime/10',
     border: 'border-brand-lime/20',
@@ -784,23 +776,22 @@ export default function LandingPage() {
               {/* Badge pill */}
               <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-brand-cyan/30 bg-brand-cyan/8 text-brand-cyan text-sm font-semibold mb-6 animate-fade-in">
                 <Lightning size={14} weight="fill" />
-                NOVO: Disparos por WhatsApp + ciclo de leads de 30 dias
+                Novo: disparos por WhatsApp e ciclo de leads de 30 dias
               </div>
 
               <h1
                 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground mb-6 animate-fade-in [animation-delay:100ms]"
                 style={{ lineHeight: '1.1', color: '#0A0A93' }}
               >
-                Capture leads,{' '}
+                Encontre empresas no Google Maps e{' '}
                 <span style={{ background: 'linear-gradient(90deg, #008BFE, #09C0E0)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-                  dispare campanhas
+                  fale com elas
                 </span>
-                ,{' '}
-                feche negócios.
+                {' '}por WhatsApp e e-mail.
               </h1>
 
               <p className="text-lg text-muted-foreground mb-10 max-w-xl animate-fade-in [animation-delay:200ms]">
-                O DizPara captura empresas diretamente do Google Maps e dispara campanhas personalizadas por <strong>e-mail</strong> e <strong>WhatsApp</strong> com poucos cliques. Sem planilhas, sem complicação.
+                O DizPara busca empresas no Google Maps e envia suas campanhas por <strong>e-mail</strong> e <strong>WhatsApp</strong>, tudo na mesma plataforma. Você não precisa de planilha.
               </p>
 
               <div className="flex flex-col sm:flex-row gap-3 mb-8 animate-fade-in [animation-delay:300ms] justify-center lg:justify-start">
@@ -868,13 +859,13 @@ export default function LandingPage() {
               className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4 text-brand-navy dark:text-white"
               style={{ background: 'rgba(10,10,147,0.08)' }}
             >
-              Poderoso e Intuitivo
+              Recursos
             </span>
             <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
-              Tudo que você precisa para gerar e disparar leads
+              O que o DizPara faz por você
             </h2>
             <p className="text-muted-foreground max-w-xl mx-auto">
-              Do Google Maps à caixa de entrada do cliente — o DizPara automatiza todo o ciclo de prospecção com zero configuração complexa.
+              Da busca no Google Maps até a resposta do cliente, o trabalho acontece dentro do DizPara, sem ferramenta extra.
             </p>
           </ScrollReveal>
 
@@ -924,13 +915,13 @@ export default function LandingPage() {
                 className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-6"
                 style={{ background: 'rgba(9,192,224,0.1)', color: '#09C0E0' }}
               >
-                Funcionalidade Exclusiva
+                WhatsApp
               </span>
               <h2 className="text-3xl sm:text-4xl font-extrabold text-foreground mb-6 leading-snug">
-                Disparo na palma da sua mão, literalmente.
+                Do QR code ao primeiro disparo em minutos.
               </h2>
               <p className="text-muted-foreground text-lg mb-8 leading-relaxed">
-                Esqueça ferramentas complicadas e integrações que custam fortunas. Com o DizPara, você conecta seu WhatsApp via QR code, importa leads do Google Maps e dispara campanhas personalizadas — tudo em uma mesma plataforma, em minutos.
+                Você conecta seu WhatsApp por QR code, importa leads do Google Maps e dispara as campanhas na mesma plataforma, sem pagar por integrações à parte.
               </p>
               <ul className="space-y-3 mb-8">
                 {[
@@ -990,16 +981,16 @@ export default function LandingPage() {
               className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-full mb-4 text-brand-navy dark:text-white"
               style={{ background: 'rgba(10,10,147,0.08)' }}
             >
-              Flexível por design
+              Tipos de campanha
             </span>
             <h2 className="text-3xl sm:text-4xl font-extrabold mb-4 text-brand-navy dark:text-white">
-              Duas campanhas,{' '}
+              Dois tipos de campanha,{' '}
               <span style={{ background: 'linear-gradient(90deg, #008BFE, #09C0E0)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-                dois propósitos distintos.
+                cada um com suas regras.
               </span>
             </h2>
             <p className="text-muted-foreground max-w-xl mx-auto">
-              Nem toda campanha tem o mesmo objetivo. O DizPara entende isso e separa as regras de cada uma.
+              Abordar um cliente novo e avisar quem já está na sua base são trabalhos diferentes. O DizPara trata cada um com regras próprias.
             </p>
           </div>
 
@@ -1015,16 +1006,16 @@ export default function LandingPage() {
               <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest mb-3" style={{ background: 'rgba(9,192,224,0.1)', color: '#09C0E0' }}>
                 Prospecção
               </div>
-              <h3 className="text-xl font-extrabold text-foreground mb-3">Dispara, ouve e converte.</h3>
+              <h3 className="text-xl font-extrabold text-foreground mb-3">Dispara e qualifica as respostas.</h3>
               <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
-                Ative a automação de IA e ela passa a analisar cada resposta, qualificar o lead e mover ele pelo funil — sem você precisar tocar em nada.
+                Com a automação de IA ligada, cada resposta é analisada e o lead é qualificado sem você intervir.
               </p>
               <ul className="space-y-3 mb-6">
                 {[
                   'Qualificação por IA ao receber resposta (você ativa em 1 clique)',
                   'Move o lead pelo Pipeline Kanban sem intervenção',
                   'Dispara automações ao mudar de status',
-                  'Ideal para cold outreach e captação ativa de clientes',
+                  'Serve para a primeira abordagem e para buscar clientes ativamente',
                 ].map(t => (
                   <li key={t} className="flex items-start gap-2.5">
                     <Check size={14} weight="bold" className="mt-0.5 flex-shrink-0" style={{ color: '#09C0E0' }} />
@@ -1034,7 +1025,7 @@ export default function LandingPage() {
               </ul>
               <div className="pt-5 border-t" style={{ borderColor: 'rgba(9,192,224,0.15)' }}>
                 <p className="text-xs italic leading-relaxed text-muted-foreground/70">
-                  "Clínicas estéticas em SP" → WhatsApp → Lead responde → IA qualifica → Lead cai como Qualificado no seu Kanban.
+                  Exemplo: você busca "clínicas estéticas em SP" e dispara no WhatsApp. O lead responde, a IA qualifica e ele aparece como Qualificado no seu Kanban.
                 </p>
               </div>
             </div>
@@ -1058,8 +1049,8 @@ export default function LandingPage() {
                 {[
                   'Envia para toda a sua base em ritmo seguro, sem ativar o pipeline nem a qualificação por IA',
                   'Acompanha envios, falhas e respostas de cada disparo, em tempo real',
-                  'Mecanismos de mitigação de risco: intervalos entre mensagens, 10 dias de aquecimento automático do número e limites diários',
-                  'Ideal para Black Friday, Natal, lançamentos e novidades',
+                  'Reduz o risco de bloqueio com intervalos entre mensagens, 10 dias de aquecimento automático do número e limites diários',
+                  'Serve para Black Friday, Natal, lançamentos e novidades',
                 ].map(t => (
                   <li key={t} className="flex items-start gap-2.5">
                     <Check size={14} weight="bold" className="mt-0.5 flex-shrink-0" style={{ color: '#008BFE' }} />
@@ -1069,7 +1060,7 @@ export default function LandingPage() {
               </ul>
               <div className="pt-5 border-t" style={{ borderColor: 'rgba(0,139,254,0.15)' }}>
                 <p className="text-xs italic leading-relaxed text-muted-foreground/70">
-                  "Feliz Natal! ❄️ Aproveite 20% OFF esta semana." → 350 clientes ao longo da semana → sem interferir no CRM.
+                  Exemplo: "Feliz Natal! ❄️ Aproveite 20% OFF esta semana." vai para 350 clientes ao longo da semana, sem interferir no CRM.
                 </p>
               </div>
             </div>
@@ -1090,10 +1081,10 @@ export default function LandingPage() {
               Como funciona
             </span>
             <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
-              Em 3 passos simples
+              Em 3 passos
             </h2>
             <p className="text-muted-foreground max-w-xl mx-auto">
-              Configure uma vez e deixe o DizPara capturar e disparar no piloto automático.
+              Você configura uma vez e o DizPara captura e dispara no automático.
             </p>
           </ScrollReveal>
 
@@ -1144,10 +1135,10 @@ export default function LandingPage() {
               Planos
             </span>
             <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
-              Preços simples e transparentes
+              Quanto custa
             </h2>
             <p className="text-muted-foreground max-w-xl mx-auto">
-              Escolha o plano certo para o seu momento. Sem taxa de setup, sem surpresas na fatura.
+              Escolha o plano pelo volume de leads que você precisa. Não há taxa de setup.
             </p>
 
             {/* Toggle mensal / anual */}
@@ -1306,8 +1297,8 @@ export default function LandingPage() {
                   <Crown size={16} weight="fill" className="text-muted-foreground group-hover:text-brand-blue transition-colors" />
                 </div>
                 <div>
-                  <p className="text-sm font-semibold text-foreground">Precisa de mais? Plano Business personalizado</p>
-                  <p className="text-xs text-muted-foreground">Leads, conexões WhatsApp e templates sob medida · onboarding e contrato comercial sob medida</p>
+                  <p className="text-sm font-semibold text-foreground">Plano Business sob medida</p>
+                  <p className="text-xs text-muted-foreground">Limites de leads, conexões de WhatsApp e templates definidos para o seu caso, com onboarding e contrato comercial</p>
                 </div>
               </div>
               <span className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue whitespace-nowrap group-hover:gap-2.5 transition-all">
@@ -1323,9 +1314,9 @@ export default function LandingPage() {
                 <Lightning size={22} weight="fill" className="text-brand-blue" />
               </div>
               <div className="flex-1 text-center sm:text-left">
-                <p className="text-sm font-bold text-foreground mb-0.5">Acabou seus leads no meio do mês?</p>
+                <p className="text-sm font-bold text-foreground mb-0.5">Pacotes extras de leads</p>
                 <p className="text-xs text-muted-foreground">
-                  Compre pacotes extras avulsos a partir de <strong className="text-foreground">R$ 65</strong>. Disponível nos planos Básico, Starter e Pro.
+                  Se os leads acabarem antes do fim do mês, compre um pacote avulso a partir de <strong className="text-foreground">R$ 65</strong>. Vale para os planos Básico, Starter e Pro.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 justify-center">
@@ -1375,7 +1366,7 @@ export default function LandingPage() {
               </table>
             </div>
             <p className="text-xs text-muted-foreground/70 text-center mt-4">
-              Ao atingir a capacidade da base, novas capturas ficam bloqueadas até você liberar espaço ou fazer upgrade — nenhum lead é apagado.
+              Quando a base chega ao limite, novas capturas ficam bloqueadas até você liberar espaço ou mudar de plano. Nenhum lead é apagado.
             </p>
           </div>
         </div>
@@ -1390,7 +1381,7 @@ export default function LandingPage() {
               <span className="text-xs font-black uppercase tracking-widest text-amber-700">Quem já usa o DizPara</span>
             </div>
             <h2 className="text-3xl sm:text-4xl font-bold text-foreground">
-              O que nossos clientes dizem sobre o DizPara.
+              O que dizem os clientes
             </h2>
           </ScrollReveal>
 
@@ -1416,7 +1407,7 @@ export default function LandingPage() {
                 <div>
                   <p className="font-semibold text-sm text-foreground">{t.name}</p>
                   <p className="text-xs text-muted-foreground">
-                    {t.role}{t.company ? ` · ${t.company}` : ''}{t.segment ? ` — ${t.segment}` : ''}
+                    {t.role}{t.company ? ` · ${t.company}` : ''}{t.segment ? ` · ${t.segment}` : ''}
                   </p>
                 </div>
               </div>
@@ -1451,10 +1442,10 @@ export default function LandingPage() {
             Feito no Brasil · Suporte em português
           </div>
           <h2 className="text-3xl sm:text-5xl font-extrabold text-white mb-4 leading-tight">
-            Comece a transformar sua prospecção hoje.
+            Faça sua primeira busca hoje.
           </h2>
           <p className="text-white/60 mb-10 text-lg max-w-xl mx-auto">
-            Tenha acesso ao Google Maps como fonte de leads, dispare por e-mail e WhatsApp e acompanhe tudo em um só lugar.
+            Os leads vêm do Google Maps, os disparos saem por e-mail e WhatsApp, e você acompanha tudo em um só lugar.
           </p>
           <Link to="/auth?tab=signup">
             <button
@@ -1638,7 +1629,7 @@ export default function LandingPage() {
           {/* Bottom bar */}
           <div className="border-t border-border/40 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">
-              © {new Date().getFullYear()} DizPara —{' '}
+              © {new Date().getFullYear()} DizPara ·{' '}
               <a href="https://vnone.com.br" target="_blank" rel="noopener noreferrer" className="hover:underline">VN One</a>. Todos os direitos reservados.
             </p>
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">

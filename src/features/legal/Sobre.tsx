@@ -10,23 +10,23 @@ const team = [
     photo: '/victor-prof.jpg',
     photoStyle: { objectFit: 'cover' as const, objectPosition: '50% 15%', transform: 'scale(1.25)', transformOrigin: 'top center' },
     initials: 'VN',
-    bio: 'Fundador da VN One e especialista em IA e automação. Lidera o desenvolvimento do DizPara com foco em resultados reais para PMEs brasileiras.',
+    bio: 'Fundador da VN One, especialista em IA e automação. Lidera o desenvolvimento do DizPara.',
     linkedin: 'https://www.linkedin.com/in/victornogueira-vn/',
     instagram: 'https://www.instagram.com/victornogueira._/',
   },
 ]
 
 const values = [
-  { title: 'Simplicidade', desc: 'Acreditamos que ferramentas poderosas devem ser simples. Se precisar de manual, repensamos.' },
+  { title: 'Simplicidade', desc: 'Uma ferramenta boa precisa ser simples de usar. Se precisar de manual, a gente repensa.' },
   { title: 'Transparência', desc: 'Preços claros, sem taxas ocultas. Seus dados só são usados pra operar a plataforma que você contratou.' },
-  { title: 'Resultado', desc: 'Não vendemos software, vendemos resultados. Cada feature existe para gerar mais leads qualificados.' },
-  { title: 'Conformidade', desc: 'LGPD não é burocracia pra nós — é respeito ao titular do dado. Trabalhamos continuamente pra manter o tratamento de dados alinhado à lei.' },
+  { title: 'Resultado', desc: 'Cada recurso do DizPara existe para ajudar você a gerar mais leads qualificados.' },
+  { title: 'Conformidade', desc: 'Tratamos a LGPD como respeito ao titular do dado. Trabalhamos continuamente pra manter o tratamento de dados alinhado à lei.' },
 ]
 
 export default function SobrePage() {
   useMeta({
     title: 'Sobre',
-    description: 'Conheça a equipe e a missão do DizPara — a plataforma que automatiza a prospecção B2B no Brasil, do Google Maps ao fechamento pelo WhatsApp.',
+    description: 'Conheça a equipe e a história do DizPara, a plataforma que automatiza a prospecção B2B no Brasil, do Google Maps ao WhatsApp.',
     canonical: 'https://dizpara.com/sobre',
   })
   return (
@@ -40,10 +40,10 @@ export default function SobrePage() {
         <div className="max-w-4xl mx-auto px-4 sm:px-6 relative z-10">
           <p className="text-cyan-400 text-xs font-bold uppercase tracking-widest mb-4">Nossa história</p>
           <h1 className="text-4xl sm:text-5xl font-extrabold text-white mb-6 leading-tight max-w-2xl">
-            Construindo a plataforma de prospecção que gostaríamos de ter.
+            Fizemos a plataforma de prospecção que gostaríamos de ter.
           </h1>
           <p className="text-white/60 text-lg max-w-xl leading-relaxed">
-            O DizPara nasceu da frustração de não encontrar uma ferramenta brasileira que unisse captura de leads do Google Maps, disparo de e-mail e WhatsApp em um único painel acessível para PMEs e MEIs.
+            Não encontramos uma ferramenta brasileira que reunisse, em um único painel acessível para PMEs e MEIs, a captura de leads do Google Maps e o disparo por e-mail e WhatsApp. Então fizemos uma.
           </p>
         </div>
       </section>
@@ -61,10 +61,10 @@ export default function SobrePage() {
                 Em 2025, a equipe percebeu que pequenas empresas perdiam horas capturando leads manualmente no Google Maps e depois copiando para planilhas antes de enviar e-mails um a um.
               </p>
               <p className="text-muted-foreground text-sm leading-relaxed mb-4">
-                A solução existia para grandes corporações — cara, complexa e em inglês. Para o mercado brasileiro de PMEs e MEIs, o gap era enorme.
+                Já existiam soluções para grandes corporações, mas eram caras, complexas e em inglês. Para PMEs e MEIs brasileiros, faltava opção.
               </p>
               <p className="text-muted-foreground text-sm leading-relaxed">
-                O <strong className="text-foreground">DizPara</strong> nasceu em 2026 como produto da <a href="https://vnone.com.br" target="_blank" rel="noopener noreferrer" className="font-semibold text-foreground hover:underline">VN One</a> para fechar esse gap: captura automática via Google Maps, disparo por e-mail e WhatsApp, tudo em português, com preço acessível e suporte local.
+                O <strong className="text-foreground">DizPara</strong> nasceu em 2026, como produto da <a href="https://vnone.com.br" target="_blank" rel="noopener noreferrer" className="font-semibold text-foreground hover:underline">VN One</a>, para ocupar esse espaço: captura de leads pelo Google Maps, disparo por e-mail e WhatsApp, tudo em português, com preço acessível e suporte local.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -98,7 +98,7 @@ export default function SobrePage() {
 
           {/* Team */}
           <div className="mb-20">
-            <h2 className="text-2xl font-bold text-foreground mb-8">Quem faz acontecer</h2>
+            <h2 className="text-2xl font-bold text-foreground mb-8">Equipe</h2>
             <div className="flex justify-center">
               {team.map(m => (
                 <div key={m.name} className="flex gap-4 bg-white border border-border/60 rounded-2xl p-6 w-full max-w-md">
@@ -159,7 +159,7 @@ export default function SobrePage() {
                 <MapPin size={18} weight="fill" style={{ color: '#09C0E0' }} />
                 <div>
                   <p className="text-xs font-semibold text-foreground">Endereço</p>
-                  <p className="text-sm text-muted-foreground">Recife, PE — Brasil</p>
+                  <p className="text-sm text-muted-foreground">Recife, PE, Brasil</p>
                 </div>
               </div>
               <div className="flex items-center gap-3">

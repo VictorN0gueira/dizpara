@@ -2,22 +2,22 @@
 
 > Plataforma brasileira de prospecção B2B: captura leads de empresas direto do Google Maps e automatiza o disparo de campanhas por WhatsApp e e-mail, com qualificação de leads por IA.
 
-DizPara é um SaaS criado pela VN One (Recife, PE, Brasil) para pequenas e médias empresas (PMEs) e microempreendedores (MEIs) que hoje prospectam manualmente: buscar empresas no Google Maps, copiar dados para planilha e enviar mensagens uma a uma. A plataforma automatiza essa cadeia inteira em um único painel, em português, com suporte local.
+DizPara é um SaaS criado pela VN One (Recife, PE, Brasil) para pequenas e médias empresas (PMEs) e microempreendedores (MEIs) que hoje prospectam manualmente: buscar empresas no Google Maps, copiar dados para planilha e enviar mensagens uma a uma. A plataforma faz essas etapas em um só painel, em português, com suporte local.
 
 ## O que a plataforma faz
 
-- Captura automática de leads via Google Places API: busca por nicho + cidade e retorna nome, telefone, site, e-mail e avaliação de empresas reais cadastradas no Google Maps.
-- Disparo de campanhas por e-mail (SMTP) e WhatsApp (conexão via QR Code), incluindo campanhas para grupos de WhatsApp e mensagens interativas com botões.
-- Qualificação automática de leads por IA (GPT-4o): analisa respostas no WhatsApp e move leads com interesse genuíno no pipeline sem intervenção manual.
+- Captura de leads via Google Places API: busca por nicho e cidade e retorna nome, telefone, site e avaliação de empresas cadastradas no Google Maps.
+- Disparo de campanhas por e-mail (SMTP) e WhatsApp (conexão por QR Code), incluindo campanhas para grupos de WhatsApp e mensagens interativas com botões.
+- Qualificação de leads por IA: analisa as respostas no WhatsApp e move para "Qualificado" os leads que demonstram interesse, sem intervenção manual.
 - Pipeline Kanban, automações visuais de fluxo ("Fluxos PLUS"), Smart Lists (segmentação dinâmica), formulários de captura próprios e Radar de Oportunidades (monitoramento de nichos).
-- Conformidade com a LGPD: opt-out automático via WhatsApp e e-mail, registro de consentimento e exclusão de dados sob pedido.
+- LGPD: opt-out automático por WhatsApp e e-mail, registro de consentimento e exclusão de dados sob pedido.
 
 ## Planos (preços em reais, mensal)
 
-- Básico — R$67/mês: 200 leads/mês via Google Maps, 1 e-mail SMTP, Pipeline Kanban, sem WhatsApp.
-- Starter — R$147/mês: 450 leads/mês, 1 conexão WhatsApp, IA qualifica leads automaticamente, Smart Lists.
-- Pro — R$347/mês: 1.300 leads/mês, 3 conexões WhatsApp, 500 créditos de IA/semana, automações avançadas.
-- Business — sob consulta: volume customizado (15.000+ leads/mês), múltiplas instâncias de WhatsApp, onboarding dedicado.
+- Básico, R$87/mês: 200 leads/mês via Google Maps, 1 conta de e-mail SMTP, Pipeline Kanban, sem WhatsApp.
+- Starter, R$187/mês: 450 leads/mês, 2 conexões WhatsApp, IA qualifica leads automaticamente, Smart Lists.
+- Pro, R$547/mês: 1.300 leads/mês, 5 conexões WhatsApp, 500 créditos de IA por semana, automações avançadas.
+- Business, sob consulta: volume sob medida (a partir de 15.000 leads/mês), várias conexões de WhatsApp e onboarding dedicado.
 
 ## Páginas
 

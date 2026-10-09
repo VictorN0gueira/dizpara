@@ -85,26 +85,26 @@ const SECTIONS: Section[] = [
         keywords: ['conta', 'cadastro', 'registro', 'começar', 'login', 'auth'],
         body: (
           <>
-            <P>Criar sua conta no DizPara é rápido. Para usar a plataforma você escolhe um plano na primeira entrada — não há período de teste gratuito.</P>
+            <P>Criar sua conta no DizPara é rápido. Para usar a plataforma, você escolhe um plano na primeira entrada. Não há período de teste gratuito.</P>
 
-            <Screenshot src="/help/00-login.png" alt="Tela de login e cadastro do DizPara" caption="Tela de autenticação — utilize 'Criar conta' para se registrar" />
+            <Screenshot src="/help/00-login.png" alt="Tela de login e cadastro do DizPara" caption="Tela de autenticação: use 'Criar conta' para se registrar" />
 
             <H2>Como criar sua conta</H2>
             <Steps items={[
               'Acesse dizpara.com e clique em "Criar conta" ou vá direto para dizpara.com/auth.',
               'Clique na aba "Criar conta" e preencha seu nome, e-mail e senha (mínimo 8 caracteres).',
               'Confirme o e-mail clicando no link que enviamos para a sua caixa de entrada.',
-              'Após a confirmação, você será redirecionado para a tela de escolha de plano.',
-              'Escolha o plano que melhor atende à sua necessidade e finalize o pagamento.',
-              'Pronto! Você já pode acessar o painel e começar a capturar leads.',
+              'Depois da confirmação, você vai para a tela de escolha de plano.',
+              'Escolha o plano que serve para você e finalize o pagamento.',
+              'Pronto. Agora você pode acessar o painel e começar a capturar leads.',
             ]} />
 
             <Callout type="tip">
-              Caso não receba o e-mail de confirmação em até 5 minutos, verifique a pasta de spam. Se ainda não chegou, acesse a tela de login e clique em "Reenviar e-mail de confirmação".
+              Se o e-mail de confirmação não chegar em até 5 minutos, olhe a pasta de spam. Se ainda não chegou, vá até a tela de login e clique em "Reenviar e-mail de confirmação".
             </Callout>
 
             <H2>Primeiro acesso</H2>
-            <P>No primeiro acesso, o DizPara exibirá um guia de boas-vindas com as principais etapas: conectar seu e-mail SMTP, adicionar uma instância WhatsApp e fazer sua primeira busca de leads. Siga o guia ou explore o painel livremente.</P>
+            <P>No primeiro acesso, o DizPara mostra um guia de boas-vindas com as etapas principais: conectar seu e-mail SMTP, adicionar uma instância WhatsApp e fazer sua primeira busca de leads. Você pode seguir o guia ou explorar o painel por conta própria.</P>
           </>
         ),
       },
@@ -143,7 +143,7 @@ const SECTIONS: Section[] = [
             </div>
 
             <Callout type="info">
-              Todas as funcionalidades são acessíveis pelo menu lateral à esquerda. Em dispositivos móveis, toque no ícone de hamburguer no canto superior esquerdo para abrir o menu.
+              Você acessa todas as funcionalidades pelo menu lateral à esquerda. Em dispositivos móveis, toque no ícone de hambúrguer no canto superior esquerdo para abrir o menu.
             </Callout>
           </>
         ),
@@ -154,7 +154,7 @@ const SECTIONS: Section[] = [
         keywords: ['planos', 'limites', 'preço', 'assinatura', 'starter', 'pro', 'upgrade'],
         body: (
           <>
-            <P>O DizPara oferece planos mensais ou anuais com diferentes cotas de leads e acesso a canais de disparo. Você pode fazer upgrade ou downgrade a qualquer momento.</P>
+            <P>Os planos do DizPara são mensais ou anuais e variam na cota de leads e no acesso aos canais de disparo. Você pode fazer upgrade ou downgrade a qualquer momento.</P>
 
             <H2>Comparativo de planos</H2>
             <div className="overflow-x-auto my-4">
@@ -196,7 +196,7 @@ const SECTIONS: Section[] = [
             </div>
 
             <Callout type="tip">
-              A cota de leads renova a cada 30 dias enquanto a assinatura está em dia, e também assim que um pagamento em atraso é confirmado (se o pagamento falhar, a cota não renova até a regularização). Leads que você já capturou não somem — apenas a capacidade de buscar novos é limitada pela cota. A cota de campanhas de WhatsApp funciona do mesmo jeito: renova a cada 30 dias, e conta 1 por campanha disparada — o número de destinatários dentro de cada campanha não importa.
+              A cota de leads renova a cada 30 dias enquanto a assinatura está em dia, e também assim que um pagamento em atraso é confirmado (se o pagamento falhar, a cota não renova até a regularização). Os leads que você já capturou não somem: a cota limita só a busca de novos. A cota de campanhas de WhatsApp funciona do mesmo jeito: renova a cada 30 dias e conta 1 por campanha disparada, qualquer que seja o número de destinatários dela.
             </Callout>
           </>
         ),
@@ -215,9 +215,9 @@ const SECTIONS: Section[] = [
         keywords: ['dashboard', 'métricas', 'kpi', 'estatísticas', 'resumo'],
         body: (
           <>
-            <P>O Dashboard é a tela inicial do DizPara e apresenta um resumo do desempenho da sua conta: leads capturados, campanhas enviadas, taxa de entrega e atividade recente.</P>
+            <P>O Dashboard é a tela inicial do DizPara e mostra um resumo do desempenho da sua conta: leads capturados, campanhas enviadas, taxa de entrega e atividade recente.</P>
 
-            <Screenshot src="/help/01-dashboard.png" alt="Dashboard principal do DizPara" caption="Dashboard — visão geral de métricas e atividade recente" />
+            <Screenshot src="/help/01-dashboard.png" alt="Dashboard principal do DizPara" caption="Dashboard: visão geral de métricas e atividade recente" />
 
             <H2>O que você encontra no Dashboard</H2>
 
@@ -228,10 +228,10 @@ const SECTIONS: Section[] = [
             <P>A lista de atividade mostra as últimas ações da conta: leads capturados, campanhas disparadas, automações executadas e conexões adicionadas. Cada item tem data e horário preciso.</P>
 
             <H3>Uso da cota</H3>
-            <P>A barra de progresso exibe quantos leads você já capturou em relação ao limite do seu plano. Ao atingir o limite, o botão de busca é bloqueado até o próximo ciclo mensal.</P>
+            <P>A barra de progresso mostra quantos leads você já capturou em relação ao limite do seu plano. Quando você atinge o limite, o botão de busca fica bloqueado até o próximo ciclo mensal.</P>
 
             <Callout type="tip">
-              Clique em qualquer métrica do Dashboard para ir diretamente para o módulo correspondente e ver os detalhes completos.
+              Clique em qualquer métrica do Dashboard para ir direto ao módulo correspondente e ver os detalhes completos.
             </Callout>
           </>
         ),
@@ -250,12 +250,12 @@ const SECTIONS: Section[] = [
         keywords: ['leads', 'contatos', 'base', 'lista', 'filtro', 'busca'],
         body: (
           <>
-            <P>A página de Leads é o coração do DizPara. Aqui ficam todos os contatos capturados via Google Maps, formulários ou importação manual. Você pode filtrar, segmentar e organizar conforme a necessidade.</P>
+            <P>Na página de Leads ficam todos os contatos capturados via Google Maps, formulários ou importação manual. Você pode filtrar, segmentar e organizar como precisar.</P>
 
             <Screenshot src="/help/02-leads.png" alt="Página de leads do DizPara" caption="Lista de leads com filtros, tags e ações em lote" />
 
             <H2>Navegando na lista de leads</H2>
-            <P>A lista exibe nome da empresa, nicho, cidade, e-mail, telefone, site e data de captura. Você pode:</P>
+            <P>A lista mostra nome da empresa, nicho, cidade, e-mail, telefone, site e data de captura. Você pode:</P>
             <ul className="space-y-2 my-3 text-sm text-muted-foreground list-disc list-inside">
               <li>Filtrar por status (Novo, Em contato, Qualificado, Vendido)</li>
               <li>Filtrar por canal preferido (e-mail, WhatsApp)</li>
@@ -269,7 +269,7 @@ const SECTIONS: Section[] = [
             <P>Clique em qualquer lead para abrir o painel lateral com informações completas: dados do Google Maps, histórico de campanhas recebidas, notas e status no pipeline.</P>
 
             <Callout type="info">
-              O DizPara identifica leads automaticamente por Place ID do Google Maps, evitando duplicatas. Dois usuários na mesma organização nunca verão o mesmo lead duplicado.
+              O DizPara identifica cada lead pelo Place ID do Google Maps, para evitar duplicatas. Dois usuários da mesma organização nunca veem o mesmo lead duplicado.
             </Callout>
           </>
         ),
@@ -282,7 +282,7 @@ const SECTIONS: Section[] = [
           <>
             <P>A busca de leads usa a API do Google Maps para encontrar empresas por categoria e localidade. Em segundos você obtém nome, e-mail, telefone, site e avaliação dos estabelecimentos.</P>
 
-            <Screenshot src="/help/02b-leads-buscar-modal.png" alt="Modal de busca de leads" caption="Modal 'Buscar Leads' — preencha o nicho e a cidade para iniciar a captura" />
+            <Screenshot src="/help/02b-leads-buscar-modal.png" alt="Modal de busca de leads" caption="Modal 'Buscar Leads': preencha o nicho e a cidade para iniciar a captura" />
 
             <H2>Como fazer uma busca</H2>
             <Steps items={[
@@ -295,18 +295,18 @@ const SECTIONS: Section[] = [
             ]} />
 
             <H2>Histórico de buscas</H2>
-            <P>Abaixo do formulário há um painel "Buscas Recentes" com suas últimas pesquisas. Clique em qualquer entrada para preencher todos os campos automaticamente — útil quando você quer repetir uma busca mudando apenas um elemento.</P>
+            <P>Abaixo do formulário há um painel "Buscas Recentes" com suas últimas pesquisas. Clique em qualquer entrada para preencher todos os campos automaticamente. Isso ajuda quando você quer repetir uma busca mudando só um elemento.</P>
 
             <Callout type="tip">
-              Use termos em português e inclua a UF na cidade para resultados mais precisos: "fisioterapia" + "Fortaleza CE" é mais eficaz do que "physiotherapy" + "Fortaleza".
+              Use termos em português e inclua a UF na cidade para resultados mais precisos: "fisioterapia" + "Fortaleza CE" funciona melhor do que "physiotherapy" + "Fortaleza".
             </Callout>
 
             <Callout type="warning">
-              Cada busca consome parte da sua cota mensal de leads. A cota exibida no Dashboard é atualizada em tempo real.
+              Cada busca consome parte da sua cota mensal de leads. A cota que aparece no Dashboard é atualizada em tempo real.
             </Callout>
 
             <Callout type="warning">
-              Os dados vêm direto do Google Maps e refletem o que o Google tem cadastrado — o DizPara não verifica se o estabelecimento ainda está em atividade. Às vezes o Google mantém na base um negócio que já fechou ou mudou de endereço/telefone; se isso acontecer com algum lead, é só excluí-lo da sua base.
+              Os dados vêm direto do Google Maps e refletem o que o Google tem cadastrado. O DizPara não verifica se o estabelecimento ainda está em atividade. Às vezes o Google mantém na base um negócio que já fechou ou mudou de endereço/telefone; se isso acontecer com algum lead, exclua-o da sua base.
             </Callout>
           </>
         ),
@@ -352,7 +352,7 @@ const SECTIONS: Section[] = [
             <P>O mesmo lead só pode ser lido de novo depois de 24 horas, e cada pessoa pode fazer até 10 pedidos por minuto (a organização, até 30).</P>
 
             <Callout type="warning">
-              O e-mail vem do site da empresa e pode ser genérico, desatualizado ou de um terceiro. Confira antes de uma campanha grande e respeite sempre os pedidos de descadastro. Quem pode usar o botão é definido nas permissões de cada membro, em Configurações ("Enriquecer pelo site").
+              O e-mail vem do site da empresa e pode ser genérico, desatualizado ou de um terceiro. Confira antes de uma campanha grande e respeite sempre os pedidos de descadastro. Quem pode usar o botão depende das permissões de cada membro, em Configurações ("Enriquecer pelo site").
             </Callout>
 
             <Callout type="tip">
@@ -367,12 +367,12 @@ const SECTIONS: Section[] = [
         keywords: ['ia', 'qualificação', 'ai qualify', 'score', 'classificar'],
         body: (
           <>
-            <P>O DizPara calcula automaticamente um score de qualidade para cada lead, com base em sinais objetivos do perfil da empresa (não é gerado por IA/modelo de linguagem — é uma pontuação por regras, recalculada sozinha sempre que o lead é criado ou atualizado). Isso ajuda você a priorizar os melhores contatos.</P>
+            <P>O DizPara calcula automaticamente um score de qualidade para cada lead, com base em sinais objetivos do perfil da empresa. Esse score não é gerado por IA nem por modelo de linguagem: é uma pontuação por regras, recalculada sozinha sempre que o lead é criado ou atualizado. Com ele, fica mais fácil priorizar os melhores contatos.</P>
 
             <H2>Como funciona</H2>
             <P>O cálculo soma e subtrai pontos com base em:</P>
             <ul className="space-y-1 my-3 text-sm text-muted-foreground list-disc list-inside">
-              <li>Avaliação média no Google (1–5 estrelas)</li>
+              <li>Avaliação média no Google (de 1 a 5 estrelas)</li>
               <li>Presença de e-mail, telefone, site e foto do estabelecimento</li>
               <li>Endereço completo (rua, cidade e estado)</li>
               <li>Correspondência com palavras-chave de categoria e tags de prioridade configuradas na sua conta</li>
@@ -380,10 +380,10 @@ const SECTIONS: Section[] = [
             </ul>
 
             <H2>Resultado da qualificação</H2>
-            <P>O score vai de 0 a 100 e tem uma classificação: Hot (71–100), Warm (41–70) ou Cold (0–40). Leads Hot têm maior probabilidade de conversão e são destacados na lista.</P>
+            <P>O score vai de 0 a 100 e tem uma classificação: Hot (71 a 100), Warm (41 a 70) ou Cold (0 a 40). Leads Hot têm maior probabilidade de conversão e são destacados na lista.</P>
 
             <Callout type="info">
-              O score é recalculado automaticamente e não consome nenhuma cota — a cota semanal de IA vale para outros recursos (qualificação automática de respostas, transcrição de áudio, geração de mensagens).
+              O score é recalculado automaticamente e não consome nenhuma cota. A cota semanal de IA vale para outros recursos (qualificação automática de respostas, transcrição de áudio, geração de mensagens).
             </Callout>
           </>
         ),
@@ -394,14 +394,14 @@ const SECTIONS: Section[] = [
         keywords: ['importar', 'csv', 'upload', 'planilha', 'excel'],
         body: (
           <>
-            <P>Além do Google Maps, você pode importar leads existentes a partir de um arquivo CSV — útil para trazer contatos de outra plataforma ou de uma lista própria.</P>
+            <P>Além do Google Maps, você pode importar leads existentes a partir de um arquivo CSV. Serve para trazer contatos de outra plataforma ou de uma lista própria.</P>
 
             <H2>Formato do CSV</H2>
             <P>O arquivo deve ter as seguintes colunas (em qualquer ordem):</P>
             <div className="bg-muted/40 rounded-xl p-4 my-3 font-mono text-xs overflow-x-auto">
               name,email,phone,website,address,city,state,category,rating
             </div>
-            <P>Somente <strong>name</strong> é obrigatório. Os demais campos são opcionais mas enriquecem o perfil do lead.</P>
+            <P>Somente <strong>name</strong> é obrigatório. Os demais campos são opcionais, mas deixam o perfil do lead mais completo.</P>
 
             <H2>Como importar</H2>
             <Steps items={[
@@ -431,20 +431,20 @@ const SECTIONS: Section[] = [
         keywords: ['radar', 'oportunidades', 'monitor', 'automático', 'leads novos', 'captação'],
         body: (
           <>
-            <P>O Radar de Oportunidades inverte a forma de prospectar: em vez de você buscar leads manualmente, ele <strong>varre o Google Maps automaticamente</strong> e traz os negócios novos do seu nicho até você — é só revisar e aceitar.</P>
+            <P>Em vez de você buscar leads manualmente, o Radar de Oportunidades <strong>varre o Google Maps automaticamente</strong> e traz até você os negócios novos do seu nicho. É só revisar e aceitar.</P>
 
-            <Screenshot src="/help/13-radar.png" alt="Tela do Radar de Oportunidades" caption="Radar — seus monitores no topo e a Caixa de Oportunidades com os negócios encontrados" />
+            <Screenshot src="/help/13-radar.png" alt="Tela do Radar de Oportunidades" caption="Radar: seus monitores no topo e a Caixa de Oportunidades com os negócios encontrados" />
 
             <H2>Como funciona</H2>
             <Steps items={[
               'Você cria um "monitor": um nicho + uma cidade (ex.: "restaurante" em "Recife PE").',
               'O DizPara varre o Google Maps automaticamente na frequência que você escolher (diária, semanal ou quinzenal), sempre de manhã (8h).',
-              'Os negócios NOVOS encontrados entram na Caixa de Oportunidades — sem repetir nada que você já tem na base.',
+              'Os negócios NOVOS encontrados entram na Caixa de Oportunidades, sem repetir nada que você já tem na base.',
               'Você recebe uma notificação e revisa cada oportunidade: Aceitar (vira um lead na sua base) ou Recusar (arquiva).',
             ]} />
 
             <Callout type="tip">
-              Cada oportunidade vem classificada por "temperatura" — 🔥 Quente, 🌤️ Morno ou ❄️ Frio — com base na avaliação do Google e na completude do contato, ajudando você a priorizar quem abordar primeiro.
+              Cada oportunidade vem classificada por "temperatura" (🔥 Quente, 🌤️ Morno ou ❄️ Frio), com base na avaliação do Google e na completude do contato. Assim você prioriza quem abordar primeiro.
             </Callout>
 
             <Callout type="info">
@@ -452,7 +452,7 @@ const SECTIONS: Section[] = [
             </Callout>
 
             <Callout type="warning">
-              As oportunidades vêm direto do que o Google Maps tem cadastrado — o DizPara não confirma se o estabelecimento ainda está em atividade. Ocasionalmente o Google mantém na base um negócio que já fechou; se acontecer, é só recusar a oportunidade ou excluir o lead depois de aceito.
+              As oportunidades vêm direto do que o Google Maps tem cadastrado. O DizPara não confirma se o estabelecimento ainda está em atividade. Ocasionalmente o Google mantém na base um negócio que já fechou; se acontecer, recuse a oportunidade ou exclua o lead depois de aceito.
             </Callout>
           </>
         ),
@@ -463,17 +463,17 @@ const SECTIONS: Section[] = [
         keywords: ['criar monitor', 'monitor', 'nicho', 'frequência', 'diária', 'semanal', 'quinzenal'],
         body: (
           <>
-            <P>O monitor é a "busca salva" que o Radar executa sozinho de tempos em tempos. Você define o que procurar uma vez e o sistema cuida do resto.</P>
+            <P>O monitor é a "busca salva" que o Radar executa sozinho de tempos em tempos. Você define o que procurar uma vez e o sistema faz o resto.</P>
 
-            <Screenshot src="/help/13b-radar-modal.png" alt="Modal de criação de monitor do Radar" caption="Criação do monitor — nicho, cidade, frequência e limite de leads por varredura" />
+            <Screenshot src="/help/13b-radar-modal.png" alt="Modal de criação de monitor do Radar" caption="Criação do monitor: nicho, cidade, frequência e limite de leads por varredura" />
 
             <H2>Passo a passo</H2>
             <Steps items={[
               'Na página Radar, clique em "Novo monitor".',
               'Informe o nicho/categoria (ex.: "clínica odontológica") e a cidade/região (ex.: "São Paulo SP").',
-              'Escolha a frequência da varredura: Diária (todo dia), Semanal (a cada 7 dias) ou Quinzenal (a cada 15 dias) — sempre às 8h da manhã.',
+              'Escolha a frequência da varredura: Diária (todo dia), Semanal (a cada 7 dias) ou Quinzenal (a cada 15 dias), sempre às 8h da manhã.',
               'Defina o máximo de leads por varredura (controla quanto da sua cota cada rodada pode consumir).',
-              'Clique em "Criar monitor". Pronto — o Radar passa a trabalhar sozinho.',
+              'Clique em "Criar monitor". Pronto, o Radar passa a trabalhar sozinho.',
             ]} />
 
             <H2>Limite de monitores por plano</H2>
@@ -496,12 +496,12 @@ const SECTIONS: Section[] = [
             <H2>O que fazer com cada oportunidade</H2>
             <ul className="space-y-2 my-3 text-sm text-muted-foreground list-disc list-inside">
               <li><strong>Aceitar</strong>: o negócio vira um lead na sua base e entra no fluxo normal (pipeline, campanhas, automações).</li>
-              <li><strong>Recusar</strong>: o negócio é arquivado e some da caixa — ele não volta a aparecer em varreduras futuras.</li>
+              <li><strong>Recusar</strong>: o negócio é arquivado, some da caixa e não volta a aparecer em varreduras futuras.</li>
               <li><strong>Aceitar todos</strong>: aceita de uma vez todos os da lista (ou só os selecionados).</li>
             </ul>
 
             <Callout type="info">
-              O Radar nunca traz o mesmo negócio duas vezes — nem o que já está na sua base, nem o que você já aceitou ou recusou. A deduplicação é automática pelo identificador único do Google Maps.
+              O Radar nunca traz o mesmo negócio duas vezes: nem o que já está na sua base, nem o que você já aceitou ou recusou. A deduplicação é automática, pelo identificador único do Google Maps.
             </Callout>
 
             <H2>Acompanhe no log de atividades</H2>
@@ -525,7 +525,7 @@ const SECTIONS: Section[] = [
           <>
             <P>O Pipeline é um quadro Kanban visual que organiza seus leads pelas etapas do processo de vendas: Novo, Em Contato, Qualificado e Vendido. Arraste e solte cards entre as colunas conforme o lead avança.</P>
 
-            <Screenshot src="/help/03-pipeline.png" alt="Pipeline Kanban do DizPara" caption="Pipeline — organize os leads por etapa do funil de vendas" />
+            <Screenshot src="/help/03-pipeline.png" alt="Pipeline Kanban do DizPara" caption="Pipeline: organize os leads por etapa do funil de vendas" />
 
             <H2>Etapas do pipeline</H2>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 my-4">
@@ -548,7 +548,7 @@ const SECTIONS: Section[] = [
             <H2>Como usar o Pipeline</H2>
             <Steps items={[
               'Acesse a página "Pipeline" no menu lateral.',
-              'Você verá todos os seus leads distribuídos nas colunas por status.',
+              'Todos os seus leads aparecem distribuídos nas colunas, por status.',
               'Arraste um card de uma coluna para outra para atualizar o status do lead.',
               'Clique em qualquer card para abrir os detalhes do lead e adicionar notas.',
               'Use o filtro no topo para ver leads de um membro específico da equipe.',
@@ -579,12 +579,12 @@ const SECTIONS: Section[] = [
           <>
             <P>A página de Campanhas lista todos os disparos realizados e programados. Você pode criar campanhas de e-mail e WhatsApp, acompanhar métricas de entrega em tempo real e ver o histórico completo.</P>
 
-            <Screenshot src="/help/04-campanhas.png" alt="Lista de campanhas do DizPara" caption="Campanhas — histórico de disparos com status e métricas de entrega" />
+            <Screenshot src="/help/04-campanhas.png" alt="Lista de campanhas do DizPara" caption="Campanhas: histórico de disparos com status e métricas de entrega" />
 
             <H2>Status das campanhas</H2>
             <div className="space-y-2 my-3">
               {[
-                { status: 'Rascunho', color: 'bg-zinc-100 text-zinc-600', desc: 'Campanha criada mas ainda não disparada.' },
+                { status: 'Rascunho', color: 'bg-zinc-100 text-zinc-600', desc: 'Campanha criada, mas ainda não disparada.' },
                 { status: 'Em andamento', color: 'bg-blue-100 text-blue-700', desc: 'Envios acontecendo em tempo real.' },
                 { status: 'Concluída', color: 'bg-green-100 text-green-700', desc: 'Todos os envios foram concluídos.' },
                 { status: 'Pausada', color: 'bg-amber-100 text-amber-700', desc: 'Disparo pausado manualmente.' },
@@ -605,9 +605,9 @@ const SECTIONS: Section[] = [
         keywords: ['e-mail', 'smtp', 'campanha email', 'disparo email', 'template'],
         body: (
           <>
-            <P>Campanhas de e-mail permitem enviar mensagens personalizadas para sua lista de leads usando o seu próprio servidor SMTP. O envio é feito em lotes para respeitar os limites do seu provedor.</P>
+            <P>Com as campanhas de e-mail, você envia mensagens personalizadas para sua lista de leads pelo seu próprio servidor SMTP. O envio é feito em lotes, para respeitar os limites do seu provedor.</P>
 
-            <Screenshot src="/help/04b-campanhas-criar.png" alt="Modal de criação de campanha" caption="Formulário de nova campanha — defina nome, canal, leads e mensagem" />
+            <Screenshot src="/help/04b-campanhas-criar.png" alt="Modal de criação de campanha" caption="Formulário de nova campanha: defina nome, canal, leads e mensagem" />
 
             <H2>Pré-requisito: conexão SMTP</H2>
             <P>Antes de criar sua primeira campanha de e-mail, você precisa adicionar uma conexão SMTP em <strong>Conexões → E-mail</strong>. Sem isso, o disparo não é possível.</P>
@@ -637,7 +637,7 @@ const SECTIONS: Section[] = [
             </Callout>
 
             <H2>Monitorando o disparo</H2>
-            <P>Durante o envio, a campanha exibe em tempo real: enviados, falhas e taxa de entrega. Ao final, você vê o relatório completo com os leads que receberam com sucesso e os que falharam (com motivo do erro).</P>
+            <P>Durante o envio, a campanha mostra em tempo real: enviados, falhas e taxa de entrega. Ao final, você vê o relatório completo com os leads que receberam com sucesso e os que falharam (com motivo do erro).</P>
           </>
         ),
       },
@@ -660,31 +660,31 @@ const SECTIONS: Section[] = [
               'Escolha a instância WhatsApp que deseja usar para o disparo.',
               'Selecione os leads destinatários.',
               'Escreva a mensagem. Use {{nome}} e {{empresa}} para personalizar.',
-              'Defina a velocidade de envio (de ~4 min a ~30 min entre mensagens — o intervalo grande é intencional, reduz risco de bloqueio).',
+              'Defina a velocidade de envio (de ~4 min a ~30 min entre mensagens; o intervalo grande é intencional e reduz o risco de bloqueio).',
               'Clique em "Disparar".',
             ]} />
 
             <Callout type="warning">
-              O WhatsApp monitora comportamento de disparo em massa. Recomendamos: mensagens curtas e naturais, volume gradual (o DizPara aquece o número automaticamente ao longo de 10 dias, começando em 15/dia até um teto de segurança de 1000/dia depois de maduro), sempre incluir opt-out ("Responda SAIR para não receber mais"). O DizPara reduz automaticamente o ritmo de envio quando a taxa de entrega ou de resposta do número cai — sem pausar a campanha — e também pausa se detectar um número alto de mensagens sem nenhuma resposta, sinal de possível restrição silenciosa pelo WhatsApp. Ainda assim, banimentos podem ocorrer mesmo seguindo as boas práticas — veja os Termos de Uso.
+              O WhatsApp monitora o comportamento de disparo em massa. Recomendamos mensagens curtas e naturais, volume gradual (o DizPara aquece o número automaticamente ao longo de 10 dias, começando em 15/dia até um teto de segurança de 1000/dia depois de maduro) e sempre incluir opt-out ("Responda SAIR para não receber mais"). O DizPara reduz automaticamente o ritmo de envio, sem pausar a campanha, quando a taxa de entrega ou de resposta do número cai. Ele também pausa a campanha se detectar um número alto de mensagens sem nenhuma resposta, sinal de possível restrição silenciosa pelo WhatsApp. Ainda assim, banimentos podem ocorrer mesmo seguindo as boas práticas. Veja os Termos de Uso.
             </Callout>
 
             <H2>Perfil de risco por número</H2>
             <P>Cada instância WhatsApp conectada tem um perfil de risco, configurável no badge de saúde ao lado do número (em Conexões). Três perfis controlam o quanto o DizPara protege o número automaticamente:</P>
             <ul className="space-y-2 my-3 text-sm text-muted-foreground list-disc list-inside">
-              <li><strong>Conservador</strong> — prioriza a segurança do número acima do volume. Freios mais sensíveis, teto de envio mais baixo.</li>
-              <li><strong>Equilibrado</strong> — o padrão para todo número novo. Balanceia volume e proteção.</li>
-              <li><strong>Agressivo</strong> — para quem já validou o número e quer priorizar volume, aceitando freios mais permissivos.</li>
+              <li><strong>Conservador</strong>: prioriza a segurança do número acima do volume. Freios mais sensíveis, teto de envio mais baixo.</li>
+              <li><strong>Equilibrado</strong>: o padrão para todo número novo. Balanceia volume e proteção.</li>
+              <li><strong>Agressivo</strong>: para quem já validou o número e quer priorizar volume, aceitando freios mais permissivos.</li>
             </ul>
-            <P>Os três perfis mantêm todas as proteções ativas — aquecimento, freio por saúde, pausas automáticas, cooldown por lead e o piso de horário que nunca envia entre 00h e 06h. O que muda entre eles é a intensidade dos freios, não se eles existem.</P>
+            <P>Os três perfis mantêm todas as proteções ativas: aquecimento, freio por saúde, pausas automáticas, cooldown por lead e o piso de horário que nunca envia entre 00h e 06h. Entre um perfil e outro, muda só a intensidade dos freios.</P>
 
             <H2>Modo Livre</H2>
-            <P>Existe um quarto perfil, o <strong>Modo Livre</strong>, que desliga essas proteções por completo para o número — inclusive o piso de horário de madrugada. Ele existe para quem quer assumir o controle total do ritmo de disparo e está ciente do risco. Ativar exige aceitar um termo específico, que fica registrado com data, hora e IP como prova do aceite. A qualquer momento você pode revogar o Modo Livre e voltar o número ao perfil Equilibrado.</P>
+            <P>Existe um quarto perfil, o <strong>Modo Livre</strong>, que desliga essas proteções por completo para o número, inclusive o piso de horário de madrugada. Ele é para quem quer assumir o controle total do ritmo de disparo e está ciente do risco. Para ativar, é preciso aceitar um termo específico, que fica registrado com data, hora e IP como prova do aceite. A qualquer momento você pode revogar o Modo Livre e voltar o número ao perfil Equilibrado.</P>
             <Callout type="warning">
-              O Modo Livre não é uma forma de contornar o descadastro de leads: pedidos de "PARAR" e opt-outs continuam sendo respeitados em qualquer perfil, sem exceção. O que o Modo Livre desliga são as proteções técnicas do número, não os direitos do lead.
+              O Modo Livre não serve para contornar o descadastro de leads: pedidos de "PARAR" e opt-outs continuam sendo respeitados em qualquer perfil, sem exceção. O Modo Livre desliga só as proteções técnicas do número; os direitos do lead continuam valendo.
             </Callout>
 
             <H2>Histórico do número</H2>
-            <P>O badge de saúde de cada instância abre um painel com a nota de saúde, os sinais que a compõem (taxa de entrega, taxa de resposta, dias ativos, falhas recentes) e uma linha do tempo com tudo que aconteceu com aquele número: conexões, desconexões, freios aplicados e removidos, trocas de perfil e ações do suporte. A ideia é que você nunca precise adivinhar o que está acontecendo com o seu número.</P>
+            <P>O badge de saúde de cada instância abre um painel com a nota de saúde, os sinais que a compõem (taxa de entrega, taxa de resposta, dias ativos, falhas recentes) e uma linha do tempo com tudo que aconteceu com aquele número: conexões, desconexões, freios aplicados e removidos, trocas de perfil e ações do suporte. Assim você não precisa adivinhar o que está acontecendo com o seu número.</P>
           </>
         ),
       },
@@ -702,9 +702,9 @@ const SECTIONS: Section[] = [
         keywords: ['automações', 'gatilho', 'trigger', 'automático', 'fluxo', 'workflow'],
         body: (
           <>
-            <P>As Automações permitem que o DizPara execute ações automaticamente baseado em eventos: quando um lead chega, quando uma campanha é concluída, quando um status muda, e muito mais.</P>
+            <P>Com as Automações, o DizPara executa ações automaticamente a partir de eventos: quando um lead chega, quando uma campanha é concluída, quando um status muda e assim por diante.</P>
 
-            <Screenshot src="/help/05-automacoes.png" alt="Página de automações do DizPara" caption="Automações — configure gatilhos para executar ações automaticamente" />
+            <Screenshot src="/help/05-automacoes.png" alt="Página de automações do DizPara" caption="Automações: configure gatilhos para executar ações automaticamente" />
 
             <H2>Como funcionam as automações</H2>
             <P>Cada automação tem dois elementos:</P>
@@ -735,7 +735,7 @@ const SECTIONS: Section[] = [
             <H2>Criando uma automação</H2>
             <Steps items={[
               'Na página de Automações, clique em "Nova Automação".',
-              'Escolha o gatilho que irá disparar a automação.',
+              'Escolha o gatilho que vai disparar a automação.',
               'Configure as condições adicionais (ex: "somente se o lead for da cidade X").',
               'Defina a ação que será executada.',
               'Ative a automação com o toggle.',
@@ -761,9 +761,9 @@ const SECTIONS: Section[] = [
         keywords: ['grupos', 'organizar', 'pasta', 'segmentar', 'categoria'],
         body: (
           <>
-            <P>Grupos são coleções manuais de leads. Você decide quais leads entram em cada grupo. São úteis para organizar por região, nicho ou etapa de prospecção.</P>
+            <P>Grupos são coleções manuais de leads: você decide quais leads entram em cada um. Servem para organizar por região, nicho ou etapa de prospecção.</P>
 
-            <Screenshot src="/help/06-grupos.png" alt="Página de grupos do DizPara" caption="Grupos — organize seus leads em coleções manuais" />
+            <Screenshot src="/help/06-grupos.png" alt="Página de grupos do DizPara" caption="Grupos: organize seus leads em coleções manuais" />
 
             <H2>Criando um grupo</H2>
             <Steps items={[
@@ -781,13 +781,13 @@ const SECTIONS: Section[] = [
       },
       {
         id: 'smart-lists',
-        title: 'Smart Lists — Listas dinâmicas',
+        title: 'Smart Lists: listas dinâmicas',
         keywords: ['smart lists', 'listas dinâmicas', 'filtros', 'automático', 'segmentar'],
         body: (
           <>
-            <P>Smart Lists são listas que se atualizam automaticamente com base em filtros definidos por você. Diferente dos Grupos (manuais), as Smart Lists adicionam e removem leads automaticamente conforme eles atendem ou deixam de atender aos critérios.</P>
+            <P>Smart Lists são listas que se atualizam sozinhas, com base em filtros que você define. Ao contrário dos Grupos (manuais), elas adicionam e removem leads conforme eles passam a atender ou deixam de atender aos critérios.</P>
 
-            <Screenshot src="/help/07-smart-lists.png" alt="Página de Smart Lists do DizPara" caption="Smart Lists — listas dinâmicas que se atualizam automaticamente" />
+            <Screenshot src="/help/07-smart-lists.png" alt="Página de Smart Lists do DizPara" caption="Smart Lists: listas dinâmicas que se atualizam automaticamente" />
 
             <H2>Exemplos de Smart Lists úteis</H2>
             <div className="space-y-2 my-3">
@@ -832,9 +832,9 @@ const SECTIONS: Section[] = [
         keywords: ['formulário', 'captura', 'landing page', 'site', 'embed', 'widget'],
         body: (
           <>
-            <P>Formulários de captura permitem que visitantes do seu site ou landing page se cadastrem como leads diretamente na sua conta DizPara. Cada submissão cria um lead automaticamente.</P>
+            <P>Com os formulários de captura, visitantes do seu site ou landing page se cadastram como leads direto na sua conta DizPara. Cada envio cria um lead automaticamente.</P>
 
-            <Screenshot src="/help/08-formularios.png" alt="Página de formulários do DizPara" caption="Formulários — crie formulários de captura para incorporar no seu site" />
+            <Screenshot src="/help/08-formularios.png" alt="Página de formulários do DizPara" caption="Formulários: crie formulários de captura para incorporar no seu site" />
 
             <H2>Criando um formulário</H2>
             <Steps items={[
@@ -848,7 +848,7 @@ const SECTIONS: Section[] = [
             ]} />
 
             <H2>Divulgando o formulário</H2>
-            <P>Cada formulário tem uma URL pública que você pode compartilhar por WhatsApp, e-mail, redes sociais ou colocar como link na bio. O link leva para uma página de captura standalone, responsiva. Incorporação via embed/iframe direto no seu site ainda não está disponível.</P>
+            <P>Cada formulário tem uma URL pública que você pode compartilhar por WhatsApp, e-mail, redes sociais ou colocar como link na bio. O link leva para uma página de captura standalone e responsiva. Ainda não é possível incorporar o formulário via embed/iframe direto no seu site.</P>
 
             <Callout type="tip">
               Configure uma Automação para que, quando um lead preencher o formulário, ele seja automaticamente adicionado a um grupo ou receba uma campanha de boas-vindas.
@@ -870,20 +870,20 @@ const SECTIONS: Section[] = [
         keywords: ['calendário', 'agendamento', 'follow-up', 'lembrete', 'compromisso'],
         body: (
           <>
-            <P>O Calendário mostra, numa grade mensal, todas as suas campanhas de e-mail e WhatsApp agendadas, em andamento ou já enviadas — organizadas por dia de disparo. Use os filtros de canal e status para focar no que importa.</P>
+            <P>O Calendário mostra, numa grade mensal, todas as suas campanhas de e-mail e WhatsApp agendadas, em andamento ou já enviadas, organizadas por dia de disparo. Use os filtros de canal e status para ver só o que interessa.</P>
 
-            <Screenshot src="/help/09-calendario.png" alt="Calendário do DizPara" caption="Calendário — visualize suas campanhas agendadas por mês" />
+            <Screenshot src="/help/09-calendario.png" alt="Calendário do DizPara" caption="Calendário: visualize suas campanhas agendadas por mês" />
 
             <H2>Agendando uma campanha a partir do Calendário</H2>
             <Steps items={[
               'Acesse "Calendário" no menu lateral.',
               'Clique numa data livre ou no botão "Nova campanha".',
-              'A data escolhida já vem preenchida na criação da campanha — complete os demais passos normalmente.',
+              'A data escolhida já vem preenchida na criação da campanha. Complete os demais passos normalmente.',
               'Clique numa campanha existente no calendário para abrir seus detalhes.',
             ]} />
 
             <Callout type="tip">
-              O Calendário hoje é focado em campanhas — não existe ainda um evento de agenda genérico (tipo "reunião" ou "ligação") nem lembrete por e-mail. Para follow-up manual de um lead específico, use as notas e tags no cadastro do lead.
+              Por enquanto, o Calendário trata só de campanhas: ainda não existe evento de agenda genérico (tipo "reunião" ou "ligação") nem lembrete por e-mail. Para follow-up manual de um lead específico, use as notas e tags no cadastro do lead.
             </Callout>
           </>
         ),
@@ -904,7 +904,7 @@ const SECTIONS: Section[] = [
           <>
             <P>Conexões é onde você configura os canais de disparo: servidores de e-mail SMTP e instâncias WhatsApp. Sem essas conexões, não é possível disparar campanhas.</P>
 
-            <Screenshot src="/help/10-conexoes.png" alt="Página de conexões do DizPara" caption="Conexões — configure canais de e-mail e WhatsApp" />
+            <Screenshot src="/help/10-conexoes.png" alt="Página de conexões do DizPara" caption="Conexões: configure canais de e-mail e WhatsApp" />
           </>
         ),
       },
@@ -966,7 +966,7 @@ const SECTIONS: Section[] = [
             <Steps items={[
               'Acesse Conexões → WhatsApp no menu lateral.',
               'Clique em "WhatsApp API Web" e dê um nome para identificar o número (ex: "WhatsApp Vendas").',
-              'Um QR Code será exibido na tela.',
+              'O DizPara mostra um QR Code na tela.',
               'No celular que deseja conectar, abra o WhatsApp → Menu (⋮) → Dispositivos vinculados → Vincular dispositivo.',
               'Aponte a câmera para o QR Code exibido no DizPara.',
               'Aguarde alguns segundos. Quando o status mudar para "Conectado" (ícone verde), está pronto.',
@@ -989,8 +989,8 @@ const SECTIONS: Section[] = [
             <P>O número de instâncias simultâneas varia por plano: Starter (2 instâncias), Pro (5 instâncias), Business (5 por padrão, ajustável sob consulta comercial).</P>
 
             <H2>Por que alguns contatos aparecem sem telefone? (WhatsApp Oficial)</H2>
-            <P>A Meta permite que as pessoas adotem um nome de usuário no WhatsApp e, nesse caso, deixa de informar o telefone dela às empresas. Quando isso acontece com um lead que você já tem e o DizPara já tinha visto o identificador dele enquanto o telefone ainda aparecia, o DizPara reconhece a conversa por esse identificador interno da Meta e mostra o @usuário no detalhe do lead; para esses leads, o histórico, o pedido de "PARAR" e as automações continuam funcionando. Se alguém escreve pela primeira vez já com o telefone oculto, ou o DizPara ainda não tinha visto o identificador dele, a mensagem não pode ser ligada a nenhum lead e não é gravada — o DizPara nunca cria um lead a partir de uma mensagem recebida.</P>
-            <P>Duas coisas a saber: (1) os templates de autenticação de um toque, toque zero e copiar código não podem ser enviados a contatos sem telefone visível — o envio aparece como falha permanente com o motivo "Contato sem telefone visível"; (2) se alguém que o DizPara não consegue ligar a nenhum lead pedir para parar por mensagem de texto, você recebe uma notificação para conferir as respostas dos seus leads e marcar como descadastrado quem pediu.</P>
+            <P>A Meta permite que as pessoas adotem um nome de usuário no WhatsApp e, nesse caso, deixa de informar o telefone dela às empresas. Quando isso acontece com um lead que você já tem e o DizPara já tinha visto o identificador dele enquanto o telefone ainda aparecia, o DizPara reconhece a conversa por esse identificador interno da Meta e mostra o @usuário no detalhe do lead; para esses leads, o histórico, o pedido de "PARAR" e as automações continuam funcionando. Se alguém escreve pela primeira vez já com o telefone oculto, ou o DizPara ainda não tinha visto o identificador dele, a mensagem não pode ser ligada a nenhum lead e não é gravada. O DizPara nunca cria um lead a partir de uma mensagem recebida.</P>
+            <P>Duas observações: (1) os templates de autenticação de um toque, toque zero e copiar código não podem ser enviados a contatos sem telefone visível: o envio aparece como falha permanente com o motivo "Contato sem telefone visível"; (2) se alguém que o DizPara não consegue ligar a nenhum lead pedir para parar por mensagem de texto, você recebe uma notificação para conferir as respostas dos seus leads e marcar como descadastrado quem pediu.</P>
           </>
         ),
       },
@@ -1008,17 +1008,17 @@ const SECTIONS: Section[] = [
         keywords: ['faturamento', 'plano', 'pagamento', 'cartão', 'assinatura', 'cancelar', 'nota fiscal'],
         body: (
           <>
-            <P>A página de Faturamento exibe seu plano atual, o valor da assinatura e quantos dias faltam para a próxima renovação, e permite fazer upgrade, downgrade ou cancelamento. Faturas, recibos e a troca de cartão ficam no Portal de cobrança.</P>
+            <P>A página de Faturamento mostra seu plano atual, o valor da assinatura e quantos dias faltam para a próxima renovação, e permite fazer upgrade, downgrade ou cancelamento. Faturas, recibos e a troca de cartão ficam no Portal de cobrança.</P>
 
-            <Screenshot src="/help/11-faturamento.png" alt="Página de faturamento do DizPara" caption="Faturamento — gerencie sua assinatura e histórico de pagamentos" />
+            <Screenshot src="/help/11-faturamento.png" alt="Página de faturamento do DizPara" caption="Faturamento: gerencie sua assinatura e histórico de pagamentos" />
 
             <H2>Gerenciando sua assinatura</H2>
             <div className="space-y-3 my-4">
               {[
                 { title: 'Upgrade de plano', desc: 'Clique em "Alterar plano" e selecione o plano desejado. O novo plano entra em vigor imediatamente e o valor é proporcional.' },
-                { title: 'Downgrade de plano', desc: 'O downgrade entra em vigor na hora: o plano novo passa a valer imediatamente, você recebe crédito proporcional na próxima fatura e os recursos que excederem os limites do plano novo (fluxos, automações, conexões) são desativados — não apagados — e podem ser reativados num upgrade.' },
-                { title: 'Pagamento recusado', desc: 'Se a cobrança for recusada, você tem 3 dias de carência com a conta funcionando e recebe avisos por e-mail. Depois da carência, o acesso é bloqueado até o pagamento: em Planos & Faturamento, use "Pagar agora" ou troque o cartão. Se todas as tentativas de cobrança falharem, a assinatura é cancelada e o acesso continua bloqueado até você contratar uma nova assinatura, pelo preço vigente nessa data. Seus dados não são apagados e você continua podendo exportá-los ou excluí-los.' },
-                { title: 'Cancelamento', desc: 'Cancele a qualquer momento, sem multa. Pelo Portal de cobrança, o cancelamento vale ao fim do período já pago: você mantém o acesso até essa data e não há nova cobrança. Pelo botão "Cancelar plano", enquanto o reembolso proporcional ainda não foi concedido à sua conta, o cancelamento é imediato — o plano pago é encerrado na hora e o acesso às funcionalidades fica bloqueado até uma nova assinatura (o plano Básico também é pago; seus dados são mantidos), com reembolso proporcional aos dias e à cota não utilizados (nos 2 primeiros dias do ciclo, logo após a renovação, não há reembolso proporcional). Depois que o reembolso proporcional foi concedido, o cancelamento é agendado para o fim do período já pago, sem reembolso, mantendo o acesso ao plano atual até lá.' },
+                { title: 'Downgrade de plano', desc: 'O downgrade entra em vigor na hora. Você recebe crédito proporcional na próxima fatura, e os recursos que excederem os limites do plano novo (fluxos, automações, conexões) são desativados (não apagados) e podem ser reativados num upgrade.' },
+                { title: 'Pagamento recusado', desc: 'Se a cobrança for recusada, você tem 3 dias de carência com a conta funcionando e recebe avisos por e-mail. Depois da carência, o acesso é bloqueado até o pagamento: em Planos & Faturamento, use "Pagar agora" ou troque o cartão. Se todas as tentativas de cobrança falharem, a assinatura é cancelada e o acesso continua bloqueado até você contratar uma nova assinatura, pelo preço vigente nessa data. Seus dados não são apagados, e você ainda pode exportá-los ou excluí-los.' },
+                { title: 'Cancelamento', desc: 'Cancele a qualquer momento, sem multa. Pelo Portal de cobrança, o cancelamento vale ao fim do período já pago: você mantém o acesso até essa data e não há nova cobrança. Pelo botão "Cancelar plano", enquanto o reembolso proporcional ainda não foi concedido à sua conta, o cancelamento é imediato: o plano pago é encerrado na hora e o acesso às funcionalidades fica bloqueado até uma nova assinatura (o plano Básico também é pago; seus dados são mantidos), com reembolso proporcional aos dias e à cota não utilizados (nos 2 primeiros dias do ciclo, logo após a renovação, não há reembolso proporcional). Depois que o reembolso proporcional foi concedido, o cancelamento é agendado para o fim do período já pago, sem reembolso, mantendo o acesso ao plano atual até lá.' },
                 { title: 'Histórico de cobranças', desc: 'Faturas e recibos de cada cobrança ficam disponíveis no Portal de cobrança (Planos & Faturamento → Portal de cobrança).' },
               ].map(i => (
                 <div key={i.title} className="p-4 rounded-xl bg-muted/30 border border-border/40">
@@ -1035,7 +1035,7 @@ const SECTIONS: Section[] = [
             <P>Após cada cobrança, o Stripe envia automaticamente um recibo de pagamento para o e-mail cadastrado na conta. O DizPara ainda não emite nota fiscal eletrônica de forma automática.</P>
 
             <Callout type="info">
-              Se sua empresa precisa de nota fiscal para fins contábeis, fale com o suporte — vamos avaliar como atender esse pedido caso a caso, já que a emissão automática ainda não está disponível.
+              Se sua empresa precisa de nota fiscal para fins contábeis, fale com o suporte. Vamos avaliar o pedido caso a caso, porque a emissão automática ainda não está disponível.
             </Callout>
           </>
         ),
@@ -1056,7 +1056,7 @@ const SECTIONS: Section[] = [
           <>
             <P>Em Configurações você gerencia o perfil da conta, preferências de notificação, membros da equipe e dados da organização.</P>
 
-            <Screenshot src="/help/12-configuracoes.png" alt="Configurações do DizPara" caption="Configurações — perfil, equipe e preferências da conta" />
+            <Screenshot src="/help/12-configuracoes.png" alt="Configurações do DizPara" caption="Configurações: perfil, equipe e preferências da conta" />
 
             <H2>Perfil e dados pessoais</H2>
             <P>Atualize seu nome, foto de perfil e e-mail de contato. Para trocar a senha, clique em "Alterar senha" e confirme com a senha atual.</P>
@@ -1066,7 +1066,7 @@ const SECTIONS: Section[] = [
             <div className="space-y-2 my-3">
               {[
                 { role: 'Owner', desc: 'Acesso total. Pode gerenciar membros, faturamento e configurações da conta.' },
-                { role: 'Admin', desc: 'Acesso total às funcionalidades, incluindo faturamento — a menos que o dono restrinja alguma permissão específica para essa pessoa.' },
+                { role: 'Admin', desc: 'Acesso total às funcionalidades, incluindo faturamento, salvo se o dono restringir alguma permissão específica para essa pessoa.' },
                 { role: 'Member', desc: 'Acesso às funcionalidades de leads, campanhas e pipeline. Não há isolamento por membro: todos veem os mesmos leads e campanhas da organização.' },
               ].map(r => (
                 <div key={r.role} className="flex gap-3 p-3 rounded-xl bg-muted/30 border border-border/40">
@@ -1080,15 +1080,15 @@ const SECTIONS: Section[] = [
             <Steps items={[
               'Em Configurações → Equipe, clique em "Convidar membro".',
               'Informe o e-mail e selecione a permissão.',
-              'Clique em "Enviar convite". O convidado receberá um e-mail com link de acesso.',
-              'Após aceitar o convite, o membro aparecerá na lista com status "Ativo".',
+              'Clique em "Enviar convite". O convidado recebe um e-mail com link de acesso.',
+              'Depois de aceitar o convite, o membro aparece na lista com status "Ativo".',
             ]} />
 
             <H2>Dados da organização</H2>
             <P>Atualize o nome da empresa em Configurações. Para nota fiscal ou dados de CNPJ, fale com o suporte (ver seção de Faturamento acima).</P>
 
             <Callout type="tip">
-              Mantenha o e-mail da conta sempre atualizado — é para ele que enviamos alertas de limite de cota e confirmações de pagamento.
+              Mantenha o e-mail da conta sempre atualizado: é para ele que enviamos alertas de limite de cota e confirmações de pagamento.
             </Callout>
           </>
         ),
@@ -1108,7 +1108,7 @@ function flatArticles() {
 export default function AjudaPage() {
   useMeta({
     title: 'Central de Ajuda',
-    description: 'Documentação completa do DizPara: captura de leads, campanhas, pipeline, automações, WhatsApp, formulários, calendário e muito mais.',
+    description: 'Documentação do DizPara: captura de leads, campanhas, pipeline, automações, WhatsApp, formulários, calendário e outros recursos.',
     canonical: 'https://dizpara.com/ajuda',
     // Achado 21.5: /ajuda não tinha nenhum dado estruturado — FAQPage ajuda
     // o Google a exibir respostas em rich snippets, BreadcrumbList mostra o
@@ -1303,7 +1303,7 @@ export default function AjudaPage() {
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Central de Ajuda</h1>
           </div>
           <p className="text-white/60 text-base max-w-xl">
-            Guias detalhados, passo a passo e dicas para aproveitar ao máximo o DizPara.
+            Guias passo a passo e dicas para usar melhor o DizPara.
           </p>
 
           {/* Quick nav pills */}

@@ -21,7 +21,7 @@ interface MetaOptions {
 }
 
 const BASE = 'DizPara'
-export const DEFAULT_TITLE = `DizPara — Captura de Leads do Google Maps + WhatsApp e E-mail`
+export const DEFAULT_TITLE = `DizPara: Captura de Leads do Google Maps + WhatsApp e E-mail`
 export const DEFAULT_DESC = 'Capture leads de empresas direto do Google Maps, dispare campanhas por WhatsApp e e-mail e qualifique prospects com IA. Prospecção B2B automatizada para PMEs brasileiras.'
 const DEFAULT_ROBOTS = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
 
@@ -73,7 +73,7 @@ export function useMeta({
   // serializado, não da referência, resolve pra qualquer caller.
   const structuredDataKey = structuredData ? JSON.stringify(structuredData) : undefined
   useEffect(() => {
-    const fullTitle = title ? `${title} — ${BASE}` : DEFAULT_TITLE
+    const fullTitle = title ? `${title} | ${BASE}` : DEFAULT_TITLE
     const desc = description ?? DEFAULT_DESC
 
     document.title = fullTitle
