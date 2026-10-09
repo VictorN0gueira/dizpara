@@ -384,7 +384,7 @@ const testimonials = [
     role: 'CEO',
     company: 'Visto Studio',
     segment: 'Audiovisual & Fotografia',
-    quote: 'Usamos o DizPara para capturar empresas no Google Maps e disparar propostas de fotografia corporativa. Em poucas semanas a agenda já estava cheia de reuniões. E-mail frio nunca tinha dado esse resultado.',
+    quote: 'A gente usa o DizPara pra pegar empresas no Google Maps e mandar proposta de fotografia corporativa. Em poucas semanas a agenda já estava cheia de reunião. Com e-mail frio isso nunca aconteceu.',
     stars: 5,
   },
   {
@@ -392,7 +392,7 @@ const testimonials = [
     role: 'CEO',
     company: 'Criativa Marketing',
     segment: 'Agência de Marketing',
-    quote: 'O DizPara virou a base da nossa prospecção. Capturamos leads segmentados no Google Maps e disparamos por WhatsApp, com uma taxa de resposta absurda. Essa ferramenta fazia falta na nossa operação.',
+    quote: 'O DizPara virou a base da nossa prospecção. A gente captura lead segmentado no Google Maps e dispara por WhatsApp, e a taxa de resposta é absurda. Faltava isso aqui na agência.',
     stars: 5,
   },
   {
@@ -400,7 +400,7 @@ const testimonials = [
     role: 'Fisioterapeuta',
     company: '',
     segment: 'Saúde & Bem-estar',
-    quote: 'Uso o DizPara para mandar novidades e dicas de saúde aos meus pacientes por WhatsApp. É simples e rápido, e a taxa de leitura é muito maior que a de qualquer e-mail. Meus pacientes adoram e interagem bem mais.',
+    quote: 'Uso o DizPara pra mandar novidade e dica de saúde pros meus pacientes no WhatsApp. É simples e rápido, e a leitura é muito maior do que em qualquer e-mail. Meus pacientes adoram e participam muito mais.',
     stars: 5,
   },
 ]
