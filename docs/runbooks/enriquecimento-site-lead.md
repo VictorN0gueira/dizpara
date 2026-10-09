@@ -215,6 +215,20 @@ SELECT org_id, count FROM lead_enrichment_usage_monthly WHERE month_start = (dat
 Sinais de problema: muitos `skipped` com `http_403`/`cdn_challenge` (o IP do VPS está sendo bloqueado), `retry`/`failed` com `timeout` (sites lentos) ou linhas
 `processing` paradas há mais de 2 min (o `claim` as reaproveita; `attempts > max_attempts` vira `worker_timeout`).
 
+## "O botão Lendo o site… não volta" (diagnóstico de 09/10/2026)
+
+Antes de achar que o worker morreu, leia a fila e o cron (só leitura). O caso real: o site do lead estava **fora do ar**, não o worker.
+
+1. **Worker vivo?** `SELECT status, start_time FROM cron.job_run_details d JOIN cron.job j USING (jobid) WHERE j.jobname = 'dizpara-lead-enrichment-heartbeat' ORDER BY start_time DESC LIMIT 5;`
+   (todo minuto, `succeeded`) e a resposta do `pg_net` (`net._http_response`: `{"claimed":1,"settled":1,...}` quando pegou uma linha).
+2. **A linha do lead:** `status = 'pending'` com `attempts = 1/3` ou `2/3` e `result_reason = 'http_5xx'` (ou `timeout`) significa **reagendada**: o site respondeu erro. Não está presa.
+3. **Prove com o próprio site**, do mesmo IP do worker: `curl -sS -o /dev/null -w '%{http_code}' -A 'DizParaBot/1.0 (+https://dizpara.com/bot)' https://<site>/` e o mesmo com um
+   User-Agent de navegador. `503` com corpo `DEPLOYMENT_PAUSED` nos dois (e na sua máquina) = hospedagem do cliente pausada; nada a consertar do nosso lado.
+4. **Tempo até o desfecho:** tentativa 1 no próximo ciclo do cron, depois 60 s, depois 120 s, cada uma esperando o ciclo seguinte (o cron roda a cada minuto). Medido: clique 09:46, lead
+   marcado `site_enriched_result = 'failed'` às 09:52 (~6 min). A vaga **não** volta (o site foi contactado; `http_5xx` não está em `c_refund_reasons`).
+5. A tela espera `SITE_ENRICH_WAIT_MAX_MS` (7 min, `src/shared/lib/siteEnrichment.ts`), derivado dessa conta. **Se mudar `p_retry_in_seconds`, `max_attempts` ou o cron, mude a constante
+   junto**: com 3 min a tela desistia antes do desfecho e dizia que "o lead não é marcado", o que era falso.
+
 ## Armadilhas já pagas (resumo)
 
 - **Contato de plataforma.** O Google Maps costuma devolver o "site" do negócio como uma página dentro de um marketplace (`ifood.com.br/...`). Só a origem é lida, então a
