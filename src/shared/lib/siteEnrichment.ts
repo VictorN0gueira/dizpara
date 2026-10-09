@@ -7,15 +7,14 @@ import type { Plan } from '@/shared/types/database'
 /** Teto de leads por pedido na RPC `request_lead_enrichment` (o servidor recusa acima disso). */
 export const SITE_ENRICH_MAX_PER_REQUEST = 200
 
-// Quanto tempo a tela espera o desfecho de UM lead. Espelha o ciclo do servidor (`settle_lead_enrichment`, migration 606): até 3 tentativas,
-// com espera de 60 s e 120 s entre elas, e o cron do worker só roda a cada minuto (cada tentativa espera o próximo ciclo). Medido ao vivo com um
-// site fora do ar (503 DEPLOYMENT_PAUSED, 09/10/2026): clique 09:46, lead marcado como falho 09:52, ou seja, 6 min. Com 3 min a tela desistia antes
-// do desfecho e o resultado real nunca aparecia para quem estava olhando. Mude a política de tentativas no banco e esta conta junto.
-const SERVER_RETRY_WAITS_S = [60, 120]
+// Quanto tempo a tela espera o desfecho de UM lead. Desde 09/10/2026 o servidor lê o site UMA vez e, se o site der erro, encerra na hora
+// (enrich-run.ts), então o desfecho chega no próximo ciclo do cron (1 min) + a execução do worker (até ~40 s) + a folga do polling.
+// Antes eram 3 tentativas (espera de 60 s e 120 s) e um site fora do ar (503 DEPLOYMENT_PAUSED) levou 6 min (clique 09:46, lead marcado
+// 09:52), com a tela desistindo aos 3 min e o resultado real nunca aparecendo. Se o servidor voltar a repetir, some a espera aqui junto.
 const WORKER_TICK_S = 60
-const WORKER_SLACK_S = 60
-export const SITE_ENRICH_WAIT_MAX_MS =
-  (SERVER_RETRY_WAITS_S.reduce((sum, s) => sum + s, 0) + WORKER_TICK_S * (SERVER_RETRY_WAITS_S.length + 1) + WORKER_SLACK_S) * 1000
+const WORKER_RUN_S = 40
+const WORKER_SLACK_S = 80
+export const SITE_ENRICH_WAIT_MAX_MS = (WORKER_TICK_S + WORKER_RUN_S + WORKER_SLACK_S) * 1000
 
 // ── Cota por plano e abertura do recurso (telas de plano, upgrade/downgrade, landing) ───────────────────────────────────────────
 // Cota mensal de leituras por plano: MESMOS valores de `plan_resource_limit(plano, 'lead_enrichment_monthly')` (migration 605) e de
@@ -271,7 +270,7 @@ export function describeEnrichmentCompletion(result: string | null | undefined):
   switch (result) {
     case 'found': return { kind: 'success', message: 'Leitura do site concluída: encontramos contato no site. Veja os dados no lead.' }
     case 'empty': return { kind: 'info', message: 'Leitura do site concluída: nada de contato foi encontrado nesse site.' }
-    case 'skipped': return { kind: 'info', message: 'Esse site não pôde ser lido (o robots.txt dele pode proibir, o endereço pode não ser de uma empresa, ou o site pode estar fora do ar ou bloqueando robôs).' }
+    case 'skipped': return { kind: 'info', message: 'Não foi possível ler o site do lead. Ele respondeu com erro (fora do ar, página não encontrada ou bloqueio), não respondeu ou não permite a leitura. Paramos por aqui, sem insistir. Confira o endereço do site e tente de novo mais tarde.' }
     case 'failed': return { kind: 'error', message: 'A leitura do site falhou. Tente de novo mais tarde.' }
     default: return { kind: 'info', message: 'A leitura do site terminou, sem um resultado que possamos mostrar.' }
   }

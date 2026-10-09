@@ -204,21 +204,24 @@ describe('espera pelo resultado (polling)', () => {
     await until(() => toast.info.mock.calls.length > 0, 2000)
     expect(toast.info).toHaveBeenCalledTimes(1)
     expect(toast.info.mock.calls[0][0]).toMatch(/ainda sem resultado/i)
-    // o aviso antigo dizia "se o site não puder ser lido, o lead não é marcado": falso para site fora do ar (3 falhas marcam o lead como falho)
+    // o aviso antigo dizia "se o site não puder ser lido, o lead não é marcado": falso, o lead é marcado quando o site dá erro
     expect(toast.info.mock.calls[0][0]).not.toMatch(/site não puder ser lido/i)
     expect(button()?.disabled).toBe(false)
     expect(button()?.textContent).toContain('Enriquecer pelo site')
   })
 
-  it('o prazo padrão cobre as 3 tentativas do servidor: um site fora do ar levou 6 minutos para o lead ser marcado como falho (09/10/2026, 09:46 a 09:52)', () => {
-    // com 3 min a tela desistia antes do desfecho e o resultado real nunca aparecia para quem estava olhando
-    expect(SITE_ENRICH_WAIT_MAX_MS).toBeGreaterThanOrEqual(6 * 60_000)
+  it('o prazo padrão cobre UM ciclo do servidor (cron de 1 min + execução) e não promete nova tentativa: o servidor para no primeiro erro do site (regra de 09/10/2026)', () => {
+    // com 3 tentativas o desfecho de um site fora do ar levou 6 min (09:46 a 09:52) e a tela desistia aos 3; com 1 tentativa cabe em 2 a 4 min
+    expect(SITE_ENRICH_WAIT_MAX_MS).toBeGreaterThanOrEqual(2 * 60_000)
+    expect(SITE_ENRICH_WAIT_MAX_MS).toBeLessThanOrEqual(4 * 60_000)
   })
 
-  it('enquanto espera, avisa que um site fora do ar é tentado até 3 vezes (senão a espera longa parece travada)', async () => {
+  it('enquanto espera, diz que um erro do site encerra a leitura e é avisado aqui (sem prometer tentativas que o servidor não faz)', async () => {
     await renderBlock({}, FAST)
     await requestAndWait()
-    expect(container.querySelector('[role="status"]')?.textContent).toMatch(/até 3 vezes/i)
+    const text = container.querySelector('[role="status"]')?.textContent ?? ''
+    expect(text).toMatch(/paramos e avisamos/i)
+    expect(text).not.toMatch(/até 3 vezes|6 minutos/i)
   })
 
   it('trocar de lead com o bloco montado larga a espera do lead anterior (sem toast falso nem botão preso)', async () => {

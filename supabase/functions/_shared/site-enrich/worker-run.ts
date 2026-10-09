@@ -152,7 +152,7 @@ async function readSite(website: string, deps: RowDeps, signal: AbortSignal, fin
     if (outcome.kind === 'done') {
       return finish({ outcome: 'done', reason: null, contacts: outcome.contacts, pages: outcome.pages, bytes })
     }
-    return finish({ outcome: outcome.kind === 'retry' ? 'retry' : 'skipped', reason: outcome.reason, contacts: null, pages: null, bytes })
+    return finish({ outcome: 'skipped', reason: outcome.reason, contacts: null, pages: null, bytes })
   } catch (e) {
     console.error('[enrich-lead-website] leitura do site lançou exceção:', e instanceof Error ? e.name : 'erro')
     return finish({ outcome: 'retry', reason: 'worker_error', contacts: null, pages: null, bytes })

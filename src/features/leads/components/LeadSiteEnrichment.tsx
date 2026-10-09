@@ -35,9 +35,9 @@ interface LeadSiteData {
 }
 
 const POLL_MS = 5_000
-// O prazo cobre as 3 tentativas do servidor (ver SITE_ENRICH_WAIT_MAX_MS). Alguns motivos (pagamento pendente, recurso desligado, domínio
-// bloqueado, falha do worker) encerram a fila SEM marcar o lead: aí a marca nunca muda e este aviso é o único retorno. Site fora do ar NÃO
-// cai aqui: depois das 3 tentativas o lead é marcado como falho e o toast de erro aparece.
+// O prazo cobre um ciclo do servidor (ver SITE_ENRICH_WAIT_MAX_MS). Alguns motivos (pagamento pendente, recurso desligado, domínio
+// bloqueado, falha do worker) encerram a fila SEM marcar o lead: aí a marca nunca muda e este aviso é o único retorno. Site com erro
+// NÃO cai aqui: o servidor lê uma vez, para na hora, marca o lead e o toast de "não foi possível ler o site" aparece.
 const WAIT_TIMEOUT_MESSAGE = 'Ainda sem resultado. Em alguns casos (como o recurso indisponível no momento) o lead não chega a ser marcado. Tente de novo mais tarde.'
 
 const SOCIALS: Array<{ kind: SocialKind; field: keyof LeadSiteData; Icon: typeof InstagramLogo }> = [
@@ -173,7 +173,7 @@ export function LeadSiteEnrichment({ lead, pollMs = POLL_MS, waitMaxMs = SITE_EN
           {/* o custo e o andamento em TEXTO (não só em title): teclado, toque e leitor de tela não alcançam o title */}
           {quotaHint && <p className="text-[10px] text-muted-foreground/70">{quotaHint}</p>}
           <p role="status" aria-live="polite" className="text-[10px] text-muted-foreground">
-            {waiting ? 'Lendo o site do lead… pode levar alguns minutos. Se o site estiver fora do ar, tentamos até 3 vezes (uns 6 minutos).' : ''}
+            {waiting ? 'Lendo o site do lead… pode levar alguns minutos. Se o site der erro, paramos e avisamos aqui.' : ''}
           </p>
         </div>
       )}

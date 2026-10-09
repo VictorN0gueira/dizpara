@@ -267,10 +267,13 @@ describe('describeEnrichmentCompletion', () => {
     expect(out.kind).toBe('info')
     expect(out.message).toMatch(/nada/i)
   })
-  it('skipped: informativo, o site não pôde ser lido', () => {
+  it('skipped: informativo, avisa que o site deu erro ou não permite a leitura e que paramos sem insistir (regra de 09/10/2026)', () => {
     const out = describeEnrichmentCompletion('skipped')
     expect(out.kind).toBe('info')
-    expect(out.message).toMatch(/não pôde ser lido|robots/i)
+    expect(out.message).toMatch(/não foi possível ler o site/i)
+    expect(out.message).toMatch(/respondeu com erro/i)
+    expect(out.message).toMatch(/sem insistir/i)
+    expect(out.message).not.toMatch(/—|–/) // sem travessão (pedido do dono)
   })
   it('failed: erro (nunca "concluída com sucesso")', () => {
     const out = describeEnrichmentCompletion('failed')

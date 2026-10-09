@@ -29,16 +29,16 @@ export interface FoundContacts {
   whatsapp: string | null
 }
 
-export type RetryReason = 'timeout' | 'network' | 'http_429' | 'http_5xx'
 export type SkipReason =
   | 'invalid_url' | 'social_site' | 'platform_site' | 'robots_disallow'
   | 'bad_url' | 'bad_port' | 'blocked_host' | 'unresolved' | 'redirect_external' | 'too_many_redirects' | 'tls'
   | 'cdn_challenge' | 'http_403' | 'http_4xx' | 'not_html'
+  // erros do SITE que antes eram repetidos 3 vezes (6 min): agora encerram a leitura na hora (regra de 09/10/2026, ver failureOutcome)
+  | 'timeout' | 'network' | 'http_429' | 'http_5xx'
 
 export type EnrichOutcome =
   | { kind: 'done'; contacts: FoundContacts; pages: number; ignoredEmails: number }
   | { kind: 'skipped'; reason: SkipReason }
-  | { kind: 'retry'; reason: RetryReason }
 
 // ── o que o lead tem em "website" ──────────────────────────────────────────────────────────────────────────────────────────────
 // perfis/encurtadores/mapas não são o site do negócio: não se raspa rede social nem link de mapa
@@ -70,12 +70,14 @@ export function normalizeWebsite(raw: string): NormalizedWebsite {
 }
 
 // ── falhas ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-const RETRYABLE = new Set<FetchFailure>(['timeout', 'network', 'http_429', 'http_5xx'])
 /** robots.txt "indisponível" no sentido do RFC 9309 (4xx): vale "tudo permitido"; a home dirá a verdade sobre o bloqueio. */
 const ROBOTS_ABSENT_OK = new Set<FetchFailure>(['http_4xx', 'http_403', 'cdn_challenge', 'not_html'])
 
+// Regra de 09/10/2026 (dono): QUALQUER erro ao ler o site (HTTP 4xx/5xx/429, sem resposta, DNS, TLS) encerra a leitura na hora e o usuário é
+// avisado; o servidor não repete. Antes 5xx/429/timeout/rede viravam 'retry' (3 tentativas, ~6 min), e um site com a hospedagem pausada
+// (503 DEPLOYMENT_PAUSED) deixava o botão "Lendo o site…" parecendo travado. O campo `retryable` do fetch-site.ts só DESCREVE o erro; a
+// política é esta. A repetição que sobra (retry/worker_error, em worker-run.ts) é de falha NOSSA (banco/interruptor), nunca do site.
 function failureOutcome(reason: FetchFailure): EnrichOutcome {
-  if (RETRYABLE.has(reason)) return { kind: 'retry', reason: reason as RetryReason }
   return { kind: 'skipped', reason: reason as SkipReason }
 }
 

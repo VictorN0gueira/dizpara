@@ -7,7 +7,7 @@ import { useMeta } from '@/shared/hooks/useMeta'
 // Quem chega aqui é o DONO de um site que viu o robô nos logs: precisa entender o que ele faz e como pedir para NÃO ser lido.
 // Os limites citados (1 pedido por segundo, até 2 páginas de contato, leitura só na captura pela busca ou a pedido do cliente, com no mínimo
 // 24 h entre leituras do mesmo lead, sem guardar o conteúdo) são os do código (rate-limit/enrich-run/collect-leads/migrations 605 e 607) —
-// mude aqui e lá juntos. NÃO existe releitura automática periódica (só as tentativas por falha passageira): a janela de 30 dias de enqueue_lead_enrichment só vale para chamadas sem p_force. A rota /bot está registrada em App.tsx; o texto desta página é o que o advogado revisa (docs/compliance/). Falha passageira reagenda a mesma linha até max_attempts=3 (migration 605) e as 24 h do botão são por LEAD, não por site.
+// mude aqui e lá juntos. NÃO existe releitura automática periódica: a janela de 30 dias de enqueue_lead_enrichment só vale para chamadas sem p_force. A rota /bot está registrada em App.tsx; o texto desta página é o que o advogado revisa (docs/compliance/). Desde 09/10/2026 um erro do SITE (HTTP 4xx/5xx/429, sem resposta) encerra a leitura na primeira tentativa (enrich-run.ts, failureOutcome); só falha NOSSA (banco/interruptor) reagenda a mesma linha até max_attempts=3 (migration 605), sem tocar o site. As 24 h do botão são por LEAD, não por site.
 
 export const BOT_USER_AGENT = 'DizParaBot/1.0 (+https://dizpara.com/bot)'
 export const BOT_ROBOTS_SNIPPET = 'User-agent: DizParaBot\nDisallow: /'
@@ -15,7 +15,7 @@ export const BOT_CONTACT_EMAIL = 'contato@vnone.com.br'
 
 const rules = [
   { icon: ShieldCheck, title: 'Respeitamos o robots.txt', desc: 'Antes de qualquer página, lemos o robots.txt do site. Se ele proíbe o DizParaBot (ou robôs em geral) de acessar a página inicial, não lemos nada.' },
-  { icon: Clock, title: 'Ritmo de cortesia', desc: 'Em regra, no máximo uma página por segundo no mesmo site. O robô lê o site de um lead quando o cliente do DizPara capta esse lead pela busca ou pede a leitura; se o site não responder, faz até 3 tentativas no total, em poucos minutos. O mesmo lead só é relido a pedido do cliente, depois de pelo menos 24 horas. Um mesmo site pode ser lido mais de uma vez se houver vários leads ou clientes do DizPara com ele.' },
+  { icon: Clock, title: 'Ritmo de cortesia', desc: 'Em regra, no máximo uma página por segundo no mesmo site. O robô lê o site de um lead quando o cliente do DizPara capta esse lead pela busca ou pede a leitura. Se o site responder com erro ou não responder, o robô não insiste: a leitura termina ali, sem tentar de novo. O mesmo lead só é relido a pedido do cliente, depois de pelo menos 24 horas. Um mesmo site pode ser lido mais de uma vez se houver vários leads ou clientes do DizPara com ele.' },
   { icon: Prohibit, title: 'Pouco e só o necessário', desc: 'Lemos a página inicial e, só se não houver nela um e-mail de contato utilizável, até duas páginas de contato ou "sobre" do mesmo site. Não seguimos links para outros sites.' },
 ]
 

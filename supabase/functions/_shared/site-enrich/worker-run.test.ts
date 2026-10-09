@@ -48,10 +48,11 @@ Deno.test('robots.txt proíbe: settle(skipped, robots_disallow) e a home NÃO é
   assertEquals([settled[0].outcome, settled[0].reason, settled[0].contacts], ['skipped', 'robots_disallow', null])
 })
 
-Deno.test('falha passageira (5xx no robots.txt): settle(retry) com o motivo', async () => {
-  const { deps, settled } = mk({ 'https://loja.com.br/robots.txt': fail('http_5xx', true) })
+Deno.test('erro do site (503 no robots.txt): settle(skipped) com o motivo, na PRIMEIRA tentativa e sem pedir a home (regra de 09/10/2026: erro do site para e avisa)', async () => {
+  const { deps, settled, fetched } = mk({ 'https://loja.com.br/robots.txt': fail('http_5xx', true) })
   await processRow(row(), deps)
-  assertEquals([settled[0].outcome, settled[0].reason], ['retry', 'http_5xx'])
+  assertEquals([settled[0].outcome, settled[0].reason], ['skipped', 'http_5xx'])
+  assertEquals(fetched, ['https://loja.com.br/robots.txt'])
 })
 
 Deno.test('site que é rede social/encurtador: skipped sem nenhum pedido de rede', async () => {
@@ -75,10 +76,10 @@ Deno.test('linha que já estourou as tentativas (worker caindo em laço): failed
   await processRow(row({ attempts: 4, max_attempts: 3 }), deps)
   assertEquals(fetched.length, 0)
   assertEquals([settled[0].outcome, settled[0].reason], ['failed', 'worker_timeout'])
-  // no limite exato (3 de 3) ainda se tenta: o retry só vira failed dentro do banco
+  // no limite exato (3 de 3) a linha ainda é PROCESSADA (não cai no failed/worker_timeout acima); o 503 do site é erro do site: skipped, não retry
   const again = mk({ 'https://loja.com.br/robots.txt': fail('http_5xx', true) })
   await processRow(row({ attempts: 3, max_attempts: 3 }), again.deps)
-  assertEquals(again.settled[0].outcome, 'retry')
+  assertEquals(again.settled[0].outcome, 'skipped')
 })
 
 Deno.test('exceção inesperada na leitura vira retry/worker_error — nunca derruba o lote', async () => {
@@ -122,7 +123,7 @@ Deno.test('organização fora do lançamento (interruptor do banco): skipped/org
   // habilitada: segue o fluxo normal
   const ok2 = mk({ 'https://loja.com.br/robots.txt': fail('http_5xx', true) })
   await processRow(row(), { ...ok2.deps, orgEnabled: () => Promise.resolve(true) })
-  assertEquals(ok2.settled[0].outcome, 'retry')
+  assertEquals(ok2.settled[0].outcome, 'skipped') // chegou a ler o site (e o 503 dele encerrou a leitura): o fluxo normal rodou
 })
 
 Deno.test('o interruptor do banco falha (consulta rejeitada): retry/worker_error, sem rede e sem consultar o pagamento — nunca lê o site no escuro', async () => {
@@ -242,7 +243,7 @@ Deno.test('o robots.txt sai marcado (robots=true) e todo pedido leva o sinal do 
   assertEquals(seen, [['https://loja.com.br/robots.txt', true, true], ['https://loja.com.br/', undefined, true]])
 })
 
-Deno.test('prazo da linha esgotado: o sinal entregue ao fetch aborta e o site lento vira retry/timeout (não segura o lote)', async () => {
+Deno.test('prazo da linha esgotado: o sinal entregue ao fetch aborta e o site lento vira skipped/timeout, sem nova tentativa (não segura o lote)', async () => {
   const { deps, settled } = mk({})
   const slow: RowDeps = {
     ...deps,
@@ -251,7 +252,7 @@ Deno.test('prazo da linha esgotado: o sinal entregue ao fetch aborta e o site le
   }
   const r = await processRow(row(), slow)
   assertEquals(r.settled, true)
-  assertEquals([settled[0].outcome, settled[0].reason], ['retry', 'timeout'])
+  assertEquals([settled[0].outcome, settled[0].reason], ['skipped', 'timeout'])
 })
 
 Deno.test('todo motivo enviado ao banco cabe no padrão da coluna (^[a-z0-9_]{1,60}$) — nada de texto livre/PII', async () => {

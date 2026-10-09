@@ -168,7 +168,7 @@ Deno.test('robots.txt bloqueando só /contato: a home é lida e a página de con
   assertEquals(requested, [ROBOTS, HOME])
 })
 
-Deno.test('robots.txt ausente (404/403/desafio) não bloqueia; robots.txt instável (5xx/429/timeout) manda tentar depois', async () => {
+Deno.test('robots.txt ausente (404/403/desafio) não bloqueia; robots.txt com erro do site (5xx/429/timeout) PARA a leitura, sem pedir a home e sem tentar de novo', async () => {
   for (const res of [bad('http_4xx', false, 404), bad('http_403', false, 403), bad('cdn_challenge', false, 403), bad('not_html')]) {
     const { deps, requested } = web({ [ROBOTS]: res, [HOME]: okPage(HOME, 'x') })
     assertEquals((await enrichFromWebsite('https://loja.com.br', deps)).kind, 'done')
@@ -176,18 +176,21 @@ Deno.test('robots.txt ausente (404/403/desafio) não bloqueia; robots.txt instá
   }
   for (const [res, reason] of [[bad('http_5xx', true, 503), 'http_5xx'], [bad('http_429', true, 429), 'http_429'], [bad('timeout', true), 'timeout']] as const) {
     const { deps, requested } = web({ [ROBOTS]: res, [HOME]: okPage(HOME, 'x') })
-    assertEquals(await enrichFromWebsite('https://loja.com.br', deps), { kind: 'retry', reason })
+    assertEquals(await enrichFromWebsite('https://loja.com.br', deps), { kind: 'skipped', reason })
     assertEquals(requested, [ROBOTS])
   }
 })
 
 // ── falhas da home ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-Deno.test('falhas da home: temporárias => retry; permanentes => skipped com o motivo', async () => {
+// Regra de 09/10/2026 (dono): qualquer erro ao ler o site (HTTP 4xx/5xx/429, sem resposta, DNS, TLS) para na hora e avisa o usuário. Um site
+// pausado (503 DEPLOYMENT_PAUSED) fazia a tela esperar 6 min por 3 tentativas. Nenhum erro do SITE vira 'retry'; só falha NOSSA (worker-run).
+Deno.test('falhas da home: QUALQUER erro do site vira skipped com o motivo, nada vira retry', async () => {
   for (const [res, expected] of [
-    [bad('timeout', true), { kind: 'retry', reason: 'timeout' }],
-    [bad('network', true), { kind: 'retry', reason: 'network' }],
-    [bad('http_429', true, 429), { kind: 'retry', reason: 'http_429' }],
-    [bad('http_5xx', true, 500), { kind: 'retry', reason: 'http_5xx' }],
+    [bad('timeout', true), { kind: 'skipped', reason: 'timeout' }],
+    [bad('network', true), { kind: 'skipped', reason: 'network' }],
+    [bad('http_429', true, 429), { kind: 'skipped', reason: 'http_429' }],
+    [bad('http_5xx', true, 500), { kind: 'skipped', reason: 'http_5xx' }],
+    [bad('http_5xx', true, 503), { kind: 'skipped', reason: 'http_5xx' }],
     [bad('http_403', false, 403), { kind: 'skipped', reason: 'http_403' }],
     [bad('cdn_challenge', false, 403), { kind: 'skipped', reason: 'cdn_challenge' }],
     [bad('http_4xx', false, 404), { kind: 'skipped', reason: 'http_4xx' }],

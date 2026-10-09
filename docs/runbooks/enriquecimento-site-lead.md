@@ -166,7 +166,10 @@ E ainda `TERMS_RELEASE.effectiveAt` (`src/shared/lib/termsVersion.ts`, quando o 
   da stack nem o tráfego redirecionado pelo Docker para portas publicadas (Evolution e o próprio site voltam pelo IP público do servidor). Resta o limite documentado lá: o container ainda alcança as portas do próprio host
   que já são públicas (`INPUT`).
 - **Business = 30.000 leituras/mês fixo** (não existe override por organização para `lead_enrichment_monthly` em `get_org_resource_limit`, que cai no `ELSE NULL`); a Ajuda lista "Business 30.000" e o README diz "fixo".
-- A leitura faz **até 3 tentativas no total** (`max_attempts = 3`, ou seja, 2 retentativas, com espera de 60 s e 120 s) em poucos minutos quando o site falha de forma passageira; a `/bot` diz "até 3 tentativas no total".
+- **Erro do site para na hora (regra de 09/10/2026, dono):** qualquer erro ao ler o site (HTTP 4xx/5xx/429, timeout, sem resposta, DNS, TLS) encerra a leitura na PRIMEIRA tentativa (`failureOutcome` em `enrich-run.ts`:
+  `skipped` + motivo), o lead é marcado e a tela avisa "Não foi possível ler o site do lead… Paramos por aqui, sem insistir". Antes, 5xx/429/timeout/rede viravam `retry` (3 tentativas, 60 s e 120 s de espera, ~6 min).
+  **A vaga conta** (o site foi contactado; nenhum desses motivos entra em `c_refund_reasons`) e vale a pausa de 24 h por lead. O que ainda repete (`retry`, até `max_attempts = 3`) é falha NOSSA (`worker_error`:
+  banco/interruptor/pagamento fora do ar), que não toca o site e devolve a vaga. A `/bot` diz "o robô não insiste".
 - **A página pré-renderizada de `/`, `/ajuda` e `/changelog` é gerada no BUILD** (`scripts/generate-seo.mjs`): o HTML estático (o que um crawler sem JavaScript vê) fica com a data do dia do build — "a partir de 12/11/2026" na Landing e sem a v1.13.0 no
   Changelog. Quem abre o site no navegador vê o certo na hora (o relógio é lido no cliente, sem hidratação). **Dispare um build do frontend no dia da vigência (ou logo depois)** para o HTML estático acompanhar; não é bloqueante.
 - Um 4xx (403, desafio de CDN) ao buscar o `robots.txt` vale como "tudo permitido" (padrão RFC 9309; `enrich-run.ts`): só um `Disallow` lido de fato bloqueia. Um site que mostra `Disallow` só para humanos e devolve 403 ao robô seria lido se a home abrir.
@@ -212,8 +215,8 @@ SELECT count(*) AS leituras, count(*) FILTER (WHERE email_found) AS com_email, s
 SELECT org_id, count FROM lead_enrichment_usage_monthly WHERE month_start = (date_trunc('month', now() AT TIME ZONE 'America/Sao_Paulo'))::date ORDER BY count DESC;
 ```
 
-Sinais de problema: muitos `skipped` com `http_403`/`cdn_challenge` (o IP do VPS está sendo bloqueado), `retry`/`failed` com `timeout` (sites lentos) ou linhas
-`processing` paradas há mais de 2 min (o `claim` as reaproveita; `attempts > max_attempts` vira `worker_timeout`).
+Sinais de problema: muitos `skipped` com `http_403`/`cdn_challenge` (o IP do VPS está sendo bloqueado), muitos `skipped` com `timeout`/`network`/`http_5xx` ao mesmo tempo em sites que abrem no navegador
+(o problema pode ser NOSSO: rede/egress do VPS, já que o worker não repete mais), ou linhas `processing` paradas há mais de 2 min (o `claim` as reaproveita; `attempts > max_attempts` vira `worker_timeout`).
 
 ## "O botão Lendo o site… não volta" (diagnóstico de 09/10/2026)
 
@@ -221,13 +224,14 @@ Antes de achar que o worker morreu, leia a fila e o cron (só leitura). O caso r
 
 1. **Worker vivo?** `SELECT status, start_time FROM cron.job_run_details d JOIN cron.job j USING (jobid) WHERE j.jobname = 'dizpara-lead-enrichment-heartbeat' ORDER BY start_time DESC LIMIT 5;`
    (todo minuto, `succeeded`) e a resposta do `pg_net` (`net._http_response`: `{"claimed":1,"settled":1,...}` quando pegou uma linha).
-2. **A linha do lead:** `status = 'pending'` com `attempts = 1/3` ou `2/3` e `result_reason = 'http_5xx'` (ou `timeout`) significa **reagendada**: o site respondeu erro. Não está presa.
+2. **A linha do lead:** com a regra de 09/10/2026 ela fecha na primeira tentativa: `status = 'skipped'` e `result_reason = 'http_5xx'` / `'http_4xx'` / `'timeout'` / `'network'`, e o lead ganha
+   `site_enriched_result = 'skipped'`. Uma linha `pending` com `attempts` 1/3 ou 2/3 agora só existe para falha NOSSA (`worker_error`).
 3. **Prove com o próprio site**, do mesmo IP do worker: `curl -sS -o /dev/null -w '%{http_code}' -A 'DizParaBot/1.0 (+https://dizpara.com/bot)' https://<site>/` e o mesmo com um
    User-Agent de navegador. `503` com corpo `DEPLOYMENT_PAUSED` nos dois (e na sua máquina) = hospedagem do cliente pausada; nada a consertar do nosso lado.
-4. **Tempo até o desfecho:** tentativa 1 no próximo ciclo do cron, depois 60 s, depois 120 s, cada uma esperando o ciclo seguinte (o cron roda a cada minuto). Medido: clique 09:46, lead
-   marcado `site_enriched_result = 'failed'` às 09:52 (~6 min). A vaga **não** volta (o site foi contactado; `http_5xx` não está em `c_refund_reasons`).
-5. A tela espera `SITE_ENRICH_WAIT_MAX_MS` (7 min, `src/shared/lib/siteEnrichment.ts`), derivado dessa conta. **Se mudar `p_retry_in_seconds`, `max_attempts` ou o cron, mude a constante
-   junto**: com 3 min a tela desistia antes do desfecho e dizia que "o lead não é marcado", o que era falso.
+4. **Tempo até o desfecho:** uma tentativa, no próximo ciclo do cron (o cron roda a cada minuto) + a execução do worker (até ~40 s). Histórico: com 3 tentativas, um site pausado levou 6 min
+   (clique 09:46, lead marcado 09:52). A vaga **não** volta (o site foi contactado; nenhum motivo de erro do site está em `c_refund_reasons`).
+5. A tela espera `SITE_ENRICH_WAIT_MAX_MS` (3 min, `src/shared/lib/siteEnrichment.ts`) = ciclo do cron + execução + folga. **Se o servidor voltar a repetir, some a espera aqui junto**: com a espera menor
+   que o desfecho a tela desistia antes e o resultado real nunca aparecia.
 
 ## Armadilhas já pagas (resumo)
 
