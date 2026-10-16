@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -27,6 +27,7 @@ import { supabase } from '@/shared/lib/supabase'
 import { normalizeForComparison } from '@/shared/lib/string-normalize'
 import { buildMunicipiosIndex, type Municipio, type MunicipiosIndex } from '@/shared/lib/municipiosIndex'
 import { buildLocationFieldValue } from '@/shared/lib/locationFieldValue'
+import type { NearbyCity } from '@/shared/lib/nearbyCities'
 import { useOrg } from '@/app/providers/OrgContext'
 import { useAuth } from '@/app/providers/AuthContext'
 import { Button } from '@/shared/ui/button'
@@ -35,8 +36,12 @@ import { Label } from '@/shared/ui/label'
 import { CustomCalendar } from '@/shared/ui/custom-calendar'
 import { CityAutocomplete } from '@/shared/ui/city-autocomplete'
 import { NicheSuggestions } from '@/features/leads/components/NicheSuggestions'
+import { MapTrifold as RadiusIcon } from '@phosphor-icons/react'
 
 const EMPTY_MUNICIPIOS_INDEX = buildMunicipiosIndex([])
+// Leaflet + tiles do OSM só entram no bundle quando o modo "Escolher raio" é
+// ligado — não encarece o carregamento normal do modal.
+const RadiusMap = lazy(() => import('@/shared/ui/radius-map').then(m => ({ default: m.RadiusMap })))
 
 const BUSINESS_CONTACT_WHATSAPP = '5581984451243' // comercial DizPara
 
@@ -175,6 +180,9 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   const [selectedCities, setSelectedCities] = useState<Municipio[]>([])
   const [cityFreeText, setCityFreeText] = useState('')
   const [municipiosIndex, setMunicipiosIndex] = useState<MunicipiosIndex | null>(null)
+  const [radiusMode, setRadiusMode] = useState(false)
+  const [radiusKm, setRadiusKm] = useState(25)
+  const [nearbyCities, setNearbyCities] = useState<NearbyCity[]>([])
   const stageTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const backgroundedRef = useRef(false)
 
@@ -197,9 +205,20 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
 
   // Sincroniza a seleção de cidades + texto livre com o campo `location` do
   // formulário — mantém o contrato existente (string "Cidade - UF, ...").
+  // No modo raio, inclui as cidades vizinhas calculadas pelo RadiusMap: isso
+  // já basta pro backend tratar como busca multi-cidade (collect-leads já
+  // pula a expansão por string nesse caso — ver Fase 3) sem precisar de
+  // nenhuma lógica nova lá.
   useEffect(() => {
-    setValue('location', buildLocationFieldValue(selectedCities, cityFreeText), { shouldValidate: true })
-  }, [selectedCities, cityFreeText, setValue])
+    const effectiveCities = radiusMode ? [...selectedCities, ...nearbyCities] : selectedCities
+    setValue('location', buildLocationFieldValue(effectiveCities, cityFreeText), { shouldValidate: true })
+  }, [selectedCities, cityFreeText, radiusMode, nearbyCities, setValue])
+
+  function toggleRadiusMode() {
+    const next = !radiusMode
+    setRadiusMode(next)
+    if (!next) setNearbyCities([]) // desligando: limpa vizinhas calculadas, evita location "preso" na expansão antiga
+  }
 
   const maxResults = watch('maxResults')
   const queryValue = watch('query') ?? ''
@@ -307,6 +326,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
           query: data.query,
           location: data.location,
           maxResults: data.maxResults,
+          ...(radiusMode ? { radius: radiusKm } : {}),
         }),
       })
 
@@ -443,7 +463,10 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
         onClick={loading ? undefined : onClose}
       />
 
-      <div className="relative flex w-[calc(100%-2rem)] max-w-[760px] max-h-[90dvh] rounded-3xl shadow-2xl overflow-hidden animate-scale-in">
+      <div
+        data-testid="lead-search-modal"
+        className="relative flex w-[calc(100%-2rem)] max-w-[760px] max-h-[90dvh] rounded-3xl shadow-2xl overflow-hidden animate-scale-in"
+      >
 
         {/* ── Left Panel ── */}
         <div
@@ -1095,6 +1118,36 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                         />
                         <p className="text-[10px] text-muted-foreground leading-relaxed">
                           A busca roda automaticamente na data marcada — você é notificado quando termina. Pode fechar a plataforma à vontade.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Expansão automática × Escolher raio */}
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={toggleRadiusMode}
+                      className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue hover:text-brand-navy transition-colors"
+                      disabled={remaining <= 0 || selectedCities.length === 0}
+                      title={selectedCities.length === 0 ? 'Selecione uma cidade na lista pra usar o raio visual' : undefined}
+                    >
+                      <RadiusIcon size={13} weight="fill" />
+                      {radiusMode ? 'Usar expansão automática em vez disso' : 'Escolher raio de expansão no mapa'}
+                    </button>
+                    {radiusMode && (
+                      <div className="p-3 rounded-xl border bg-brand-blue/5">
+                        <Suspense fallback={<div className="h-64 rounded-xl border bg-muted/30 animate-pulse" />}>
+                          <RadiusMap
+                            cities={selectedCities}
+                            radiusKm={radiusKm}
+                            onRadiusChange={setRadiusKm}
+                            index={municipiosIndex ?? EMPTY_MUNICIPIOS_INDEX}
+                            onNearbyCitiesChange={setNearbyCities}
+                          />
+                        </Suspense>
+                        <p className="text-[10px] text-muted-foreground leading-relaxed mt-2">
+                          Busca nas cidades selecionadas + todas dentro do raio escolhido (até 10 cidades no total).
                         </p>
                       </div>
                     )}
