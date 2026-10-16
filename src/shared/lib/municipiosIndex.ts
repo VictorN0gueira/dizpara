@@ -48,7 +48,9 @@ export function searchMunicipiosByPrefix(
       entry.normalizedName.startsWith(normalizedQuery) ||
       entry.normalizedWords.some(word => word.startsWith(normalizedQuery))
     if (matches) {
-      results.push(entry)
+      // Não vazar os campos internos do índice (normalizedName/normalizedWords).
+      const { codigoIbge, nome, uf, lat, lng } = entry
+      results.push({ codigoIbge, nome, uf, lat, lng })
       if (results.length >= limit) break
     }
   }

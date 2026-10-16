@@ -43,6 +43,13 @@ describe('buildMunicipiosIndex + searchMunicipiosByPrefix', () => {
     const index = buildMunicipiosIndex(FIXTURE)
     expect(searchMunicipiosByPrefix(index, 'xyzxyz', 10)).toEqual([])
   })
+
+  test('não vaza campos internos do índice (normalizedName/normalizedWords) no resultado', () => {
+    const index = buildMunicipiosIndex(FIXTURE)
+    const [result] = searchMunicipiosByPrefix(index, 'São Paulo', 1)
+    expect(result).toEqual({ codigoIbge: '3550308', nome: 'São Paulo', uf: 'SP', lat: -23.5505, lng: -46.6333 })
+    expect(Object.keys(result)).toEqual(['codigoIbge', 'nome', 'uf', 'lat', 'lng'])
+  })
 })
 
 describe('findMunicipioByCode', () => {
