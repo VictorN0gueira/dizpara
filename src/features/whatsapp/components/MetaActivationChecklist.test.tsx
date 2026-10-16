@@ -124,8 +124,9 @@ describe('MetaActivationChecklist', () => {
       ],
     }
     await renderChecklist(baseInstance({ billing_status: 'limited', waba_health }))
-    expect(container.textContent).toContain('Your display name has not been approved yet.')
+    expect(container.textContent).toContain('Nome de exibição ainda não aprovado pela Meta')
     expect(container.textContent).not.toContain('SIP')
+    expect(container.textContent).not.toContain('display name has not been approved')
   })
 
   it('billing_status missing continua com o texto curado de pagamento, mesmo com waba_health vazio', async () => {

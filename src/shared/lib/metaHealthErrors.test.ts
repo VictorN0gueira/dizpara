@@ -35,7 +35,7 @@ describe('extractMetaHealthReason', () => {
     expect(extractMetaHealthReason(health)).toBeNull()
   })
 
-  it('additional_info da entidade restrita -> motivo real quando nao ha codigo confirmado', () => {
+  it('additional_info RECONHECIDO (nome de exibicao) vira texto curado em portugues, nunca o ingles cru', () => {
     const health = {
       entities: [
         {
@@ -45,7 +45,14 @@ describe('extractMetaHealthReason', () => {
         },
       ],
     }
-    expect(extractMetaHealthReason(health)).toBe('Your display name has not been approved yet. Your message limit will increase after the display name is approved.')
+    expect(extractMetaHealthReason(health)).toBe('Nome de exibição ainda não aprovado pela Meta — o limite de mensagens aumenta depois da aprovação.')
+  })
+
+  it('additional_info NAO reconhecido -> null, nunca mostra o texto cru em ingles da Meta', () => {
+    const health = {
+      entities: [{ entity_type: 'PHONE_NUMBER', can_send_message: 'LIMITED', additional_info: ['Some brand new Meta message never seen before.'] }],
+    }
+    expect(extractMetaHealthReason(health)).toBeNull()
   })
 
   it('codigo confirmado tem prioridade sobre additional_info quando os dois existem', () => {
@@ -95,7 +102,7 @@ describe('extractMetaHealthReason', () => {
       ],
       can_send_message: 'LIMITED',
     }
-    expect(extractMetaHealthReason(health)).toBe('Your display name has not been approved yet. Your message limit will increase after the display name is approved.')
+    expect(extractMetaHealthReason(health)).toBe('Nome de exibição ainda não aprovado pela Meta — o limite de mensagens aumenta depois da aprovação.')
   })
 
   it('wabaHealth null -> null', () => {

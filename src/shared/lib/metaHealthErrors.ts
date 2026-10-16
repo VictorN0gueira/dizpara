@@ -45,6 +45,23 @@ const KNOWN_META_HEALTH_ERROR_LABELS: Record<number, string> = {
   141010: 'Negócio não verificado pela Meta',
 }
 
+// additional_info[] vem em INGLÊS, cru, direto da Meta -- nunca exibir sem
+// tradução (achado ao vivo 2026-10-16: usuário viu a frase em inglês no
+// checklist). Só textos CONFIRMADOS contra a Meta real viram tradução; texto
+// desconhecido cai no fallback genérico do chamador (nunca mostra inglês).
+const KNOWN_META_ADDITIONAL_INFO_LABELS: { match: string; label: string }[] = [
+  {
+    match: 'display name has not been approved',
+    label: 'Nome de exibição ainda não aprovado pela Meta — o limite de mensagens aumenta depois da aprovação.',
+  },
+]
+
+function translateKnownAdditionalInfo(text: string): string | null {
+  const lower = text.toLowerCase()
+  const found = KNOWN_META_ADDITIONAL_INFO_LABELS.find(k => lower.includes(k.match))
+  return found?.label ?? null
+}
+
 // Devolve o texto pronto pra exibir, ou null se nada confiável foi
 // encontrado (o chamador usa o texto genérico do balde billing_status nesse
 // caso -- nunca inventa um motivo).
@@ -67,13 +84,17 @@ export function extractMetaHealthReason(wabaHealth: Record<string, unknown> | nu
   // 2) additional_info de uma entidade cujo can_send_message não é
   //    AVAILABLE -- é o campo que a Meta usa pra explicar o status geral da
   //    entidade (ex.: nome de exibição não aprovado), não uma sub-capacidade
-  //    isolada como errors[] pode ser.
+  //    isolada como errors[] pode ser. Só traduz se reconhecer o texto --
+  //    nunca mostra o inglês cru da Meta.
   for (const entity of entities) {
     if (entity.can_send_message !== 'AVAILABLE' && entity.can_send_message !== undefined) {
       const info = entity.additional_info
       if (Array.isArray(info)) {
-        const texts = info.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
-        if (texts.length > 0) return texts.join(' ')
+        for (const text of info) {
+          if (typeof text !== 'string') continue
+          const translated = translateKnownAdditionalInfo(text)
+          if (translated) return translated
+        }
       }
     }
   }
