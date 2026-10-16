@@ -9,6 +9,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { CheckCircle, Warning, Circle } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
+import { extractMetaHealthErrors, formatMetaHealthErrorLabel } from '@/shared/lib/metaHealthErrors'
 import type { DbWhatsAppInstance } from '@/shared/types/database'
 
 interface Props {
@@ -31,6 +32,13 @@ export function MetaActivationChecklist({ instance }: Props) {
   const billingOk = instance.billing_status === 'ok'
   const billingUnknown = instance.billing_status === 'unknown'
   const allDone = billingOk && hasApprovedTemplate === true
+
+  // waba_health já vem com o payload completo da Graph API (toda consulta de
+  // saúde grava rawHealth em whatsapp_instances.waba_health) -- extrai o
+  // error_code real, se a Meta tiver mandado um, em vez de só o balde
+  // ok/limited/blocked/missing. Nenhuma chamada nova à Meta é necessária.
+  const metaHealthErrors = extractMetaHealthErrors(instance.waba_health)
+  const specificErrorLabel = metaHealthErrors[0] ? formatMetaHealthErrorLabel(metaHealthErrors[0]) : null
 
   // Selo compacto quando tudo certo -- não ocupa espaço permanente no card
   // de uma conexão que já está 100% configurada.
@@ -63,9 +71,15 @@ export function MetaActivationChecklist({ instance }: Props) {
               // rotular os 3 como "Pagamento pendente" seria impreciso.
               : instance.billing_status === 'missing'
                 ? 'Pagamento pendente no WhatsApp Manager'
-                : instance.billing_status === 'limited'
-                  ? 'Limite de mensagens restrito pela Meta'
-                  : 'Restrição de envio detectada pela Meta'
+                // 'limited'/'blocked' sem código específico reconhecido caem
+                // nos textos genéricos de sempre; com código (ex.: 141010 =
+                // negócio não verificado), specificErrorLabel substitui por
+                // um motivo real em vez de um balde genérico.
+                : specificErrorLabel ?? (
+                    instance.billing_status === 'limited'
+                      ? 'Limite de mensagens restrito pela Meta'
+                      : 'Restrição de envio detectada pela Meta'
+                  )
         }
         action={!billingOk && !billingUnknown ? (
           <a
