@@ -5,6 +5,7 @@ import { logError } from '../_shared/log-error.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { embedTexts } from '../_shared/embeddings.ts'
 import { enqueueAndWait } from '../_shared/google-api-queue-client.ts'
+import { parseCommaList } from './query-expansion.ts'
 import {
   CACHE_TTL_DAYS,
   TRIGRAM_QUERY_THRESHOLD,
@@ -85,6 +86,12 @@ interface AddressComponent {
 interface CollectRequest {
   query: string
   location?: string
+  // Raio em km escolhido no mapa visual da Fase 4 (src/shared/ui/radius-map.tsx)
+  // — informativo/reservado pra uso futuro (analytics, logs). O frontend já
+  // resolve a lista de cidades dentro do raio via Haversine e manda cada uma
+  // como entrada separada em `location`; isso já cai no modo multi-cidade
+  // abaixo (cities.length > 1), que não roda buildExpansionPool — nenhuma
+  // lógica de busca aqui precisa LER este campo pra o raio funcionar.
   radius?: number
   maxResults?: number
   // Quando presente (chamada interna do Radar de Oportunidades): os leads
@@ -980,16 +987,8 @@ Deno.serve(async (req) => {
     // separados por vírgula. Cada combinação nicho × cidade vira uma busca
     // separada (o Google Maps não entende uma query com vários nichos/cidades
     // juntos numa só consulta). Cap em 10 cada lado para evitar explosão.
-    const niches = (body.query ?? '')
-      .split(',')
-      .map(n => n.trim())
-      .filter(Boolean)
-      .slice(0, 10)
-    const cities = (body.location ?? '')
-      .split(',')
-      .map(c => c.trim())
-      .filter(Boolean)
-      .slice(0, 10)
+    const niches = parseCommaList(body.query, 10)
+    const cities = parseCommaList(body.location, 10)
     const multiNiche = niches.length > 1
     const multiCity = cities.length > 1
     const isMulti = multiNiche || multiCity
