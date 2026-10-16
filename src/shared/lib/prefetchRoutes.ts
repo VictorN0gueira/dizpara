@@ -50,9 +50,35 @@ export function prefetchRoute(href: string): void {
   imp().catch(() => prefetched.delete(path))
 }
 
+interface NetworkInformationLike {
+  saveData?: boolean
+  effectiveType?: string
+}
+
+// ACHADO AO VIVO (trace de performance real, Fast 3G + CPU 4x, /connections):
+// prefetchCommonRoutes() baixava 4 chunks de página inteira (Dashboard, Leads,
+// Campaigns, Forms -- cada um puxando dezenas de sub-chunks transitivos, ex.
+// CampaignCreateModal, useLeadSelection, ~80 ícones individuais) via
+// requestIdleCallback com timeout FORÇADO de 3s. Em conexão lenta, esses
+// downloads competem pela mesma conexão com o chunk/dados da página que o
+// usuário está REALMENTE esperando -- o LCP real medido foi 9,4s, sendo
+// 9,36s de "render delay" (fila de rede, não processamento). Pular o
+// prefetch agressivo quando a Network Information API reporta conexão lenta
+// ou "Economia de dados" ligada -- sem API disponível (Safari), mantém o
+// comportamento de sempre (nunca piora quem já não tinha esse sinal).
+export function shouldSkipPrefetch(connection: NetworkInformationLike | null | undefined): boolean {
+  if (!connection) return false
+  if (connection.saveData) return true
+  return !!connection.effectiveType && ['slow-2g', '2g', '3g'].includes(connection.effectiveType)
+}
+
 /** Prefetch das rotas mais usadas quando o navegador estiver ocioso (pós-login). */
 export function prefetchCommonRoutes(): void {
-  const run = () => ['/dashboard', '/leads', '/campaigns', '/forms'].forEach(prefetchRoute)
+  const run = () => {
+    const conn = (navigator as Navigator & { connection?: NetworkInformationLike }).connection
+    if (shouldSkipPrefetch(conn)) return
+    ;['/dashboard', '/leads', '/campaigns', '/forms'].forEach(prefetchRoute)
+  }
   const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }
   if (typeof w.requestIdleCallback === 'function') {
     w.requestIdleCallback(run, { timeout: 3000 })
