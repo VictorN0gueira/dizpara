@@ -20,13 +20,12 @@ vi.mock('react-leaflet', () => ({
   useMap: () => ({ fitBounds: vi.fn() }),
 }))
 
-vi.mock('leaflet', () => ({
-  default: {
-    Icon: { Default: { prototype: {}, mergeOptions: vi.fn() } },
-    latLngBounds: vi.fn(() => ({ extend: vi.fn().mockReturnThis() })),
-    circle: vi.fn(() => ({ getBounds: vi.fn(() => ({ extend: vi.fn().mockReturnThis() })) })),
-  },
-}))
+// 'leaflet' NÃO é mockado de propósito (achado real, 2026-10-16): mockar o
+// módulo inteiro escondia um crash de verdade em computeFitBounds (ver
+// mapBounds.test.ts) -- L.circle(...).getBounds() exigia um mapa anexado,
+// e o mock antigo nunca reproduzia isso. computeFitBounds só usa
+// L.latLng(...).toBounds(...), que é matemática pura e já roda sem
+// problema sob jsdom (confirmado em mapBounds.test.ts).
 
 import { RadiusMap } from './radius-map'
 

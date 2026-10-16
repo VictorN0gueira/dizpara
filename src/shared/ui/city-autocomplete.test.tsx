@@ -150,4 +150,26 @@ describe('CityAutocomplete', () => {
     const { container } = renderDefault({ inputValue: 'Recife - PE' })
     expect(getInput(container).value).toBe('Recife - PE')
   })
+
+  test('Enter com sugestões abertas escolhe a 1ª e NÃO deixa o Enter borbulhar pro submit do form (achado MEDIUM: Enter disparava a busca com texto parcial)', () => {
+    const { container, onChange, onInputValueChange } = renderDefault({ inputValue: 'vitoria' })
+    const input = getInput(container)
+    focus(input)
+    const preventDefault = vi.fn()
+    act(() => {
+      input.dispatchEvent(Object.assign(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }), { preventDefault }))
+    })
+    expect(onChange).toHaveBeenCalledWith([FIXTURE[1]]) // "Vitória" (ES) -- match exato, rank mais alto
+    expect(onInputValueChange).toHaveBeenCalledWith('')
+    expect(preventDefault).toHaveBeenCalled()
+  })
+
+  test('Enter sem sugestões abertas não faz nada (deixa o form decidir)', () => {
+    const { container, onChange } = renderDefault({ inputValue: 'xyzxyz' })
+    const input = getInput(container)
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    })
+    expect(onChange).not.toHaveBeenCalled()
+  })
 })

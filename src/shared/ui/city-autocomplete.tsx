@@ -66,7 +66,14 @@ export function CityAutocomplete({
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Backspace' && !inputValue && value.length > 0) {
+    if (e.key === 'Enter' && open && suggestions.length > 0) {
+      // Achado real (2026-10-16): sem isso, Enter borbulhava pro submit do
+      // form com o texto parcial ainda digitado, gastando cota numa busca
+      // ambígua em vez de escolher a cidade -- justo o oposto do que a
+      // autocomplete existe pra resolver.
+      e.preventDefault()
+      addCity(suggestions[0])
+    } else if (e.key === 'Backspace' && !inputValue && value.length > 0) {
       removeCity(value[value.length - 1].codigoIbge)
     } else if (e.key === 'Escape') {
       setOpen(false)

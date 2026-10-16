@@ -6,6 +6,7 @@ import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
 import markerIcon from 'leaflet/dist/images/marker-icon.png'
 import markerShadow from 'leaflet/dist/images/marker-shadow.png'
 import { findCitiesWithinRadius, type NearbyCity } from '@/shared/lib/nearbyCities'
+import { computeFitBounds } from '@/shared/lib/mapBounds'
 import type { Municipio, MunicipiosIndex } from '@/shared/lib/municipiosIndex'
 
 // Gotcha conhecido do react-leaflet + bundlers (Vite/webpack): o ícone padrão
@@ -40,12 +41,7 @@ function FitBoundsOnChange({ cities, radiusKm }: { cities: Municipio[]; radiusKm
   const map = useMap()
 
   useEffect(() => {
-    if (cities.length === 0) return
-    let bounds: L.LatLngBounds | null = null
-    for (const city of cities) {
-      const circleBounds = L.circle([city.lat, city.lng], { radius: radiusKm * 1000 }).getBounds()
-      bounds = bounds ? bounds.extend(circleBounds) : circleBounds
-    }
+    const bounds = computeFitBounds(cities, radiusKm)
     if (bounds) map.fitBounds(bounds, { padding: [24, 24] })
   }, [cities, radiusKm, map])
 
@@ -76,11 +72,16 @@ export function RadiusMap({ cities, radiusKm, onRadiusChange, index, onNearbyCit
 
   return (
     <div className="space-y-3">
-      <div className="rounded-xl border overflow-hidden h-64">
-        <MapContainer center={mapCenter} zoom={DEFAULT_MAP_ZOOM} style={{ height: '100%', width: '100%' }}>
+      <div className="rounded-xl border overflow-hidden h-64 isolate">
+        <MapContainer
+          center={mapCenter}
+          zoom={DEFAULT_MAP_ZOOM}
+          scrollWheelZoom={false}
+          style={{ height: '100%', width: '100%' }}
+        >
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
           {cities.map(city => (
             <Marker key={city.codigoIbge} position={[city.lat, city.lng]} />

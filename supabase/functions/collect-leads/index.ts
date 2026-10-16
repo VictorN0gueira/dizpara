@@ -5,7 +5,7 @@ import { logError } from '../_shared/log-error.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { embedTexts } from '../_shared/embeddings.ts'
 import { enqueueAndWait } from '../_shared/google-api-queue-client.ts'
-import { parseCommaList } from './query-expansion.ts'
+import { parseCommaList, sanitizeCodigoIbgeList } from './query-expansion.ts'
 import {
   CACHE_TTL_DAYS,
   TRIGRAM_QUERY_THRESHOLD,
@@ -1077,8 +1077,13 @@ Deno.serve(async (req) => {
       const unseen = lookup.places.filter(p => !seenPlaceIds.has(p.place_id))
       unseen.forEach(p => seenPlaceIds.add(p.place_id))
       if (unseen.length === 0) {
-        // Entrada totalmente vista — em modo single, tenta expansão por zona
-        if (!isMulti && !poolBuilt && body.location) {
+        // Entrada totalmente vista — em modo single, tenta expansão por zona.
+        // Pula quando o usuário escolheu um raio explícito (achado real de 3
+        // revisores, 2026-10-16): com raio=0 ou sem vizinhas encontradas, a
+        // busca cai em modo single mesmo assim, e sem este guard expandia
+        // pro ESTADO INTEIRO ("em X e região" → zonas → UF), ignorando o
+        // controle que o usuário pediu explicitamente no mapa.
+        if (!isMulti && !poolBuilt && body.location && !body.radius) {
           const geo = await geoPromise
           expansionPool = buildExpansionPool(body.query, body.location, geo)
           allEntries.push(...expansionPool)
@@ -1126,7 +1131,7 @@ Deno.serve(async (req) => {
       const shouldExpand = dupRate >= 0.7 || (trueNewOpen.length === 0)
       const needsMore = newPlacesToInsert.length < maxResults
 
-      if ((shouldExpand || needsMore) && !poolBuilt && body.location) {
+      if ((shouldExpand || needsMore) && !poolBuilt && body.location && !body.radius) {
         // Expande quando: alta taxa de dup OU ainda precisa de mais resultados
         const geo = await geoPromise
         expansionPool = buildExpansionPool(body.query, body.location, geo)
@@ -1241,19 +1246,6 @@ Deno.serve(async (req) => {
       if (logErr) console.warn('[collect-leads] log_org_event falhou:', logErr.message)
     }
 
-    // Contador anônimo de "cidades mais buscadas" (migration 609) -- só as
-    // cidades REALMENTE escolhidas na autocomplete (nunca texto livre, nunca
-    // vizinhas auto-expandidas pelo raio), só quando a busca trouxe lead novo
-    // de verdade. Best-effort: nunca derruba a busca se a RPC falhar.
-    if (insertedCount > 0 && !body.radar_monitor_id && body.codigoIbge?.length) {
-      for (const codigo of body.codigoIbge) {
-        const { error: popErr } = await serviceClient.rpc('increment_city_search_popularity', {
-          p_codigo_ibge: codigo,
-        })
-        if (popErr) console.warn('[collect-leads] increment_city_search_popularity falhou:', popErr.message)
-      }
-    }
-
     // Cota é consumida por insertedCount + totalSkipped — duplicatas também contam
     // porque a chamada ao Google Maps já foi feita (custo). Só libera slot quando o
     // Google retornou MENOS lugares do que o pedido (ex: cidade pequena com poucos
@@ -1308,6 +1300,29 @@ Deno.serve(async (req) => {
     refundConsumed = maxResults
     refundSettled = true
     await settleReservation(serviceClient)
+
+    // Contador anônimo de "cidades mais buscadas" (migration 609) -- só as
+    // cidades REALMENTE escolhidas na autocomplete (nunca texto livre, nunca
+    // vizinhas auto-expandidas pelo raio), só quando a busca trouxe lead novo
+    // de verdade. Roda DEPOIS de settleReservation (achado real de 3
+    // revisores independentes, 2026-10-16): antes, uma exceção aqui dentro
+    // caía no catch externo que ESTORNA A RESERVA INTEIRA mesmo com os leads
+    // já inseridos -- fraude de cota repetível. refundSettled=true (acima)
+    // faz o catch não mexer em nada, e sanitizeCodigoIbgeList nunca lança
+    // (filtra em vez de lançar) -- try/catch aqui é só defesa extra.
+    try {
+      const codigosIbge = sanitizeCodigoIbgeList(body.codigoIbge, 10)
+      if (insertedCount > 0 && !body.radar_monitor_id && codigosIbge.length > 0) {
+        for (const codigo of codigosIbge) {
+          const { error: popErr } = await serviceClient.rpc('increment_city_search_popularity', {
+            p_codigo_ibge: codigo,
+          })
+          if (popErr) console.warn('[collect-leads] increment_city_search_popularity falhou:', popErr.message)
+        }
+      }
+    } catch (popException) {
+      console.warn('[collect-leads] contador de popularidade falhou (ignorado):', popException)
+    }
 
     // Dispara lead_created para cada lead novo — await garantido para não perder triggers
     // quando o isolate Supabase encerrar após a resposta HTTP.

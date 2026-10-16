@@ -28,7 +28,10 @@ import { supabase } from '@/shared/lib/supabase'
 import { normalizeForComparison } from '@/shared/lib/string-normalize'
 import { buildMunicipiosIndex, findMunicipioByCode, type Municipio, type MunicipiosIndex } from '@/shared/lib/municipiosIndex'
 import { buildLocationFieldValue } from '@/shared/lib/locationFieldValue'
+import { capEffectiveCities } from '@/shared/lib/capEffectiveCities'
 import type { NearbyCity } from '@/shared/lib/nearbyCities'
+
+const MAX_EFFECTIVE_CITIES = 10
 import { useOrg } from '@/app/providers/OrgContext'
 import { useAuth } from '@/app/providers/AuthContext'
 import { Button } from '@/shared/ui/button'
@@ -184,7 +187,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   const [radiusMode, setRadiusMode] = useState(false)
   const [radiusKm, setRadiusKm] = useState(25)
   const [nearbyCities, setNearbyCities] = useState<NearbyCity[]>([])
-  const [topCities, setTopCities] = useState<{ codigoIbge: string; searchCount: number }[]>([])
+  const [topCities, setTopCities] = useState<{ codigoIbge: string }[]>([])
   const stageTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const backgroundedRef = useRef(false)
 
@@ -212,8 +215,10 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   // pula a expansão por string nesse caso — ver Fase 3) sem precisar de
   // nenhuma lógica nova lá.
   useEffect(() => {
-    const effectiveCities = radiusMode ? [...selectedCities, ...nearbyCities] : selectedCities
-    setValue('location', buildLocationFieldValue(effectiveCities, cityFreeText), { shouldValidate: true })
+    const effectiveCities = radiusMode
+      ? capEffectiveCities(selectedCities, nearbyCities, MAX_EFFECTIVE_CITIES)
+      : selectedCities
+    setValue('location', buildLocationFieldValue(effectiveCities, cityFreeText))
   }, [selectedCities, cityFreeText, radiusMode, nearbyCities, setValue])
 
   function toggleRadiusMode() {
@@ -224,7 +229,11 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
 
   function addCityFromTopList(city: Municipio) {
     if (selectedCities.length >= 10 || selectedCities.some(c => c.codigoIbge === city.codigoIbge)) return
-    setSelectedCities(prev => [...prev, city])
+    // Desestrutura explicitamente: `city` aqui pode trazer o campo interno
+    // `searchCount` (enrichedTopCities) grudado -- mesma classe de bug já
+    // corrigida em searchMunicipiosByPrefix (Fase 1).
+    const { codigoIbge, nome, uf, lat, lng } = city
+    setSelectedCities(prev => [...prev, { codigoIbge, nome, uf, lat, lng }])
   }
 
   const maxResults = watch('maxResults')
@@ -248,17 +257,14 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
     : undefined
   const showRepeatWarning = !!repeatSearch
 
-  // Enriquece o ranking anônimo (só codigo_ibge + contagem) com nome/UF do
-  // JSON local do IBGE — nada disso vem do banco, não há como vazar quem
-  // buscou. Esconde cidades já selecionadas (nada a "adicionar" de novo).
+  // Enriquece o ranking anônimo (só codigo_ibge) com nome/UF do JSON local
+  // do IBGE — nada disso vem do banco, não há como vazar quem buscou.
+  // Esconde cidades já selecionadas (nada a "adicionar" de novo).
   const selectedCodes = new Set(selectedCities.map(c => c.codigoIbge))
   const effectiveMunicipiosIndex = municipiosIndex ?? EMPTY_MUNICIPIOS_INDEX
   const enrichedTopCities = topCities
-    .map(t => {
-      const city = findMunicipioByCode(effectiveMunicipiosIndex, t.codigoIbge)
-      return city ? { ...city, searchCount: t.searchCount } : null
-    })
-    .filter((c): c is Municipio & { searchCount: number } => c !== null && !selectedCodes.has(c.codigoIbge))
+    .map(t => findMunicipioByCode(effectiveMunicipiosIndex, t.codigoIbge))
+    .filter((c): c is Municipio => c !== undefined && !selectedCodes.has(c.codigoIbge))
 
   function addNiche(niche: string) {
     if (selectedNiches.includes(niche.toLowerCase())) return
@@ -295,9 +301,9 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   // sem org_id: todo cliente vê o mesmo ranking, ninguém vê quem buscou o quê.
   useEffect(() => {
     supabase.rpc('get_top_cities_this_month', { p_limit: 10 })
-      .then(({ data }: { data: { codigo_ibge: string; search_count: number }[] | null }) => {
+      .then(({ data }: { data: { codigo_ibge: string }[] | null }) => {
         if (data) {
-          setTopCities(data.map(r => ({ codigoIbge: r.codigo_ibge, searchCount: r.search_count })))
+          setTopCities(data.map(r => ({ codigoIbge: r.codigo_ibge })))
         }
       })
   }, [])
@@ -1194,8 +1200,8 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                       type="button"
                       onClick={toggleRadiusMode}
                       className="flex items-center gap-1.5 text-xs font-semibold text-brand-blue hover:text-brand-navy transition-colors"
-                      disabled={remaining <= 0 || selectedCities.length === 0}
-                      title={selectedCities.length === 0 ? 'Selecione uma cidade na lista pra usar o raio visual' : undefined}
+                      disabled={remaining <= 0 || (!radiusMode && selectedCities.length === 0)}
+                      title={!radiusMode && selectedCities.length === 0 ? 'Selecione uma cidade na lista pra usar o raio visual' : undefined}
                     >
                       <RadiusIcon size={13} weight="fill" />
                       {radiusMode ? 'Usar expansão automática em vez disso' : 'Escolher raio de expansão no mapa'}

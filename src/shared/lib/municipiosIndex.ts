@@ -34,6 +34,23 @@ export function buildMunicipiosIndex(municipios: Municipio[]): MunicipiosIndex {
   return { entries, byCode }
 }
 
+// Rank menor = match melhor. Achado HIGH do code-reviewer (2026-10-16): sem
+// ranking, a busca parava no primeiro N matches na ordem do índice (ordem
+// do código IBGE), fazendo 49 municípios reais nunca aparecerem mesmo
+// digitando o nome completo exato -- a ordem de descoberta não tinha
+// relação nenhuma com "quão bom" é o match.
+const RANK_EXACT_NAME = 0
+const RANK_NAME_PREFIX = 1
+const RANK_WORD_PREFIX = 2
+const RANK_NO_MATCH = Infinity
+
+function rankMatch(entry: IndexedMunicipio, normalizedQuery: string): number {
+  if (entry.normalizedName === normalizedQuery) return RANK_EXACT_NAME
+  if (entry.normalizedName.startsWith(normalizedQuery)) return RANK_NAME_PREFIX
+  if (entry.normalizedWords.some(word => word.startsWith(normalizedQuery))) return RANK_WORD_PREFIX
+  return RANK_NO_MATCH
+}
+
 export function searchMunicipiosByPrefix(
   index: MunicipiosIndex,
   query: string,
@@ -42,19 +59,21 @@ export function searchMunicipiosByPrefix(
   const normalizedQuery = normalizeForComparison(query)
   if (!normalizedQuery) return []
 
-  const results: Municipio[] = []
-  for (const entry of index.entries) {
-    const matches =
-      entry.normalizedName.startsWith(normalizedQuery) ||
-      entry.normalizedWords.some(word => word.startsWith(normalizedQuery))
-    if (matches) {
-      // Não vazar os campos internos do índice (normalizedName/normalizedWords).
-      const { codigoIbge, nome, uf, lat, lng } = entry
-      results.push({ codigoIbge, nome, uf, lat, lng })
-      if (results.length >= limit) break
-    }
-  }
-  return results
+  // Varre o índice INTEIRO (5571 municípios, scan + sort sub-milissegundo
+  // pra esse volume) em vez de parar nos N primeiros matches -- só assim o
+  // ranking consegue trazer o melhor match, não só o que aparece primeiro
+  // na ordem do código IBGE.
+  const matches = index.entries
+    .map(entry => ({ entry, rank: rankMatch(entry, normalizedQuery) }))
+    .filter(m => m.rank !== RANK_NO_MATCH)
+    .sort((a, b) => a.rank - b.rank || a.entry.normalizedName.length - b.entry.normalizedName.length)
+    .slice(0, limit)
+
+  // Não vazar os campos internos do índice (normalizedName/normalizedWords).
+  return matches.map(({ entry }) => {
+    const { codigoIbge, nome, uf, lat, lng } = entry
+    return { codigoIbge, nome, uf, lat, lng }
+  })
 }
 
 export function findMunicipioByCode(index: MunicipiosIndex, codigoIbge: string): Municipio | undefined {
