@@ -5,8 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { DbWhatsAppInstance } from '@/shared/types/database'
 
 // Checklist de ativação da conexão Meta: confere que o motivo específico
-// extraído de waba_health (quando a Meta manda um error_code reconhecido)
-// substitui o texto genérico do balde billing_status. react-dom/client + act
+// extraído de waba_health (código confirmado ou additional_info da entidade
+// restrita) substitui o texto genérico do balde billing_status -- e que um
+// error_code desconhecido isolado (sem relação provada com can_send_message)
+// NUNCA vira texto exibido, só o fallback genérico. react-dom/client + act
 // (sem @testing-library/react — não é dependência deste projeto).
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -83,7 +85,7 @@ afterEach(() => {
 })
 
 describe('MetaActivationChecklist', () => {
-  it('billing_status limited sem error_code reconhecido mostra o texto genérico de sempre', async () => {
+  it('billing_status limited sem waba_health utilizável mostra o texto genérico de sempre', async () => {
     await renderChecklist(baseInstance({ billing_status: 'limited', waba_health: { entities: [] } }))
     expect(container.textContent).toContain('Limite de mensagens restrito pela Meta')
   })
@@ -95,10 +97,35 @@ describe('MetaActivationChecklist', () => {
     expect(container.textContent).not.toContain('Limite de mensagens restrito pela Meta')
   })
 
-  it('billing_status blocked com error_code desconhecido e sem descrição usa o fallback com o código', async () => {
-    const waba_health = { entities: [{ entity_type: 'WABA', can_send_message: 'BLOCKED', errors: [{ error_code: 777777 }] }] }
-    await renderChecklist(baseInstance({ billing_status: 'blocked', waba_health }))
-    expect(container.textContent).toContain('Meta reportou um problema (código 777777)')
+  it('billing_status limited com error_code desconhecido isolado cai no texto genérico, nunca mostra a description bruta', async () => {
+    const waba_health = {
+      entities: [{
+        entity_type: 'PHONE_NUMBER',
+        can_send_message: 'LIMITED',
+        errors: [{ error_code: 138024, error_description: 'WhatsApp Business calling cannot use SIP because it is not enabled' }],
+      }],
+    }
+    await renderChecklist(baseInstance({ billing_status: 'limited', waba_health }))
+    expect(container.textContent).toContain('Limite de mensagens restrito pela Meta')
+    expect(container.textContent).not.toContain('SIP')
+  })
+
+  it('payload real (instância meta-1303584199506876): mostra o aviso de nome de exibição, não o erro de SIP', async () => {
+    const waba_health = {
+      entities: [
+        {
+          id: '1303584199506876',
+          errors: [{ error_code: 138024, error_description: 'WhatsApp Business calling cannot use SIP because it is not enabled' }],
+          entity_type: 'PHONE_NUMBER',
+          additional_info: ['Your display name has not been approved yet. Your message limit will increase after the display name is approved.'],
+          can_send_message: 'LIMITED',
+        },
+        { id: '28186340344359347', entity_type: 'WABA', can_send_message: 'AVAILABLE' },
+      ],
+    }
+    await renderChecklist(baseInstance({ billing_status: 'limited', waba_health }))
+    expect(container.textContent).toContain('Your display name has not been approved yet.')
+    expect(container.textContent).not.toContain('SIP')
   })
 
   it('billing_status missing continua com o texto curado de pagamento, mesmo com waba_health vazio', async () => {
@@ -109,6 +136,5 @@ describe('MetaActivationChecklist', () => {
   it('billing_status ok (ainda sem template aprovado) não mostra nenhum aviso de restrição', async () => {
     await renderChecklist(baseInstance({ billing_status: 'ok' }))
     expect(container.textContent).toContain('Pagamento configurado')
-    expect(container.textContent).not.toContain('Meta reportou')
   })
 })

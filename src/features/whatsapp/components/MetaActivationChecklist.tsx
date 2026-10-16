@@ -9,7 +9,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { CheckCircle, Warning, Circle } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
-import { extractMetaHealthErrors, formatMetaHealthErrorLabel } from '@/shared/lib/metaHealthErrors'
+import { extractMetaHealthReason } from '@/shared/lib/metaHealthErrors'
 import type { DbWhatsAppInstance } from '@/shared/types/database'
 
 interface Props {
@@ -35,10 +35,9 @@ export function MetaActivationChecklist({ instance }: Props) {
 
   // waba_health já vem com o payload completo da Graph API (toda consulta de
   // saúde grava rawHealth em whatsapp_instances.waba_health) -- extrai o
-  // error_code real, se a Meta tiver mandado um, em vez de só o balde
+  // motivo real, quando confiável, em vez de só o balde
   // ok/limited/blocked/missing. Nenhuma chamada nova à Meta é necessária.
-  const metaHealthErrors = extractMetaHealthErrors(instance.waba_health)
-  const specificErrorLabel = metaHealthErrors[0] ? formatMetaHealthErrorLabel(metaHealthErrors[0]) : null
+  const specificErrorLabel = extractMetaHealthReason(instance.waba_health)
 
   // Selo compacto quando tudo certo -- não ocupa espaço permanente no card
   // de uma conexão que já está 100% configurada.

@@ -1,79 +1,121 @@
 // src/shared/lib/metaHealthErrors.test.ts
 import { describe, it, expect } from 'vitest'
-import { extractMetaHealthErrors, formatMetaHealthErrorLabel } from './metaHealthErrors'
+import { extractMetaHealthReason } from './metaHealthErrors'
 
-describe('extractMetaHealthErrors', () => {
-  it('extrai error_code e error_description de todas as entidades', () => {
+describe('extractMetaHealthReason', () => {
+  it('error_code 141006 (pagamento) em qualquer entidade -> texto curado', () => {
     const health = {
       entities: [
         { entity_type: 'PHONE_NUMBER', can_send_message: 'AVAILABLE', errors: [] },
-        { entity_type: 'WABA', can_send_message: 'LIMITED', errors: [{ error_code: 141010, error_description: 'business not verified' }] },
+        { entity_type: 'WABA', can_send_message: 'BLOCKED', errors: [{ error_code: 141006, error_description: 'payment' }] },
       ],
     }
-    expect(extractMetaHealthErrors(health)).toEqual([{ code: 141010, description: 'business not verified' }])
+    expect(extractMetaHealthReason(health)).toBe('Forma de pagamento com erro no WhatsApp Manager')
   })
 
-  it('dedupe por error_code entre entidades diferentes', () => {
+  it('error_code 141010 (negocio nao verificado) -> texto curado', () => {
+    const health = { entities: [{ entity_type: 'WABA', can_send_message: 'LIMITED', errors: [{ error_code: 141010 }] }] }
+    expect(extractMetaHealthReason(health)).toBe('Negócio não verificado pela Meta')
+  })
+
+  it('error_code desconhecido isolado (sem additional_info) -> null, nunca mostra a description bruta', () => {
+    // Regressao do achado ao vivo (2026-10-16): a description de um
+    // error_code nao confirmado pode ser sobre uma capacidade TOTALMENTE
+    // diferente (ex.: chamada SIP) da que esta restrita (mensagens).
     const health = {
       entities: [
-        { entity_type: 'PHONE_NUMBER', can_send_message: 'LIMITED', errors: [{ error_code: 141010 }] },
-        { entity_type: 'WABA', can_send_message: 'LIMITED', errors: [{ error_code: 141010 }] },
+        {
+          entity_type: 'PHONE_NUMBER',
+          can_send_message: 'LIMITED',
+          can_receive_call_sip: 'BLOCKED',
+          errors: [{ error_code: 138024, error_description: 'WhatsApp Business calling cannot use SIP because it is not enabled' }],
+        },
       ],
     }
-    expect(extractMetaHealthErrors(health)).toEqual([{ code: 141010, description: null }])
+    expect(extractMetaHealthReason(health)).toBeNull()
   })
 
-  it('error_description ausente vira null, nunca undefined/string vazia assumida', () => {
-    const health = { entities: [{ entity_type: 'WABA', can_send_message: 'BLOCKED', errors: [{ error_code: 999999 }] }] }
-    expect(extractMetaHealthErrors(health)).toEqual([{ code: 999999, description: null }])
-  })
-
-  it('wabaHealth null -> lista vazia', () => {
-    expect(extractMetaHealthErrors(null)).toEqual([])
-  })
-
-  it('sem campo entities -> lista vazia', () => {
-    expect(extractMetaHealthErrors({})).toEqual([])
-  })
-
-  it('entities nao e array -> lista vazia, nunca lanca', () => {
-    expect(extractMetaHealthErrors({ entities: 'nao-e-array' })).toEqual([])
-  })
-
-  it('errors nao e array numa entidade -> ignora so essa entidade, nunca lanca', () => {
+  it('additional_info da entidade restrita -> motivo real quando nao ha codigo confirmado', () => {
     const health = {
       entities: [
-        { entity_type: 'WABA', can_send_message: 'BLOCKED', errors: 'nao-e-array' },
-        { entity_type: 'PHONE_NUMBER', can_send_message: 'LIMITED', errors: [{ error_code: 141010 }] },
+        {
+          entity_type: 'PHONE_NUMBER',
+          can_send_message: 'LIMITED',
+          additional_info: ['Your display name has not been approved yet. Your message limit will increase after the display name is approved.'],
+        },
       ],
     }
-    expect(extractMetaHealthErrors(health)).toEqual([{ code: 141010, description: null }])
+    expect(extractMetaHealthReason(health)).toBe('Your display name has not been approved yet. Your message limit will increase after the display name is approved.')
   })
 
-  it('error_code nao numerico e ignorado', () => {
-    const health = { entities: [{ entity_type: 'WABA', can_send_message: 'BLOCKED', errors: [{ error_code: 'nao-e-numero' }] }] }
-    expect(extractMetaHealthErrors(health)).toEqual([])
-  })
-})
-
-describe('formatMetaHealthErrorLabel', () => {
-  it('codigo 141006 (pagamento) -> texto curado em portugues', () => {
-    expect(formatMetaHealthErrorLabel({ code: 141006, description: 'payment' }))
-      .toBe('Forma de pagamento com erro no WhatsApp Manager')
-  })
-
-  it('codigo 141010 (negocio nao verificado) -> texto curado em portugues', () => {
-    expect(formatMetaHealthErrorLabel({ code: 141010, description: 'business not verified' }))
-      .toBe('Negócio não verificado pela Meta')
+  it('codigo confirmado tem prioridade sobre additional_info quando os dois existem', () => {
+    const health = {
+      entities: [
+        {
+          entity_type: 'WABA',
+          can_send_message: 'BLOCKED',
+          errors: [{ error_code: 141006 }],
+          additional_info: ['algum aviso secundário'],
+        },
+      ],
+    }
+    expect(extractMetaHealthReason(health)).toBe('Forma de pagamento com erro no WhatsApp Manager')
   })
 
-  it('codigo desconhecido com descricao da Meta -> mostra a descricao', () => {
-    expect(formatMetaHealthErrorLabel({ code: 555555, description: 'some new Meta reason' }))
-      .toBe('Meta reportou: "some new Meta reason" (código 555555)')
+  it('additional_info so e lido de entidade NAO AVAILABLE -- ignora aviso de entidade saudavel', () => {
+    const health = {
+      entities: [
+        { entity_type: 'APP', can_send_message: 'AVAILABLE', additional_info: ['aviso irrelevante de entidade saudável'] },
+        { entity_type: 'PHONE_NUMBER', can_send_message: 'LIMITED' },
+      ],
+    }
+    expect(extractMetaHealthReason(health)).toBeNull()
   })
 
-  it('codigo desconhecido sem descricao -> fallback generico com o codigo', () => {
-    expect(formatMetaHealthErrorLabel({ code: 555555, description: null }))
-      .toBe('Meta reportou um problema (código 555555) — confira os detalhes no WhatsApp Manager')
+  it('payload real (instância meta-1303584199506876, 2026-10-16): extrai o aviso de nome de exibição, ignora o erro de SIP', () => {
+    const health = {
+      entities: [
+        {
+          id: '1303584199506876',
+          errors: [{ error_code: 138024, error_description: 'WhatsApp Business calling cannot use SIP because it is not enabled', possible_solution: 'Configure SIP using {PHONE_NUMBER_ID}/settings API' }],
+          entity_type: 'PHONE_NUMBER',
+          additional_info: ['Your display name has not been approved yet. Your message limit will increase after the display name is approved.'],
+          can_send_message: 'LIMITED',
+          can_receive_call_sip: 'BLOCKED',
+        },
+        { id: '28186340344359347', entity_type: 'WABA', can_send_message: 'AVAILABLE' },
+        { id: '1126139036516601', entity_type: 'BUSINESS', can_send_message: 'AVAILABLE' },
+        {
+          id: '1058951126930304',
+          errors: [{ error_code: 138025, error_description: 'This app cannot use SIP for WhatsApp Business calling because it has not configured a SIP server for this business phone number', possible_solution: 'Configure SIP server using {PHONE_NUMBER_ID}/settings API' }],
+          entity_type: 'APP',
+          can_send_message: 'AVAILABLE',
+          can_receive_call_sip: 'BLOCKED',
+        },
+      ],
+      can_send_message: 'LIMITED',
+    }
+    expect(extractMetaHealthReason(health)).toBe('Your display name has not been approved yet. Your message limit will increase after the display name is approved.')
+  })
+
+  it('wabaHealth null -> null', () => {
+    expect(extractMetaHealthReason(null)).toBeNull()
+  })
+
+  it('sem campo entities -> null', () => {
+    expect(extractMetaHealthReason({})).toBeNull()
+  })
+
+  it('entities nao e array -> null, nunca lanca', () => {
+    expect(extractMetaHealthReason({ entities: 'nao-e-array' })).toBeNull()
+  })
+
+  it('errors/additional_info com shape inesperado nao lancam', () => {
+    const health = {
+      entities: [
+        { entity_type: 'WABA', can_send_message: 'BLOCKED', errors: 'nao-e-array', additional_info: 'tambem nao e array' },
+      ],
+    }
+    expect(extractMetaHealthReason(health)).toBeNull()
   })
 })

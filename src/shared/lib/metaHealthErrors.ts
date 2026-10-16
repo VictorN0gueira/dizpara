@@ -1,7 +1,7 @@
 // src/shared/lib/metaHealthErrors.ts
 //
-// Extrai o(s) error_code real(is) que a Meta devolveu em
-// health_status.entities[].errors[] -- já persistido em
+// Extrai o motivo real de um billing_status restrito (limited/blocked) a
+// partir de health_status.entities[] -- já persistido em
 // whatsapp_instances.waba_health (jsonb) toda vez que a saúde da WABA é
 // consultada (check-whatsapp-status/meta-embedded-signup-callback/
 // meta-token-refresh), então nenhuma chamada nova à Meta é necessária.
@@ -10,12 +10,29 @@
 // supabase/functions/_shared/whatsapp/waba-health.ts (nunca lança, shape de
 // entities[] não é garantido campo-a-campo) -- mas vive aqui porque o
 // frontend (Vite) não importa módulos de supabase/functions/_shared/ (Deno).
-// Códigos confirmados ao vivo contra a Meta real (não documentação): se um
-// código novo for confirmado, adicionar em KNOWN_META_HEALTH_ERROR_LABELS.
+//
+// ACHADO AO VIVO (2026-10-16, instância real meta-1303584199506876): o
+// payload de uma WABA real trazia errors[].error_code=138024/138025 --
+// "WhatsApp Business calling cannot use SIP" -- que são sobre a capacidade
+// can_receive_call_sip (chamada de voz), NÃO sobre can_send_message
+// (mensagens). Mostrar a description desses erros como "o motivo do limite
+// de mensagens" seria ENGANOSO -- a descrição de um error_code não
+// confirmado pode ser sobre uma capacidade totalmente diferente da que está
+// restrita. Por isso: só código de error_code CONFIRMADO ao vivo vira texto
+// específico (ver KNOWN_META_HEALTH_ERROR_LABELS). O motivo real, nesse
+// caso, estava em additional_info[] da própria entidade LIMITED
+// ("Your display name has not been approved yet...") -- campo que a Meta
+// usa para explicar o status geral da entidade, não uma sub-capacidade.
 
-export interface MetaHealthError {
-  code: number
-  description: string | null
+interface HealthEntity {
+  can_send_message?: unknown
+  errors?: unknown
+  additional_info?: unknown
+}
+
+function asEntities(wabaHealth: Record<string, unknown> | null): HealthEntity[] {
+  const entities = (wabaHealth as { entities?: unknown } | null)?.entities
+  return Array.isArray(entities) ? (entities as HealthEntity[]) : []
 }
 
 // 141006: erro de forma de pagamento (spike 2026-09-23, docs/superpowers/
@@ -28,30 +45,38 @@ const KNOWN_META_HEALTH_ERROR_LABELS: Record<number, string> = {
   141010: 'Negócio não verificado pela Meta',
 }
 
-export function extractMetaHealthErrors(wabaHealth: Record<string, unknown> | null): MetaHealthError[] {
-  const entities = (wabaHealth as { entities?: unknown } | null)?.entities
-  if (!Array.isArray(entities)) return []
+// Devolve o texto pronto pra exibir, ou null se nada confiável foi
+// encontrado (o chamador usa o texto genérico do balde billing_status nesse
+// caso -- nunca inventa um motivo).
+export function extractMetaHealthReason(wabaHealth: Record<string, unknown> | null): string | null {
+  const entities = asEntities(wabaHealth)
+  if (entities.length === 0) return null
 
-  const seen = new Set<number>()
-  const result: MetaHealthError[] = []
+  // 1) Código de error_code CONFIRMADO em qualquer entidade -- maior
+  //    confiança, já provado relacionado a can_send_message.
   for (const entity of entities) {
-    const errors = (entity as { errors?: unknown } | null)?.errors
-    if (!Array.isArray(errors)) continue
+    const errors = Array.isArray(entity.errors) ? entity.errors : []
     for (const err of errors) {
       const code = (err as { error_code?: unknown } | null)?.error_code
-      if (typeof code !== 'number' || seen.has(code)) continue
-      seen.add(code)
-      const rawDescription = (err as { error_description?: unknown } | null)?.error_description
-      result.push({ code, description: typeof rawDescription === 'string' ? rawDescription : null })
+      if (typeof code === 'number' && KNOWN_META_HEALTH_ERROR_LABELS[code]) {
+        return KNOWN_META_HEALTH_ERROR_LABELS[code]
+      }
     }
   }
-  return result
-}
 
-export function formatMetaHealthErrorLabel(error: MetaHealthError): string {
-  const known = KNOWN_META_HEALTH_ERROR_LABELS[error.code]
-  if (known) return known
-  return error.description
-    ? `Meta reportou: "${error.description}" (código ${error.code})`
-    : `Meta reportou um problema (código ${error.code}) — confira os detalhes no WhatsApp Manager`
+  // 2) additional_info de uma entidade cujo can_send_message não é
+  //    AVAILABLE -- é o campo que a Meta usa pra explicar o status geral da
+  //    entidade (ex.: nome de exibição não aprovado), não uma sub-capacidade
+  //    isolada como errors[] pode ser.
+  for (const entity of entities) {
+    if (entity.can_send_message !== 'AVAILABLE' && entity.can_send_message !== undefined) {
+      const info = entity.additional_info
+      if (Array.isArray(info)) {
+        const texts = info.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+        if (texts.length > 0) return texts.join(' ')
+      }
+    }
+  }
+
+  return null
 }
