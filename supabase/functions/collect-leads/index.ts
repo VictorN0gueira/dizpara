@@ -93,6 +93,10 @@ interface CollectRequest {
   // abaixo (cities.length > 1), que não roda buildExpansionPool — nenhuma
   // lógica de busca aqui precisa LER este campo pra o raio funcionar.
   radius?: number
+  // Códigos IBGE das cidades realmente escolhidas na autocomplete (não do
+  // texto livre) -- alimenta o contador anônimo de popularidade (migration
+  // 609). Nunca usado pra lógica de busca, só analytics agregado.
+  codigoIbge?: string[]
   maxResults?: number
   // Quando presente (chamada interna do Radar de Oportunidades): os leads
   // inseridos entram em triagem (radar_status='pendente') e NÃO disparam
@@ -1235,6 +1239,19 @@ Deno.serve(async (req) => {
         p_metadata:    { count: insertedCount, source: 'google_maps' },
       })
       if (logErr) console.warn('[collect-leads] log_org_event falhou:', logErr.message)
+    }
+
+    // Contador anônimo de "cidades mais buscadas" (migration 609) -- só as
+    // cidades REALMENTE escolhidas na autocomplete (nunca texto livre, nunca
+    // vizinhas auto-expandidas pelo raio), só quando a busca trouxe lead novo
+    // de verdade. Best-effort: nunca derruba a busca se a RPC falhar.
+    if (insertedCount > 0 && !body.radar_monitor_id && body.codigoIbge?.length) {
+      for (const codigo of body.codigoIbge) {
+        const { error: popErr } = await serviceClient.rpc('increment_city_search_popularity', {
+          p_codigo_ibge: codigo,
+        })
+        if (popErr) console.warn('[collect-leads] increment_city_search_popularity falhou:', popErr.message)
+      }
     }
 
     // Cota é consumida por insertedCount + totalSkipped — duplicatas também contam

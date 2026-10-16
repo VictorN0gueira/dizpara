@@ -22,10 +22,11 @@ import {
   ArrowRight,
   ClockCounterClockwise,
   Info,
+  TrendUp,
 } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { normalizeForComparison } from '@/shared/lib/string-normalize'
-import { buildMunicipiosIndex, type Municipio, type MunicipiosIndex } from '@/shared/lib/municipiosIndex'
+import { buildMunicipiosIndex, findMunicipioByCode, type Municipio, type MunicipiosIndex } from '@/shared/lib/municipiosIndex'
 import { buildLocationFieldValue } from '@/shared/lib/locationFieldValue'
 import type { NearbyCity } from '@/shared/lib/nearbyCities'
 import { useOrg } from '@/app/providers/OrgContext'
@@ -183,6 +184,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   const [radiusMode, setRadiusMode] = useState(false)
   const [radiusKm, setRadiusKm] = useState(25)
   const [nearbyCities, setNearbyCities] = useState<NearbyCity[]>([])
+  const [topCities, setTopCities] = useState<{ codigoIbge: string; searchCount: number }[]>([])
   const stageTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const backgroundedRef = useRef(false)
 
@@ -220,6 +222,11 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
     if (!next) setNearbyCities([]) // desligando: limpa vizinhas calculadas, evita location "preso" na expansão antiga
   }
 
+  function addCityFromTopList(city: Municipio) {
+    if (selectedCities.length >= 10 || selectedCities.some(c => c.codigoIbge === city.codigoIbge)) return
+    setSelectedCities(prev => [...prev, city])
+  }
+
   const maxResults = watch('maxResults')
   const queryValue = watch('query') ?? ''
   const locationValue = watch('location') ?? ''
@@ -240,6 +247,18 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
         normalizeForComparison(h.location ?? '') === normalizeForComparison(locationValue))
     : undefined
   const showRepeatWarning = !!repeatSearch
+
+  // Enriquece o ranking anônimo (só codigo_ibge + contagem) com nome/UF do
+  // JSON local do IBGE — nada disso vem do banco, não há como vazar quem
+  // buscou. Esconde cidades já selecionadas (nada a "adicionar" de novo).
+  const selectedCodes = new Set(selectedCities.map(c => c.codigoIbge))
+  const effectiveMunicipiosIndex = municipiosIndex ?? EMPTY_MUNICIPIOS_INDEX
+  const enrichedTopCities = topCities
+    .map(t => {
+      const city = findMunicipioByCode(effectiveMunicipiosIndex, t.codigoIbge)
+      return city ? { ...city, searchCount: t.searchCount } : null
+    })
+    .filter((c): c is Municipio & { searchCount: number } => c !== null && !selectedCodes.has(c.codigoIbge))
 
   function addNiche(niche: string) {
     if (selectedNiches.includes(niche.toLowerCase())) return
@@ -271,6 +290,17 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
         setHistoryLoaded(true)
       })
   }, [org?.id, user?.id])
+
+  // Top cidades mais buscadas este mês — agregado anônimo (migration 609),
+  // sem org_id: todo cliente vê o mesmo ranking, ninguém vê quem buscou o quê.
+  useEffect(() => {
+    supabase.rpc('get_top_cities_this_month', { p_limit: 10 })
+      .then(({ data }: { data: { codigo_ibge: string; search_count: number }[] | null }) => {
+        if (data) {
+          setTopCities(data.map(r => ({ codigoIbge: r.codigo_ibge, searchCount: r.search_count })))
+        }
+      })
+  }, [])
 
   function startProgressAnimation() {
     setStage(0)
@@ -327,6 +357,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
           location: data.location,
           maxResults: data.maxResults,
           ...(radiusMode ? { radius: radiusKm } : {}),
+          ...(selectedCities.length > 0 ? { codigoIbge: selectedCities.map(c => c.codigoIbge) } : {}),
         }),
       })
 
@@ -954,6 +985,40 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                             ))}
                           </div>
                         )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ── Top cidades mais buscadas (anônimo, agregado — sem dono/nicho) ── */}
+                  {enrichedTopCities.length > 0 && (
+                    <div className="rounded-xl border border-border/50 overflow-hidden">
+                      <div className="flex items-center gap-1.5 px-3 py-2 bg-muted/40 border-b border-border/40">
+                        <TrendUp size={11} className="text-muted-foreground" weight="fill" />
+                        <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
+                          Top cidades mais buscadas este mês
+                        </span>
+                      </div>
+                      <div className="max-h-[120px] overflow-y-auto">
+                        <div className="flex flex-col divide-y divide-border/30">
+                          {enrichedTopCities.map(city => (
+                            <button
+                              key={city.codigoIbge}
+                              type="button"
+                              onClick={() => addCityFromTopList(city)}
+                              className="flex items-center justify-between gap-3 w-full text-left px-3 py-2 hover:bg-brand-cyan/5 transition-colors group"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <MapPin size={11} className="text-muted-foreground/50 group-hover:text-brand-cyan transition-colors flex-shrink-0" />
+                                <span className="text-xs font-semibold text-foreground truncate group-hover:text-brand-cyan transition-colors">
+                                  {city.nome} — {city.uf}
+                                </span>
+                              </div>
+                              <span className="text-[10px] text-muted-foreground/50 flex-shrink-0 ml-1 group-hover:text-muted-foreground transition-colors">
+                                adicionar
+                              </span>
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   )}

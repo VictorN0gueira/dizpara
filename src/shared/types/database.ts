@@ -1567,6 +1567,8 @@ export interface Database {
       get_leads_by_day_30: FnDef<Record<string, never>, { date: string; leads: number }[]>
       get_leads_by_state_30: FnDef<Record<string, never>, { state: string; count: number }[]>
       get_my_ai_quota: FnDef<Record<string, never>, { count: number; limit: number; plan: string; pct: number; resets_in?: number } | null>
+      // Agregado anônimo (migration 609) -- zero org_id/user_id, qualquer org vê o mesmo ranking.
+      get_top_cities_this_month: FnDef<{ p_limit?: number }, { codigo_ibge: string; search_count: number }[]>
       get_my_org_context: FnDef<Record<string, never>, { profile: DbProfile | null; org: DbOrganization | null; subscription: DbSubscription | null } | null>
       // Veredito do banco sobre o pagamento: 'ok' | 'payment_overdue' | 'canceled' | 'suspended' | 'no_subscription'.
       // Para usuário logado só aceita a PRÓPRIA org (qualquer outra devolve 'no_subscription'). Tipado como string:
