@@ -81,7 +81,15 @@ export function prefetchCommonRoutes(): void {
   }
   const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }
   if (typeof w.requestIdleCallback === 'function') {
-    w.requestIdleCallback(run, { timeout: 3000 })
+    // SEM timeout forçado -- achado ao vivo (trace de performance real): o
+    // timeout de 3s antigo obrigava o navegador a disparar o prefetch mesmo
+    // com a página ainda genuinamente ocupada carregando o próprio chunk e
+    // dados críticos, competindo pela mesma conexão. navigator.connection
+    // também não é um sinal confiável sozinho (effectiveType não reflete
+    // throttling real de forma consistente em todo navegador/conexão) --
+    // deixar requestIdleCallback SEM deadline só dispara quando o navegador
+    // estiver de fato ocioso, nunca atropelando um carregamento em andamento.
+    w.requestIdleCallback(run)
   } else {
     setTimeout(run, 1200)
   }
