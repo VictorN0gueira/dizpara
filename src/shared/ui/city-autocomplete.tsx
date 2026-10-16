@@ -5,8 +5,9 @@ import { searchMunicipiosByPrefix, type Municipio, type MunicipiosIndex } from '
 interface CityAutocompleteProps {
   value: Municipio[]
   onChange: (cities: Municipio[]) => void
+  inputValue: string
+  onInputValueChange: (text: string) => void
   index: MunicipiosIndex
-  onInputChange?: (text: string) => void
   placeholder?: string
   disabled?: boolean
   maxCities?: number
@@ -22,19 +23,20 @@ const SUGGESTION_LIMIT = 8
  * - Clicar numa sugestão adiciona a cidade (Municipio completo, com
  *   codigoIbge/uf/lat/lng) e limpa o campo
  * - Backspace em campo vazio remove a última cidade selecionada
- * - onInputChange repassa o texto bruto pro pai usar como fallback de
- *   texto livre quando nada foi selecionado (LeadSearchModal, Fase 2)
+ * - Input controlado (inputValue/onInputValueChange): o pai precisa poder
+ *   empurrar texto pra dentro do campo (ex: ao aplicar um item do
+ *   histórico de buscas, LeadSearchModal), não só observar o que foi digitado.
  */
 export function CityAutocomplete({
   value,
   onChange,
+  inputValue,
+  onInputValueChange,
   index,
-  onInputChange,
   placeholder,
   disabled,
   maxCities = DEFAULT_MAX_CITIES,
 }: CityAutocompleteProps) {
-  const [input, setInput] = useState('')
   const [open, setOpen] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -43,15 +45,14 @@ export function CityAutocomplete({
   const selectedCodes = new Set(value.map(c => c.codigoIbge))
   const suggestions = atLimit
     ? []
-    : searchMunicipiosByPrefix(index, input, SUGGESTION_LIMIT + value.length).filter(
+    : searchMunicipiosByPrefix(index, inputValue, SUGGESTION_LIMIT + value.length).filter(
         m => !selectedCodes.has(m.codigoIbge),
       ).slice(0, SUGGESTION_LIMIT)
 
   function addCity(city: Municipio) {
     if (selectedCodes.has(city.codigoIbge) || atLimit) return
     onChange([...value, city])
-    setInput('')
-    onInputChange?.('')
+    onInputValueChange('')
     inputRef.current?.focus()
   }
 
@@ -60,13 +61,12 @@ export function CityAutocomplete({
   }
 
   function handleInputChange(text: string) {
-    setInput(text)
+    onInputValueChange(text)
     setOpen(true)
-    onInputChange?.(text)
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Backspace' && !input && value.length > 0) {
+    if (e.key === 'Backspace' && !inputValue && value.length > 0) {
       removeCity(value[value.length - 1].codigoIbge)
     } else if (e.key === 'Escape') {
       setOpen(false)
@@ -112,7 +112,7 @@ export function CityAutocomplete({
           <input
             ref={inputRef}
             type="text"
-            value={input}
+            value={inputValue}
             onChange={e => handleInputChange(e.target.value)}
             onFocus={() => setOpen(true)}
             onKeyDown={handleKeyDown}

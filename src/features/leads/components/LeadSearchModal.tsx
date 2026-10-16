@@ -25,13 +25,18 @@ import {
 } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { normalizeForComparison } from '@/shared/lib/string-normalize'
+import { buildMunicipiosIndex, type Municipio, type MunicipiosIndex } from '@/shared/lib/municipiosIndex'
+import { buildLocationFieldValue } from '@/shared/lib/locationFieldValue'
 import { useOrg } from '@/app/providers/OrgContext'
 import { useAuth } from '@/app/providers/AuthContext'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
 import { CustomCalendar } from '@/shared/ui/custom-calendar'
+import { CityAutocomplete } from '@/shared/ui/city-autocomplete'
 import { NicheSuggestions } from '@/features/leads/components/NicheSuggestions'
+
+const EMPTY_MUNICIPIOS_INDEX = buildMunicipiosIndex([])
 
 const BUSINESS_CONTACT_WHATSAPP = '5581984451243' // comercial DizPara
 
@@ -167,6 +172,9 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   const [scheduling, setScheduling] = useState(false)
   const [searchHistory, setSearchHistory] = useState<HistoryEntry[]>([])
   const [historyLoaded, setHistoryLoaded] = useState(false)
+  const [selectedCities, setSelectedCities] = useState<Municipio[]>([])
+  const [cityFreeText, setCityFreeText] = useState('')
+  const [municipiosIndex, setMunicipiosIndex] = useState<MunicipiosIndex | null>(null)
   const stageTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const backgroundedRef = useRef(false)
 
@@ -174,6 +182,24 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
     resolver: zodResolver(schema),
     defaultValues: { maxResults: Math.min(50, Math.max(1, remaining)) },
   })
+
+  // Carrega o JSON de municípios do IBGE (~480KB) só quando o modal abre,
+  // fora do bundle principal — a autocomplete funciona como texto livre
+  // (sem sugestões) até terminar de carregar.
+  useEffect(() => {
+    let cancelled = false
+    import('@/shared/data/ibge-municipios.json').then(mod => {
+      if (cancelled) return
+      setMunicipiosIndex(buildMunicipiosIndex(mod.default.municipios))
+    })
+    return () => { cancelled = true }
+  }, [])
+
+  // Sincroniza a seleção de cidades + texto livre com o campo `location` do
+  // formulário — mantém o contrato existente (string "Cidade - UF, ...").
+  useEffect(() => {
+    setValue('location', buildLocationFieldValue(selectedCities, cityFreeText), { shouldValidate: true })
+  }, [selectedCities, cityFreeText, setValue])
 
   const maxResults = watch('maxResults')
   const queryValue = watch('query') ?? ''
@@ -354,14 +380,20 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
 
   function startNewSearch(query: string, location?: string) {
     setValue('query', query)
-    if (location !== undefined) setValue('location', location)
+    // `location` é derivado de selectedCities+cityFreeText (ver useEffect de
+    // sincronização) — não dá pra escrever direto nele sem ser sobrescrito.
+    if (location !== undefined) {
+      setSelectedCities([])
+      setCityFreeText(location)
+    }
     setResult(null)
     setError(null)
   }
 
   function applyHistoryEntry(entry: HistoryEntry) {
     setValue('query', entry.query, { shouldValidate: true })
-    setValue('location', entry.location, { shouldValidate: true })
+    setSelectedCities([])
+    setCityFreeText(entry.location)
     setValue('maxResults', remaining > 0 ? Math.min(entry.maxResults, remaining) : entry.maxResults)
     setCustomMode(!QUANTITY_PRESETS.includes(Math.min(entry.maxResults, remaining > 0 ? remaining : entry.maxResults)))
   }
@@ -944,23 +976,23 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                     <Label htmlFor="location">
                       Cidade / região <span className="text-destructive">*</span>
                     </Label>
-                    <div className="relative">
-                      <MapPin size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-                      <Input
-                        id="location"
-                        {...register('location')}
-                        placeholder="Ex: São Paulo, Rio de Janeiro..."
-                        className="pl-10 h-11"
-                        disabled={remaining <= 0}
-                      />
-                    </div>
+                    <input type="hidden" {...register('location')} />
+                    <CityAutocomplete
+                      value={selectedCities}
+                      onChange={setSelectedCities}
+                      inputValue={cityFreeText}
+                      onInputValueChange={setCityFreeText}
+                      index={municipiosIndex ?? EMPTY_MUNICIPIOS_INDEX}
+                      placeholder="Ex: São Paulo, Rio de Janeiro..."
+                      disabled={remaining <= 0}
+                    />
                     {errors.location ? (
                       <p className="text-xs text-destructive flex items-center gap-1">
                         <Warning size={12} /> {errors.location.message}
                       </p>
                     ) : (
                       <p className="text-[11px] text-muted-foreground">
-                        Separe por vírgula para buscar em várias cidades (até 10).
+                        Selecione na lista ou digite — até 10 cidades.
                       </p>
                     )}
                   </div>

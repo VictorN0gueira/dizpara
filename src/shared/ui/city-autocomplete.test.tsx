@@ -47,43 +47,76 @@ function click(element: Element) {
   })
 }
 
+function focus(element: HTMLElement) {
+  // React delega onFocus via o evento nativo "focusin" (que borbulha), não
+  // "focus" (que não borbulha por padrão) — .focus() real do jsdom dispara
+  // os dois corretamente.
+  act(() => {
+    element.focus()
+  })
+}
+
 function getInput(container: HTMLElement): HTMLInputElement {
   const input = container.querySelector('input')
   if (!input) throw new Error('input não encontrado')
   return input
 }
 
+function renderDefault(overrides: Partial<Parameters<typeof CityAutocomplete>[0]> = {}) {
+  const onChange = vi.fn()
+  const onInputValueChange = vi.fn()
+  const container = mount(
+    <CityAutocomplete
+      value={[]}
+      onChange={onChange}
+      inputValue=""
+      onInputValueChange={onInputValueChange}
+      index={INDEX}
+      {...overrides}
+    />,
+  )
+  return { container, onChange, onInputValueChange }
+}
+
 describe('CityAutocomplete', () => {
-  test('mostra sugestões ao digitar um prefixo', () => {
-    const container = mount(<CityAutocomplete value={[]} onChange={vi.fn()} index={INDEX} />)
-    typeInto(getInput(container), 'vitoria')
+  test('mostra sugestões de acordo com inputValue ao focar (controlado pelo pai)', () => {
+    const { container } = renderDefault({ inputValue: 'vitoria' })
+    focus(getInput(container))
     expect(container.textContent).toContain('Vitória da Conquista')
     expect(container.textContent).toContain('Vitória')
   })
 
-  test('clicar numa sugestão adiciona a cidade e limpa o campo', () => {
-    const onChange = vi.fn()
-    const container = mount(<CityAutocomplete value={[]} onChange={onChange} index={INDEX} />)
-    const input = getInput(container)
-    typeInto(input, 'sao paulo')
+  test('não abre sugestões sozinho só porque o pai setou inputValue (ex: ao aplicar histórico)', () => {
+    const { container } = renderDefault({ inputValue: 'vitoria' })
+    expect(container.textContent).not.toContain('Vitória da Conquista')
+  })
+
+  test('digitar chama onInputValueChange (o pai decide o valor exibido)', () => {
+    const { container, onInputValueChange } = renderDefault()
+    typeInto(getInput(container), 'sao paulo')
+    expect(onInputValueChange).toHaveBeenCalledWith('sao paulo')
+  })
+
+  test('clicar numa sugestão adiciona a cidade e limpa o inputValue', () => {
+    const { container, onChange, onInputValueChange } = renderDefault({ inputValue: 'sao paulo' })
+    focus(getInput(container))
     const option = Array.from(container.querySelectorAll('button')).find(b =>
       b.textContent?.includes('São Paulo'),
     )
     if (!option) throw new Error('opção São Paulo não encontrada')
     click(option)
     expect(onChange).toHaveBeenCalledWith([FIXTURE[2]])
-    expect(input.value).toBe('')
+    expect(onInputValueChange).toHaveBeenCalledWith('')
   })
 
   test('cidade selecionada aparece como chip com nome e UF', () => {
-    const container = mount(<CityAutocomplete value={[FIXTURE[2]]} onChange={vi.fn()} index={INDEX} />)
+    const { container } = renderDefault({ value: [FIXTURE[2]] })
     expect(container.textContent).toContain('São Paulo')
     expect(container.textContent).toContain('SP')
   })
 
   test('clicar no X do chip remove a cidade', () => {
-    const onChange = vi.fn()
-    const container = mount(<CityAutocomplete value={[FIXTURE[2]]} onChange={onChange} index={INDEX} />)
+    const { container, onChange } = renderDefault({ value: [FIXTURE[2]] })
     const removeButton = container.querySelector('button[aria-label*="São Paulo"]')
     if (!removeButton) throw new Error('botão de remover não encontrado')
     click(removeButton)
@@ -91,10 +124,7 @@ describe('CityAutocomplete', () => {
   })
 
   test('backspace em campo vazio remove a última cidade selecionada', () => {
-    const onChange = vi.fn()
-    const container = mount(
-      <CityAutocomplete value={[FIXTURE[1], FIXTURE[2]]} onChange={onChange} index={INDEX} />,
-    )
+    const { container, onChange } = renderDefault({ value: [FIXTURE[1], FIXTURE[2]] })
     const input = getInput(container)
     act(() => {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }))
@@ -103,8 +133,8 @@ describe('CityAutocomplete', () => {
   })
 
   test('não sugere uma cidade que já está selecionada', () => {
-    const container = mount(<CityAutocomplete value={[FIXTURE[2]]} onChange={vi.fn()} index={INDEX} />)
-    typeInto(getInput(container), 'sao paulo')
+    const { container } = renderDefault({ value: [FIXTURE[2]], inputValue: 'sao paulo' })
+    focus(getInput(container))
     const options = Array.from(container.querySelectorAll('button')).filter(b =>
       b.textContent?.includes('São Paulo'),
     )
@@ -112,23 +142,12 @@ describe('CityAutocomplete', () => {
   })
 
   test('respeita o limite máximo de cidades (esconde o campo de digitar ao atingir o teto)', () => {
-    const container = mount(
-      <CityAutocomplete
-        value={[FIXTURE[0], FIXTURE[1]]}
-        onChange={vi.fn()}
-        index={INDEX}
-        maxCities={2}
-      />,
-    )
+    const { container } = renderDefault({ value: [FIXTURE[0], FIXTURE[1]], maxCities: 2 })
     expect(container.querySelector('input')).toBeNull()
   })
 
-  test('onInputChange repassa o texto digitado pro componente pai (fallback de texto livre)', () => {
-    const onInputChange = vi.fn()
-    const container = mount(
-      <CityAutocomplete value={[]} onChange={vi.fn()} index={INDEX} onInputChange={onInputChange} />,
-    )
-    typeInto(getInput(container), 'cidade que nao existe')
-    expect(onInputChange).toHaveBeenCalledWith('cidade que nao existe')
+  test('mostra o inputValue vindo do pai (ex: ao aplicar um item do histórico de buscas)', () => {
+    const { container } = renderDefault({ inputValue: 'Recife - PE' })
+    expect(getInput(container).value).toBe('Recife - PE')
   })
 })
