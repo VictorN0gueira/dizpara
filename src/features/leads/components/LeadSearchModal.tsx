@@ -24,6 +24,7 @@ import {
   Info,
 } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
+import { normalizeForComparison } from '@/shared/lib/string-normalize'
 import { useOrg } from '@/app/providers/OrgContext'
 import { useAuth } from '@/app/providers/AuthContext'
 import { Button } from '@/shared/ui/button'
@@ -188,11 +189,10 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   // devolver os mesmos negócios (que ele já tem). Re-buscar consome cota e quase não
   // traz novos. Avisamos ANTES para ele decidir — evita "queimar" cota à toa.
   // Comparação tolerante: ignora acento, caixa e separadores ("Recife - PE" == "recife pe").
-  const norm = (s: string) =>
-    s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
   const repeatSearch = queryValue.trim().length >= 2 && locationValue.trim().length >= 2
     ? searchHistory.find(h =>
-        norm(h.query) === norm(queryValue) && norm(h.location ?? '') === norm(locationValue))
+        normalizeForComparison(h.query) === normalizeForComparison(queryValue) &&
+        normalizeForComparison(h.location ?? '') === normalizeForComparison(locationValue))
     : undefined
   const showRepeatWarning = !!repeatSearch
 

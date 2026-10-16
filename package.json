@@ -17,6 +17,7 @@
   "packageManager": "pnpm@9.15.0",
   "scripts": {
     "dev": "vite",
+    "prebuild": "node scripts/build-ibge-municipios.mjs",
     "build": "tsc -b && vite build",
     "postbuild": "node scripts/generate-seo.mjs",
     "lint": "eslint .",

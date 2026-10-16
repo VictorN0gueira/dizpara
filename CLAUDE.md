@@ -148,6 +148,7 @@ Leia [docs/ARQUITETURA.md](docs/ARQUITETURA.md) antes de qualquer mudança que t
 - Nunca colar segredo real (senha, token, IP de infra) em código ou documentação versionada — `Acessos/` (gitignored) é onde isso vive.
 - Antes de aplicar uma migration em produção: dry-run em transação `BEGIN;`/`ROLLBACK;` via SSH (ver runbook).
 - Antes de reportar uma feature/fix como "pronta": build local limpo + verificação ao vivo em produção real, não só CI verde.
+- **MAJOR/MINOR de qualquer revisor fecha antes do deploy, sem exceção.** Toda revisão de código, banco ou segurança (subagente `code-reviewer`/`database-reviewer`/`security-reviewer`/`react-reviewer` ou revisão humana) que classificar um achado como MAJOR ou MINOR tem que ser corrigida antes de considerar a tarefa concluída — nunca "fica como dívida técnica" nem "resolve depois". LOW/informacional pode virar nota de melhoria futura, só com autorização explícita do dono. Depois da correção, confirme o fechamento com uma nova rodada do mesmo revisor (ou teste automatizado que pegaria a regressão), não apenas por leitura do próprio código corrigido.
 
 ## Onde procurar o quê
 
