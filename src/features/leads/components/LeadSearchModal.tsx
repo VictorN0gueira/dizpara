@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, lazy, Suspense } from 'react'
+import { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -30,6 +30,7 @@ import { buildMunicipiosIndex, findMunicipioByCode, type Municipio, type Municip
 import { buildLocationFieldValue } from '@/shared/lib/locationFieldValue'
 import { capEffectiveCities } from '@/shared/lib/capEffectiveCities'
 import type { NearbyCity } from '@/shared/lib/nearbyCities'
+import { equalWeights } from '@/shared/lib/cityWeights'
 
 const MAX_EFFECTIVE_CITIES = 10
 import { useOrg } from '@/app/providers/OrgContext'
@@ -39,6 +40,7 @@ import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
 import { CustomCalendar } from '@/shared/ui/custom-calendar'
 import { CityAutocomplete } from '@/shared/ui/city-autocomplete'
+import { CityWeightSliders } from '@/shared/ui/city-weight-sliders'
 import { NicheSuggestions } from '@/features/leads/components/NicheSuggestions'
 import { MapTrifold as RadiusIcon } from '@phosphor-icons/react'
 
@@ -188,6 +190,7 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   const [radiusKm, setRadiusKm] = useState(25)
   const [nearbyCities, setNearbyCities] = useState<NearbyCity[]>([])
   const [topCities, setTopCities] = useState<{ codigoIbge: string }[]>([])
+  const [cityWeights, setCityWeights] = useState<Record<string, number>>({})
   const stageTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const backgroundedRef = useRef(false)
 
@@ -208,6 +211,16 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
     return () => { cancelled = true }
   }, [])
 
+  // Cidades que de fato entram na busca: selecionadas + (no modo raio) as
+  // vizinhas mais próximas até o teto. Levantado pra useMemo (antes só
+  // existia dentro do useEffect de sincronização abaixo) porque os sliders
+  // de distribuição por cidade (CityWeightSliders) também precisam dessa
+  // lista pro render, sem recalculá-la duas vezes.
+  const effectiveCities = useMemo(
+    () => (radiusMode ? capEffectiveCities(selectedCities, nearbyCities, MAX_EFFECTIVE_CITIES) : selectedCities),
+    [radiusMode, selectedCities, nearbyCities],
+  )
+
   // Sincroniza a seleção de cidades + texto livre com o campo `location` do
   // formulário — mantém o contrato existente (string "Cidade - UF, ...").
   // No modo raio, inclui as cidades vizinhas calculadas pelo RadiusMap: isso
@@ -215,11 +228,26 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   // pula a expansão por string nesse caso — ver Fase 3) sem precisar de
   // nenhuma lógica nova lá.
   useEffect(() => {
-    const effectiveCities = radiusMode
-      ? capEffectiveCities(selectedCities, nearbyCities, MAX_EFFECTIVE_CITIES)
-      : selectedCities
     setValue('location', buildLocationFieldValue(effectiveCities, cityFreeText))
-  }, [selectedCities, cityFreeText, radiusMode, nearbyCities, setValue])
+  }, [effectiveCities, cityFreeText, setValue])
+
+  // Reseta os pesos por cidade pra divisão igual sempre que o CONJUNTO de
+  // `effectiveCities` muda (cidade adicionada/removida, raio recalculado).
+  // Compara por um ID derivado do conjunto (ordenado, pra não disparar por
+  // mera reordenação) em vez de pelas próprias referências de objeto —
+  // `effectiveCities` é um array novo em toda renderização onde `radiusMode`
+  // é true (capEffectiveCities sempre retorna um array novo), então comparar
+  // por identidade do array no dep do useEffect gastaria resetar os pesos
+  // (e perder o ajuste manual do usuário) em renders onde o conjunto de
+  // cidades nem mudou de verdade.
+  const effectiveCityIdsRef = useRef('')
+  useEffect(() => {
+    const ids = effectiveCities.map(c => c.codigoIbge).sort().join(',')
+    if (ids !== effectiveCityIdsRef.current) {
+      effectiveCityIdsRef.current = ids
+      setCityWeights(equalWeights(effectiveCities.map(c => c.codigoIbge)))
+    }
+  }, [effectiveCities])
 
   function toggleRadiusMode() {
     const next = !radiusMode
@@ -364,6 +392,14 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
           maxResults: data.maxResults,
           ...(radiusMode ? { radius: radiusKm } : {}),
           ...(selectedCities.length > 0 ? { codigoIbge: selectedCities.map(c => c.codigoIbge) } : {}),
+          // Pesos de distribuição por cidade (sliders) — só faz sentido com 2+
+          // cidades efetivas; a ordem bate com a de `effectiveCities`, a mesma
+          // que `buildLocationFieldValue` usa pra montar `location` (ver
+          // useMemo acima), então o backend consegue casar peso↔cidade pela
+          // posição (collect-leads/index.ts, isValidCityWeights).
+          ...(effectiveCities.length > 1
+            ? { cityWeights: effectiveCities.map(c => cityWeights[c.codigoIbge] ?? 0) }
+            : {}),
         }),
       })
 
@@ -1223,6 +1259,18 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                       </div>
                     )}
                   </div>
+
+                  {/* Distribuição de leads por cidade — só faz sentido com 2+ cidades
+                      efetivas (seleção manual ou expansão por raio). */}
+                  {effectiveCities.length > 1 && (
+                    <CityWeightSliders
+                      cities={effectiveCities}
+                      weights={cityWeights}
+                      onWeightsChange={setCityWeights}
+                      onReset={() => setCityWeights(equalWeights(effectiveCities.map(c => c.codigoIbge)))}
+                      maxResults={maxResults || 50}
+                    />
+                  )}
                 </div>
               )}
 
