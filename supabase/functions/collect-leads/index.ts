@@ -5,7 +5,7 @@ import { logError } from '../_shared/log-error.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { embedTexts } from '../_shared/embeddings.ts'
 import { enqueueAndWait } from '../_shared/google-api-queue-client.ts'
-import { parseCommaList, sanitizeCodigoIbgeList } from './query-expansion.ts'
+import { parseCommaList, sanitizeCodigoIbgeList, isValidCityWeights, allocateCityTargets, buildEntryWeights, suffixSums, computeWeightedSlot } from './query-expansion.ts'
 import {
   CACHE_TTL_DAYS,
   TRIGRAM_QUERY_THRESHOLD,
@@ -97,6 +97,11 @@ interface CollectRequest {
   // texto livre) -- alimenta o contador anônimo de popularidade (migration
   // 609). Nunca usado pra lógica de busca, só analytics agregado.
   codigoIbge?: string[]
+  // Pesos (%) de distribuicao por cidade -- mesma ordem das primeiras N
+  // posicoes de `cities` (N = cityWeights.length), definidos pelos sliders
+  // do LeadSearchModal. Ausente/invalido = divisao igual (comportamento
+  // atual). Ver docs/superpowers/specs/2026-10-16-distribuicao-leads-por-cidade-design.md.
+  cityWeights?: number[]
   maxResults?: number
   // Quando presente (chamada interna do Radar de Oportunidades): os leads
   // inseridos entram em triagem (radar_status='pendente') e NÃO disparam
@@ -1016,6 +1021,21 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Pesos de distribuicao por cidade -- nunca confia cegamente no cliente
+    // (mesma disciplina de sanitizeCodigoIbgeList acima): invalido (ver
+    // isValidCityWeights, testado na Task 1) cai no comportamento atual
+    // (divisao igual via buildEntryWeights com map=null).
+    const validCityWeights = multiCity && isValidCityWeights(body.cityWeights, cities.length)
+      ? body.cityWeights
+      : null
+
+    const cityTargetsMap = validCityWeights
+      ? new Map(cities.slice(0, validCityWeights.length).map((c, idx) => [c, allocateCityTargets(validCityWeights, maxResults)[idx]]))
+      : null
+
+    const entryWeights = buildEntryWeights(initialEntries.map(e => e.locText), cityTargetsMap, nicheList.length)
+    const remainingWeightSums = suffixSums(entryWeights)
+
     // ── Collect loop ───────────────────────────────────────────────────────────
     const seenPlaceIds = new Set<string>()
     const newPlacesToInsert: PlaceFull[] = []
@@ -1118,8 +1138,15 @@ Deno.serve(async (req) => {
       // Ex: 50 resultados, 2 nichos → cada um tem direito a ~25 slots.
       // Se o primeiro nicho produzir menos, o segundo herda o saldo.
       const remaining = maxResults - newPlacesToInsert.length
-      const entriesLeft = (isMulti && i < initialEntries.length) ? initialEntries.length - i : 1
-      const slotForEntry = Math.ceil(remaining / entriesLeft)
+      // Generaliza a formula antiga (remaining / entriesLeft) com peso por
+      // entrada; com pesos uniformes (sem cityWeights valido) entryWeights[i]
+      // é sempre 1 e remainingWeightSums[i] é sempre igual a entriesLeft de
+      // antes, então reduz EXATAMENTE à formula antiga (provado pelo teste
+      // de equivalência da Task 1 em query-expansion.test.ts).
+      const withinInitial = isMulti && i < initialEntries.length
+      const slotForEntry = withinInitial
+        ? computeWeightedSlot(remaining, entryWeights[i], remainingWeightSums[i])
+        : remaining
       const searchQuery = entry.queryText.charAt(0).toUpperCase() + entry.queryText.slice(1)
       newPlacesToInsert.push(...trueNewOpen.slice(0, slotForEntry).map(p => ({ ...p, searchQuery })))
 
