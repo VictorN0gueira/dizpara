@@ -58,10 +58,15 @@ describe('CityWeightSliders', () => {
       )
     })
     const sliders = container.querySelectorAll('input[type="range"]')
+    // Setter nativo (não Object.defineProperty) -- mesmo padrão de
+    // radius-map.test.tsx:84-89. Object.defineProperty sem writable:true
+    // deixa 'value' não-gravável e quebra o restoreControlledState do React
+    // (tenta reescrever o DOM pro valor controlado depois do evento, já que
+    // o mock onWeightsChange não atualiza nada) com um TypeError assíncrono.
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
     await act(async () => {
+      setter?.call(sliders[0], '70')
       sliders[0].dispatchEvent(new Event('input', { bubbles: true }))
-      Object.defineProperty(sliders[0], 'value', { value: '70', configurable: true })
-      sliders[0].dispatchEvent(new Event('change', { bubbles: true }))
     })
     expect(onWeightsChange).toHaveBeenCalled()
   })
