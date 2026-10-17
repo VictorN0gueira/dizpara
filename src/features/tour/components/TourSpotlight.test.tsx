@@ -30,18 +30,36 @@ let mountPoint: HTMLDivElement
 let portalRoot: HTMLDivElement
 const targets: HTMLElement[] = []
 
-/** Põe na página um alvo `data-tour` com um retângulo controlado (o jsdom não faz layout: tudo mede 0). */
-function addTarget(value: string, rect: { top: number; left: number; width: number; height: number }) {
-  const el = document.createElement('button')
-  el.setAttribute('data-tour', value)
-  const current = { ...rect }
+type Rect = { top: number; left: number; width: number; height: number }
+
+function mockRect(el: HTMLElement, current: Rect) {
   el.getBoundingClientRect = () => ({
     ...current, x: current.left, y: current.top, right: current.left + current.width, bottom: current.top + current.height,
     toJSON: () => ({}),
   }) as DOMRect
+}
+
+/** Põe na página um alvo `data-tour` com um retângulo controlado (o jsdom não faz layout: tudo mede 0). */
+function addTarget(value: string, rect: Rect, parent: HTMLElement = document.body) {
+  const el = document.createElement('button')
+  el.setAttribute('data-tour', value)
+  const current = { ...rect }
+  mockRect(el, current)
+  parent.appendChild(el)
+  targets.push(el)
+  return { el, move: (next: Rect) => Object.assign(current, next) }
+}
+
+/** Contêiner com overflow e retângulo controlados (ex.: grupo recolhido da Sidebar, ou o <nav> rolável). */
+function addContainer(overflow: { x: string; y: string }, rect: Rect) {
+  const el = document.createElement('div')
+  el.style.overflowX = overflow.x
+  el.style.overflowY = overflow.y
+  const current = { ...rect }
+  mockRect(el, current)
   document.body.appendChild(el)
   targets.push(el)
-  return { el, move: (next: typeof rect) => Object.assign(current, next) }
+  return { el, move: (next: Partial<Rect>) => Object.assign(current, next) }
 }
 
 function render(step: TourStep) {
@@ -179,6 +197,57 @@ describe('TourSpotlight — alvo que ainda não apareceu (rota recém-navegada)'
     expect(spotlight()).toBeNull()
     expect(dialog()?.getAttribute('aria-modal')).toBe('true')
     expect(dialog()?.textContent).toContain('Precisa de ajuda?')
+  })
+})
+
+describe('TourSpotlight — alvo dentro de contêiner (Sidebar)', () => {
+  it('grupo recolhido (overflow:hidden com altura 0): não abre buraco no lugar errado e centraliza logo', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+    // gridTemplateRows: 0fr encolhe o CONTÊINER; o item continua medindo o tamanho cheio — por isso o teste usa
+    // um retângulo de item normal dentro de um contêiner de altura 0.
+    const group = addContainer({ x: 'hidden', y: 'hidden' }, { top: 300, left: 12, width: 196, height: 0 })
+    const { el } = addTarget('nav-automations', { top: 300, left: 20, width: 180, height: 36 }, group.el)
+    const scrollSpy = vi.fn()
+    el.scrollIntoView = scrollSpy
+    render(stepById('nav-automations'))
+    expect(spotlight()).toBeNull()
+    expect(dialog()).toBeNull() // espera a transição de abertura do grupo, se houver
+
+    act(() => { vi.advanceTimersByTime(450) })
+    expect(spotlight()).toBeNull()
+    expect(dialog()?.getAttribute('aria-modal')).toBe('true')
+    expect(dialog()?.textContent).toContain('Automações')
+    expect(scrollSpy).not.toHaveBeenCalled()
+  })
+
+  it('grupo que abre durante a espera: ancora no alvo assim que ele fica visível', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+    const group = addContainer({ x: 'hidden', y: 'hidden' }, { top: 300, left: 12, width: 196, height: 0 })
+    addTarget('nav-automations', { top: 300, left: 20, width: 180, height: 36 }, group.el)
+    render(stepById('nav-automations'))
+    expect(spotlight()).toBeNull()
+
+    group.move({ height: 120 }) // gridTemplateRows 0fr → 1fr
+    act(() => { vi.advanceTimersByTime(50) })
+    expect(spotlight()?.style.top).toBe('294px')
+  })
+
+  it('alvo abaixo da dobra do <nav> rolável: NÃO é recorte — rola até ele uma única vez e ancora', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+    // Mesmo overflow do <nav> da Sidebar: `overflow-y-auto overflow-x-hidden`.
+    const nav = addContainer({ x: 'hidden', y: 'auto' }, { top: 60, left: 0, width: 220, height: 400 })
+    const target = addTarget('nav-settings', { top: 700, left: 12, width: 196, height: 36 }, nav.el)
+    const scrollSpy = vi.fn(() => target.move({ top: 420, left: 12, width: 196, height: 36 }))
+    target.el.scrollIntoView = scrollSpy
+    render(stepById('nav-settings'))
+
+    expect(scrollSpy).toHaveBeenCalledTimes(1)
+    expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+    // Mede de novo depois de rolar: o buraco já sai na posição nova, sem passar pela antiga.
+    expect(spotlight()?.style.top).toBe('414px')
+
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(scrollSpy).toHaveBeenCalledTimes(1)
   })
 })
 

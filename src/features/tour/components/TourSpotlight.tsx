@@ -28,22 +28,76 @@ type TargetResolution =
 const SEARCHING: TargetResolution = { kind: 'searching' }
 const CENTERED: TargetResolution = { kind: 'centered' }
 
-/** Onde a bolha deve ficar AGORA, lendo o DOM. `elapsedMs` = tempo desde que o passo começou. */
-function resolveTarget(target: string | undefined, elapsedMs: number): TargetResolution {
-  if (!target) return CENTERED
+/**
+ * Quanto esperar um alvo RECORTADO (no DOM, com caixa, mas escondido por um ancestral `overflow: hidden` de altura 0 —
+ * grupo recolhido da Sidebar) antes de centralizar. Cobre a transição de 0,2s do grupo quando ele está abrindo; um
+ * grupo que o usuário deixou recolhido não vai abrir sozinho, então não faz sentido esperar os 2s de TARGET_WAIT_MS
+ * com a tela escura e sem bolha.
+ */
+const CLIPPED_WAIT_MS = 400
+
+/** Estado do alvo no DOM agora, antes de virar posição de bolha. */
+type TargetProbe =
+  | { kind: 'none' }                       // passo sem alvo ou seletor malformado
+  | { kind: 'missing' }                    // ainda não está no DOM (rota/chunk carregando)
+  | { kind: 'hidden' }                     // no DOM sem caixa (display:none)
+  | { kind: 'clipped' }                    // tem caixa, mas um ancestral overflow:hidden o recorta por inteiro
+  | { kind: 'visible'; el: Element; rect: DOMRect }
+
+/**
+ * true quando algum ancestral com `overflow: hidden/clip` NAQUELE eixo não deixa nenhum pedaço do alvo à mostra. Caso
+ * real: grupo recolhido da Sidebar (`gridTemplateRows: 0fr` + `overflow-hidden`) — os itens continuam com
+ * getBoundingClientRect e offsetHeight do tamanho cheio (quem encolhe é o contêiner, não o item), então só cruzando
+ * com o retângulo do ancestral dá para saber que estão invisíveis. Contêiner rolável (`auto`/`scroll`, ex.: o <nav> da
+ * Sidebar) não conta: alvo fora da dobra dele se resolve com scrollIntoView, não é recorte.
+ */
+function isClippedByHiddenAncestor(el: Element, rect: DOMRect): boolean {
+  const hides = (overflow: string) => overflow === 'hidden' || overflow === 'clip'
+  for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+    const style = getComputedStyle(node)
+    const hidesX = hides(style.overflowX)
+    const hidesY = hides(style.overflowY)
+    if (!hidesX && !hidesY) continue
+    const box = node.getBoundingClientRect()
+    if (hidesY && Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top) <= 0) return true
+    if (hidesX && Math.min(rect.right, box.right) - Math.max(rect.left, box.left) <= 0) return true
+  }
+  return false
+}
+
+function probeTarget(target: string | undefined): TargetProbe {
+  if (!target) return { kind: 'none' }
   let el: Element | null
   try {
     el = document.querySelector(target)
   } catch {
     // Seletor malformado em tour-steps.tsx: mostrar o passo centralizado em vez de derrubar o AppLayout inteiro.
-    return CENTERED
+    return { kind: 'none' }
   }
-  if (!el) return elapsedMs >= TARGET_WAIT_MS ? CENTERED : SEARCHING
-  const r = el.getBoundingClientRect()
+  if (!el) return { kind: 'missing' }
+  const rect = el.getBoundingClientRect()
   // Existe mas não tem caixa (display:none): ex. a Sidebar é `hidden md:flex`, então no celular os itens
   // `nav-*` estão no DOM sem tamanho. Não há o que iluminar — mostra o passo centralizado.
-  if (r.width === 0 && r.height === 0) return CENTERED
-  return { kind: 'anchored', rect: { top: r.top, left: r.left, width: r.width, height: r.height } }
+  if (rect.width === 0 && rect.height === 0) return { kind: 'hidden' }
+  if (isClippedByHiddenAncestor(el, rect)) return { kind: 'clipped' }
+  return { kind: 'visible', el, rect }
+}
+
+/** Onde a bolha deve ficar AGORA. `elapsedMs` = tempo desde que o passo começou. */
+function toResolution(probe: TargetProbe, elapsedMs: number): TargetResolution {
+  switch (probe.kind) {
+    case 'none':
+    case 'hidden':
+      return CENTERED
+    case 'missing':
+      return elapsedMs >= TARGET_WAIT_MS ? CENTERED : SEARCHING
+    case 'clipped':
+      return elapsedMs >= CLIPPED_WAIT_MS ? CENTERED : SEARCHING
+    case 'visible': {
+      const r = probe.rect
+      return { kind: 'anchored', rect: { top: r.top, left: r.left, width: r.width, height: r.height } }
+    }
+  }
 }
 
 function sameResolution(a: TargetResolution, b: TargetResolution): boolean {
@@ -65,8 +119,22 @@ function useTargetResolution(target: string | undefined): TargetResolution {
 
   useLayoutEffect(() => {
     const startedAt = Date.now()
+    let scrolled = false
     const update = () => {
-      const next = resolveTarget(target, Date.now() - startedAt)
+      let probe = probeTarget(target)
+      // Na 1ª vez que o alvo aparece visível, traz para dentro da área rolável (uma vez só por passo): no notebook
+      // 1366x768 o menu da Sidebar passa da altura útil e Automações/Conexões/Configurações ficam abaixo da dobra
+      // do <nav>, com o buraco e a bolha fora da tela. Alvo recortado (grupo recolhido) NÃO rola: rolar contêineres
+      // overflow:hidden de altura 0 não mostra nada e deixaria o grupo com scrollTop torto quando abrir.
+      // O jsdom não implementa scrollIntoView, daí a checagem.
+      if (probe.kind === 'visible' && !scrolled) {
+        scrolled = true
+        if (typeof probe.el.scrollIntoView === 'function') {
+          probe.el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+          probe = probeTarget(target) // a rolagem é síncrona: mede de novo já na posição nova
+        }
+      }
+      const next = toResolution(probe, Date.now() - startedAt)
       setResolution(prev => (sameResolution(prev, next) ? prev : next))
     }
     // 1ª medição síncrona, antes da pintura: se o alvo já está na tela, o overlay nunca aparece sem o buraco.
@@ -166,7 +234,8 @@ function AnchoredLayer({ rect, placement, titleId, children }: {
 
 /**
  * Overlay do tour para o passo atual: escurece a tela, abre um "buraco" sobre o alvo (`step.target`) e ancora a
- * bolha nele. Sem alvo (welcome), alvo escondido ou que não apareceu em TARGET_WAIT_MS: bolha centralizada.
+ * bolha nele. Sem alvo (welcome), alvo escondido, recortado (grupo recolhido da Sidebar) ou que não apareceu em
+ * TARGET_WAIT_MS: bolha centralizada. Alvo fora da área visível de um contêiner rolável é trazido com scrollIntoView.
  * Vai por portal para o `#app-portal-root` (o mesmo dos Dialogs/Popovers), para disputar z-index no mesmo
  * stacking context do Header.
  */

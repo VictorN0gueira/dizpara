@@ -73,14 +73,19 @@ export const TOUR_STEPS: TourStep[] = [
     body: <P>Acompanhe seus leads em um Kanban visual, movendo cada um entre as etapas do seu processo comercial.</P>,
     placement: 'right',
     icon: Kanban,
+    // Mesma permissão que esconde o item na Sidebar (navGroups.ts) e protege a rota em App.tsx — o teste de
+    // paridade em tour-steps.test.ts quebra se as duas divergirem.
+    requiresPermission: 'can_access_pipeline',
   },
   {
     id: 'nav-campaigns',
     target: '[data-tour="nav-campaigns"]',
     title: 'Campanhas',
-    body: <P>Dispare mensagens em massa por e-mail ou WhatsApp para os leads que você capturou, com acompanhamento de entrega em tempo real.</P>,
+    // O plano Básico não tem campanhas de WhatsApp: o texto não promete o canal para todo mundo.
+    body: <P>Dispare mensagens em massa para os leads que você capturou, por e-mail e, nos planos que incluem WhatsApp, também pelo WhatsApp, com acompanhamento de entrega em tempo real.</P>,
     placement: 'right',
     icon: Megaphone,
+    requiresPermission: 'can_manage_campaigns',
   },
   {
     id: 'nav-automations',
@@ -95,7 +100,8 @@ export const TOUR_STEPS: TourStep[] = [
     id: 'nav-connections',
     target: '[data-tour="nav-connections"]',
     title: 'Conexões',
-    body: <P>Conecte seu WhatsApp e seu e-mail SMTP aqui — é por essas conexões que suas campanhas e automações disparam de verdade.</P>,
+    // O plano Básico não tem conexão de WhatsApp (limite 0): o texto não promete o canal para todo mundo.
+    body: <P>Conecte aqui seu e-mail SMTP e, nos planos que incluem WhatsApp, seu número de WhatsApp. É por essas conexões que suas campanhas e automações disparam de verdade.</P>,
     placement: 'right',
     icon: PlugsConnected,
     requiresPermission: 'can_access_connections',
@@ -104,13 +110,14 @@ export const TOUR_STEPS: TourStep[] = [
     id: 'nav-settings',
     target: '[data-tour="nav-settings"]',
     title: 'Configurações',
-    body: <P>Gerencie seu perfil, a equipe da sua organização e as preferências gerais da conta.</P>,
+    // Equipe e dados da empresa só aparecem para o dono (TeamSection/Settings.tsx): o passo também é visto por
+    // admin e membro, então não promete a eles o que não podem fazer.
+    body: <P>Ajuste seu perfil e as preferências da sua conta. O dono da organização também gerencia a equipe e os dados da empresa por aqui.</P>,
     placement: 'right',
     icon: Gear,
   },
   {
-    // Alvo criado pela Task 7 (botão "?" no Header). Até lá o seletor não casa com nada e o
-    // TourSpotlight cai no modo centralizado depois de esperar o alvo — esperado, não é bug.
+    // Alvo: botão "?" da Central de Ajuda no Header (Header.tsx).
     id: 'header-help',
     target: '[data-tour="header-help"]',
     title: 'Precisa de ajuda?',

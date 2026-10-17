@@ -1,34 +1,20 @@
 import { useState, useEffect } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import {
-  ChartBar,
-  Users,
   UsersThree,
-  MegaphoneSimple,
-  CalendarBlank,
-  PlugsConnected,
-  CreditCard,
-  Gear,
   CaretLeft,
   CaretRight,
   CaretDown,
   Lightning,
-  Robot,
   Crown,
   Buildings,
   ListChecks,
   Shield,
-  Star,
-  Funnel,
-  FileText,
-  Kanban,
   Broadcast,
-  ChatsCircle,
   Pulse,
   Megaphone,
   Newspaper,
   ChartLineUp,
-  Code,
 } from '@phosphor-icons/react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/shared/lib/supabase'
@@ -38,62 +24,7 @@ import { useAuth } from '@/app/providers/AuthContext'
 import { usePlatformAdmin } from '@/shared/hooks/usePlatformAdmin'
 import { Logo } from '@/shared/ui/Logo'
 import { prefetchRoute } from '@/shared/lib/prefetchRoutes'
-import type { PermissionKey } from '@/shared/types/database'
-
-interface NavItem {
-  label: string
-  href: string
-  icon: React.ElementType
-  permissionKey?: PermissionKey
-  requiresWhatsApp?: boolean
-  /** Âncora do tour guiado (data-tour). Só nos itens do tour; os demais ficam undefined. */
-  tour?: string
-}
-
-interface NavGroup {
-  label: string
-  items: NavItem[]
-  accent?: 'purple'
-}
-
-const navGroups: NavGroup[] = [
-  {
-    label: 'Visão Geral',
-    items: [
-      { label: 'Dashboard', href: '/dashboard', icon: ChartBar, tour: 'nav-dashboard' },
-    ],
-  },
-  {
-    label: 'Prospecção',
-    items: [
-      { label: 'Leads', href: '/leads', icon: Users, tour: 'nav-leads' },
-      { label: 'Radar', href: '/radar', icon: Broadcast, permissionKey: 'can_access_radar' },
-      { label: 'Pipeline', href: '/pipeline', icon: Kanban, permissionKey: 'can_access_pipeline', tour: 'nav-pipeline' },
-      { label: 'Favoritos', href: '/leads?fav=true', icon: Star },
-      { label: 'Grupos', href: '/groups', icon: UsersThree },
-      { label: 'Smart Lists', href: '/smart-lists', icon: Funnel, permissionKey: 'can_access_smart_lists' },
-      { label: 'Formulários', href: '/forms', icon: FileText, permissionKey: 'can_manage_forms' },
-    ],
-  },
-  {
-    label: 'Campanhas',
-    items: [
-      { label: 'Campanhas', href: '/campaigns', icon: MegaphoneSimple, permissionKey: 'can_manage_campaigns', tour: 'nav-campaigns' },
-      { label: 'Grupos Wpp', href: '/whatsapp-groups', icon: ChatsCircle, permissionKey: 'can_manage_campaigns', requiresWhatsApp: true },
-      { label: 'Calendário', href: '/calendar', icon: CalendarBlank, permissionKey: 'can_access_calendar' },
-      { label: 'Automações', href: '/automations', icon: Robot, permissionKey: 'can_access_automations', tour: 'nav-automations' },
-    ],
-  },
-  {
-    label: 'Sistema',
-    items: [
-      { label: 'Conexões', href: '/connections', icon: PlugsConnected, permissionKey: 'can_access_connections', tour: 'nav-connections' },
-      { label: 'Planos', href: '/billing', icon: CreditCard, permissionKey: 'can_access_billing' },
-      { label: 'API e Integrações', href: '/api', icon: Code, permissionKey: 'can_manage_api_tokens' },
-      { label: 'Configurações', href: '/settings', icon: Gear, tour: 'nav-settings' },
-    ],
-  },
-]
+import { navGroups, type NavGroup } from './navGroups'
 
 const planLabels: Record<string, string> = {
   basico: 'Básico',
@@ -106,7 +37,7 @@ const planLabels: Record<string, string> = {
 // MESMA infraestrutura de colapso que os grupos do usuário comum já usam
 // (collapsedGroups/toggleGroup, adiante neste arquivo). Nomes escolhidos
 // pra NÃO colidir com os labels dos grupos do usuário comum ('Visão
-// Geral' linha 57, 'Sistema' linha 84 deste arquivo) — cada grupo usa
+// Geral' e 'Sistema', em navGroups.ts) — cada grupo usa
 // group.label como key do React E como chave da Set de colapso, então
 // reusar esses nomes faria o grupo admin colapsar/expandir junto com o
 // grupo do usuário comum de mesmo nome.
