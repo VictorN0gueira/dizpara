@@ -17,6 +17,7 @@ const { orgState, navigateMock, profile, stepsOverride } = vi.hoisted(() => ({
   profile: {
     data: undefined as undefined | { tourCompletedAt: string | null; tourSkippedAt: string | null; tourVersionSeen: string | null },
     isLoading: false,
+    isError: false,
     markCompleted: vi.fn<(version: string) => Promise<void>>(async () => {}),
     markSkipped: vi.fn(async () => {}),
     clearSkip: vi.fn(async () => {}),
@@ -75,6 +76,7 @@ beforeEach(() => {
   navigateMock.mockClear()
   profile.data = undefined
   profile.isLoading = false
+  profile.isError = false
   profile.markCompleted.mockClear()
   profile.markSkipped.mockClear()
   profile.clearSkip.mockReset()
@@ -235,6 +237,24 @@ describe('useTour — pular, concluir e refazer', () => {
     })
     expect(tour.current.isActive).toBe(true)
     expect(tour.current.currentIndex).toBe(0)
+  })
+
+  it('restart() abre o tour mesmo se limpar o pulo falhar, e devolve o erro para quem chamou', async () => {
+    profile.clearSkip.mockImplementation(async () => { throw new Error('falha ao gravar') })
+    const tour = renderTour()
+    let caught: unknown
+    await act(async () => {
+      try { await tour.current.restart() } catch (err) { caught = err }
+    })
+    expect((caught as Error).message).toBe('falha ao gravar')
+    expect(tour.current.isActive).toBe(true)
+    expect(tour.current.currentIndex).toBe(0)
+  })
+
+  it('expõe isProfileError do perfil', () => {
+    profile.isError = true
+    const tour = renderTour()
+    expect(tour.current.isProfileError).toBe(true)
   })
 
   it('expõe tourCompletedAt/tourSkippedAt do perfil, e null enquanto o perfil não carregou', () => {

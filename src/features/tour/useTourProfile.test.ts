@@ -34,15 +34,23 @@ function renderHook<T>(hook: () => T, qc: QueryClient): { result: { current: T }
 // depois. vi.mock(...) é hoisted para o topo do módulo, então o estado
 // precisa vir de vi.hoisted() pra não virar "Cannot access before
 // initialization".
-const { authState, profileData, updateCalls, updateEqMock, selectEqMock } = vi.hoisted(() => ({
-  authState: { user: null as { id: string } | null },
-  profileData: { current: null as Record<string, string | null> | null },
-  updateCalls: [] as Array<Record<string, string | null>>,
-  updateEqMock: vi.fn(() => Promise.resolve({ data: null, error: null })),
-  selectEqMock: vi.fn(() => ({
-    single: () => Promise.resolve({ data: profileData.current }),
-  })),
-}))
+const { authState, profileData, selectError, updateCalls, updateEqMock, selectEqMock } = vi.hoisted(() => {
+  const profileData = { current: null as Record<string, string | null> | null }
+  const selectError = { current: null as { message: string } | null }
+  return {
+    authState: { user: null as { id: string } | null },
+    profileData,
+    selectError,
+    updateCalls: [] as Array<Record<string, string | null>>,
+    updateEqMock: vi.fn(() => Promise.resolve({ data: null, error: null as { message: string } | null })),
+    // Mesmo formato do PostgREST: `data` e `error` são mutuamente exclusivos.
+    selectEqMock: vi.fn(() => ({
+      single: () => Promise.resolve(
+        selectError.current ? { data: null, error: selectError.current } : { data: profileData.current, error: null },
+      ),
+    })),
+  }
+})
 
 vi.mock('@/app/providers/AuthContext', () => ({
   useAuth: () => ({ user: authState.user }),
@@ -71,10 +79,19 @@ function newQueryClient() {
 beforeEach(() => {
   authState.user = null
   profileData.current = null
+  selectError.current = null
   updateCalls.length = 0
   selectEqMock.mockClear()
-  updateEqMock.mockClear()
+  updateEqMock.mockReset()
+  updateEqMock.mockImplementation(() => Promise.resolve({ data: null, error: null }))
 })
+
+/** Deixa a queryFn (assíncrona) terminar e o React Query publicar o resultado. */
+async function flushQuery() {
+  await act(async () => {
+    for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0))
+  })
+}
 
 describe('useTourProfile', () => {
   it('data fica undefined e a query não dispara quando user é undefined (enabled: false)', () => {
@@ -122,6 +139,40 @@ describe('useTourProfile', () => {
     expect(new Date(patch.tour_skipped_at as string).toString()).not.toBe('Invalid Date')
     expect(patch.tour_completed_at).toBeUndefined()
     expect(updateEqMock).toHaveBeenCalledWith('id', 'user-2')
+  })
+
+  it('lê as 3 colunas do perfil quando a leitura dá certo', async () => {
+    authState.user = { id: 'user-4' }
+    profileData.current = { tour_completed_at: '2026-10-17T12:00:00.000Z', tour_skipped_at: null, tour_version_seen: 'v1' }
+    const { result } = renderHook(() => useTourProfile(), newQueryClient())
+    await flushQuery()
+    expect(result.current.isError).toBe(false)
+    expect(result.current.data).toEqual({ tourCompletedAt: '2026-10-17T12:00:00.000Z', tourSkippedAt: null, tourVersionSeen: 'v1' })
+  })
+
+  it('erro na leitura vira isError (NUNCA data null, que o TourGate leria como "nunca viu o tour")', async () => {
+    authState.user = { id: 'user-5' }
+    // Ex.: frontend no ar antes da migration 611 — o PostgREST recusa a coluna inexistente.
+    selectError.current = { message: 'column profiles.tour_completed_at does not exist' }
+    const { result } = renderHook(() => useTourProfile(), newQueryClient())
+    await flushQuery()
+    expect(result.current.isError).toBe(true)
+    expect(result.current.isLoading).toBe(false)
+    expect(result.current.data).toBeUndefined()
+  })
+
+  it('erro na gravação é lançado para quem chamou, sem fingir sucesso', async () => {
+    authState.user = { id: 'user-6' }
+    profileData.current = { tour_completed_at: null, tour_skipped_at: null, tour_version_seen: null }
+    updateEqMock.mockImplementation(() => Promise.resolve({ data: null, error: { message: 'permission denied' } }))
+    const { result } = renderHook(() => useTourProfile(), newQueryClient())
+
+    let caught: unknown
+    await act(async () => {
+      try { await result.current.markSkipped() } catch (err) { caught = err }
+    })
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as Error).message).toContain('permission denied')
   })
 
   it('clearSkip() grava tour_skipped_at como null explícito', async () => {

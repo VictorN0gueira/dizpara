@@ -30,6 +30,8 @@ export interface UseTourResult {
   tourCompletedAt: string | null
   tourSkippedAt: string | null
   isProfileLoading: boolean
+  /** A leitura do estado do tour falhou: o TourGate trata como "ainda não sei" e não inicia nada sozinho. */
+  isProfileError: boolean
   start: () => void
   next: () => void
   prev: () => void
@@ -79,8 +81,13 @@ export function useTour(): UseTourResult {
   }, [tourProfile])
 
   const restart = useCallback(async () => {
-    await tourProfile.clearSkip()
-    start()
+    try {
+      await tourProfile.clearSkip()
+    } finally {
+      // "Refazer o tour" é pedido explícito do usuário: o tour abre mesmo se a gravação falhar. O erro continua
+      // subindo para quem chamou (useTourProfile lança em vez de fingir sucesso).
+      start()
+    }
   }, [tourProfile, start])
 
   return {
@@ -91,6 +98,7 @@ export function useTour(): UseTourResult {
     tourCompletedAt: tourProfile.data?.tourCompletedAt ?? null,
     tourSkippedAt: tourProfile.data?.tourSkippedAt ?? null,
     isProfileLoading: tourProfile.isLoading,
+    isProfileError: tourProfile.isError,
     start,
     next,
     prev,
