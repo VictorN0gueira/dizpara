@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useLocation, Link, useNavigate } from 'react-router-dom'
 import {
-  Bell, SignOut, CaretRight, Gear,
+  Bell, SignOut, CaretRight, Gear, Question,
   CheckCircle, WarningCircle, XCircle, Info,
   Check, Trash,
 } from '@phosphor-icons/react'
@@ -406,6 +406,16 @@ export default function Header() {
 
         <ThemeToggle />
 
+        {/* Central de ajuda */}
+        <Link
+          to="/ajuda"
+          data-tour="header-help"
+          aria-label="Central de ajuda"
+          className="flex items-center justify-center h-9 w-9 rounded-full hover:bg-muted/60 transition-colors"
+        >
+          <Question size={18} />
+        </Link>
+
         {/* Sino de notificações */}
         <NotificationBell />
 
@@ -441,6 +451,12 @@ export default function Header() {
               <Link to="/settings" className="cursor-pointer">
                 <Gear size={15} />
                 Configurações
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link to="/ajuda" className="cursor-pointer">
+                <Question size={15} />
+                Ajuda
               </Link>
             </DropdownMenuItem>
             <DropdownMenuSeparator />

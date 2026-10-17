@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   MagnifyingGlass, ChatCircleDots, Envelope, WhatsappLogo,
   House, Users, Kanban, Megaphone, Robot, Folders, Broadcast,
@@ -7,9 +8,11 @@ import {
   CheckCircle, Star, ArrowRight,
 } from '@phosphor-icons/react'
 import PublicLayout from '@/shared/components/layout/PublicLayout'
+import { useAuth } from '@/app/providers/AuthContext'
 import { useMeta } from '@/shared/hooks/useMeta'
 import { formatTermsDate, TERMS_RELEASE } from '@/shared/lib/termsVersion'
 import { Screenshot, Callout, Steps, H2, H3, P } from '@/shared/ui/content'
+import { Button } from '@/shared/ui/button'
 
 /* ─── content ──────────────────────────────────────────────────────────── */
 
@@ -1078,6 +1081,13 @@ export default function AjudaPage() {
     },
   })
 
+  const { user } = useAuth()
+  // Nome diferente de propósito: a página já tem uma função local `navigate`
+  // (navegação interna entre seção/artigo da própria Central de Ajuda,
+  // definida abaixo) — usar o mesmo nome para o retorno de useNavigate()
+  // colidiria com ela (redeclaração do mesmo identificador no mesmo escopo).
+  const navigateToApp = useNavigate()
+
   const [activeSectionId, setActiveSectionId] = useState(SECTIONS[0].id)
   const [activeArticleId, setActiveArticleId] = useState(SECTIONS[0].articles[0].id)
   const [search, setSearch] = useState('')
@@ -1248,6 +1258,19 @@ export default function AjudaPage() {
           <p className="text-white/60 text-base max-w-xl">
             Guias passo a passo e dicas para usar melhor o DizPara.
           </p>
+
+          {/* Refazer o tour guiado — só para quem já está logado. Navega pra
+              /dashboard?startTour=1; o TourGate (dentro do AppLayout/TourProvider,
+              fora do alcance desta página pública) é quem lê o parâmetro e
+              dispara o restart de verdade. */}
+          {user && (
+            <div className="flex items-center justify-between gap-3 p-4 rounded-xl bg-cyan-50 border border-cyan-200 mt-6">
+              <p className="text-sm text-cyan-900">Quer rever o tour guiado da plataforma?</p>
+              <Button size="sm" onClick={() => navigateToApp('/dashboard?startTour=1')} className="bg-brand-cyan hover:bg-brand-cyan/90 flex-shrink-0">
+                Refazer o tour
+              </Button>
+            </div>
+          )}
 
           {/* Quick nav pills */}
           <div className="flex flex-wrap gap-2 mt-6">
