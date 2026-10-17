@@ -95,6 +95,24 @@ const SECTIONS: Section[] = [
         ),
       },
       {
+        id: 'tour-guiado',
+        title: 'Tour guiado pela plataforma',
+        keywords: ['tour', 'tour guiado', 'guia', 'tutorial', 'primeiro acesso', 'refazer o tour', 'onboarding'],
+        body: (
+          <>
+            <P>O tour guiado é um passeio rápido pelo app: a tela escurece e o DizPara aponta, um de cada vez, os menus principais (painel, leads, busca no Google Maps, funil, campanhas, automações, conexões e configurações), com uma explicação curta de cada um.</P>
+            <P>Numa conta nova, o tour abre sozinho no primeiro acesso, depois que o plano estiver ativo e os termos de uso forem aceitos. Ele mostra só os menus que o seu usuário pode acessar.</P>
+
+            <H2>Pular ou refazer</H2>
+            <P>Use "Próximo" e "Voltar" para andar entre os passos. Para sair a qualquer momento, clique em "Pular tour" ou aperte Esc. Depois que você pula ou conclui, o tour não abre mais sozinho.</P>
+
+            <Callout type="tip">
+              Quer ver de novo? Com a sua conta conectada, abra a Central de Ajuda (botão "?" no topo do app) e clique em "Refazer o tour".
+            </Callout>
+          </>
+        ),
+      },
+      {
         id: 'planos',
         title: 'Planos e limites',
         keywords: ['planos', 'limites', 'preço', 'assinatura', 'starter', 'pro', 'upgrade'],

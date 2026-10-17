@@ -44,12 +44,12 @@ afterEach(() => {
 })
 
 describe('página /changelog', () => {
-  it('um segundo antes da meia-noite de Brasília de 12/11/2026 a v1.13.0 NÃO aparece e a mais recente é a v1.12.0', async () => {
+  it('um segundo antes da meia-noite de Brasília de 12/11/2026 a v1.13.0 NÃO aparece e a mais recente é a v1.12.1', async () => {
     vi.setSystemTime(new Date(OPENS_MS - 1000))
     await renderPage()
 
     expect(versions()).not.toContain('v1.13.0')
-    expect(versions()[0]).toBe('v1.12.0')
+    expect(versions()[0]).toBe('v1.12.1')
     expect(container.textContent).not.toContain('Contatos direto do site do lead')
     expect(container.textContent?.match(/Mais recente/g)).toHaveLength(1)
   })
@@ -58,7 +58,7 @@ describe('página /changelog', () => {
     vi.setSystemTime(new Date(OPENS_MS))
     await renderPage()
 
-    expect(versions().slice(0, 2)).toEqual(['v1.13.0', 'v1.12.0'])
+    expect(versions().slice(0, 2)).toEqual(['v1.13.0', 'v1.12.1'])
     expect(container.textContent).toContain('Contatos direto do site do lead')
     expect(container.textContent).toContain('12 de novembro de 2026')
     expect(container.textContent?.match(/Mais recente/g)).toHaveLength(1)

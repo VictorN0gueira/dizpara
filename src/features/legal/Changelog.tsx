@@ -34,6 +34,15 @@ const releases: Release[] = [
     ],
   },
   {
+    version: '1.12.1',
+    date: '2026-10-17',
+    highlight: 'Tour guiado e ajuda dentro do app',
+    changes: [
+      { type: 'new', text: 'Tour guiado no primeiro acesso de contas novas: mostra onde ficam o painel, os leads, a busca no Google Maps, o funil, as campanhas, as automações, as conexões e as configurações. Dá para pular a qualquer momento, e quem já usa a plataforma pode abrir o tour quando quiser pelo botão "Refazer o tour" da Central de Ajuda' },
+      { type: 'new', text: 'Botão "?" no topo do app abre a Central de Ajuda' },
+    ],
+  },
+  {
     version: '1.12.0',
     date: '2026-10-03',
     highlight: 'API pública e webhooks',
