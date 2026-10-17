@@ -30,7 +30,7 @@ import { buildMunicipiosIndex, findMunicipioByCode, type Municipio, type Municip
 import { buildLocationFieldValue } from '@/shared/lib/locationFieldValue'
 import { capEffectiveCities } from '@/shared/lib/capEffectiveCities'
 import type { NearbyCity } from '@/shared/lib/nearbyCities'
-import { equalWeights } from '@/shared/lib/cityWeights'
+import { equalWeights, isAtEqualDistribution } from '@/shared/lib/cityWeights'
 
 const MAX_EFFECTIVE_CITIES = 10
 import { useOrg } from '@/app/providers/OrgContext'
@@ -248,16 +248,19 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
       effectiveCityIdsRef.current = ids
       setCityWeights(prev => {
         // Só avisa quando o reset de verdade DESCARTA um ajuste manual do
-        // usuário -- compara `prev` contra o que seria igual para o MESMO
-        // conjunto antigo de cidades (as próprias chaves de `prev`), nunca
-        // contra o conjunto novo (que tem outro tamanho/outras chaves e
-        // sempre "bateria diferente" por definição, mesmo sem nenhum ajuste
-        // manual). Achado 4 da revisão final (2026-10-17): o anti-goal do
-        // design pede que este reset nunca seja silencioso.
-        const oldIds = Object.keys(prev)
-        const equalForOld = oldIds.length > 0 ? equalWeights(oldIds) : {}
-        const hadCustomWeights = !isFirstSet && oldIds.length > 0 &&
-          oldIds.some(id => prev[id] !== equalForOld[id])
+        // usuário -- usa isAtEqualDistribution (compara o MULTISET de
+        // valores de `prev`, não um mapeamento chave→valor). Achado 4 da
+        // revisão final (2026-10-17): o anti-goal do design pede que este
+        // reset nunca seja silencioso. Correção da re-revisão (mesma data):
+        // a primeira versão reconstruía "como era o igual antigo" via
+        // `equalWeights(Object.keys(prev))`, mas `Object.keys` em chaves
+        // numéricas (código IBGE) sempre itera em ordem NUMÉRICA crescente,
+        // nunca na ordem de inserção original -- dava falso positivo (toast
+        // disparando sem o usuário ter tocado em nenhum slider) sempre que o
+        // nº de cidades tinha resto != 0 ao dividir 100. Comparar só a
+        // distribuição de valores (sem se importar com qual cidade tem o
+        // "+1" do resto) elimina o problema de ordenação por completo.
+        const hadCustomWeights = !isFirstSet && Object.keys(prev).length > 0 && !isAtEqualDistribution(prev)
         if (hadCustomWeights) {
           toast.info('Distribuição redefinida para igual porque as cidades mudaram.')
         }

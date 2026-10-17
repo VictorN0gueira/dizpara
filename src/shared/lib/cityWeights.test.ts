@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { allocateCityTargets, equalWeights, rebalanceWeights } from './cityWeights'
+import { allocateCityTargets, equalWeights, isAtEqualDistribution, rebalanceWeights } from './cityWeights'
 
 describe('allocateCityTargets', () => {
   it('divide proporcional quando sobra pra todos', () => {
@@ -30,6 +30,33 @@ describe('equalWeights', () => {
   })
   it('lista vazia -- objeto vazio', () => {
     expect(equalWeights([])).toEqual({})
+  })
+})
+
+describe('isAtEqualDistribution', () => {
+  it('vazio -- considera "igual" (nada pra comparar)', () => {
+    expect(isAtEqualDistribution({})).toBe(true)
+  })
+  it('2 cidades exatamente 50/50 -- true', () => {
+    expect(isAtEqualDistribution({ a: 50, b: 50 })).toBe(true)
+  })
+  it('3 cidades 34/33/33 em QUALQUER ordem de chave/quem tem o resto -- true (o bug real: isso tem que dar true nas 3 variações)', () => {
+    expect(isAtEqualDistribution({ a: 33, b: 34, c: 33 })).toBe(true)
+    expect(isAtEqualDistribution({ a: 34, b: 33, c: 33 })).toBe(true)
+    expect(isAtEqualDistribution({ a: 33, b: 33, c: 34 })).toBe(true)
+  })
+  it('chaves numericas (codigo IBGE) com resto em qualquer posicao -- true (repro real do bug: Object.keys reordena essas chaves)', () => {
+    // Mesmo cenario do revisor: 3 cidades inseridas em ordem NAO-numerica,
+    // com o "+1" do resto em cada uma das 3 posicoes possiveis.
+    expect(isAtEqualDistribution({ '4205407': 34, '1100205': 33, '3106200': 33 })).toBe(true)
+    expect(isAtEqualDistribution({ '4205407': 33, '1100205': 34, '3106200': 33 })).toBe(true)
+    expect(isAtEqualDistribution({ '4205407': 33, '1100205': 33, '3106200': 34 })).toBe(true)
+  })
+  it('pesos ajustados manualmente -- false', () => {
+    expect(isAtEqualDistribution({ a: 70, b: 30 })).toBe(false)
+  })
+  it('soma bate em 100 mas nao e a distribuicao "igual" de verdade -- false', () => {
+    expect(isAtEqualDistribution({ a: 35, b: 33, c: 32 })).toBe(false)
   })
 })
 

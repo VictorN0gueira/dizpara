@@ -42,6 +42,38 @@ export function allocateCityTargets(weights: number[], maxResults: number): numb
   return weights.map((_, i) => reserved[i] + floors[i] + extra[i])
 }
 
+// Checa se os pesos atuais já estão numa divisão IGUAL pra N cidades --
+// independente de QUAL cidade tem o "+1" do resto, só a quantidade importa.
+// Compara o MULTISET de valores (ordenado), não um mapeamento chave→valor.
+//
+// Achado real da revisão final (2026-10-17): a primeira versão comparava
+// contra `equalWeights(Object.keys(prev))`, reconstruindo "como era o igual
+// antigo" a partir das chaves de `prev` -- mas `Object.keys` em chaves que
+// são strings numéricas canônicas (é exatamente o caso de código IBGE, ex.
+// "3550308") SEMPRE itera em ordem NUMÉRICA crescente (regra do spec do
+// ECMAScript pra "array index-like keys"), nunca na ordem de inserção
+// original que `equalWeights` usou quando `prev` foi criado. Resultado: o
+// "+1" do resto caía numa cidade DIFERENTE dependendo da ordem de
+// enumeração, e a comparação posição-a-posição dava falso positivo sempre
+// que o número de cidades tinha resto != 0 ao dividir 100 (3, 6, 7, 8 ou 9
+// cidades efetivas) -- disparando o toast de "distribuição redefinida"
+// mesmo quando o usuário nunca tinha tocado em nenhum slider. Comparar só o
+// CONJUNTO de valores (sem se importar com qual chave tem qual valor)
+// elimina o problema de ordenação por completo.
+export function isAtEqualDistribution(weights: Record<string, number>): boolean {
+  const values = Object.values(weights)
+  const n = values.length
+  if (n === 0) return true
+  const base = Math.floor(100 / n)
+  const remainder = 100 - base * n
+  const expected = [
+    ...new Array(n - remainder).fill(base),
+    ...new Array(remainder).fill(base + 1),
+  ].sort((a, b) => a - b)
+  const sorted = [...values].sort((a, b) => a - b)
+  return sorted.length === expected.length && sorted.every((v, i) => v === expected[i])
+}
+
 // Divide 100 igualmente entre as cidades selecionadas: base = piso(100/n), e
 // o resto (100 - base*n) vai 1 a 1 pras primeiras cidades da lista -- mesmo
 // espírito do maior resto, só que aqui todo peso de entrada é igual (1), então
