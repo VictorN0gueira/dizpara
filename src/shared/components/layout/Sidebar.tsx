@@ -46,6 +46,8 @@ interface NavItem {
   icon: React.ElementType
   permissionKey?: PermissionKey
   requiresWhatsApp?: boolean
+  /** Âncora do tour guiado (data-tour). Só nos itens do tour; os demais ficam undefined. */
+  tour?: string
 }
 
 interface NavGroup {
@@ -58,15 +60,15 @@ const navGroups: NavGroup[] = [
   {
     label: 'Visão Geral',
     items: [
-      { label: 'Dashboard', href: '/dashboard', icon: ChartBar },
+      { label: 'Dashboard', href: '/dashboard', icon: ChartBar, tour: 'nav-dashboard' },
     ],
   },
   {
     label: 'Prospecção',
     items: [
-      { label: 'Leads', href: '/leads', icon: Users },
+      { label: 'Leads', href: '/leads', icon: Users, tour: 'nav-leads' },
       { label: 'Radar', href: '/radar', icon: Broadcast, permissionKey: 'can_access_radar' },
-      { label: 'Pipeline', href: '/pipeline', icon: Kanban, permissionKey: 'can_access_pipeline' },
+      { label: 'Pipeline', href: '/pipeline', icon: Kanban, permissionKey: 'can_access_pipeline', tour: 'nav-pipeline' },
       { label: 'Favoritos', href: '/leads?fav=true', icon: Star },
       { label: 'Grupos', href: '/groups', icon: UsersThree },
       { label: 'Smart Lists', href: '/smart-lists', icon: Funnel, permissionKey: 'can_access_smart_lists' },
@@ -76,19 +78,19 @@ const navGroups: NavGroup[] = [
   {
     label: 'Campanhas',
     items: [
-      { label: 'Campanhas', href: '/campaigns', icon: MegaphoneSimple, permissionKey: 'can_manage_campaigns' },
+      { label: 'Campanhas', href: '/campaigns', icon: MegaphoneSimple, permissionKey: 'can_manage_campaigns', tour: 'nav-campaigns' },
       { label: 'Grupos Wpp', href: '/whatsapp-groups', icon: ChatsCircle, permissionKey: 'can_manage_campaigns', requiresWhatsApp: true },
       { label: 'Calendário', href: '/calendar', icon: CalendarBlank, permissionKey: 'can_access_calendar' },
-      { label: 'Automações', href: '/automations', icon: Robot, permissionKey: 'can_access_automations' },
+      { label: 'Automações', href: '/automations', icon: Robot, permissionKey: 'can_access_automations', tour: 'nav-automations' },
     ],
   },
   {
     label: 'Sistema',
     items: [
-      { label: 'Conexões', href: '/connections', icon: PlugsConnected, permissionKey: 'can_access_connections' },
+      { label: 'Conexões', href: '/connections', icon: PlugsConnected, permissionKey: 'can_access_connections', tour: 'nav-connections' },
       { label: 'Planos', href: '/billing', icon: CreditCard, permissionKey: 'can_access_billing' },
       { label: 'API e Integrações', href: '/api', icon: Code, permissionKey: 'can_manage_api_tokens' },
-      { label: 'Configurações', href: '/settings', icon: Gear },
+      { label: 'Configurações', href: '/settings', icon: Gear, tour: 'nav-settings' },
     ],
   },
 ]
@@ -342,6 +344,7 @@ export default function Sidebar() {
                       <NavLink
                         key={item.href}
                         to={item.href}
+                        data-tour={item.tour}
                         title={collapsed
                           ? isConexoes && showWhatsappDot
                             ? `Conexões — WhatsApp ${whatsappConnected ? 'conectado' : 'desconectado'}`

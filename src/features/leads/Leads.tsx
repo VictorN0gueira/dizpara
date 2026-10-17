@@ -1547,6 +1547,7 @@ export default function LeadsPage() {
           <Button
             onClick={() => setShowSearch(true)}
             className="btn-shimmer"
+            data-tour="btn-search-leads"
             disabled={isOverStorageCap}
             title={isOverStorageCap ? 'Base de leads no limite — libere espaço ou faça upgrade pra buscar mais' : undefined}
           >
