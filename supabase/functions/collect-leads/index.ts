@@ -5,7 +5,7 @@ import { logError } from '../_shared/log-error.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
 import { embedTexts } from '../_shared/embeddings.ts'
 import { enqueueAndWait } from '../_shared/google-api-queue-client.ts'
-import { parseCommaList, sanitizeCodigoIbgeList, isValidCityWeights, allocateCityTargets, buildEntryWeights, suffixSums, computeWeightedSlot } from './query-expansion.ts'
+import { parseCommaList, sanitizeCodigoIbgeList, isValidCityWeights, allocateCityTargets, buildEntryWeights, computeExcludedCityTexts, suffixSums, computeWeightedSlot } from './query-expansion.ts'
 import {
   CACHE_TTL_DAYS,
   TRIGRAM_QUERY_THRESHOLD,
@@ -1007,17 +1007,26 @@ Deno.serve(async (req) => {
       ? geocodeLocation(body.location, profile.org_id, serviceClient)
       : Promise.resolve(null)
 
-    // Entradas iniciais — produto cartesiano nichos × cidades
+    // Entradas iniciais — produto cartesiano nichos × cidades, niche-major
+    // (todas as cidades de um nicho antes de passar pro próximo). `rawNicheIdxs`
+    // guarda, pra cada entrada, o índice do nicho dentro dessa construção --
+    // usado por buildEntryWeights (achado 1 da revisão final) pra dividir o
+    // alvo de uma cidade como INTEIROS entre seus nichos. Precisa ser
+    // capturado AQUI, durante a construção, pra continuar alinhado 1:1 com
+    // cada entrada depois do filtro de cidades excluídas logo abaixo.
     const nicheList = niches.length > 0 ? niches : [body.query!]
     const cityList = cities.length > 0 ? cities : [body.location]
-    const initialEntries: QueryEntry[] = []
-    for (const niche of nicheList) {
+    const rawEntries: QueryEntry[] = []
+    const rawNicheIdxs: number[] = []
+    for (let nicheIdx = 0; nicheIdx < nicheList.length; nicheIdx++) {
+      const niche = nicheList[nicheIdx]
       for (const city of cityList) {
-        initialEntries.push({
+        rawEntries.push({
           searchQ: city ? `${niche} em ${city}` : niche,
           queryText: niche,
           locText: city ?? undefined,
         })
+        rawNicheIdxs.push(nicheIdx)
       }
     }
 
@@ -1029,11 +1038,33 @@ Deno.serve(async (req) => {
       ? body.cityWeights
       : null
 
-    const cityTargetsMap = validCityWeights
-      ? new Map(cities.slice(0, validCityWeights.length).map((c, idx) => [c, allocateCityTargets(validCityWeights, maxResults)[idx]]))
+    // Cidade com peso BRUTO do usuário exatamente 0% é excluída de verdade da
+    // busca -- achado 2 da revisão final do branch (2026-10-17): sem isso,
+    // uma entrada de peso 0 (quando ela e tudo que vem depois dela também tem
+    // peso 0) herdava TODO o overflow restante (computeWeightedSlot cai no
+    // fallback remainingWeightSum<=0 → devolve o remaining inteiro),
+    // dependendo só da posição da cidade entre as entradas, não da escolha do
+    // usuário -- grave porque no modo "Escolher raio" zerar o peso é a ÚNICA
+    // forma de excluir uma cidade vizinha auto-adicionada. Filtra ANTES de
+    // montar cityTargetsMap/entryWeights/remainingWeightSums e antes de
+    // allEntries, pra essas cidades nunca consumirem chamada de API nem terem
+    // chance de absorver overflow. Usa o peso BRUTO (validCityWeights), nunca
+    // o alvo já calculado por allocateCityTargets -- ver computeExcludedCityTexts
+    // pra distinção de "excluída de propósito" vs. "alvo 0 só por escassez"
+    // (peso positivo, mas maxResults menor que o nº de cidades ponderadas).
+    const excludedCityTexts = computeExcludedCityTexts(cities, validCityWeights)
+    const keepIdxs = rawEntries
+      .map((_, i) => i)
+      .filter(i => rawEntries[i].locText === undefined || !excludedCityTexts.has(rawEntries[i].locText!))
+    const initialEntries: QueryEntry[] = keepIdxs.map(i => rawEntries[i])
+    const nicheIdxs: number[] = keepIdxs.map(i => rawNicheIdxs[i])
+
+    const cityTargets = validCityWeights ? allocateCityTargets(validCityWeights, maxResults) : null
+    const cityTargetsMap = validCityWeights && cityTargets
+      ? new Map(cities.slice(0, validCityWeights.length).map((c, idx) => [c, cityTargets[idx]]))
       : null
 
-    const entryWeights = buildEntryWeights(initialEntries.map(e => e.locText), cityTargetsMap, nicheList.length)
+    const entryWeights = buildEntryWeights(initialEntries.map(e => e.locText), nicheIdxs, cityTargetsMap, nicheList.length)
     const remainingWeightSums = suffixSums(entryWeights)
 
     // ── Collect loop ───────────────────────────────────────────────────────────
@@ -1139,10 +1170,16 @@ Deno.serve(async (req) => {
       // Se o primeiro nicho produzir menos, o segundo herda o saldo.
       const remaining = maxResults - newPlacesToInsert.length
       // Generaliza a formula antiga (remaining / entriesLeft) com peso por
-      // entrada; com pesos uniformes (sem cityWeights valido) entryWeights[i]
-      // é sempre 1 e remainingWeightSums[i] é sempre igual a entriesLeft de
-      // antes, então reduz EXATAMENTE à formula antiga (provado pelo teste
-      // de equivalência da Task 1 em query-expansion.test.ts).
+      // entrada. O caminho que reduz EXATAMENTE à formula antiga (byte-a-byte
+      // idêntico, provado pelo teste de equivalência da Task 1 em
+      // query-expansion.test.ts) é especificamente "sem cityWeights no
+      // payload, ou um inválido" (isValidCityWeights reprova → cai em
+      // buildEntryWeights com cityTargets=null, peso uniforme 1 pra tudo) --
+      // achado da revisão final (2026-10-17): NÃO é "sempre que o usuário não
+      // arrastou nenhum slider". O modal sempre manda cityWeights numa busca
+      // multi-cidade (o padrão já é peso igual, não ausência de peso); o caso
+      // real que hoje omite o campo é busca AGENDADA (ver handleSchedule no
+      // LeadSearchModal) e qualquer chamador que não manda cityWeights.
       const withinInitial = isMulti && i < initialEntries.length
       const slotForEntry = withinInitial
         ? computeWeightedSlot(remaining, entryWeights[i], remainingWeightSums[i])

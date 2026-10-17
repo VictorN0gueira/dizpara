@@ -2,6 +2,7 @@ import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
 import {
   allocateCityTargets,
   buildEntryWeights,
+  computeExcludedCityTexts,
   computeWeightedSlot,
   isValidCityWeights,
   parseCommaList,
@@ -151,17 +152,57 @@ Deno.test('suffixSums: lista vazia', () => {
 })
 
 Deno.test('buildEntryWeights: sem cityTargets -- peso uniforme 1 pra tudo (caminho legado)', () => {
-  assertEquals(buildEntryWeights(['SP', 'RJ', undefined], null, 2), [1, 1, 1])
+  assertEquals(buildEntryWeights(['SP', 'RJ', undefined], [0, 0, 0], null, 2), [1, 1, 1])
 })
 
-Deno.test('buildEntryWeights: com cityTargets -- peso = alvo da cidade / nº de nichos', () => {
-  const targets = new Map([['SP', 6], ['RJ', 4]])
-  assertEquals(buildEntryWeights(['SP', 'RJ'], targets, 2), [3, 2])
+Deno.test('buildEntryWeights: com cityTargets -- divide o alvo INTEIRO da cidade entre os nichos (achado da revisao final: fracionar e arredondar pra cima por entrada distorcia multi-nicho)', () => {
+  // SP tem alvo 6 com 2 nichos -> 3/3; RJ tem alvo 5 (impar) com 2 nichos -> 3 (nicho 0, pega o resto) / 2 (nicho 1)
+  const targets = new Map([['SP', 6], ['RJ', 5]])
+  // entries niche-major (cityCount=2): niche0-SP(idx0,nicheIdx0), niche0-RJ(idx1,nicheIdx0), niche1-SP(idx2,nicheIdx1), niche1-RJ(idx3,nicheIdx1)
+  assertEquals(buildEntryWeights(['SP', 'RJ', 'SP', 'RJ'], [0, 0, 1, 1], targets, 2), [3, 3, 3, 2])
 })
 
 Deno.test('buildEntryWeights: cidade de texto livre fora do map -- peso uniforme de fallback (1)', () => {
   const targets = new Map([['SP', 10]])
-  assertEquals(buildEntryWeights(['SP', 'Bairro Qualquer'], targets, 1), [10, 1])
+  assertEquals(buildEntryWeights(['SP', 'Bairro Qualquer'], [0, 0], targets, 1), [10, 1])
+})
+
+Deno.test('allocateCityTargets + buildEntryWeights + suffixSums + computeWeightedSlot: distribuicao exata multi-nicho com oferta ilimitada (achado da revisao final 2026-10-17)', () => {
+  const weights = [70, 30]
+  const maxResults = 10
+  const targets = allocateCityTargets(weights, maxResults) // [7, 3]
+  const cityTargets = new Map([['A', targets[0]], ['B', targets[1]]])
+  const nicheCount = 3
+  // niche-major: niche0-A, niche0-B, niche1-A, niche1-B, niche2-A, niche2-B
+  const locTexts = ['A', 'B', 'A', 'B', 'A', 'B']
+  const nicheIdxs = [0, 0, 1, 1, 2, 2]
+  const entryWeights = buildEntryWeights(locTexts, nicheIdxs, cityTargets, nicheCount)
+  const remainingWeightSums = suffixSums(entryWeights)
+  // Simula oferta ilimitada: cada entrada consome exatamente seu slot calculado.
+  let remaining = maxResults
+  const consumedByCity: Record<string, number> = { A: 0, B: 0 }
+  for (let i = 0; i < locTexts.length; i++) {
+    const slot = computeWeightedSlot(remaining, entryWeights[i], remainingWeightSums[i])
+    consumedByCity[locTexts[i]] += slot
+    remaining -= slot
+  }
+  assertEquals(consumedByCity, { A: 7, B: 3 })
+  assertEquals(remaining, 0)
+})
+
+Deno.test('computeExcludedCityTexts: cidade com peso exatamente 0 fica excluida', () => {
+  assertEquals(computeExcludedCityTexts(['A', 'B'], [100, 0]), new Set(['B']))
+  assertEquals(computeExcludedCityTexts(['A', 'B'], [0, 100]), new Set(['A']))
+})
+
+Deno.test('computeExcludedCityTexts: sem pesos validos -- nenhuma cidade excluida', () => {
+  assertEquals(computeExcludedCityTexts(['A', 'B'], null), new Set())
+})
+
+Deno.test('computeExcludedCityTexts: cidade com peso positivo mas alvo 0 por escassez NAO e excluida (usa o peso bruto, nao o alvo ja calculado)', () => {
+  // 5 cidades com peso 20% cada, mas maxResults so da pra reservar 2 -- o
+  // alvo de algumas fica 0 so por escassez, mas nenhuma tem peso 0 de verdade.
+  assertEquals(computeExcludedCityTexts(['A', 'B', 'C', 'D', 'E'], [20, 20, 20, 20, 20]), new Set())
 })
 
 Deno.test('computeWeightedSlot: remainingWeightSum <= 0 -- devolve remaining inteiro', () => {

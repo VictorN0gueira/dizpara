@@ -61,16 +61,49 @@ export function computeWeightedSlot(remaining: number, entryWeight: number, rema
 
 // Peso uniforme 1 é o fallback de propósito: texto livre (bairro, região) fora
 // do map cai no mesmo peso do caminho sem pesos, então ambos se comportam igual.
+//
+// Achado da revisão final do branch (2026-10-17): o alvo da cidade é um
+// INTEIRO e precisa ser dividido entre os nichos dela como INTEIROS (floor +
+// resto), não como fração (`target/nicheCount`) -- com peso fracionário, cada
+// entrada de nicho arredondava pra cima (Math.ceil em computeWeightedSlot)
+// contra o pool inteiro, inflando cidades pequenas e sufocando quem vinha
+// depois em buscas com mais de um nicho (medido: 70/30 virava ~80/20 com 3
+// nichos). Com pesos inteiros que somam exatamente o alvo da cidade, o ceil
+// vira no-op sempre que nada fica aquém da oferta.
 export function buildEntryWeights(
   locTexts: (string | undefined)[],
+  nicheIdxs: number[],
   cityTargets: Map<string, number> | null,
   nicheCount: number,
 ): number[] {
-  return locTexts.map(locText => {
+  return locTexts.map((locText, i) => {
     if (cityTargets === null || locText === undefined) return 1
     const target = cityTargets.get(locText)
-    return target === undefined ? 1 : target / nicheCount
+    if (target === undefined) return 1
+    const nicheIdx = nicheIdxs[i]
+    const base = Math.floor(target / nicheCount)
+    const remainder = target % nicheCount
+    return base + (nicheIdx < remainder ? 1 : 0)
   })
+}
+
+// Cidade com peso EXATAMENTE 0% é EXCLUÍDA da busca de verdade -- distinto
+// de "alvo 0 por escassez" (peso > 0 mas maxResults menor que o número de
+// cidades ponderadas), que continua elegível a overflow. Usa o PESO BRUTO
+// do usuário, nunca o alvo já calculado por allocateCityTargets, porque o
+// alvo pode ser 0 nos dois casos e só o peso bruto distingue "excluída de
+// propósito" de "ficou pra trás só por escassez".
+//
+// Achado da revisão final do branch (2026-10-17): sem essa exclusão, uma
+// cidade 0% podia herdar TODO o overflow quando ela (e quem vem depois
+// dela na lista) também tinha peso 0 -- dependendo só da posição dela, não
+// da escolha do usuário. Grave porque no modo "Escolher raio" não existe
+// botão de remover uma cidade vizinha auto-adicionada, só zerar o peso
+// dela -- essa era a ÚNICA forma do usuário excluir uma cidade, e não
+// funcionava de forma confiável.
+export function computeExcludedCityTexts(cities: string[], validCityWeights: number[] | null): Set<string> {
+  if (!validCityWeights) return new Set()
+  return new Set(cities.slice(0, validCityWeights.length).filter((_, idx) => validCityWeights[idx] === 0))
 }
 
 // Método do maior resto com reserva de 1 lead por cidade com peso > 0: a
