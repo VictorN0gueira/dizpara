@@ -244,8 +244,25 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
   useEffect(() => {
     const ids = effectiveCities.map(c => c.codigoIbge).sort().join(',')
     if (ids !== effectiveCityIdsRef.current) {
+      const isFirstSet = effectiveCityIdsRef.current === ''
       effectiveCityIdsRef.current = ids
-      setCityWeights(equalWeights(effectiveCities.map(c => c.codigoIbge)))
+      setCityWeights(prev => {
+        // Só avisa quando o reset de verdade DESCARTA um ajuste manual do
+        // usuário -- compara `prev` contra o que seria igual para o MESMO
+        // conjunto antigo de cidades (as próprias chaves de `prev`), nunca
+        // contra o conjunto novo (que tem outro tamanho/outras chaves e
+        // sempre "bateria diferente" por definição, mesmo sem nenhum ajuste
+        // manual). Achado 4 da revisão final (2026-10-17): o anti-goal do
+        // design pede que este reset nunca seja silencioso.
+        const oldIds = Object.keys(prev)
+        const equalForOld = oldIds.length > 0 ? equalWeights(oldIds) : {}
+        const hadCustomWeights = !isFirstSet && oldIds.length > 0 &&
+          oldIds.some(id => prev[id] !== equalForOld[id])
+        if (hadCustomWeights) {
+          toast.info('Distribuição redefinida para igual porque as cidades mudaram.')
+        }
+        return equalWeights(effectiveCities.map(c => c.codigoIbge))
+      })
     }
   }, [effectiveCities])
 
@@ -1261,8 +1278,14 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                   </div>
 
                   {/* Distribuição de leads por cidade — só faz sentido com 2+ cidades
-                      efetivas (seleção manual ou expansão por raio). */}
-                  {effectiveCities.length > 1 && (
+                      efetivas (seleção manual ou expansão por raio). Achado 3 da
+                      revisão final (2026-10-17): busca AGENDADA não persiste
+                      cityWeights (scheduled_searches não tem essa coluna, sem
+                      migration neste fix) e o cron que a executa roda collect-leads
+                      sem o campo -- os sliders ficariam enganosos (o usuário ajusta,
+                      mas o ajuste é descartado em silêncio), então ficam ocultos e
+                      viram um aviso explicando o porquê. */}
+                  {effectiveCities.length > 1 && !scheduleMode && (
                     <CityWeightSliders
                       cities={effectiveCities}
                       weights={cityWeights}
@@ -1270,6 +1293,11 @@ export function LeadSearchModal({ onClose, onSuccess }: { onClose: () => void; o
                       onReset={() => setCityWeights(equalWeights(effectiveCities.map(c => c.codigoIbge)))}
                       maxResults={maxResults || 50}
                     />
+                  )}
+                  {effectiveCities.length > 1 && scheduleMode && (
+                    <p className="text-[10px] text-muted-foreground leading-relaxed">
+                      Buscas agendadas distribuem os leads igualmente entre as cidades (a distribuição personalizada só vale para buscas imediatas).
+                    </p>
                   )}
                 </div>
               )}
