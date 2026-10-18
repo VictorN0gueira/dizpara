@@ -11,8 +11,12 @@
 -- Ordem de deploy: 611 → 612 → frontend. Com o frontend no ar antes desta
 -- migration, os usuários existentes veriam o tour automático.
 --
--- Pode rodar de novo sem efeito colateral: só toca quem nunca interagiu com o
--- tour (as duas colunas NULL), então não sobrescreve quem já concluiu/pulou.
+-- Reaplicar só é seguro ANTES de o frontend do tour ir ao ar: até lá ninguém
+-- concluiu nem pulou o tour, e o filtro abaixo só toca quem tem as duas
+-- colunas NULL. Depois do deploy do frontend NÃO reaplique: as duas colunas
+-- NULL passam a significar também "conta nova que ainda não viu o tour" ou
+-- "está no meio do tour agora", e rodar de novo marcaria essas pessoas como
+-- tendo pulado o tour — elas perderiam o tour automático do primeiro acesso.
 -- Efeito lateral conhecido: o trigger profiles_updated_at (migration 001)
 -- atualiza profiles.updated_at das linhas tocadas (nada no app lê essa coluna).
 
