@@ -38,8 +38,12 @@ export function TourGate() {
   // ficam). Enquanto o tour não pode abrir aqui, o parâmetro fica na URL: se o bloqueio for o modal de termos, o tour
   // começa assim que o usuário aceitar.
   useEffect(() => {
-    if (searchParams.get(START_TOUR_PARAM) !== '1' || isActive || !isTourAllowedHere) return
-    void restart()
+    if (searchParams.get(START_TOUR_PARAM) !== '1' || !isTourAllowedHere) return
+    // Tour já aberto: não reinicia por cima, mas consome o parâmetro do mesmo jeito. A sessão do tour vive no cache do
+    // React Query e sobrevive à remontagem (ver useTour), então isActive pode chegar true numa montagem nova (ex.: o
+    // usuário saiu do app no meio do tour pelo Voltar do navegador e voltou por "Refazer o tour"). Deixado na URL, o
+    // parâmetro re-executaria este efeito na próxima mudança de query desta rota e reabriria o tour depois de encerrado.
+    if (!isActive) void restart()
     const remaining = new URLSearchParams(searchParams)
     remaining.delete(START_TOUR_PARAM)
     const query = remaining.toString()

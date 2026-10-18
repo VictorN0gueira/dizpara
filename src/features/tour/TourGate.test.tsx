@@ -285,10 +285,11 @@ describe('TourGate — ?startTour=1 ("Refazer o tour" na Ajuda)', () => {
     expect(restart).not.toHaveBeenCalled()
   })
 
-  it('tour já ativo: não reinicia por cima', () => {
+  it('tour já ativo: não reinicia por cima, mas tira o parâmetro da URL (senão reabriria o tour depois de encerrado)', () => {
     ctx.isActive = true
-    entry = '/dashboard?startTour=1'
+    entry = '/dashboard?tab=resumo&startTour=1'
     render()
     expect(restart).not.toHaveBeenCalled()
+    expect(current.location?.search).toBe('?tab=resumo')
   })
 })
