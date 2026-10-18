@@ -39,11 +39,15 @@ export function TourGate() {
   // começa assim que o usuário aceitar.
   useEffect(() => {
     if (searchParams.get(START_TOUR_PARAM) !== '1' || !isTourAllowedHere) return
-    // Tour já aberto: não reinicia por cima, mas consome o parâmetro do mesmo jeito. A sessão do tour vive no cache do
-    // React Query e sobrevive à remontagem (ver useTour), então isActive pode chegar true numa montagem nova (ex.: o
-    // usuário saiu do app no meio do tour pelo Voltar do navegador e voltou por "Refazer o tour"). Deixado na URL, o
-    // parâmetro re-executaria este efeito na próxima mudança de query desta rota e reabriria o tour depois de encerrado.
-    if (!isActive) void restart()
+    // SEMPRE reinicia, mesmo que a sessão do tour já esteja `isActive` no cache do React Query (ver useTour): a
+    // sessão sobrevive à remontagem do AppLayout, então uma sessão ANTERIOR abandonada sem Pular/Esc/Finalizar (ex.:
+    // o usuário saiu pelo Voltar do navegador no meio do passo 2) pode chegar aqui com isActive:true e currentIndex
+    // travado num passo velho. Um guard `if (!isActive)` aqui faria "Refazer o tour" silenciosamente RESUMIR esse
+    // passo velho em vez de recomeçar do 1 — o oposto do que o clique pede (achado da revisão final, 2026-10-17).
+    // restart() já reseta currentIndex pra 0 (start() -> goTo(0, ...) sobrescreve o índice incondicionalmente), e
+    // chamar de novo sobre uma sessão já ativa é seguro (idempotente). Sem risco de loop: o parâmetro é sempre
+    // removido da URL logo abaixo, então este efeito não re-executa sozinho.
+    void restart()
     const remaining = new URLSearchParams(searchParams)
     remaining.delete(START_TOUR_PARAM)
     const query = remaining.toString()

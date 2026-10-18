@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, Fragment, useEffect, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { MemoryRouter, useLocation, type Location } from 'react-router-dom'
+import { MemoryRouter, useLocation, useNavigate, type Location } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { TourStep } from './tour-steps'
 import type { UseTourResult } from './useTour'
@@ -47,7 +47,12 @@ function RemountOnPathname({ children }: { children: ReactNode }) {
   return <Fragment key={pathname}>{children}</Fragment>
 }
 
-const probe = { tour: null as UseTourResult | null, mounts: 0, location: null as Location | null }
+const probe = {
+  tour: null as UseTourResult | null,
+  mounts: 0,
+  location: null as Location | null,
+  navigate: null as ReturnType<typeof useNavigate> | null,
+}
 
 function TourProbe() {
   probe.tour = useTourContext()
@@ -57,6 +62,13 @@ function TourProbe() {
 
 function LocationProbe() {
   probe.location = useLocation()
+  return null
+}
+
+/** Expõe `navigate` pra simular, no teste, uma troca de rota real (ex.: o Voltar do navegador, ou outro clique em
+ * "Refazer o tour"), fora do fluxo normal `routeOnEnter` do próprio tour. */
+function NavigationProbe() {
+  probe.navigate = useNavigate()
   return null
 }
 
@@ -70,6 +82,7 @@ function render(entry: string) {
       <QueryClientProvider client={qc}>
         <MemoryRouter initialEntries={[entry]}>
           <LocationProbe />
+          <NavigationProbe />
           <RemountOnPathname>
             <TourProvider>
               <TourGate />
@@ -159,5 +172,41 @@ describe('Tour guiado — a troca de rota do próprio tour (passo 4 → /leads) 
     await wait(LONGER_THAN_AUTO_START_MS)
     expect(openStep()).toBe('btn-search-leads')
     expect(probe.tour?.currentIndex).toBe(searchLeadsIndex)
+  })
+})
+
+describe('Tour guiado — "Refazer o tour" nunca resume uma sessão abandonada', () => {
+  it('sessão presa num passo > 0 (abandono pelo Voltar do navegador, sem Pular/Finalizar): startTour=1 reinicia do passo 1, não resume o passo travado', async () => {
+    render('/dashboard')
+    await wait(LONGER_THAN_AUTO_START_MS) // auto-início
+    expect(openStep()).toBe('welcome')
+
+    // Avança 2 passos sem rota própria (nav-dashboard, nav-leads — routeOnEnter só aparece no passo 3): fica com
+    // uma sessão em andamento, nunca finalizada nem pulada.
+    await clickNext()
+    await clickNext()
+    expect(probe.tour?.currentIndex).toBe(2)
+    expect(openStep()).toBe('nav-leads')
+
+    // Abandono real: o usuário sai da área do tour pelo Voltar do navegador, sem chamar Pular/Esc/Finalizar —
+    // isActive continua `true` no cache do React Query, com currentIndex travado em 2. Trocar de pathname aqui
+    // remonta o AppLayout (o mesmo efeito do RouteErrorBoundary key={pathname} de App.tsx, reproduzido por
+    // RemountOnPathname), igual a uma navegação real pra fora do tour.
+    act(() => { probe.navigate!('/outra-pagina') })
+    await wait(20)
+    // A sessão stale sobrevive à remontagem (fix anterior desta mesma rodada) — isso por si só está correto; o bug
+    // é o que acontece a seguir.
+    expect(probe.tour?.isActive).toBe(true)
+    expect(probe.tour?.currentIndex).toBe(2)
+
+    // O usuário clica em "Refazer o tour" de novo (?startTour=1), numa montagem NOVA do AppLayout — mesmo com a
+    // sessão antiga ainda isActive:true e currentIndex:2 no cache, o tour tem que reiniciar do passo 1, nunca
+    // resumir o passo 2 travado (era exatamente isso que o guard `if (!isActive)` antigo quebrava).
+    act(() => { probe.navigate!('/dashboard?startTour=1') })
+    await wait(20)
+    expect(profile.clearSkip).toHaveBeenCalled()
+    expect(openStep()).toBe('welcome')
+    expect(probe.tour?.currentIndex).toBe(0)
+    expect(probe.location?.search).toBe('') // o parâmetro startTour some da URL depois de consumido
   })
 })

@@ -285,11 +285,14 @@ describe('TourGate — ?startTour=1 ("Refazer o tour" na Ajuda)', () => {
     expect(restart).not.toHaveBeenCalled()
   })
 
-  it('tour já ativo: não reinicia por cima, mas tira o parâmetro da URL (senão reabriria o tour depois de encerrado)', () => {
+  it('tour já ativo (sessão abandonada sem Pular/Finalizar): reinicia mesmo assim, e tira o parâmetro da URL', () => {
+    // isActive:true aqui não é "o tour que acabou de abrir por este mesmo clique" — é uma sessão ANTERIOR que
+    // sobreviveu no cache do React Query (ex.: usuário saiu pelo Voltar do navegador sem Pular/Esc/Finalizar).
+    // "Refazer o tour" tem que reiniciar do passo 1 mesmo assim, nunca resumir essa sessão velha em silêncio.
     ctx.isActive = true
     entry = '/dashboard?tab=resumo&startTour=1'
     render()
-    expect(restart).not.toHaveBeenCalled()
+    expect(restart).toHaveBeenCalledTimes(1)
     expect(current.location?.search).toBe('?tab=resumo')
   })
 })
