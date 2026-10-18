@@ -48,19 +48,32 @@ type TargetProbe =
  * true quando algum ancestral com `overflow: hidden/clip` NAQUELE eixo não deixa nenhum pedaço do alvo à mostra. Caso
  * real: grupo recolhido da Sidebar (`gridTemplateRows: 0fr` + `overflow-hidden`) — os itens continuam com
  * getBoundingClientRect e offsetHeight do tamanho cheio (quem encolhe é o contêiner, não o item), então só cruzando
- * com o retângulo do ancestral dá para saber que estão invisíveis. Contêiner rolável (`auto`/`scroll`, ex.: o <nav> da
- * Sidebar) não conta: alvo fora da dobra dele se resolve com scrollIntoView, não é recorte.
+ * com o retângulo do ancestral dá para saber que estão invisíveis.
+ *
+ * A busca de cada eixo PARA no primeiro contêiner rolável (`auto`/`scroll`) naquele eixo, ex.: o <nav> da Sidebar
+ * (`overflow-y-auto`). Dali para cima, a posição do alvo nesse eixo se resolve rolando (scrollIntoView), não é recorte.
+ * Sem essa parada a busca chegava ao shell do AppLayout (`h-screen overflow-hidden`, do tamanho da janela) e todo item
+ * do menu abaixo da dobra virava "recortado": o tour centralizava a bolha e nunca rolava o menu até o alvo (revisão da
+ * 2ª rodada de correções do tour, 2026-10-17). O recorte de um grupo recolhido continua sendo achado porque o grupo
+ * fica DENTRO do <nav>, antes da parada.
  */
 function isClippedByHiddenAncestor(el: Element, rect: DOMRect): boolean {
   const hides = (overflow: string) => overflow === 'hidden' || overflow === 'clip'
+  const scrolls = (overflow: string) => overflow === 'auto' || overflow === 'scroll'
+  let checkX = true
+  let checkY = true
   for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
     const style = getComputedStyle(node)
-    const hidesX = hides(style.overflowX)
-    const hidesY = hides(style.overflowY)
-    if (!hidesX && !hidesY) continue
-    const box = node.getBoundingClientRect()
-    if (hidesY && Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top) <= 0) return true
-    if (hidesX && Math.min(rect.right, box.right) - Math.max(rect.left, box.left) <= 0) return true
+    const clipsX = checkX && hides(style.overflowX)
+    const clipsY = checkY && hides(style.overflowY)
+    if (clipsX || clipsY) {
+      const box = node.getBoundingClientRect()
+      if (clipsY && Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top) <= 0) return true
+      if (clipsX && Math.min(rect.right, box.right) - Math.max(rect.left, box.left) <= 0) return true
+    }
+    if (scrolls(style.overflowY)) checkY = false
+    if (scrolls(style.overflowX)) checkX = false
+    if (!checkX && !checkY) return false
   }
   return false
 }

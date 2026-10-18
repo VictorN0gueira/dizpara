@@ -51,15 +51,30 @@ function addTarget(value: string, rect: Rect, parent: HTMLElement = document.bod
 }
 
 /** Contêiner com overflow e retângulo controlados (ex.: grupo recolhido da Sidebar, ou o <nav> rolável). */
-function addContainer(overflow: { x: string; y: string }, rect: Rect) {
+function addContainer(overflow: { x: string; y: string }, rect: Rect, parent: HTMLElement = document.body) {
   const el = document.createElement('div')
   el.style.overflowX = overflow.x
   el.style.overflowY = overflow.y
   const current = { ...rect }
   mockRect(el, current)
-  document.body.appendChild(el)
+  parent.appendChild(el)
   targets.push(el)
   return { el, move: (next: Partial<Rect>) => Object.assign(current, next) }
+}
+
+/** Janela de notebook 1366x768, a altura útil em que o menu passa da dobra. */
+const VIEWPORT: Rect = { top: 0, left: 0, width: 1366, height: 768 }
+
+/**
+ * Estrutura real da Sidebar dentro do AppLayout: o shell `flex h-screen overflow-hidden` (AppLayout.tsx) envolve o
+ * <nav> `overflow-y-auto overflow-x-hidden` (Sidebar.tsx), que é o contêiner rolável do menu. Sem o shell no teste,
+ * a busca por ancestral que recorta o alvo nunca chegava a um `overflow: hidden` do tamanho da janela, e o bug do
+ * alvo abaixo da dobra (classificado como "recortado" pelo shell) passava despercebido.
+ */
+function addSidebarShell() {
+  const shell = addContainer({ x: 'hidden', y: 'hidden' }, VIEWPORT)
+  const nav = addContainer({ x: 'hidden', y: 'auto' }, { top: 60, left: 0, width: 220, height: 708 }, shell.el)
+  return { shell, nav }
 }
 
 function render(step: TourStep) {
@@ -204,8 +219,10 @@ describe('TourSpotlight — alvo dentro de contêiner (Sidebar)', () => {
   it('grupo recolhido (overflow:hidden com altura 0): não abre buraco no lugar errado e centraliza logo', () => {
     vi.useFakeTimers({ toFake: ['Date', 'requestAnimationFrame', 'cancelAnimationFrame'] })
     // gridTemplateRows: 0fr encolhe o CONTÊINER; o item continua medindo o tamanho cheio — por isso o teste usa
-    // um retângulo de item normal dentro de um contêiner de altura 0.
-    const group = addContainer({ x: 'hidden', y: 'hidden' }, { top: 300, left: 12, width: 196, height: 0 })
+    // um retângulo de item normal dentro de um contêiner de altura 0. O grupo fica DENTRO do <nav> rolável e do
+    // shell do AppLayout, como na tela: o recorte tem de ser achado antes de a busca parar no <nav>.
+    const { nav } = addSidebarShell()
+    const group = addContainer({ x: 'hidden', y: 'hidden' }, { top: 300, left: 12, width: 196, height: 0 }, nav.el)
     const { el } = addTarget('nav-automations', { top: 300, left: 20, width: 180, height: 36 }, group.el)
     const scrollSpy = vi.fn()
     el.scrollIntoView = scrollSpy
@@ -222,7 +239,8 @@ describe('TourSpotlight — alvo dentro de contêiner (Sidebar)', () => {
 
   it('grupo que abre durante a espera: ancora no alvo assim que ele fica visível', () => {
     vi.useFakeTimers({ toFake: ['Date', 'requestAnimationFrame', 'cancelAnimationFrame'] })
-    const group = addContainer({ x: 'hidden', y: 'hidden' }, { top: 300, left: 12, width: 196, height: 0 })
+    const { nav } = addSidebarShell()
+    const group = addContainer({ x: 'hidden', y: 'hidden' }, { top: 300, left: 12, width: 196, height: 0 }, nav.el)
     addTarget('nav-automations', { top: 300, left: 20, width: 180, height: 36 }, group.el)
     render(stepById('nav-automations'))
     expect(spotlight()).toBeNull()
@@ -232,22 +250,41 @@ describe('TourSpotlight — alvo dentro de contêiner (Sidebar)', () => {
     expect(spotlight()?.style.top).toBe('294px')
   })
 
-  it('alvo abaixo da dobra do <nav> rolável: NÃO é recorte — rola até ele uma única vez e ancora', () => {
+  it('alvo abaixo da dobra do <nav> rolável, fora até do shell do AppLayout: NÃO é recorte — rola até ele uma única vez e ancora', () => {
     vi.useFakeTimers({ toFake: ['Date', 'requestAnimationFrame', 'cancelAnimationFrame'] })
-    // Mesmo overflow do <nav> da Sidebar: `overflow-y-auto overflow-x-hidden`.
-    const nav = addContainer({ x: 'hidden', y: 'auto' }, { top: 60, left: 0, width: 220, height: 400 })
-    const target = addTarget('nav-settings', { top: 700, left: 12, width: 196, height: 36 }, nav.el)
-    const scrollSpy = vi.fn(() => target.move({ top: 420, left: 12, width: 196, height: 36 }))
+    const { nav } = addSidebarShell()
+    // Grupo ABERTO (o item cabe nele) mais abaixo do que a janela mostra: top 900 passa da altura do shell (768).
+    // A busca não pode subir além do <nav>: o shell `overflow-hidden` do tamanho da janela classificaria o item
+    // como recortado, e o tour cairia no modo centralizado sem nunca rolar o menu.
+    const group = addContainer({ x: 'hidden', y: 'hidden' }, { top: 860, left: 12, width: 196, height: 120 }, nav.el)
+    const target = addTarget('nav-settings', { top: 900, left: 20, width: 180, height: 36 }, group.el)
+    // Rolar o <nav> desloca todo o conteúdo dele por igual: o grupo sobe junto com o item (200px).
+    const scrollSpy = vi.fn(() => {
+      group.move({ top: 660 })
+      target.move({ top: 700, left: 20, width: 180, height: 36 })
+    })
     target.el.scrollIntoView = scrollSpy
     render(stepById('nav-settings'))
 
     expect(scrollSpy).toHaveBeenCalledTimes(1)
     expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
     // Mede de novo depois de rolar: o buraco já sai na posição nova, sem passar pela antiga.
-    expect(spotlight()?.style.top).toBe('414px')
+    expect(spotlight()?.style.top).toBe('694px')
 
     act(() => { vi.advanceTimersByTime(500) })
     expect(scrollSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('item direto no <nav>, abaixo da dobra e do shell: também rola em vez de centralizar', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+    const { nav } = addSidebarShell()
+    const target = addTarget('nav-connections', { top: 820, left: 12, width: 196, height: 36 }, nav.el)
+    const scrollSpy = vi.fn(() => target.move({ top: 720, left: 12, width: 196, height: 36 }))
+    target.el.scrollIntoView = scrollSpy
+    render(stepById('nav-connections'))
+
+    expect(scrollSpy).toHaveBeenCalledTimes(1)
+    expect(spotlight()?.style.top).toBe('714px')
   })
 })
 
