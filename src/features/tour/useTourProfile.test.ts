@@ -34,20 +34,27 @@ function renderHook<T>(hook: () => T, qc: QueryClient): { result: { current: T }
 // depois. vi.mock(...) é hoisted para o topo do módulo, então o estado
 // precisa vir de vi.hoisted() pra não virar "Cannot access before
 // initialization".
-const { authState, profileData, selectError, updateCalls, updateEqMock, selectEqMock } = vi.hoisted(() => {
+const { authState, profileData, selectError, selectGate, updateCalls, updateEqMock, selectEqMock } = vi.hoisted(() => {
   const profileData = { current: null as Record<string, string | null> | null }
   const selectError = { current: null as { message: string } | null }
+  // Quando preenchido, a leitura fica "em voo" até a promise resolver — e devolve o banco como estava no INÍCIO da
+  // leitura (fotografia tirada na chamada), como uma leitura de verdade que cruzou com uma gravação.
+  const selectGate = { current: null as Promise<void> | null }
   return {
     authState: { user: null as { id: string } | null },
     profileData,
     selectError,
+    selectGate,
     updateCalls: [] as Array<Record<string, string | null>>,
     updateEqMock: vi.fn(() => Promise.resolve({ data: null, error: null as { message: string } | null })),
     // Mesmo formato do PostgREST: `data` e `error` são mutuamente exclusivos.
     selectEqMock: vi.fn(() => ({
-      single: () => Promise.resolve(
-        selectError.current ? { data: null, error: selectError.current } : { data: profileData.current, error: null },
-      ),
+      single: () => {
+        const snapshot = selectError.current
+          ? { data: null, error: selectError.current }
+          : { data: profileData.current ? { ...profileData.current } : null, error: null }
+        return selectGate.current ? selectGate.current.then(() => snapshot) : Promise.resolve(snapshot)
+      },
     })),
   }
 })
@@ -70,16 +77,25 @@ vi.mock('@/shared/lib/supabase', () => ({
   },
 }))
 
-import { useTourProfile } from './useTourProfile'
+import { useTourProfile, type TourProfileData } from './useTourProfile'
 
 function newQueryClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } })
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(r => { resolve = r })
+  return { promise, resolve }
+}
+
+type WriteResult = { data: null; error: { message: string } | null }
+
 beforeEach(() => {
   authState.user = null
   profileData.current = null
   selectError.current = null
+  selectGate.current = null
   updateCalls.length = 0
   selectEqMock.mockClear()
   updateEqMock.mockReset()
@@ -187,5 +203,132 @@ describe('useTourProfile', () => {
     expect(updateCalls).toHaveLength(1)
     expect(updateCalls[0]).toEqual({ tour_skipped_at: null })
     expect(updateEqMock).toHaveBeenCalledWith('id', 'user-3')
+  })
+})
+
+// Toda troca de rota remonta o AppLayout (RouteErrorBoundary com key={pathname} em App.tsx) e o TourGate novo lê
+// ESTE cache. Se "Finalizar"/"Pular" só chegassem ao cache pelo refetch do invalidate, uma navegação no meio da ida e
+// volta ao banco mostraria as duas colunas null ao TourGate novo, e o tour reabriria sozinho.
+describe('useTourProfile — gravação otimista no cache', () => {
+  it('markCompleted escreve no cache NA HORA, antes de a gravação no banco responder', async () => {
+    authState.user = { id: 'user-7' }
+    profileData.current = { tour_completed_at: null, tour_skipped_at: null, tour_version_seen: null }
+    const qc = newQueryClient()
+    const { result } = renderHook(() => useTourProfile(), qc)
+    await flushQuery()
+    expect(result.current.data?.tourCompletedAt).toBeNull()
+
+    const write = deferred<WriteResult>()
+    updateEqMock.mockImplementation(() => write.promise)
+    let pending: Promise<void> = Promise.resolve()
+    act(() => { pending = result.current.markCompleted('v1') }) // sem esperar a gravação
+
+    const cached = qc.getQueryData<TourProfileData>(['tour-profile', 'user-7'])
+    expect(updateEqMock).toHaveBeenCalledTimes(1) // a gravação saiu e ainda não voltou
+    expect(cached?.tourCompletedAt).toEqual(expect.any(String))
+    expect(cached?.tourVersionSeen).toBe('v1')
+    expect(cached?.tourSkippedAt).toBeNull()
+
+    // O banco confirma: o refetch do invalidate traz o mesmo valor, agora vindo do servidor.
+    profileData.current = { tour_completed_at: cached!.tourCompletedAt, tour_skipped_at: null, tour_version_seen: 'v1' }
+    await act(async () => {
+      write.resolve({ data: null, error: null })
+      await pending
+    })
+    await flushQuery()
+    expect(result.current.data).toEqual({ tourCompletedAt: cached!.tourCompletedAt, tourSkippedAt: null, tourVersionSeen: 'v1' })
+  })
+
+  it('leitura em voo com o valor de antes NÃO desfaz o otimista (Pular durante um refetch da remontagem)', async () => {
+    authState.user = { id: 'user-8' }
+    profileData.current = { tour_completed_at: null, tour_skipped_at: null, tour_version_seen: null }
+    const qc = newQueryClient()
+    const key = ['tour-profile', 'user-8']
+    const { result } = renderHook(() => useTourProfile(), qc)
+    await flushQuery()
+
+    // Refetch em voo que já leu o banco ANTES do pulo (colunas null).
+    let releaseRead: () => void = () => {}
+    selectGate.current = new Promise<void>(resolve => { releaseRead = resolve })
+    act(() => { void qc.refetchQueries({ queryKey: key }) })
+    expect(qc.getQueryState(key)?.fetchStatus).toBe('fetching')
+
+    const write = deferred<WriteResult>()
+    updateEqMock.mockImplementation(() => write.promise)
+    let pending: Promise<void> = Promise.resolve()
+    act(() => { pending = result.current.markSkipped() })
+    const skippedAt = qc.getQueryData<TourProfileData>(key)?.tourSkippedAt
+    expect(skippedAt).toEqual(expect.any(String))
+
+    // A leitura velha chega depois do otimista: não pode trazer as colunas null de volta.
+    await act(async () => { releaseRead() })
+    await flushQuery()
+    expect(qc.getQueryData<TourProfileData>(key)?.tourSkippedAt).toBe(skippedAt)
+
+    selectGate.current = null
+    profileData.current = { tour_completed_at: null, tour_skipped_at: skippedAt as string, tour_version_seen: null }
+    await act(async () => {
+      write.resolve({ data: null, error: null })
+      await pending
+    })
+    await flushQuery()
+    expect(qc.getQueryData<TourProfileData>(key)?.tourSkippedAt).toBe(skippedAt)
+  })
+
+  it('falha na gravação: desfaz o otimista, relê o banco e o erro sobe para quem chamou', async () => {
+    authState.user = { id: 'user-9' }
+    profileData.current = { tour_completed_at: null, tour_skipped_at: null, tour_version_seen: null }
+    const qc = newQueryClient()
+    const key = ['tour-profile', 'user-9']
+    const { result } = renderHook(() => useTourProfile(), qc)
+    await flushQuery()
+    const readsBefore = selectEqMock.mock.calls.length
+
+    const write = deferred<WriteResult>()
+    updateEqMock.mockImplementation(() => write.promise)
+    let pending: Promise<void> = Promise.resolve()
+    act(() => { pending = result.current.markSkipped() })
+    expect(qc.getQueryData<TourProfileData>(key)?.tourSkippedAt).toEqual(expect.any(String))
+
+    // A releitura do banco fica em voo: o que o cache mostra até ela voltar vem SÓ do desfazer do otimista.
+    let releaseRead: () => void = () => {}
+    selectGate.current = new Promise<void>(resolve => { releaseRead = resolve })
+    let caught: unknown
+    await act(async () => {
+      write.resolve({ data: null, error: { message: 'permission denied' } })
+      try { await pending } catch (err) { caught = err }
+    })
+    expect((caught as Error).message).toContain('permission denied')
+    expect(selectEqMock.mock.calls.length).toBeGreaterThan(readsBefore) // relendo a verdade do servidor
+    expect(qc.getQueryState(key)?.fetchStatus).toBe('fetching')
+    expect(qc.getQueryData<TourProfileData>(key)?.tourSkippedAt).toBeNull()
+
+    await act(async () => { releaseRead() })
+    await flushQuery()
+    expect(qc.getQueryData<TourProfileData>(key)?.tourSkippedAt).toBeNull()
+  })
+
+  it('perfil ainda não carregado (1ª leitura em voo): não inventa um perfil parcial nem cancela a leitura', async () => {
+    authState.user = { id: 'user-10' }
+    profileData.current = { tour_completed_at: '2026-10-01T00:00:00.000Z', tour_skipped_at: null, tour_version_seen: 'v1' }
+    let releaseRead: () => void = () => {}
+    selectGate.current = new Promise<void>(resolve => { releaseRead = resolve })
+    const qc = newQueryClient()
+    const key = ['tour-profile', 'user-10']
+    const { result } = renderHook(() => useTourProfile(), qc)
+    expect(qc.getQueryState(key)?.fetchStatus).toBe('fetching')
+
+    let pending: Promise<void> = Promise.resolve()
+    act(() => { pending = result.current.clearSkip() })
+    expect(qc.getQueryData(key)).toBeUndefined()
+    expect(qc.getQueryState(key)?.fetchStatus).toBe('fetching')
+
+    await act(async () => {
+      releaseRead()
+      await pending
+    })
+    await flushQuery()
+    // A leitura original seguiu até o fim: o perfil completo (com o tour já concluído) chegou ao cache.
+    expect(qc.getQueryData<TourProfileData>(key)?.tourCompletedAt).toBe('2026-10-01T00:00:00.000Z')
   })
 })

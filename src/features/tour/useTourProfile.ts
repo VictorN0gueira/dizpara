@@ -8,6 +8,18 @@ export interface TourProfileData {
   tourVersionSeen: string | null
 }
 
+type TourColumn = 'tour_completed_at' | 'tour_skipped_at' | 'tour_version_seen'
+type TourPatch = Partial<Record<TourColumn, string | null>>
+
+/** Coluna do banco → campo do cache (o mesmo mapeamento da queryFn), para a gravação otimista. */
+function toCachePatch(patch: TourPatch): Partial<TourProfileData> {
+  return {
+    ...('tour_completed_at' in patch && { tourCompletedAt: patch.tour_completed_at ?? null }),
+    ...('tour_skipped_at' in patch && { tourSkippedAt: patch.tour_skipped_at ?? null }),
+    ...('tour_version_seen' in patch && { tourVersionSeen: patch.tour_version_seen ?? null }),
+  }
+}
+
 export function useTourProfile() {
   const { user } = useAuth()
   const qc = useQueryClient()
@@ -40,13 +52,36 @@ export function useTourProfile() {
     enabled: !!user,
   })
 
-  async function update(patch: Record<string, string | null>) {
+  async function update(patch: TourPatch) {
     if (!user) return
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase as any).from('profiles').update(patch).eq('id', user.id)
-    // Sem isto, "Pular"/"Finalizar" pareciam gravados quando a escrita falhava (ex.: migration 611 ainda não
-    // aplicada) — o erro sobe para quem chamou em vez de fingir sucesso.
-    if (error) throw new Error(`Falha ao gravar o estado do tour guiado: ${error.message}`)
+    // Gravação otimista no cache, ANTES de ir ao banco e de forma síncrona (tudo até o 1º await roda no instante em que
+    // markCompleted/markSkipped é chamado). Toda troca de rota remonta o AppLayout (RouteErrorBoundary com
+    // key={pathname} em App.tsx) e o TourGate novo lê ESTE cache: se o valor só chegasse pelo refetch do invalidate, um
+    // "Finalizar"/"Pular" seguido de uma navegação antes da ida e volta ao banco mostraria as duas colunas null ao
+    // TourGate novo, e o tour reabriria sozinho. Só com o perfil já em cache: o otimista é sempre o perfil anterior +
+    // o patch, nunca um perfil parcial inventado (sem perfil carregado, isLoading já impede o auto-início).
+    const previous = qc.getQueryData<TourProfileData | null>(queryKey)
+    let optimistic: TourProfileData | null | undefined
+    if (previous) {
+      // Uma leitura em voo (ex.: o refetch que a remontagem dispara com o dado velho) traria o valor de ANTES desta
+      // gravação e sobrescreveria o otimista. O cancelQueries reverte essa leitura na hora (no React Query v5 a
+      // reversão roda no onCancel, de forma síncrona) e o invalidate do fim busca o valor já gravado.
+      void qc.cancelQueries({ queryKey })
+      optimistic = qc.setQueryData<TourProfileData | null>(queryKey, { ...previous, ...toCachePatch(patch) })
+    }
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase as any).from('profiles').update(patch).eq('id', user.id)
+      // Sem isto, "Pular"/"Finalizar" pareciam gravados quando a escrita falhava (ex.: migration 611 ainda não
+      // aplicada) — o erro sobe para quem chamou em vez de fingir sucesso.
+      if (error) throw new Error(`Falha ao gravar o estado do tour guiado: ${error.message}`)
+    } catch (err) {
+      // A gravação não aconteceu: o cache não pode ficar mostrando o otimista. Volta ao valor anterior (se ninguém
+      // escreveu por cima desde então) e relê o banco para garantir a verdade do servidor.
+      if (optimistic !== undefined && qc.getQueryData(queryKey) === optimistic) qc.setQueryData(queryKey, previous)
+      void qc.invalidateQueries({ queryKey })
+      throw err
+    }
     await qc.invalidateQueries({ queryKey })
   }
 
