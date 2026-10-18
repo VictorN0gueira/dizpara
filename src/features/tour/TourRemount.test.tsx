@@ -16,7 +16,7 @@ const { profile } = vi.hoisted(() => ({
     data: undefined as undefined | { tourCompletedAt: string | null; tourSkippedAt: string | null; tourVersionSeen: string | null },
     isLoading: false,
     isError: false,
-    markCompleted: vi.fn(async (_version: string) => {}),
+    markCompleted: vi.fn<(version: string) => Promise<void>>(async () => {}),
     markSkipped: vi.fn(async () => {}),
     clearSkip: vi.fn(async () => {}),
   },
