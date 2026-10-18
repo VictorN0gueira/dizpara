@@ -53,14 +53,116 @@ describe('tour-steps drift guard', () => {
   })
 })
 
-// Permissão de rota em App.tsx (`<Route path="/x" ... <PermissionRoute permissionKey="y">`), lida como texto: o
-// App.tsx inteiro não é importável num teste (lazy imports de todas as telas).
-function routePermission(href: string): string | undefined {
-  const app = readFileSync(join(process.cwd(), 'src', 'app', 'App.tsx'), 'utf8')
-  const line = app.split(/\r?\n/).find(l => l.includes(`path="${href}"`))
-  if (!line) throw new Error(`rota ${href} não encontrada em App.tsx`)
-  return line.match(/PermissionRoute permissionKey="([^"]+)"/)?.[1]
+/**
+ * Tag de abertura de cada `<Route ...>` como UMA unidade de texto, com os atributos podendo quebrar linha. Não dá para
+ * cortar no primeiro `/>`: ele costuma estar dentro do próprio `element={<Suspense fallback={<X />}>...}`. A tag só
+ * fecha num `>` FORA de chaves; aspas só contam fora de chaves (são os valores de atributo da própria Route, como
+ * `path="/x"`). `</Route>` e `<Routes>` não casam com `<Route\b`.
+ */
+function routeOpeningTags(source: string): string[] {
+  const tags: string[] = []
+  for (const match of source.matchAll(/<Route\b/g)) {
+    const start = match.index ?? 0
+    let depth = 0
+    let quote: string | null = null
+    let end = -1
+    for (let i = start + match[0].length; i < source.length && end === -1; i++) {
+      const c = source[i]
+      if (quote) {
+        if (c === quote) quote = null
+      } else if (depth === 0 && (c === '"' || c === "'")) {
+        quote = c
+      } else if (c === '{') {
+        depth++
+      } else if (c === '}') {
+        depth--
+      } else if (c === '>' && depth === 0) {
+        end = i
+      }
+    }
+    if (end === -1) throw new Error(`tag <Route> sem fechamento em App.tsx (posição ${start})`)
+    tags.push(source.slice(start, end + 1))
+  }
+  return tags
 }
+
+// Permissão de rota em App.tsx (`<Route path="/x" ... <PermissionRoute permissionKey="y">`), lida como texto: o
+// App.tsx inteiro não é importável num teste (lazy imports de todas as telas). Lê a tag inteira da Route, não a
+// linha: uma Route reformatada em várias linhas não pode fazer a guarda sumir em silêncio.
+function routePermissionIn(source: string, href: string): string | undefined {
+  const tags = routeOpeningTags(source).filter(tag => tag.match(/\bpath\s*=\s*"([^"]*)"/)?.[1] === href)
+  if (tags.length === 0) throw new Error(`rota ${href} não encontrada em App.tsx`)
+  if (tags.length > 1) throw new Error(`rota ${href} declarada ${tags.length} vezes em App.tsx`)
+  // `[^>]*?` atravessa quebras de linha e outros atributos (ex.: requiresWhatsApp) sem sair da tag da PermissionRoute.
+  return tags[0].match(/<PermissionRoute\b[^>]*?\bpermissionKey\s*=\s*"([^"]+)"/)?.[1]
+}
+
+function routePermission(href: string): string | undefined {
+  return routePermissionIn(readFileSync(join(process.cwd(), 'src', 'app', 'App.tsx'), 'utf8'), href)
+}
+
+// O teste de paridade abaixo só vale se esta leitura enxergar a guarda da rota. Uma <Route> reformatada em várias
+// linhas (outro formatador, edição manual) não pode fazer a guarda "sumir" em silêncio: a leitura devolveria
+// undefined e a paridade passaria a comparar contra "rota sem permissão".
+describe('routePermissionIn — leitura de <Route> de App.tsx como texto', () => {
+  const app = [
+    '<Routes>',
+    '  <Route path="/leads" element={<Suspense fallback={<PageLoadingFallback />}><LeadsPage /></Suspense>} />',
+    '  <Route path="/radar" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_radar"><RadarPage /></PermissionRoute></Suspense>} />',
+    '  <Route',
+    '    path="/automations"',
+    '    element={',
+    '      <Suspense fallback={<PageLoadingFallback />}>',
+    '        <PermissionRoute',
+    '          requiresWhatsApp',
+    '          permissionKey="can_access_automations"',
+    '        >',
+    '          <AutomationsPage />',
+    '        </PermissionRoute>',
+    '      </Suspense>',
+    '    }',
+    '  />',
+    '  <Route',
+    '    path="/settings"',
+    '    element={<Suspense fallback={<PageLoadingFallback />}><SettingsPage /></Suspense>}',
+    '  />',
+    '  {/* comentário que cita <PermissionRoute permissionKey="can_x"> entre duas rotas */}',
+    '  <Route path="/conta" element={<AccountDataPage />} />',
+    '  <Route element={<PrivateRoute><AppLayout /></PrivateRoute>}>',
+    '    <Route path="/pipeline" element={<PermissionRoute permissionKey="can_access_pipeline"><PipelinePage /></PermissionRoute>} />',
+    '  </Route>',
+    '</Routes>',
+  ].join('\n')
+
+  test('rota numa linha só, com e sem guarda', () => {
+    expect(routePermissionIn(app, '/radar')).toBe('can_access_radar')
+    expect(routePermissionIn(app, '/leads')).toBeUndefined()
+  })
+
+  test('rota com os atributos quebrados em várias linhas (inclusive os da PermissionRoute)', () => {
+    expect(routePermissionIn(app, '/automations')).toBe('can_access_automations')
+  })
+
+  test('rota sem guarda em várias linhas, seguida de um comentário que cita PermissionRoute: continua sem guarda', () => {
+    expect(routePermissionIn(app, '/settings')).toBeUndefined()
+    expect(routePermissionIn(app, '/conta')).toBeUndefined()
+  })
+
+  test('rota filha do layout (<Route element> com filhos)', () => {
+    expect(routePermissionIn(app, '/pipeline')).toBe('can_access_pipeline')
+  })
+
+  test('rota inexistente ou declarada duas vezes: erro, nunca "sem guarda"', () => {
+    expect(() => routePermissionIn(app, '/nao-existe')).toThrow(/não encontrada/)
+    const duplicated = `${app}\n<Route path="/radar" element={<RadarPage />} />`
+    expect(() => routePermissionIn(duplicated, '/radar')).toThrow(/2 vezes/)
+  })
+
+  test('no App.tsx real: lê a guarda de uma rota protegida e a ausência dela numa rota livre', () => {
+    expect(routePermission('/radar')).toBe('can_access_radar')
+    expect(routePermission('/leads')).toBeUndefined()
+  })
+})
 
 function stepForTour(tour: string): TourStep | undefined {
   return TOUR_STEPS.find(s => s.target === `[data-tour="${tour}"]`)
