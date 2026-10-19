@@ -115,10 +115,14 @@ END $$;
 -- (profile_org_id = org_id) e tenha can_manage_api_tokens -- por isso o usuário arbitrário de
 -- auth.users (só usado como FK nas Seções 1-2) tem org_id/role temporariamente redirecionados
 -- pro org de teste AQUI DENTRO da transação, desfeitos pelo ROLLBACK no fim do arquivo (nenhum
--- dado real sobrevive). current_setting('role')='supabase_admin' (sessão psql deste runbook,
--- ver docs/runbooks/) já passa livre por prevent_profile_sensitive_update (migration 504), que
--- bloqueia alteração de role/org_id só para sessões 'authenticated' sem o GUC de bypass -- então
--- o UPDATE abaixo não precisa de set_config nenhum.
+-- dado real sobrevive). prevent_profile_sensitive_update (migration 504) bloqueia UPDATE de
+-- role/org_id por padrão; o `role` GUC (current_setting('role')) é um parâmetro de sessão
+-- DISTINTO de current_user/session_user e só é setado pelo PostgREST por requisição (via
+-- `SET LOCAL role`) -- conectando direto via psql (ex.: `psql -U supabase_admin`),
+-- current_setting('role', true) continua 'none', então o bypass por role NUNCA dispara aqui.
+-- Por isso sinalizamos o bypass explícito que o próprio trigger já suporta desde a migration
+-- 142: `PERFORM set_config('app.trusted_role_update', 'true', true)` imediatamente antes do
+-- UPDATE -- o MESMO mecanismo que update_member_role() usa pra passar por este trigger.
 DO $$
 DECLARE
   v_org    uuid;
@@ -137,6 +141,8 @@ BEGIN
 
   -- Redireciona o perfil pra esta org de teste como 'owner' (can_manage_api_tokens=true
   -- incondicionalmente pra owner, independente das permissions reais do perfil escolhido).
+  -- set_config sinaliza o bypass de prevent_profile_sensitive_update (ver comentário da Seção 3).
+  PERFORM set_config('app.trusted_role_update', 'true', true);
   UPDATE public.profiles SET org_id = v_org, role = 'owner' WHERE id = v_user;
 
   -- V1: token dzp_mcp_ válido devolve kind='mcp'
@@ -180,6 +186,8 @@ BEGIN
   VALUES ('__test_mcp_downgrade__', '__test-mcp-downgrade-' || gen_random_uuid()::text, 'pro')
   RETURNING id INTO v_org;
 
+  -- Mesmo bypass explicado na Seção 3 acima (prevent_profile_sensitive_update, migration 504).
+  PERFORM set_config('app.trusted_role_update', 'true', true);
   UPDATE public.profiles SET org_id = v_org, role = 'owner' WHERE id = v_user;
 
   v_t_old := 'dzp_mcp_' || encode(extensions.gen_random_bytes(32), 'hex');
