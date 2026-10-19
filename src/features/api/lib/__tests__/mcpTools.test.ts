@@ -47,6 +47,9 @@ export interface McpToolDef {
   idempotency: 'none' | 'optional' | 'required'
   method: string
   path: string
+  pathParams: string[]
+  queryParams: string[]
+  bodyParams: string[]
 }
 
 export const MCP_TOOLS: McpToolDef[] = ${JSON.stringify(tools, null, 2)}
@@ -136,6 +139,28 @@ describe('buildMcpToolManifest', () => {
         )
       }
     }
+  })
+
+  it('pathParams/queryParams/bodyParams batem com endpoint.params agrupados por .in (nunca incluem header)', () => {
+    const endpointByToolName = new Map(allEndpoints().map((endpoint) => [toolName(endpoint.id), endpoint]))
+    expect(manifest.length).toBeGreaterThan(0)
+    for (const tool of manifest) {
+      const endpoint = endpointByToolName.get(tool.name)
+      expect(endpoint, tool.name).toBeDefined()
+      expect(tool.pathParams, tool.name).toEqual(endpoint!.params.filter((p) => p.in === 'path').map((p) => p.name))
+      expect(tool.queryParams, tool.name).toEqual(endpoint!.params.filter((p) => p.in === 'query').map((p) => p.name))
+      expect(tool.bodyParams, tool.name).toEqual(endpoint!.params.filter((p) => p.in === 'body').map((p) => p.name))
+      const headerNames = endpoint!.params.filter((p) => p.in === 'header').map((p) => p.name)
+      for (const headerName of headerNames) {
+        expect(tool.pathParams, `${tool.name}.pathParams não deve conter "${headerName}"`).not.toContain(headerName)
+        expect(tool.queryParams, `${tool.name}.queryParams não deve conter "${headerName}"`).not.toContain(headerName)
+        expect(tool.bodyParams, `${tool.name}.bodyParams não deve conter "${headerName}"`).not.toContain(headerName)
+      }
+    }
+    // Sanidade: existe tool com 2+ pathParams (ex. groups_members_remove: id + lead_id) e tool
+    // com bodyParams vazio (toda rota GET) -- os dois extremos que o dispatcher MCP precisa tratar.
+    expect(manifest.some((tool) => tool.pathParams.length >= 2)).toBe(true)
+    expect(manifest.some((tool) => tool.bodyParams.length === 0)).toBe(true)
   })
 
   it('nomes de tool são únicos', () => {

@@ -20,6 +20,17 @@ export interface McpToolDef {
   idempotency: 'none' | 'optional' | 'required'
   method: string
   path: string
+  /**
+   * Nomes dos params do endpoint agrupados por `.in` (path/query/body) -- nunca inclui `header`,
+   * mesmo filtro de `visibleParams` abaixo. Existem especificamente para o dispatcher MCP
+   * (`_shared/mcp/dispatch.ts`, Task 4) não precisar adivinhar onde cada argumento "mora" na URL:
+   * ele interpola `pathParams` no template de `path`, manda `queryParams` pra querystring e o
+   * resto (`bodyParams`) pro corpo -- sem isso teria que reler `RESOURCE_DOCS`, que não existe do
+   * lado Deno das Edge Functions.
+   */
+  pathParams: string[]
+  queryParams: string[]
+  bodyParams: string[]
 }
 
 /**
@@ -63,6 +74,9 @@ export function buildMcpToolManifest(resources: ApiResourceDoc[]): McpToolDef[] 
         idempotency: endpoint.idempotency,
         method: endpoint.method,
         path: endpoint.path,
+        pathParams: endpoint.params.filter((param) => param.in === 'path').map((param) => param.name),
+        queryParams: endpoint.params.filter((param) => param.in === 'query').map((param) => param.name),
+        bodyParams: endpoint.params.filter((param) => param.in === 'body').map((param) => param.name),
       }
     }),
   )

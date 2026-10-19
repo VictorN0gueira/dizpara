@@ -15,6 +15,9 @@ export interface McpToolDef {
   idempotency: 'none' | 'optional' | 'required'
   method: string
   path: string
+  pathParams: string[]
+  queryParams: string[]
+  bodyParams: string[]
 }
 
 export const MCP_TOOLS: McpToolDef[] = [
@@ -31,7 +34,10 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/me"
+    "path": "/me",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_leads_list",
@@ -94,7 +100,22 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/leads"
+    "path": "/leads",
+    "pathParams": [],
+    "queryParams": [
+      "limit",
+      "cursor",
+      "status",
+      "tag",
+      "source",
+      "q",
+      "assigned_to",
+      "is_favorite",
+      "whatsapp_valid",
+      "created_after",
+      "created_before"
+    ],
+    "bodyParams": []
   },
   {
     "name": "dizpara_leads_get",
@@ -117,7 +138,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/leads/:id"
+    "path": "/leads/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_leads_create",
@@ -231,7 +257,26 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "optional",
     "method": "POST",
-    "path": "/leads"
+    "path": "/leads",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": [
+      "name",
+      "email",
+      "phone",
+      "category",
+      "address",
+      "city",
+      "state",
+      "website",
+      "rating",
+      "cnpj",
+      "status",
+      "tags",
+      "notes",
+      "custom_fields",
+      "assigned_to"
+    ]
   },
   {
     "name": "dizpara_leads_update",
@@ -354,7 +399,29 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "PATCH",
-    "path": "/leads/:id"
+    "path": "/leads/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": [
+      "name",
+      "email",
+      "phone",
+      "category",
+      "address",
+      "city",
+      "state",
+      "website",
+      "rating",
+      "cnpj",
+      "status",
+      "tags",
+      "notes",
+      "custom_fields",
+      "assigned_to",
+      "is_favorite"
+    ]
   },
   {
     "name": "dizpara_leads_delete",
@@ -377,7 +444,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "DELETE",
-    "path": "/leads/:id"
+    "path": "/leads/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_leads_add_note",
@@ -405,7 +477,14 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "optional",
     "method": "POST",
-    "path": "/leads/:id/notes"
+    "path": "/leads/:id/notes",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": [
+      "text"
+    ]
   },
   {
     "name": "dizpara_leads_set_score",
@@ -438,7 +517,15 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "optional",
     "method": "POST",
-    "path": "/leads/:id/score"
+    "path": "/leads/:id/score",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": [
+      "operation",
+      "delta"
+    ]
   },
   {
     "name": "dizpara_leads_add_tags",
@@ -472,7 +559,15 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "POST",
-    "path": "/leads/:id/tags"
+    "path": "/leads/:id/tags",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": [
+      "tag",
+      "tags"
+    ]
   },
   {
     "name": "dizpara_leads_replace_tags",
@@ -503,7 +598,14 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "PUT",
-    "path": "/leads/:id/tags"
+    "path": "/leads/:id/tags",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": [
+      "tags"
+    ]
   },
   {
     "name": "dizpara_leads_remove_tag",
@@ -531,7 +633,13 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "DELETE",
-    "path": "/leads/:id/tags/:tag"
+    "path": "/leads/:id/tags/:tag",
+    "pathParams": [
+      "id",
+      "tag"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_leads_move_stage",
@@ -559,7 +667,14 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "PUT",
-    "path": "/leads/:id/stage"
+    "path": "/leads/:id/stage",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": [
+      "status"
+    ]
   },
   {
     "name": "dizpara_lead_search_run",
@@ -590,7 +705,14 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "send",
     "idempotency": "required",
     "method": "POST",
-    "path": "/leads/search"
+    "path": "/leads/search",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": [
+      "query",
+      "location",
+      "max_results"
+    ]
   },
   {
     "name": "dizpara_campaigns_list",
@@ -626,7 +748,16 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/campaigns"
+    "path": "/campaigns",
+    "pathParams": [],
+    "queryParams": [
+      "status",
+      "channel",
+      "campaign_type",
+      "limit",
+      "cursor"
+    ],
+    "bodyParams": []
   },
   {
     "name": "dizpara_campaigns_get",
@@ -649,7 +780,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/campaigns/:id"
+    "path": "/campaigns/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_campaigns_recipients",
@@ -689,7 +825,17 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/campaigns/:id/recipients"
+    "path": "/campaigns/:id/recipients",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [
+      "status",
+      "step_id",
+      "limit",
+      "cursor"
+    ],
+    "bodyParams": []
   },
   {
     "name": "dizpara_campaigns_dispatch",
@@ -712,7 +858,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "send",
     "idempotency": "required",
     "method": "POST",
-    "path": "/campaigns/:id/dispatch"
+    "path": "/campaigns/:id/dispatch",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_campaigns_pause",
@@ -735,7 +886,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "optional",
     "method": "POST",
-    "path": "/campaigns/:id/pause"
+    "path": "/campaigns/:id/pause",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_campaigns_resume",
@@ -758,7 +914,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "optional",
     "method": "POST",
-    "path": "/campaigns/:id/resume"
+    "path": "/campaigns/:id/resume",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_campaigns_restart",
@@ -781,7 +942,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "optional",
     "method": "POST",
-    "path": "/campaigns/:id/restart"
+    "path": "/campaigns/:id/restart",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_forms_list",
@@ -809,7 +975,14 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/forms"
+    "path": "/forms",
+    "pathParams": [],
+    "queryParams": [
+      "active",
+      "limit",
+      "cursor"
+    ],
+    "bodyParams": []
   },
   {
     "name": "dizpara_forms_get",
@@ -832,7 +1005,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/forms/:id"
+    "path": "/forms/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_forms_create",
@@ -910,7 +1088,23 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "optional",
     "method": "POST",
-    "path": "/forms"
+    "path": "/forms",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": [
+      "title",
+      "slug",
+      "fields",
+      "subtitle",
+      "description",
+      "theme_color",
+      "background_color",
+      "button_text",
+      "confirmation_message",
+      "redirect_url",
+      "layout",
+      "active"
+    ]
   },
   {
     "name": "dizpara_forms_update",
@@ -993,7 +1187,25 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "PATCH",
-    "path": "/forms/:id"
+    "path": "/forms/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": [
+      "title",
+      "slug",
+      "fields",
+      "subtitle",
+      "description",
+      "theme_color",
+      "background_color",
+      "button_text",
+      "confirmation_message",
+      "redirect_url",
+      "layout",
+      "active"
+    ]
   },
   {
     "name": "dizpara_forms_delete",
@@ -1016,7 +1228,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "DELETE",
-    "path": "/forms/:id"
+    "path": "/forms/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_forms_submissions_list",
@@ -1047,7 +1264,15 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/forms/:id/submissions"
+    "path": "/forms/:id/submissions",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [
+      "limit",
+      "cursor"
+    ],
+    "bodyParams": []
   },
   {
     "name": "dizpara_forms_submissions_create",
@@ -1083,7 +1308,16 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "optional",
     "method": "POST",
-    "path": "/forms/:slug/submissions"
+    "path": "/forms/:slug/submissions",
+    "pathParams": [
+      "slug"
+    ],
+    "queryParams": [],
+    "bodyParams": [
+      "fields",
+      "consent_given",
+      "consent_notice_version"
+    ]
   },
   {
     "name": "dizpara_pipeline_stages_list",
@@ -1098,7 +1332,10 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/pipeline/stages"
+    "path": "/pipeline/stages",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_pipeline_summary_get",
@@ -1113,7 +1350,10 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/pipeline/summary"
+    "path": "/pipeline/summary",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_groups_list",
@@ -1141,7 +1381,14 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/groups"
+    "path": "/groups",
+    "pathParams": [],
+    "queryParams": [
+      "q",
+      "limit",
+      "cursor"
+    ],
+    "bodyParams": []
   },
   {
     "name": "dizpara_groups_get",
@@ -1164,7 +1411,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/groups/:id"
+    "path": "/groups/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_groups_create",
@@ -1201,7 +1453,15 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "optional",
     "method": "POST",
-    "path": "/groups"
+    "path": "/groups",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": [
+      "name",
+      "description",
+      "color",
+      "icon"
+    ]
   },
   {
     "name": "dizpara_groups_update",
@@ -1243,7 +1503,17 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "PATCH",
-    "path": "/groups/:id"
+    "path": "/groups/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": [
+      "name",
+      "description",
+      "color",
+      "icon"
+    ]
   },
   {
     "name": "dizpara_groups_delete",
@@ -1266,7 +1536,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "DELETE",
-    "path": "/groups/:id"
+    "path": "/groups/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_groups_members_list",
@@ -1297,7 +1572,15 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/groups/:id/members"
+    "path": "/groups/:id/members",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [
+      "limit",
+      "cursor"
+    ],
+    "bodyParams": []
   },
   {
     "name": "dizpara_groups_members_add",
@@ -1329,7 +1612,14 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "optional",
     "method": "POST",
-    "path": "/groups/:id/members"
+    "path": "/groups/:id/members",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": [
+      "lead_ids"
+    ]
   },
   {
     "name": "dizpara_groups_members_remove",
@@ -1358,7 +1648,13 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "DELETE",
-    "path": "/groups/:id/members/:lead_id"
+    "path": "/groups/:id/members/:lead_id",
+    "pathParams": [
+      "id",
+      "lead_id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_smart_lists_list",
@@ -1382,7 +1678,13 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/smart-lists"
+    "path": "/smart-lists",
+    "pathParams": [],
+    "queryParams": [
+      "limit",
+      "cursor"
+    ],
+    "bodyParams": []
   },
   {
     "name": "dizpara_smart_lists_get",
@@ -1405,7 +1707,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/smart-lists/:id"
+    "path": "/smart-lists/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_smart_lists_leads_list",
@@ -1436,7 +1743,15 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/smart-lists/:id/leads"
+    "path": "/smart-lists/:id/leads",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [
+      "limit",
+      "cursor"
+    ],
+    "bodyParams": []
   },
   {
     "name": "dizpara_tags_list",
@@ -1451,7 +1766,10 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/tags"
+    "path": "/tags",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_tags_create",
@@ -1473,7 +1791,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "optional",
     "method": "POST",
-    "path": "/tags"
+    "path": "/tags",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": [
+      "name"
+    ]
   },
   {
     "name": "dizpara_tags_delete",
@@ -1495,7 +1818,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "DELETE",
-    "path": "/tags/:id"
+    "path": "/tags/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_whatsapp_instances_list",
@@ -1519,7 +1847,13 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/whatsapp/instances"
+    "path": "/whatsapp/instances",
+    "pathParams": [],
+    "queryParams": [
+      "provider",
+      "status"
+    ],
+    "bodyParams": []
   },
   {
     "name": "dizpara_whatsapp_instances_get",
@@ -1542,7 +1876,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/whatsapp/instances/:id"
+    "path": "/whatsapp/instances/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_templates_list",
@@ -1579,7 +1918,16 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/templates"
+    "path": "/templates",
+    "pathParams": [],
+    "queryParams": [
+      "status",
+      "category",
+      "instance_id",
+      "limit",
+      "cursor"
+    ],
+    "bodyParams": []
   },
   {
     "name": "dizpara_templates_get",
@@ -1602,7 +1950,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/templates/:id"
+    "path": "/templates/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_webhooks_endpoints_list",
@@ -1617,7 +1970,10 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/webhooks/endpoints"
+    "path": "/webhooks/endpoints",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_webhooks_endpoints_create",
@@ -1652,7 +2008,14 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "POST",
-    "path": "/webhooks/endpoints"
+    "path": "/webhooks/endpoints",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": [
+      "name",
+      "url",
+      "events"
+    ]
   },
   {
     "name": "dizpara_webhooks_endpoints_update",
@@ -1694,7 +2057,17 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "PATCH",
-    "path": "/webhooks/endpoints/:id"
+    "path": "/webhooks/endpoints/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": [
+      "name",
+      "url",
+      "events",
+      "status"
+    ]
   },
   {
     "name": "dizpara_webhooks_endpoints_delete",
@@ -1717,7 +2090,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "DELETE",
-    "path": "/webhooks/endpoints/:id"
+    "path": "/webhooks/endpoints/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_webhooks_endpoints_rotate_secret",
@@ -1740,7 +2118,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "POST",
-    "path": "/webhooks/endpoints/:id/rotate-secret"
+    "path": "/webhooks/endpoints/:id/rotate-secret",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_webhooks_endpoints_ping",
@@ -1763,7 +2146,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "POST",
-    "path": "/webhooks/endpoints/:id/ping"
+    "path": "/webhooks/endpoints/:id/ping",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_webhooks_deliveries_list",
@@ -1794,7 +2182,15 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/webhooks/endpoints/:id/deliveries"
+    "path": "/webhooks/endpoints/:id/deliveries",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [
+      "limit",
+      "cursor"
+    ],
+    "bodyParams": []
   },
   {
     "name": "dizpara_webhooks_deliveries_get",
@@ -1817,7 +2213,12 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "read",
     "idempotency": "none",
     "method": "GET",
-    "path": "/webhooks/deliveries/:id"
+    "path": "/webhooks/deliveries/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   },
   {
     "name": "dizpara_webhooks_deliveries_redeliver",
@@ -1840,6 +2241,11 @@ export const MCP_TOOLS: McpToolDef[] = [
     "rateClass": "write",
     "idempotency": "none",
     "method": "POST",
-    "path": "/webhooks/deliveries/:id/redeliver"
+    "path": "/webhooks/deliveries/:id/redeliver",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
   }
 ]
