@@ -1,0 +1,692 @@
+// Testa o pipeline do gateway MCP sem rede: cliente supabase falso (registra cada chamada e
+// simula a idempotência do banco com estado, como a migration 571) + rotas e tools de teste.
+// Mirror de _shared/api/gateway.test.ts. O foco é a FRONTEIRA HTTP x JSON-RPC:
+//   - erro antes de identificar a tool -> resposta HTTP pura (401/403/429/503...);
+//   - erro de protocolo JSON-RPC -> envelope `error` dentro de HTTP 200;
+//   - erro de uma tool já identificada -> `result.isError: true` dentro de HTTP 200.
+
+import { assert, assertEquals, assertStringIncludes } from 'https://deno.land/std@0.224.0/assert/mod.ts'
+import { created, ok } from '../api/http.ts'
+import { compileRoutes } from '../api/router.ts'
+import { defineRoute } from '../api/types.ts'
+import { createMcpGateway } from './gateway.ts'
+import { INVALID_PARAMS, INVALID_REQUEST, MCP_PROTOCOL_VERSION, METHOD_NOT_FOUND, PARSE_ERROR } from './jsonrpc.ts'
+import { MCP_TOOLS, type McpToolDef } from './tools.generated.ts'
+
+const APP_KEY = 'mcp-edge-secret-test'
+const TOKEN = 'dzp_mcp_' + 'a'.repeat(64)
+const ORG = '11111111-1111-4111-8111-111111111111'
+const USER = '22222222-2222-4222-8222-222222222222'
+const TOKEN_ID = '33333333-3333-4333-8333-333333333333'
+const MCP_URL = 'https://api.dizpara.com/functions/v1/mcp-v1'
+
+// ─── cliente supabase falso ──────────────────────────────────────────────────
+
+interface RateRow {
+  allowed: boolean
+  limited_by: string | null
+  limit_value: number
+  remaining: number
+  reset_in_seconds: number
+}
+
+interface FakeOpts {
+  validate?: unknown
+  subscription?: string
+  mcpEnabled?: boolean | 'rpc_error'
+  rate?: RateRow
+}
+
+interface IdemRow {
+  method: string
+  path: string
+  hash: string
+  state: 'in_progress' | 'completed'
+  status?: number
+  body?: unknown
+}
+
+const ALLOWED: RateRow = { allowed: true, limited_by: null, limit_value: 100, remaining: 99, reset_in_seconds: 60 }
+
+function validMcp(scopes: string[]) {
+  return { valid: true, kind: 'mcp', token_id: TOKEN_ID, org_id: ORG, user_id: USER, scopes, plan: 'pro' }
+}
+
+// Mesma máquina de estados de api_idempotency_begin (migration 571), sem expiração.
+function idemBegin(store: Map<string, IdemRow>, args: Record<string, unknown>) {
+  const key = String(args.p_key)
+  const row = store.get(key)
+  if (!row) {
+    store.set(key, { method: String(args.p_method), path: String(args.p_path), hash: String(args.p_request_hash), state: 'in_progress' })
+    return { state: 'new' }
+  }
+  if (row.method !== args.p_method || row.path !== args.p_path || row.hash !== args.p_request_hash) {
+    return { state: 'mismatch' }
+  }
+  if (row.state === 'completed') return { state: 'replay', status: row.status, body: row.body }
+  return { state: 'in_progress' }
+}
+
+function fakeSb(opts: FakeOpts = {}) {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = []
+  const errorLog: unknown[] = []
+  const idem = new Map<string, IdemRow>()
+  const state = { mcpEnabled: opts.mcpEnabled ?? true }
+  const reply = (data: unknown) => Promise.resolve({ data, error: null })
+  const sb = {
+    rpc(name: string, args: Record<string, unknown> = {}) {
+      calls.push({ name, args })
+      switch (name) {
+        case 'validate_api_token':
+          return reply(opts.validate ?? validMcp(['leads:read', 'leads:write']))
+        case 'check_subscription_active':
+          return reply(opts.subscription ?? 'ok')
+        case 'mcp_enabled_for':
+          return state.mcpEnabled === 'rpc_error'
+            ? Promise.resolve({ data: null, error: { message: 'conexão perdida' } })
+            : reply(state.mcpEnabled)
+        case 'api_rate_limit_per_minute':
+          return reply(100)
+        case 'api_check_rate_limits':
+          return reply([opts.rate ?? ALLOWED])
+        case 'api_idempotency_begin':
+          return reply(idemBegin(idem, args))
+        case 'api_idempotency_complete': {
+          const row = idem.get(String(args.p_key))
+          if (row?.state === 'in_progress') idem.set(String(args.p_key), { ...row, state: 'completed', status: args.p_status as number, body: args.p_body })
+          return reply(null)
+        }
+        case 'api_idempotency_release': {
+          if (idem.get(String(args.p_key))?.state === 'in_progress') idem.delete(String(args.p_key))
+          return reply(null)
+        }
+        default:
+          return reply(null)
+      }
+    },
+    from(table: string) {
+      return {
+        insert: (row: unknown) => {
+          if (table === 'platform_error_log') errorLog.push(row)
+          return Promise.resolve({ error: null })
+        },
+      }
+    },
+  }
+  return { sb, calls, errorLog, state, idem }
+}
+
+// ─── rotas REST de teste + as tools MCP que apontam pra elas ────────────────
+
+let handlerRuns = 0
+
+const routes = compileRoutes([
+  defineRoute({
+    method: 'GET', path: '/me', scope: null, rateClass: 'read', idempotency: 'none', summary: 'me',
+    handler: () => Promise.resolve(ok({ org: ORG })),
+  }),
+  defineRoute({
+    method: 'GET', path: '/things/:id', scope: 'leads:read', rateClass: 'read', idempotency: 'none', summary: 'get',
+    handler: (ctx) => {
+      handlerRuns++
+      return Promise.resolve(ok({ id: ctx.params.id, verbose: ctx.query.get('verbose') }))
+    },
+  }),
+  defineRoute({
+    method: 'POST', path: '/things', scope: 'leads:write', rateClass: 'write', idempotency: 'required', summary: 'create',
+    handler: async (ctx) => {
+      handlerRuns++
+      const body = await ctx.body()
+      ctx.audit({ action: 'thing_created', entityName: String(body.name ?? ''), metadata: { n: 1 } })
+      return created({ id: 'thing-1', name: body.name, tags: body.tags })
+    },
+  }),
+  defineRoute({
+    method: 'DELETE', path: '/things/:id', scope: 'leads:delete', rateClass: 'write', idempotency: 'none', summary: 'delete',
+    handler: () => {
+      handlerRuns++
+      return Promise.resolve(ok({ deleted: true }))
+    },
+  }),
+  defineRoute({
+    method: 'POST', path: '/things/:id/run', scope: 'leads:write', rateClass: 'send', idempotency: 'required', summary: 'run',
+    handler: () => {
+      handlerRuns++
+      return Promise.resolve(ok({ ran: true }))
+    },
+  }),
+  defineRoute({
+    method: 'GET', path: '/boom', scope: 'leads:read', rateClass: 'read', idempotency: 'none', summary: 'boom',
+    handler: () => {
+      throw new Error('SEGREDO-INTERNO tabela leads coluna x')
+    },
+  }),
+])
+
+function tool(overrides: Partial<McpToolDef> & Pick<McpToolDef, 'name' | 'method' | 'path'>): McpToolDef {
+  return {
+    description: overrides.name,
+    inputSchema: { type: 'object', properties: {}, required: [] },
+    category: 'read',
+    scope: 'leads:read',
+    rateClass: 'read',
+    idempotency: 'none',
+    pathParams: [],
+    queryParams: [],
+    bodyParams: [],
+    ...overrides,
+  }
+}
+
+const tools: McpToolDef[] = [
+  tool({ name: 'dizpara_me_get', method: 'GET', path: '/me', scope: null }),
+  tool({ name: 'dizpara_things_get', method: 'GET', path: '/things/:id', pathParams: ['id'], queryParams: ['verbose'] }),
+  tool({
+    name: 'dizpara_things_create', method: 'POST', path: '/things', category: 'write', scope: 'leads:write',
+    rateClass: 'write', idempotency: 'required', bodyParams: ['name', 'tags'],
+  }),
+  tool({
+    name: 'dizpara_things_delete', method: 'DELETE', path: '/things/:id', category: 'danger', scope: 'leads:delete',
+    rateClass: 'write', pathParams: ['id'],
+  }),
+  tool({
+    name: 'dizpara_things_run', method: 'POST', path: '/things/:id/run', category: 'action', scope: 'leads:write',
+    rateClass: 'send', idempotency: 'required', pathParams: ['id'],
+  }),
+  tool({ name: 'dizpara_boom', method: 'GET', path: '/boom' }),
+]
+
+// ─── helpers de requisição/resposta ─────────────────────────────────────────
+
+let nextId = 1
+
+function rpc(method: string, params?: Record<string, unknown>): Record<string, unknown> {
+  return { jsonrpc: '2.0', id: nextId++, method, ...(params !== undefined ? { params } : {}) }
+}
+
+function callTool(name: string, args?: Record<string, unknown>): Record<string, unknown> {
+  return rpc('tools/call', { name, ...(args !== undefined ? { arguments: args } : {}) })
+}
+
+function post(
+  body: unknown,
+  init: { key?: string | null; auth?: string | null; raw?: boolean; method?: string } = {},
+): Request {
+  const headers = new Headers({ 'content-type': 'application/json' })
+  if (init.key !== null) headers.set('x-app-key', init.key ?? APP_KEY)
+  if (init.auth !== null) headers.set('authorization', init.auth ?? `Bearer ${TOKEN}`)
+  const method = init.method ?? 'POST'
+  const hasBody = method === 'POST'
+  return new Request(MCP_URL, {
+    method,
+    headers,
+    body: hasBody ? (init.raw ? String(body) : JSON.stringify(body)) : undefined,
+  })
+}
+
+interface RpcBody {
+  jsonrpc: string
+  id: unknown
+  result?: Record<string, unknown>
+  error?: { code: number; message: string }
+}
+
+async function rpcJson(res: Response): Promise<RpcBody> {
+  return await res.json() as RpcBody
+}
+
+/** O texto de content[0] de um CallToolResult, já parseado. */
+function toolText(body: RpcBody): Record<string, unknown> {
+  const content = body.result?.content as Array<{ type: string; text: string }>
+  assertEquals(content[0].type, 'text')
+  return JSON.parse(content[0].text) as Record<string, unknown>
+}
+
+function gateway(sb: unknown, toolList: McpToolDef[] = tools) {
+  return createMcpGateway({ sb, routes, tools: toolList, appSecret: APP_KEY })
+}
+
+// ─── os 18 testes do brief (Task 5) ─────────────────────────────────────────
+
+Deno.test('OPTIONS -> 204 sem tocar o banco', async () => {
+  const { sb, calls } = fakeSb()
+  const res = await gateway(sb)(post(null, { method: 'OPTIONS', key: null, auth: null }))
+  assertEquals(res.status, 204)
+  assertStringIncludes(res.headers.get('allow') ?? '', 'POST')
+  assertEquals(res.headers.get('access-control-allow-origin'), null)
+  assertEquals(calls.length, 0)
+})
+
+Deno.test('sem x-app-key ou errado -> 401 HTTP puro, sem tocar o banco', async () => {
+  const { sb, calls } = fakeSb()
+  const gw = gateway(sb)
+  const semChave = await gw(post(rpc('ping'), { key: null }))
+  assertEquals(semChave.status, 401)
+  const chaveErrada = await gw(post(rpc('ping'), { key: 'outra' }))
+  assertEquals(chaveErrada.status, 401)
+  // HTTP puro: envelope de erro da API ({data,error,meta}), nunca um envelope JSON-RPC.
+  const body = await chaveErrada.json() as Record<string, unknown>
+  assertEquals('jsonrpc' in body, false)
+  assertEquals((body.error as { code: string }).code, 'unauthorized')
+  const vazio = await createMcpGateway({ sb, routes, tools, appSecret: '' })(post(rpc('ping'), { key: '' }))
+  assertEquals(vazio.status, 401)
+  assertEquals(calls.length, 0)
+})
+
+Deno.test('Bearer ausente/malformado/formato dzp_live_ (não dzp_mcp_) -> 401 HTTP puro, sem RPC', async () => {
+  const { sb, calls } = fakeSb()
+  const gw = gateway(sb)
+  const semAuth = await gw(post(rpc('ping'), { auth: null }))
+  assertEquals(semAuth.status, 401)
+  assertStringIncludes(semAuth.headers.get('www-authenticate') ?? '', 'Bearer')
+  assertEquals((await gw(post(rpc('ping'), { auth: 'Bearer lixo' }))).status, 401)
+  assertEquals((await gw(post(rpc('ping'), { auth: `Basic ${TOKEN}` }))).status, 401)
+  // Token REST perfeitamente formado: o gateway MCP recusa pelo formato, antes do banco.
+  assertEquals((await gw(post(rpc('ping'), { auth: `Bearer dzp_live_${'a'.repeat(64)}` }))).status, 401)
+  assertEquals(calls.length, 0)
+})
+
+Deno.test('validate_api_token kind="api" (token de API, não MCP) -> 401 HTTP puro, mesma mensagem de token inválido', async () => {
+  handlerRuns = 0
+  const { sb, calls } = fakeSb({ validate: { ...validMcp(['leads:read']), kind: 'api' } })
+  const gw = gateway(sb)
+  const res = await gw(post(callTool('dizpara_things_get', { id: 'x' })))
+  assertEquals(res.status, 401)
+  const tipoErrado = await res.json() as { error: { message: string } }
+  const malformado = await (await gw(post(rpc('ping'), { auth: 'Bearer dzp_mcp_curto' }))).json() as { error: { message: string } }
+  assertEquals(tipoErrado.error.message, malformado.error.message)
+  assertEquals(handlerRuns, 0)
+  assert(!calls.some((c) => c.name === 'check_subscription_active'))
+})
+
+Deno.test('assinatura inativa -> 403 HTTP puro, igual check_subscription_active da API REST', async () => {
+  handlerRuns = 0
+  const { sb, calls } = fakeSb({ subscription: 'payment_overdue' })
+  const res = await gateway(sb)(post(callTool('dizpara_things_get', { id: 'x' })))
+  assertEquals(res.status, 403)
+  const body = await res.json() as { error: { code: string } }
+  assertEquals(body.error.code, 'subscription_inactive')
+  assertEquals(handlerRuns, 0)
+  assert(!calls.some((c) => c.name === 'mcp_enabled_for'))
+})
+
+Deno.test('mcp_enabled_for=false -> 403 HTTP puro ("Conexões MCP não estão disponíveis para esta organização no momento.")', async () => {
+  handlerRuns = 0
+  const { sb, calls } = fakeSb({ mcpEnabled: false })
+  const res = await gateway(sb)(post(callTool('dizpara_things_get', { id: 'x' })))
+  assertEquals(res.status, 403)
+  const body = await res.json() as Record<string, unknown>
+  assertEquals('jsonrpc' in body, false)
+  const error = body.error as { code: string; message: string }
+  assertEquals(error.code, 'forbidden')
+  assertEquals(error.message, 'Conexões MCP não estão disponíveis para esta organização no momento.')
+  assertEquals(calls.find((c) => c.name === 'mcp_enabled_for')?.args, { p_org_id: ORG })
+  // Recusado ANTES de ler o corpo: nem rate limit, nem handler.
+  assert(!calls.some((c) => c.name === 'api_check_rate_limits'))
+  assertEquals(handlerRuns, 0)
+})
+
+Deno.test('JSON-RPC malformado (não é objeto, ou method ausente) -> 200 HTTP + envelope JSON-RPC error (INVALID_REQUEST/PARSE_ERROR), nunca 400 HTTP cru', async () => {
+  const { sb } = fakeSb()
+  const gw = gateway(sb)
+  const cases: Array<[string, number]> = [
+    ['{nao-e-json', PARSE_ERROR],
+    ['[1,2]', INVALID_REQUEST],
+    ['"texto"', INVALID_REQUEST],
+    ['{"jsonrpc":"2.0","id":7}', INVALID_REQUEST],
+    ['{"id":7,"method":"ping"}', INVALID_REQUEST],
+  ]
+  for (const [raw, code] of cases) {
+    const res = await gw(post(raw, { raw: true }))
+    assertEquals(res.status, 200, raw)
+    assertStringIncludes(res.headers.get('content-type') ?? '', 'application/json')
+    const body = await rpcJson(res)
+    assertEquals(body.jsonrpc, '2.0', raw)
+    // Sem conseguir confiar no id da requisição, a spec JSON-RPC manda responder id: null.
+    assertEquals(body.id, null, raw)
+    assertEquals(body.error?.code, code, raw)
+    assertEquals(body.result, undefined, raw)
+  }
+})
+
+Deno.test('initialize -> result.protocolVersion, capabilities.tools, serverInfo', async () => {
+  const { sb } = fakeSb()
+  const req = rpc('initialize', { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 't', version: '1' } })
+  const res = await gateway(sb)(post(req))
+  assertEquals(res.status, 200)
+  const body = await rpcJson(res)
+  assertEquals(body.id, req.id)
+  assertEquals(body.result?.protocolVersion, MCP_PROTOCOL_VERSION)
+  assertEquals(body.result?.capabilities, { tools: {} })
+  assertEquals(body.result?.serverInfo, { name: 'dizpara', version: '1.0.0' })
+  assert(String(res.headers.get('x-request-id')).startsWith('req_'))
+  assertEquals(res.headers.get('cache-control'), 'no-store')
+})
+
+Deno.test('tools/list -> só tools visíveis pelo escopo do token (Review Focus #2)', async () => {
+  // Catálogo REAL (MCP_TOOLS, gerado da referência da API) com uma conexão só de leitura de leads.
+  const { sb } = fakeSb({ validate: validMcp(['leads:read']) })
+  const res = await createMcpGateway({ sb, routes, tools: MCP_TOOLS, appSecret: APP_KEY })(post(rpc('tools/list')))
+  assertEquals(res.status, 200)
+  const listed = (await rpcJson(res)).result?.tools as Array<Record<string, unknown>>
+  const names = listed.map((t) => t.name as string)
+  assert(names.includes('dizpara_me_get'))
+  assert(names.includes('dizpara_leads_get'))
+  assert(!names.includes('dizpara_leads_delete'))
+  assert(!names.includes('dizpara_leads_create'))
+  assert(!names.includes('dizpara_campaigns_dispatch'))
+  const byName = new Map(MCP_TOOLS.map((t) => [t.name, t]))
+  for (const name of names) {
+    const scope = byName.get(name)?.scope
+    assert(scope === null || scope === 'leads:read', `${name} vazou com escopo ${scope}`)
+  }
+  // Formato Tool do MCP: só name/description/inputSchema/annotations -- nada de path/scope internos.
+  const leadsGet = listed.find((t) => t.name === 'dizpara_leads_get')!
+  assertEquals(Object.keys(leadsGet).sort(), ['annotations', 'description', 'inputSchema', 'name'])
+  assertEquals(leadsGet.inputSchema, byName.get('dizpara_leads_get')!.inputSchema)
+  assertEquals(leadsGet.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: false })
+})
+
+Deno.test('tools/call de tool inexistente -> JSON-RPC error INVALID_PARAMS (nome de tool não é um parâmetro de protocolo válido)', async () => {
+  handlerRuns = 0
+  const { sb } = fakeSb()
+  const gw = gateway(sb)
+  const req = callTool('dizpara_nao_existe', {})
+  const res = await gw(post(req))
+  assertEquals(res.status, 200)
+  const body = await rpcJson(res)
+  assertEquals(body.id, req.id)
+  assertEquals(body.error?.code, INVALID_PARAMS)
+  assertEquals(body.result, undefined)
+  // name ausente / arguments que não é objeto: mesmo INVALID_PARAMS.
+  for (const params of [{}, { name: 42 }, { name: 'dizpara_me_get', arguments: [1] }, { name: 'dizpara_me_get', arguments: 'x' }]) {
+    const r = await rpcJson(await gw(post(rpc('tools/call', params))))
+    assertEquals(r.error?.code, INVALID_PARAMS, JSON.stringify(params))
+  }
+  assertEquals(handlerRuns, 0)
+})
+
+Deno.test('tools/call sem o escopo da tool -> HTTP 200 + result.isError=true, NUNCA HTTP 403 cru (Review Focus #1)', async () => {
+  handlerRuns = 0
+  const { sb } = fakeSb({ validate: validMcp(['leads:read']) })
+  const req = callTool('dizpara_things_delete', { id: 'x' })
+  const res = await gateway(sb)(post(req))
+  assertEquals(res.status, 200)
+  const body = await rpcJson(res)
+  assertEquals(body.id, req.id)
+  assertEquals(body.error, undefined)
+  assertEquals(body.result?.isError, true)
+  const error = toolText(body).error as { code: string; details: { required_scope: string } }
+  assertEquals(error.code, 'insufficient_scope')
+  assertEquals(error.details.required_scope, 'leads:delete')
+  assertEquals(handlerRuns, 0)
+})
+
+Deno.test('tools/call com rate limit estourado -> HTTP 200 + result.isError=true com mensagem de rate limit (Review Focus #1)', async () => {
+  handlerRuns = 0
+  const { sb, calls } = fakeSb({ rate: { allowed: false, limited_by: 'token', limit_value: 30, remaining: 0, reset_in_seconds: 42 } })
+  const res = await gateway(sb)(post(callTool('dizpara_things_create', { name: 'Acme' })))
+  assertEquals(res.status, 200)
+  const body = await rpcJson(res)
+  assertEquals(body.result?.isError, true)
+  const error = toolText(body).error as { code: string; message: string; details: { retry_after_seconds: number } }
+  assertEquals(error.code, 'rate_limited')
+  assertStringIncludes(error.message, '30 requisições de escrita')
+  assertEquals(error.details.retry_after_seconds, 42)
+  assertEquals(handlerRuns, 0)
+  // Uma ÚNICA verificação de rate limit, na classe DA TOOL (write), igual a rota REST equivalente.
+  const checks = calls.filter((c) => c.name === 'api_check_rate_limits')
+  assertEquals(checks.length, 1)
+  assertEquals(checks[0].args.p_token_key, `api:t:${TOKEN_ID}:write`)
+  assert(!calls.some((c) => c.name === 'api_idempotency_begin'))
+})
+
+Deno.test('tools/call com sucesso -> HTTP 200 + result.content[0].text é JSON.stringify(data do handler), isError ausente', async () => {
+  handlerRuns = 0
+  const { sb, calls } = fakeSb()
+  const gw = gateway(sb)
+
+  // Path param + query param chegam ao handler REST pelo ApiContext sintético.
+  const getRes = await gw(post(callTool('dizpara_things_get', { id: 'abc', verbose: true })))
+  assertEquals(getRes.status, 200)
+  const getBody = await rpcJson(getRes)
+  assertEquals(getBody.result?.isError, undefined)
+  assertEquals((getBody.result?.content as Array<{ text: string }>)[0].text, JSON.stringify({ id: 'abc', verbose: 'true' }))
+
+  // Corpo + auditoria atribuída ao dono do token + idempotência concluída.
+  const createRes = await gw(post(callTool('dizpara_things_create', { name: 'Acme', tags: ['a'] })))
+  const createBody = await rpcJson(createRes)
+  assertEquals(createRes.status, 200)
+  assertEquals('isError' in (createBody.result ?? {}), false)
+  assertEquals((createBody.result?.content as Array<{ text: string }>)[0].text, JSON.stringify({ id: 'thing-1', name: 'Acme', tags: ['a'] }))
+  assertEquals(handlerRuns, 2)
+  const names = calls.map((c) => c.name)
+  assert(names.indexOf('api_idempotency_begin') < names.indexOf('api_idempotency_complete'))
+  assert(!names.includes('api_idempotency_release'))
+  const audit = calls.find((c) => c.name === 'log_org_event')!
+  assertEquals(audit.args.p_org_id, ORG)
+  assertEquals(audit.args.p_actor_id, USER)
+  assertEquals(audit.args.p_event_type, 'api_thing_created')
+  assertEquals(audit.args.p_entity_name, 'Acme')
+  assertEquals((audit.args.p_metadata as Record<string, unknown>).token_id, TOKEN_ID)
+
+  // arguments é opcional na spec MCP: tool sem parâmetros chamada sem `arguments`.
+  const meRes = await rpcJson(await gw(post(callTool('dizpara_me_get'))))
+  assertEquals((meRes.result?.content as Array<{ text: string }>)[0].text, JSON.stringify({ org: ORG }))
+})
+
+Deno.test('tools/call cujo handler lança Error genérico -> result.isError=true com mensagem GENÉRICA + request_id, nunca a message crua (Review Focus #5)', async () => {
+  const { sb, errorLog } = fakeSb()
+  const res = await gateway(sb)(post(callTool('dizpara_boom', {})))
+  assertEquals(res.status, 200)
+  const body = await rpcJson(res)
+  assertEquals(body.result?.isError, true)
+  const raw = JSON.stringify(body)
+  assert(!raw.includes('SEGREDO-INTERNO'))
+  assert(!raw.includes('tabela'))
+  const error = toolText(body).error as { code: string; message: string; request_id: string }
+  assertEquals(error.code, 'internal_error')
+  assertEquals(error.request_id, res.headers.get('x-request-id'))
+  assertEquals(errorLog.length, 1)
+  const logged = errorLog[0] as { function_name: string; org_id: string }
+  assertEquals(logged.function_name, 'mcp-v1')
+  assertEquals(logged.org_id, ORG)
+})
+
+Deno.test('tools/call idempotente: dois calls idênticos (args em ordem de chave diferente) -> UM só handlerRuns (Review Focus #4)', async () => {
+  handlerRuns = 0
+  const { sb, calls } = fakeSb()
+  const gw = gateway(sb)
+  const first = await rpcJson(await gw(post(callTool('dizpara_things_create', { name: 'Acme', tags: ['x', 'y'] }))))
+  const second = await rpcJson(await gw(post(callTool('dizpara_things_create', { tags: ['x', 'y'], name: 'Acme' }))))
+  assertEquals(handlerRuns, 1)
+  assertEquals(second.result, first.result)
+  assertEquals(calls.filter((c) => c.name === 'api_idempotency_complete').length, 1)
+  // Replay não reexecuta a auditoria.
+  assertEquals(calls.filter((c) => c.name === 'log_org_event').length, 1)
+  // Argumentos DIFERENTES -> outra chamada de verdade.
+  await gw(post(callTool('dizpara_things_create', { name: 'Outra', tags: ['x', 'y'] })))
+  assertEquals(handlerRuns, 2)
+})
+
+Deno.test('mcp_enabled_for muda para false ENTRE duas chamadas da mesma conexão -> a segunda tools/call recusa (Review Focus #3)', async () => {
+  handlerRuns = 0
+  const { sb, state } = fakeSb()
+  const gw = gateway(sb)
+  const first = await gw(post(callTool('dizpara_things_get', { id: 'a' })))
+  assertEquals(first.status, 200)
+  assertEquals((await rpcJson(first)).result?.isError, undefined)
+  assertEquals(handlerRuns, 1)
+
+  state.mcpEnabled = false
+  const second = await gw(post(callTool('dizpara_things_get', { id: 'a' })))
+  assertEquals(second.status, 403)
+  assertEquals(handlerRuns, 1)
+  // Vale pra TODA requisição, não só tools/call.
+  assertEquals((await gw(post(rpc('initialize', {})))).status, 403)
+  assertEquals((await gw(post(rpc('tools/list')))).status, 403)
+})
+
+Deno.test('ping -> result vazio ({})', async () => {
+  const { sb } = fakeSb()
+  const req = rpc('ping')
+  const res = await gateway(sb)(post(req))
+  assertEquals(res.status, 200)
+  assertEquals(await rpcJson(res), { jsonrpc: '2.0', id: req.id, result: {} })
+})
+
+Deno.test('notifications/initialized (sem id, é notification) -> HTTP 202 sem corpo, nunca uma resposta JSON-RPC (notification não tem resposta)', async () => {
+  const { sb } = fakeSb()
+  const res = await gateway(sb)(post({ jsonrpc: '2.0', method: 'notifications/initialized' }))
+  assertEquals(res.status, 202)
+  assertEquals(await res.text(), '')
+})
+
+// ─── comportamentos adicionais (decisões de implementação, ver report da Task 5) ───
+
+Deno.test('método HTTP diferente de POST (ex. GET, sonda de SSE) -> 405 com Allow, sem tocar o banco', async () => {
+  const { sb, calls } = fakeSb()
+  const res = await gateway(sb)(post(null, { method: 'GET' }))
+  assertEquals(res.status, 405)
+  assertEquals(res.headers.get('allow'), 'POST, OPTIONS')
+  assertEquals(calls.length, 0)
+})
+
+Deno.test('mcp_enabled_for com erro de RPC -> nega (fail-closed) com 503 HTTP, igual às outras checagens de banco', async () => {
+  handlerRuns = 0
+  const { sb } = fakeSb({ mcpEnabled: 'rpc_error' })
+  const res = await gateway(sb)(post(callTool('dizpara_things_get', { id: 'x' })))
+  assertEquals(res.status, 503)
+  assertEquals(handlerRuns, 0)
+})
+
+Deno.test('rate limit estourado FORA de tools/call (ex. tools/list) -> 429 HTTP puro com Retry-After (nenhuma tool identificada)', async () => {
+  const { sb, calls } = fakeSb({ rate: { allowed: false, limited_by: 'org', limit_value: 60, remaining: 0, reset_in_seconds: 10 } })
+  const res = await gateway(sb)(post(rpc('tools/list')))
+  assertEquals(res.status, 429)
+  assertEquals(res.headers.get('retry-after'), '10')
+  const body = await res.json() as Record<string, unknown>
+  assertEquals('jsonrpc' in body, false)
+  assertEquals(calls.find((c) => c.name === 'api_check_rate_limits')?.args.p_token_key, `api:t:${TOKEN_ID}:read`)
+})
+
+Deno.test('toda requisição autenticada gasta rate limit, inclusive erro de protocolo (sem amplificação grátis de RPCs de auth)', async () => {
+  const { sb, calls } = fakeSb()
+  const gw = gateway(sb)
+  await gw(post('{nao-e-json', { raw: true }))
+  await gw(post(callTool('dizpara_nao_existe', {})))
+  await gw(post(rpc('metodo/desconhecido')))
+  const checks = calls.filter((c) => c.name === 'api_check_rate_limits')
+  assertEquals(checks.length, 3)
+  for (const c of checks) assertEquals(c.args.p_token_key, `api:t:${TOKEN_ID}:read`)
+})
+
+Deno.test('método JSON-RPC desconhecido -> METHOD_NOT_FOUND em HTTP 200', async () => {
+  const { sb } = fakeSb()
+  const req = rpc('sampling/createMessage')
+  const res = await gateway(sb)(post(req))
+  assertEquals(res.status, 200)
+  const body = await rpcJson(res)
+  assertEquals(body.id, req.id)
+  assertEquals(body.error?.code, METHOD_NOT_FOUND)
+})
+
+Deno.test('resources/list e prompts/list -> listas vazias', async () => {
+  const { sb } = fakeSb()
+  const gw = gateway(sb)
+  assertEquals((await rpcJson(await gw(post(rpc('resources/list'))))).result, { resources: [] })
+  assertEquals((await rpcJson(await gw(post(rpc('prompts/list'))))).result, { prompts: [] })
+})
+
+Deno.test('mensagem SEM id (notification) nunca executa tool, mesmo com method tools/call -> 202 sem corpo', async () => {
+  handlerRuns = 0
+  const { sb } = fakeSb()
+  const res = await gateway(sb)(post({ jsonrpc: '2.0', method: 'tools/call', params: { name: 'dizpara_things_get', arguments: { id: 'x' } } }))
+  assertEquals(res.status, 202)
+  assertEquals(await res.text(), '')
+  assertEquals(handlerRuns, 0)
+})
+
+Deno.test('buildSyntheticContext lança ApiError DEPOIS do beginIdempotency (path param ausente) -> isError 400 e a chave é LIBERADA', async () => {
+  handlerRuns = 0
+  const { sb, calls, idem } = fakeSb()
+  const res = await gateway(sb)(post(callTool('dizpara_things_run', {})))
+  assertEquals(res.status, 200)
+  const body = await rpcJson(res)
+  assertEquals(body.result?.isError, true)
+  assertEquals((toolText(body).error as { code: string }).code, 'invalid_request')
+  const names = calls.map((c) => c.name)
+  assert(names.indexOf('api_idempotency_begin') < names.indexOf('api_idempotency_release'))
+  assert(!names.includes('api_idempotency_complete'))
+  assertEquals(idem.size, 0)
+  assertEquals(handlerRuns, 0)
+})
+
+Deno.test('handler que lança Error genérico com idempotência -> chave liberada (retry possível), nunca gravada como concluída', async () => {
+  const boomRoutes = compileRoutes([
+    defineRoute({
+      method: 'POST', path: '/falha', scope: 'leads:write', rateClass: 'write', idempotency: 'required', summary: 'falha',
+      handler: (ctx) => {
+        ctx.audit({ action: 'x' })
+        throw new Error('quebrou')
+      },
+    }),
+  ])
+  const falha = tool({ name: 'dizpara_falha', method: 'POST', path: '/falha', scope: 'leads:write', rateClass: 'write', idempotency: 'required' })
+  const { sb, calls, idem } = fakeSb()
+  const res = await createMcpGateway({ sb, routes: boomRoutes, tools: [falha], appSecret: APP_KEY })(post(callTool('dizpara_falha', { a: 1 })))
+  const body = await rpcJson(res)
+  assertEquals(body.result?.isError, true)
+  const names = calls.map((c) => c.name)
+  assert(names.includes('api_idempotency_release'))
+  assert(!names.includes('api_idempotency_complete'))
+  assert(!names.includes('log_org_event'))
+  assertEquals(idem.size, 0)
+})
+
+Deno.test('mesma _idempotency_key explícita com argumentos diferentes -> isError idempotency_key_reused (422), handler roda uma vez só', async () => {
+  handlerRuns = 0
+  const { sb } = fakeSb()
+  const gw = gateway(sb)
+  await gw(post(callTool('dizpara_things_create', { name: 'A', _idempotency_key: 'k-1' })))
+  const res = await rpcJson(await gw(post(callTool('dizpara_things_create', { name: 'B', _idempotency_key: 'k-1' }))))
+  assertEquals(res.result?.isError, true)
+  assertEquals((toolText(res).error as { code: string }).code, 'idempotency_key_reused')
+  assertEquals(handlerRuns, 1)
+})
+
+Deno.test('_idempotency_key explícita fora do formato -> isError invalid_request, sem chegar ao banco de idempotência', async () => {
+  handlerRuns = 0
+  const { sb, calls } = fakeSb()
+  const res = await rpcJson(await gateway(sb)(post(callTool('dizpara_things_create', { name: 'A', _idempotency_key: 'x'.repeat(300) }))))
+  assertEquals(res.result?.isError, true)
+  assertEquals((toolText(res).error as { code: string }).code, 'invalid_request')
+  assert(!calls.some((c) => c.name === 'api_idempotency_begin'))
+  assertEquals(handlerRuns, 0)
+})
+
+Deno.test('valor de :param que a normalização de URL transforma em OUTRA rota ("." / "..") -> isError invalid_request, nenhum handler roda', async () => {
+  handlerRuns = 0
+  const { sb } = fakeSb()
+  const gw = gateway(sb)
+  // "/v1/things/." vira "/v1/things/" (casaria POST /things, outra rota) e "/v1/things/.." vira "/v1/".
+  for (const id of ['.', '..']) {
+    const body = await rpcJson(await gw(post(callTool('dizpara_things_get', { id }))))
+    assertEquals(body.result?.isError, true, id)
+    assertEquals((toolText(body).error as { code: string }).code, 'invalid_request', id)
+  }
+  assertEquals(handlerRuns, 0)
+})
+
+Deno.test('arguments aninhados demais ou com Unicode inválido -> INVALID_PARAMS (mesma barreira de entrada da API REST)', async () => {
+  handlerRuns = 0
+  const { sb } = fakeSb()
+  const gw = gateway(sb)
+  let deep: unknown = 'fundo'
+  for (let i = 0; i < 40; i++) deep = { n: deep }
+  const fundo = await rpcJson(await gw(post(callTool('dizpara_things_create', { name: deep }))))
+  assertEquals(fundo.error?.code, INVALID_PARAMS)
+  const surrogate = await rpcJson(await gw(post(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"dizpara_things_create","arguments":{"name":"\\ud800"}}}`, { raw: true })))
+  assertEquals(surrogate.error?.code, INVALID_PARAMS)
+  assertEquals(handlerRuns, 0)
+})
