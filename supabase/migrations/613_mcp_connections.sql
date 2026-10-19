@@ -361,3 +361,107 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.validate_api_token(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.validate_api_token(text) TO service_role;
+
+-- ── 3) interruptor global (mcp_config) + liga/desliga por organização ─────────────────────────────────────────────────────────
+-- Mesmo padrão de site_enrich_config/site_enrich_enabled_for (607:23-63), trocando site_enrich por mcp.
+CREATE TABLE IF NOT EXISTS public.mcp_config (
+  id            boolean PRIMARY KEY DEFAULT true CHECK (id),
+  enabled       boolean NOT NULL DEFAULT false,
+  effective_at  timestamptz,
+  early_org_ids uuid[] NOT NULL DEFAULT '{}',
+  updated_at    timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO public.mcp_config (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS public.mcp_config_events (
+  id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  enabled         boolean NOT NULL,
+  effective_at    timestamptz,
+  early_org_count integer NOT NULL,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.mcp_config ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mcp_config_events ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.mcp_config FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON public.mcp_config_events FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON public.mcp_config TO service_role;
+GRANT SELECT ON public.mcp_config_events TO service_role;
+
+COMMENT ON TABLE public.mcp_config IS
+  'Interruptor único do servidor MCP: enabled + vigência (effective_at) + organizações antecipadas. Só muda por mcp_set_config.';
+COMMENT ON TABLE public.mcp_config_events IS 'Trilha append-only das mudanças do interruptor (estado, sem dado pessoal).';
+
+ALTER TABLE public.organizations
+  ADD COLUMN IF NOT EXISTS mcp_disabled_at timestamptz;
+COMMENT ON COLUMN public.organizations.mcp_disabled_at IS
+  'Desligado explicitamente pelo owner/admin da org via set_mcp_enabled(false). NULL = habilitado (se o global e o plano permitirem).';
+
+CREATE OR REPLACE FUNCTION public.mcp_enabled_for(p_org_id uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_global_ok boolean;
+  v_plan      text;
+  v_disabled  timestamptz;
+BEGIN
+  SELECT c.enabled AND p_org_id IS NOT NULL
+         AND (p_org_id = ANY (c.early_org_ids) OR (c.effective_at IS NOT NULL AND now() >= c.effective_at))
+    INTO v_global_ok
+    FROM public.mcp_config c WHERE c.id;
+
+  IF NOT COALESCE(v_global_ok, false) THEN
+    RETURN false;
+  END IF;
+
+  SELECT plan, mcp_disabled_at INTO v_plan, v_disabled
+    FROM public.organizations WHERE id = p_org_id;
+
+  RETURN v_plan IS NOT NULL
+     AND v_disabled IS NULL
+     AND public.get_org_resource_limit(p_org_id, 'mcp_connections') > 0;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.mcp_enabled_for(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.mcp_enabled_for(uuid) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.mcp_set_config(
+  p_enabled boolean,
+  p_effective_at timestamptz DEFAULT NULL,
+  p_early_org_ids uuid[] DEFAULT NULL,
+  p_open_now boolean DEFAULT false
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.is_platform_admin() THEN
+    RAISE EXCEPTION 'Apenas administradores da plataforma podem alterar o interruptor do MCP'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  IF p_effective_at IS NOT NULL AND p_effective_at < now() AND NOT p_open_now THEN
+    RAISE EXCEPTION 'effective_at no passado exige p_open_now => true (confirma abrir imediatamente)';
+  END IF;
+
+  UPDATE public.mcp_config SET
+    enabled = p_enabled,
+    effective_at = COALESCE(p_effective_at, effective_at),
+    early_org_ids = COALESCE(p_early_org_ids, early_org_ids),
+    updated_at = now()
+  WHERE id = true;
+
+  INSERT INTO public.mcp_config_events (enabled, effective_at, early_org_count)
+  SELECT enabled, effective_at, cardinality(early_org_ids) FROM public.mcp_config WHERE id = true;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.mcp_set_config(boolean, timestamptz, uuid[], boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.mcp_set_config(boolean, timestamptz, uuid[], boolean) TO authenticated, service_role;

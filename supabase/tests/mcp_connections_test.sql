@@ -226,6 +226,66 @@ BEGIN
     AND v_new->>'kind' = 'mcp');
 END $$;
 
+-- -- Seção 4: interruptor global (mcp_config) + liga/desliga por org ------------------------------------------------------------
+-- Cobre a migration 613 (Task 5). Tudo dentro de UM DO block: PERFORM e BEGIN/EXCEPTION só existem em plpgsql, e _r
+-- (TEMP, dono = sessão de teste) só pode ser escrita ANTES do SET ROLE / DEPOIS do RESET ROLE.
+--
+-- is_platform_admin() (migration 322) resolve auth.uid() = claim 'sub' do request.jwt.claims e confere platform_admins.
+-- Então o admin de teste é um auth.users real inserido em platform_admins (FK exige usuário existente; ROLLBACK desfaz) e
+-- o não-admin é um uuid qualquer fora de platform_admins (não precisa existir em auth.users, só vai no claim).
+--
+-- mcp_set_config(..., p_open_now=true) só CONFIRMA a vigência passada; o COALESCE mantém effective_at NULL se ela
+-- não for passada. Por isso G3 passa uma vigência explícita no passado (now() - 1 min), que é o que 'abrir agora' quer dizer.
+DO $$
+DECLARE
+  v_admin       uuid;
+  v_user        uuid := gen_random_uuid();
+  v_org_pro     uuid;
+  v_org_basico  uuid;
+  v_blocked     boolean := false;
+BEGIN
+  SELECT id INTO v_admin FROM auth.users LIMIT 1;
+  IF v_admin IS NULL THEN
+    RAISE EXCEPTION 'nenhum auth.users encontrado -- rode este teste num banco com pelo menos 1 usuário (só usado como FK)';
+  END IF;
+  INSERT INTO public.platform_admins (user_id, notes) VALUES (v_admin, '__test_mcp_config__')
+    ON CONFLICT (user_id) DO NOTHING;
+
+  INSERT INTO public.organizations (name, slug, plan)
+  VALUES ('__test_mcp_cfg_pro__', '__test-mcp-cfg-pro-' || gen_random_uuid()::text, 'pro')
+  RETURNING id INTO v_org_pro;
+  INSERT INTO public.organizations (name, slug, plan)
+  VALUES ('__test_mcp_cfg_basico__', '__test-mcp-cfg-basico-' || gen_random_uuid()::text, 'basico')
+  RETURNING id INTO v_org_basico;
+
+  -- G1: 1 linha, desligado por padrão
+  INSERT INTO _r VALUES ('G1 config singleton 1 linha', (SELECT count(*) FROM public.mcp_config) = 1);
+  INSERT INTO _r VALUES ('G2 desligado por padrao', NOT public.mcp_enabled_for(v_org_pro));
+
+  -- Ligar globalmente como platform admin, abrindo agora (vigência passada + p_open_now)
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  PERFORM public.mcp_set_config(true, now() - interval '1 minute', NULL, true);
+  RESET ROLE;
+
+  INSERT INTO _r VALUES ('G3 habilitado para org pro', public.mcp_enabled_for(v_org_pro));
+  INSERT INTO _r VALUES ('G4 bloqueado para org basico (limite 0)', NOT public.mcp_enabled_for(v_org_basico));
+
+  UPDATE public.organizations SET mcp_disabled_at = now() WHERE id = v_org_pro;
+  INSERT INTO _r VALUES ('G5 desligado por org vence o global', NOT public.mcp_enabled_for(v_org_pro));
+
+  -- G6: não-admin não pode mexer no interruptor global (espera insufficient_privilege)
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_user, 'role', 'authenticated')::text, true);
+  BEGIN
+    PERFORM public.mcp_set_config(true);
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  RESET ROLE;
+  INSERT INTO _r VALUES ('G6 nao-admin bloqueado', v_blocked);
+END $$;
+
 SELECT * FROM _r ORDER BY check_name;
 
 ROLLBACK;
