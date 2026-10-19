@@ -1,0 +1,114 @@
+// @vitest-environment node
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { getScopeDef } from '../apiScopes'
+import { buildMcpToolManifest, type McpToolDef } from '../mcpTools'
+import { schemaForType } from '../openapi'
+import { RESOURCE_DOCS } from '../reference'
+
+// supabase/functions/_shared/mcp/tools.generated.ts é GERADO da MESMA referência tipada
+// (lib/reference/*) que alimenta docs/api/openapi.json (ver openapi.test.ts) -- uma fonte
+// só, então o manifesto de tools do MCP nunca diverge da API REST documentada.
+// Mudou a referência? Regenere com:
+//   UPDATE_MCP_TOOLS=1 pnpm exec vitest run src/features/api/lib/__tests__/mcpTools.test.ts
+
+const GENERATED_FILE = new URL('../../../../../supabase/functions/_shared/mcp/tools.generated.ts', import.meta.url)
+
+const manifest = buildMcpToolManifest(RESOURCE_DOCS)
+
+function allEndpoints() {
+  return RESOURCE_DOCS.flatMap((resource) => resource.endpoints)
+}
+
+function toolName(endpointId: string): string {
+  return `dizpara_${endpointId.replaceAll('-', '_')}`
+}
+
+/**
+ * Serializa o manifesto como o arquivo `.ts` commitado: self-contained (sem imports de
+ * `src/`, Deno não resolve esse caminho a partir das Edge Functions), com a interface
+ * `McpToolDef` redefinida localmente (mesmo shape de mcpTools.ts, duplicado de propósito).
+ */
+function serializeGeneratedFile(tools: McpToolDef[]): string {
+  return `// GERADO por src/features/api/lib/mcpTools.ts a partir de RESOURCE_DOCS
+// (src/features/api/lib/reference/*) -- não editar à mão. Mudou a referência? Regenere com:
+//   UPDATE_MCP_TOOLS=1 pnpm exec vitest run src/features/api/lib/__tests__/mcpTools.test.ts
+//
+// Self-contained: sem imports de src/ (Deno não enxerga esse diretório a partir das Edge
+// Functions). A interface McpToolDef abaixo é uma CÓPIA da definida em mcpTools.ts.
+
+export interface McpToolDef {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+  category: 'read' | 'write' | 'action' | 'danger' | 'admin'
+  scope: string | null
+  rateClass: 'read' | 'write' | 'send'
+  idempotency: 'none' | 'optional' | 'required'
+  method: string
+  path: string
+}
+
+export const MCP_TOOLS: McpToolDef[] = ${JSON.stringify(tools, null, 2)}
+`
+}
+
+describe('buildMcpToolManifest', () => {
+  it('todo endpoint de RESOURCE_DOCS vira exatamente uma tool, com nome dizpara_<id com _>', () => {
+    const endpoints = allEndpoints()
+    expect(manifest).toHaveLength(endpoints.length)
+    const expectedNames = endpoints.map((endpoint) => toolName(endpoint.id)).sort()
+    expect(manifest.map((tool) => tool.name).sort()).toEqual(expectedNames)
+  })
+
+  it('categoria da tool bate com getScopeDef(scope)?.kind, ou "read" quando scope é null', () => {
+    expect(manifest.length).toBeGreaterThan(0)
+    for (const tool of manifest) {
+      const expected = tool.scope ? (getScopeDef(tool.scope)?.kind ?? 'read') : 'read'
+      expect(tool.category, tool.name).toBe(expected)
+    }
+    // Sanidade: a referência real tem categorias além de "read" (ex. leads:write, campaigns:send,
+    // leads:delete) -- sem isso o teste acima passaria mesmo se `category` fosse sempre 'read'.
+    expect(manifest.some((tool) => tool.category !== 'read')).toBe(true)
+    expect(manifest.some((tool) => tool.scope === null && tool.category === 'read')).toBe(true)
+  })
+
+  it('inputSchema é um object schema com as propriedades de path+query+body (schemaForType reaproveitado)', () => {
+    const endpointByToolName = new Map(allEndpoints().map((endpoint) => [toolName(endpoint.id), endpoint]))
+    expect(endpointByToolName.size).toBe(manifest.length)
+    for (const tool of manifest) {
+      const endpoint = endpointByToolName.get(tool.name)
+      expect(endpoint, tool.name).toBeDefined()
+      expect(tool.inputSchema.type, tool.name).toBe('object')
+      const properties = tool.inputSchema.properties as Record<string, unknown>
+      expect(Object.keys(properties).sort(), tool.name).toEqual(endpoint!.params.map((param) => param.name).sort())
+      for (const param of endpoint!.params) {
+        expect(properties[param.name], `${tool.name}.${param.name}`).toEqual({
+          ...schemaForType(param.type),
+          description: param.description,
+        })
+      }
+      expect(tool.inputSchema.required, tool.name).toEqual(
+        endpoint!.params.filter((param) => param.required).map((param) => param.name),
+      )
+    }
+    // Sanidade: existe ao menos um endpoint sem parâmetro nenhum (GET /me) -- prova que o
+    // schema vazio ({} de propriedades, [] de required) também é coberto, não só o caso com params.
+    expect(manifest.some((tool) => Object.keys(tool.inputSchema.properties as Record<string, unknown>).length === 0)).toBe(true)
+  })
+
+  it('nomes de tool são únicos', () => {
+    const names = manifest.map((tool) => tool.name)
+    expect(new Set(names).size).toBe(names.length)
+  })
+
+  it('o arquivo supabase/functions/_shared/mcp/tools.generated.ts commitado é idêntico ao gerado', () => {
+    const generated = serializeGeneratedFile(manifest)
+    if (process.env.UPDATE_MCP_TOOLS === '1') {
+      writeFileSync(GENERATED_FILE, generated, 'utf-8')
+    }
+    expect(existsSync(GENERATED_FILE), 'tools.generated.ts não existe: rode com UPDATE_MCP_TOOLS=1').toBe(true)
+    const committed = readFileSync(GENERATED_FILE, 'utf-8').replace(/\r\n/g, '\n')
+    expect(committed, 'tools.generated.ts desatualizado: rode com UPDATE_MCP_TOOLS=1').toBe(generated)
+  })
+})

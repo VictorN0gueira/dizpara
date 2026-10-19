@@ -1,0 +1,1899 @@
+// GERADO por src/features/api/lib/mcpTools.ts a partir de RESOURCE_DOCS
+// (src/features/api/lib/reference/*) -- não editar à mão. Mudou a referência? Regenere com:
+//   UPDATE_MCP_TOOLS=1 pnpm exec vitest run src/features/api/lib/__tests__/mcpTools.test.ts
+//
+// Self-contained: sem imports de src/ (Deno não enxerga esse diretório a partir das Edge
+// Functions). A interface McpToolDef abaixo é uma CÓPIA da definida em mcpTools.ts.
+
+export interface McpToolDef {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+  category: 'read' | 'write' | 'action' | 'danger' | 'admin'
+  scope: string | null
+  rateClass: 'read' | 'write' | 'send'
+  idempotency: 'none' | 'optional' | 'required'
+  method: string
+  path: string
+}
+
+export const MCP_TOOLS: McpToolDef[] = [
+  {
+    "name": "dizpara_me_get",
+    "description": "Dados do token, da organização, cotas restantes e limites de uso",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "category": "read",
+    "scope": null,
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/me"
+  },
+  {
+    "name": "dizpara_leads_list",
+    "description": "Lista os leads da organização (paginação por cursor, com filtros). Exige que o dono do token possa exportar leads",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "description": "Itens por página, de 1 a 200 (padrão 50)."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Cursor da página seguinte: copie `meta.next_cursor` da resposta anterior. Cursor inventado ou alterado dá 400."
+        },
+        "status": {
+          "type": "string",
+          "description": "Só leads nesta etapa do funil: `novo`, `em_contato`, `qualificado`, `descartado`, `vendido` ou o código de uma etapa personalizada (veja GET /pipeline/stages). Sem este filtro vêm leads de todas as etapas."
+        },
+        "tag": {
+          "type": "string",
+          "description": "Só leads que têm esta tag (comparação exata, diferencia maiúsculas de minúsculas; uma tag por vez)."
+        },
+        "source": {
+          "type": "string",
+          "description": "Só leads desta origem, como `google_maps` (busca no Google Maps) ou `api` (criado pela API). Aceita letras minúsculas, números e `_`."
+        },
+        "q": {
+          "type": "string",
+          "description": "Busca por trecho no nome, e-mail ou telefone, sem diferenciar maiúsculas (1 a 100 caracteres). Vírgulas, parênteses, aspas e asteriscos são ignorados; se só sobrarem esses caracteres, dá 400. Com 4 dígitos ou mais, também compara só os números do telefone."
+        },
+        "assigned_to": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Só leads atribuídos a este usuário (ID do responsável)."
+        },
+        "is_favorite": {
+          "type": "boolean",
+          "description": "`true` = só os leads que o dono do token favoritou; `false` = só os que ele NÃO favoritou. Favorito é por usuário. Quem tem mais de 150 favoritos não consegue usar este filtro (422)."
+        },
+        "whatsapp_valid": {
+          "type": "boolean",
+          "description": "`true` = só leads cujo número já foi validado como WhatsApp; `false` = só os validados como NÃO sendo WhatsApp. Leads ainda não validados não aparecem em nenhum dos dois casos."
+        },
+        "created_after": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Só leads criados a partir desta data e hora (inclusive). ISO 8601 com hora, ex.: `2026-10-01T00:00:00Z` (só a data, como `2026-10-01`, é recusada)."
+        },
+        "created_before": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Só leads criados antes desta data e hora (exclusive). Usar `created_after` e `created_before` juntos serve para sincronizar por janelas sem repetir nem perder o lead da fronteira."
+        }
+      },
+      "required": []
+    },
+    "category": "read",
+    "scope": "leads:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/leads"
+  },
+  {
+    "name": "dizpara_leads_get",
+    "description": "Detalhe de um lead",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do lead (o campo `id` devolvido pelas rotas de leads)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "read",
+    "scope": "leads:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/leads/:id"
+  },
+  {
+    "name": "dizpara_leads_create",
+    "description": "Cria um lead manualmente (conta na base de leads do plano; bloqueia duplicata por telefone/site) Ocupa 1 vaga na base de leads do plano (limite do plano; confira o saldo em `quotas.leads_storage` de GET /me). Não consome a cota mensal de captura.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "Idempotency-Key": {
+          "type": "string",
+          "description": "Opcional. Valor único por operação (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`; ex.: um UUID). Repetir a requisição com a mesma chave devolve a resposta original sem criar outro lead."
+        },
+        "name": {
+          "type": "string",
+          "description": "Nome do lead ou da empresa (1 a 200 caracteres)."
+        },
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "E-mail válido (até 254 caracteres). `null` ou `\"\"` deixa o campo vazio."
+        },
+        "phone": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Telefone com 8 a 15 dígitos (até 30 caracteres; aceita `+`, espaços, parênteses, pontos e hífen), ex.: `5581999990001`. É guardado como você enviou; a checagem de duplicata compara só os dígitos."
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Segmento ou categoria do negócio (até 100 caracteres)."
+        },
+        "address": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Endereço (até 300 caracteres)."
+        },
+        "city": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Cidade (até 100 caracteres)."
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Sigla do estado com 2 letras, ex.: `PE`. É guardada em maiúsculas."
+        },
+        "website": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Site, com `http://` ou `https://` (até 500 caracteres, sem usuário e senha)."
+        },
+        "rating": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Nota de 0 a 5, com no máximo 1 casa decimal (por exemplo, `4.7`, a avaliação do negócio no Google). Mais casas decimais dão 400."
+        },
+        "cnpj": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "CNPJ com 14 dígitos, com ou sem máscara. É guardado no formato `00.000.000/0001-00`."
+        },
+        "status": {
+          "type": "string",
+          "description": "Etapa inicial do funil: `novo` (padrão), `em_contato`, `qualificado`, `descartado`, `vendido` (só se a coluna Vendido estiver ativa no Kanban) ou o código de uma etapa personalizada ativa (veja GET /pipeline/stages)."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Lista de tags (até 50; cada uma com 1 a 50 caracteres e sem vírgula). Repetidas, ignorando maiúsculas e minúsculas, são unificadas."
+        },
+        "notes": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Anotação inicial (até 2.000 caracteres). Para acrescentar notas depois, use POST /leads/:id/notes."
+        },
+        "custom_fields": {
+          "type": "object",
+          "description": "Campos personalizados da organização, como `{ \"chave\": valor }` (até 8.192 caracteres de JSON). A chave precisa estar cadastrada e o valor segue o tipo do campo: texto (até 1.000 caracteres), número, data `AAAA-MM-DD`, verdadeiro/falso ou uma das opções de uma lista."
+        },
+        "assigned_to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ID do usuário responsável (precisa ser da sua organização). Se o dono do token é vendedor, só pode atribuir a si mesmo um lead sem responsável."
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "category": "write",
+    "scope": "leads:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "method": "POST",
+    "path": "/leads"
+  },
+  {
+    "name": "dizpara_leads_update",
+    "description": "Atualiza parcialmente um lead (só os campos enviados; custom_fields faz merge)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do lead (o campo `id` devolvido pelas rotas de leads)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Novo nome do lead ou da empresa (1 a 200 caracteres)."
+        },
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "E-mail válido (até 254 caracteres). `null` ou `\"\"` deixa o campo vazio."
+        },
+        "phone": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Telefone com 8 a 15 dígitos (até 30 caracteres; aceita `+`, espaços, parênteses, pontos e hífen), ex.: `5581999990001`. É guardado como você enviou; a checagem de duplicata compara só os dígitos."
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Segmento ou categoria do negócio (até 100 caracteres)."
+        },
+        "address": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Endereço (até 300 caracteres)."
+        },
+        "city": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Cidade (até 100 caracteres)."
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Sigla do estado com 2 letras, ex.: `PE`. É guardada em maiúsculas."
+        },
+        "website": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Site, com `http://` ou `https://` (até 500 caracteres, sem usuário e senha)."
+        },
+        "rating": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Nota de 0 a 5, com no máximo 1 casa decimal (por exemplo, `4.7`, a avaliação do negócio no Google). Mais casas decimais dão 400."
+        },
+        "cnpj": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "CNPJ com 14 dígitos, com ou sem máscara. É guardado no formato `00.000.000/0001-00`."
+        },
+        "status": {
+          "type": "string",
+          "description": "Nova etapa do funil: `novo`, `em_contato`, `qualificado`, `descartado`, `vendido` (só se a coluna Vendido estiver ativa no Kanban) ou o código de uma etapa personalizada ativa (veja GET /pipeline/stages). Mudar a etapa dispara a automação \"lead mudou de etapa\" e o webhook `lead.status_changed`."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Lista de tags (até 50; cada uma com 1 a 50 caracteres e sem vírgula). **Substitui** todas as tags atuais; para mexer em uma só, use as rotas de tags. Tags novas disparam a automação \"tag adicionada\"."
+        },
+        "notes": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Texto das anotações (até 2.000 caracteres). **Substitui** todo o campo; para acrescentar uma nota sem apagar as anteriores, use POST /leads/:id/notes."
+        },
+        "custom_fields": {
+          "type": "object",
+          "description": "Campos personalizados da organização, como `{ \"chave\": valor }` (até 8.192 caracteres de JSON). A chave precisa estar cadastrada e o valor segue o tipo do campo: texto (até 1.000 caracteres), número, data `AAAA-MM-DD`, verdadeiro/falso ou uma das opções de uma lista. O envio faz **merge** com o que já existe: só as chaves enviadas mudam, e `null` ou `\"\"` remove a chave."
+        },
+        "assigned_to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ID do usuário responsável (precisa ser da sua organização). `null` remove o responsável. Se o dono do token é vendedor, só pode atribuir a si mesmo um lead sem responsável."
+        },
+        "is_favorite": {
+          "type": "boolean",
+          "description": "Marca (`true`) ou desmarca (`false`) o lead como favorito do dono do token. Cada usuário tem os seus favoritos."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "write",
+    "scope": "leads:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "PATCH",
+    "path": "/leads/:id"
+  },
+  {
+    "name": "dizpara_leads_delete",
+    "description": "Exclui definitivamente um lead (devolve a vaga na base do plano)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do lead (o campo `id` devolvido pelas rotas de leads)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "danger",
+    "scope": "leads:delete",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "DELETE",
+    "path": "/leads/:id"
+  },
+  {
+    "name": "dizpara_leads_add_note",
+    "description": "Acrescenta uma nota (com data e hora) ao lead, sem apagar as anteriores",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do lead (o campo `id` devolvido pelas rotas de leads)."
+        },
+        "Idempotency-Key": {
+          "type": "string",
+          "description": "Opcional. Valor único por operação (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`; ex.: um UUID). Repetir a requisição com a mesma chave devolve a resposta original sem acrescentar a nota de novo."
+        },
+        "text": {
+          "type": "string",
+          "description": "Texto da nota (1 a 2.000 caracteres). A data e a hora são colocadas na frente automaticamente."
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ]
+    },
+    "category": "write",
+    "scope": "leads:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "method": "POST",
+    "path": "/leads/:id/notes"
+  },
+  {
+    "name": "dizpara_leads_set_score",
+    "description": "Ajusta o score do lead: define um valor, aumenta ou diminui (sempre entre 0 e 100)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do lead (o campo `id` devolvido pelas rotas de leads)."
+        },
+        "Idempotency-Key": {
+          "type": "string",
+          "description": "Opcional. Valor único por operação (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`; ex.: um UUID). Repetir a requisição com a mesma chave devolve a resposta original sem aplicar o ajuste de novo."
+        },
+        "operation": {
+          "type": "string",
+          "description": "O que fazer: `set` (define o score), `increment` (soma) ou `decrement` (subtrai)."
+        },
+        "delta": {
+          "type": "integer",
+          "description": "Número inteiro de 0 a 100. Em `set` é o novo score; em `increment`/`decrement` é a quantidade."
+        }
+      },
+      "required": [
+        "id",
+        "operation",
+        "delta"
+      ]
+    },
+    "category": "write",
+    "scope": "leads:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "method": "POST",
+    "path": "/leads/:id/score"
+  },
+  {
+    "name": "dizpara_leads_add_tags",
+    "description": "Adiciona uma tag ({ \"tag\": \"...\" }) ou várias ({ \"tags\": [...] }) ao lead",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do lead (o campo `id` devolvido pelas rotas de leads)."
+        },
+        "tag": {
+          "type": "string",
+          "description": "Uma tag (1 a 50 caracteres, sem vírgula). Obrigatório enviar `tag` ou `tags`."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "De 1 a 20 tags por chamada (cada uma com 1 a 50 caracteres, sem vírgula)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "write",
+    "scope": "leads:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "POST",
+    "path": "/leads/:id/tags"
+  },
+  {
+    "name": "dizpara_leads_replace_tags",
+    "description": "Substitui TODAS as tags do lead pela lista enviada ({ \"tags\": [...] })",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do lead (o campo `id` devolvido pelas rotas de leads)."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Lista final de tags (até 50; cada uma com 1 a 50 caracteres, sem vírgula). Lista vazia remove todas as tags."
+        }
+      },
+      "required": [
+        "id",
+        "tags"
+      ]
+    },
+    "category": "write",
+    "scope": "leads:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "PUT",
+    "path": "/leads/:id/tags"
+  },
+  {
+    "name": "dizpara_leads_remove_tag",
+    "description": "Remove uma tag do lead",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do lead (o campo `id` devolvido pelas rotas de leads)."
+        },
+        "tag": {
+          "type": "string",
+          "description": "A tag a remover, codificada para URL (até 50 caracteres), ex.: `recife`."
+        }
+      },
+      "required": [
+        "id",
+        "tag"
+      ]
+    },
+    "category": "write",
+    "scope": "leads:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "DELETE",
+    "path": "/leads/:id/tags/:tag"
+  },
+  {
+    "name": "dizpara_leads_move_stage",
+    "description": "Move o lead para outra etapa do funil ({ \"status\": \"...\" }), como arrastar no Kanban",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do lead (o campo `id` devolvido pelas rotas de leads)."
+        },
+        "status": {
+          "type": "string",
+          "description": "Etapa de destino: `novo`, `em_contato`, `qualificado`, `descartado`, `vendido` (só se a coluna Vendido estiver ativa no Kanban) ou o código de uma etapa personalizada ativa da organização (veja GET /pipeline/stages)."
+        }
+      },
+      "required": [
+        "id",
+        "status"
+      ]
+    },
+    "category": "write",
+    "scope": "pipeline:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "PUT",
+    "path": "/leads/:id/stage"
+  },
+  {
+    "name": "dizpara_lead_search_run",
+    "description": "Busca leads no Google Maps e os salva na base (consome a cota mensal de captura, igual à tela de Busca) Gasta a cota mensal de captura de leads (primeiro a do plano, depois os pacotes extras): 1 captura por resultado analisado, até `max_results`. Resultados duplicados (já existentes na sua base) também contam, pois a consulta ao Google foi feita. A cota reservada que a busca não usa volta sozinha. Cada lead novo ainda ocupa 1 vaga na base de leads do plano. Repetir a mesma `Idempotency-Key` não cobra de novo; GET /me mostra o saldo em `quotas.lead_captures`.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "Idempotency-Key": {
+          "type": "string",
+          "description": "Obrigatório. Valor único por busca (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`; ex.: um UUID). Repetir a requisição com a mesma chave devolve a resposta original sem buscar nem cobrar cota de novo."
+        },
+        "query": {
+          "type": "string",
+          "description": "O que buscar, de 2 a 500 caracteres, ex.: `Dentista`. Para vários nichos, separe por vírgula (`Dentista, Academia`; até 10)."
+        },
+        "location": {
+          "type": "string",
+          "description": "Onde buscar, de 2 a 500 caracteres, ex.: `Recife - PE`. Vários locais separados por vírgula (até 10); cada combinação de nicho e local vira uma consulta ao Google, com teto de 30 consultas por busca."
+        },
+        "max_results": {
+          "type": "integer",
+          "description": "Máximo de resultados a analisar, de 1 a 500 (padrão 20). É também o teto de cota que a busca pode gastar. O Google pode devolver menos do que o pedido, principalmente em cidades pequenas ou nichos raros."
+        }
+      },
+      "required": [
+        "Idempotency-Key",
+        "query",
+        "location"
+      ]
+    },
+    "category": "action",
+    "scope": "leads:capture",
+    "rateClass": "send",
+    "idempotency": "required",
+    "method": "POST",
+    "path": "/leads/search"
+  },
+  {
+    "name": "dizpara_campaigns_list",
+    "description": "Lista as campanhas da organização (filtros: status, channel, campaign_type)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "Filtra pelo status: `rascunho`, `agendada`, `enviando`, `concluida`, `pausada` ou `erro`."
+        },
+        "channel": {
+          "type": "string",
+          "description": "Filtra pelo canal: `email` ou `whatsapp`."
+        },
+        "campaign_type": {
+          "type": "string",
+          "description": "Filtra pelo tipo: `prospecting`, `marketing` ou `sequence` (sequência multicanal)."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Itens por página, de 1 a 200 (padrão 50)."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Valor de `meta.next_cursor` da página anterior. Omita na primeira página."
+        }
+      },
+      "required": []
+    },
+    "category": "read",
+    "scope": "campaigns:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/campaigns"
+  },
+  {
+    "name": "dizpara_campaigns_get",
+    "description": "Detalhe de uma campanha, com conteúdo da mensagem e estatísticas de destinatários",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da campanha (o campo `id` devolvido por `GET /campaigns`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "read",
+    "scope": "campaigns:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/campaigns/:id"
+  },
+  {
+    "name": "dizpara_campaigns_recipients",
+    "description": "Destinatários de uma campanha, paginados (filtros: status, step_id). Exige que o dono do token possa exportar leads",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da campanha (o campo `id` devolvido por `GET /campaigns`)."
+        },
+        "status": {
+          "type": "string",
+          "description": "Filtra pela situação do envio: `pendente`, `processando`, `enviado`, `falhou`, `pulado`, `abriu` ou `clicou`."
+        },
+        "step_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Só destinatários deste passo (use em campanhas de sequência)."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Itens por página, de 1 a 200 (padrão 50)."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Valor de `meta.next_cursor` da página anterior. Omita na primeira página."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "read",
+    "scope": "campaigns:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/campaigns/:id/recipients"
+  },
+  {
+    "name": "dizpara_campaigns_dispatch",
+    "description": "Dispara uma campanha em rascunho (consome a cota de campanhas do plano, como no app) 1 vaga da cota mensal de campanhas WhatsApp do plano (usa primeiro o saldo do plano e depois as campanhas extras compradas), por campanha e não por mensagem. A vaga é reservada de forma idempotente: novos lotes, retomadas e repetições da mesma chamada não cobram de novo. Só campanhas de WhatsApp (ou sequências com pelo menos um passo de WhatsApp) consomem; campanhas de e-mail não. Valem também o limite diário e o aquecimento do número. Veja o saldo em `GET /me` (`quotas.whatsapp_campaigns`).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da campanha (o campo `id` devolvido por `GET /campaigns`)."
+        },
+        "Idempotency-Key": {
+          "type": "string",
+          "description": "Chave única por operação (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`), por exemplo um UUID. Repetir a mesma chave devolve a resposta original, sem executar nada de novo e sem cobrar cota."
+        }
+      },
+      "required": [
+        "id",
+        "Idempotency-Key"
+      ]
+    },
+    "category": "action",
+    "scope": "campaigns:send",
+    "rateClass": "send",
+    "idempotency": "required",
+    "method": "POST",
+    "path": "/campaigns/:id/dispatch"
+  },
+  {
+    "name": "dizpara_campaigns_pause",
+    "description": "Pausa uma campanha em envio ou agendada",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da campanha (o campo `id` devolvido por `GET /campaigns`)."
+        },
+        "Idempotency-Key": {
+          "type": "string",
+          "description": "Opcional. Chave única por operação (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`). Repetir a mesma chave devolve a resposta original sem executar de novo."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "action",
+    "scope": "campaigns:send",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "method": "POST",
+    "path": "/campaigns/:id/pause"
+  },
+  {
+    "name": "dizpara_campaigns_resume",
+    "description": "Retoma uma campanha pausada de onde parou",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da campanha (o campo `id` devolvido por `GET /campaigns`)."
+        },
+        "Idempotency-Key": {
+          "type": "string",
+          "description": "Opcional. Chave única por operação (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`). Repetir a mesma chave devolve a resposta original sem executar de novo."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "action",
+    "scope": "campaigns:send",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "method": "POST",
+    "path": "/campaigns/:id/resume"
+  },
+  {
+    "name": "dizpara_campaigns_restart",
+    "description": "Reinicia do zero uma campanha concluída, pausada ou com erro (volta a rascunho; irreversível) Reiniciar em si não debita nada, mas zera a marca de campanha já contada: o próximo `dispatch` consome **uma nova vaga** da cota mensal de campanhas WhatsApp (`402 quota_exceeded` se a cota tiver acabado).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da campanha (o campo `id` devolvido por `GET /campaigns`)."
+        },
+        "Idempotency-Key": {
+          "type": "string",
+          "description": "Opcional. Chave única por operação (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`). Repetir a mesma chave devolve a resposta original sem executar de novo."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "action",
+    "scope": "campaigns:send",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "method": "POST",
+    "path": "/campaigns/:id/restart"
+  },
+  {
+    "name": "dizpara_forms_list",
+    "description": "Lista os formulários de captura da organização (filtro opcional active)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": "boolean",
+          "description": "`true` lista só formulários ativos; `false`, só os inativos. Sem o parâmetro, vêm todos."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Itens por página, de 1 a 200 (padrão 50)."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Valor de `meta.next_cursor` da página anterior, para buscar a próxima. Omita na primeira página."
+        }
+      },
+      "required": []
+    },
+    "category": "read",
+    "scope": "forms:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/forms"
+  },
+  {
+    "name": "dizpara_forms_get",
+    "description": "Detalhe de um formulário, com campos e contador de envios",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do formulário (campo `id` devolvido por `GET /forms`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "read",
+    "scope": "forms:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/forms/:id"
+  },
+  {
+    "name": "dizpara_forms_create",
+    "description": "Cria um formulário de captura (respeita o limite de formulários do plano) Conta no limite de formulários do plano: Básico 1, Starter 5, Pro 25, Business sem limite.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "Idempotency-Key": {
+          "type": "string",
+          "description": "Opcional, mas recomendado: um valor único por operação (ex.: um UUID). Repetir a mesma requisição com a mesma chave devolve a resposta original sem executar nada de novo."
+        },
+        "title": {
+          "type": "string",
+          "description": "Título do formulário, de 1 a 200 caracteres."
+        },
+        "slug": {
+          "type": "string",
+          "description": "Endereço do formulário: de 1 a 80 caracteres, só letras minúsculas, números e `-`. É único em toda a plataforma. Se omitido, é gerado (com um sufixo aleatório se já existir)."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "description": "Lista de campos do formulário, de 1 a 30 itens (no `PATCH`, a lista enviada substitui a anterior inteira). Cada item tem: `key` (obrigatório; 1 a 50 caracteres, só letras, números, `_` e `-`; não pode repetir), `label` (obrigatório; texto exibido, até 300 caracteres), `type` (obrigatório; `text`, `email`, `phone`, `textarea`, `select`, `number`, `rating`, `multiple_choice`, `yes_no` ou `date`), `required` (true/false; padrão false), `options` (lista de 1 a 50 textos de até 200 caracteres, sem repetição; obrigatória em `select` e `multiple_choice`, proibida nos outros tipos; em `multiple_choice` nenhuma opção pode conter `|`), `placeholder` (até 300 caracteres), `description` (texto de ajuda, até 1.000), `scale` (só em `rating`: 5 = estrelas de 1 a 5, 10 = nota de 0 a 10), `multi_select` (true/false; só em `multiple_choice`) e `max_length` (só em `text` e `textarea`; até 5.000 e 20.000; sem ele, as respostas aceitam no máximo 255 e 2.000 caracteres). As chaves `name`, `email` e `phone` são reservadas: preenchem nome, e-mail e telefone do lead e exigem os tipos `text`, `email` e `phone`; os tipos `email` e `phone` só valem nessas chaves. As demais chaves viram campos personalizados do lead."
+        },
+        "subtitle": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Subtítulo exibido abaixo do título, até 200 caracteres. Texto vazio ou `null` remove."
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Texto de apresentação da página, até 2.000 caracteres. Texto vazio ou `null` remove."
+        },
+        "theme_color": {
+          "type": "string",
+          "description": "Cor principal em hexadecimal, como `#0A0A93` (aceita 3, 6 ou 8 dígitos). Padrão `#0A0A93`."
+        },
+        "background_color": {
+          "type": "string",
+          "description": "Cor de fundo em hexadecimal, como `#F8F9FA`. Padrão `#F8F9FA`."
+        },
+        "button_text": {
+          "type": "string",
+          "description": "Texto do botão de envio, de 1 a 100 caracteres. Padrão `Enviar`."
+        },
+        "confirmation_message": {
+          "type": "string",
+          "description": "Mensagem exibida depois do envio, de 1 a 1.000 caracteres. Padrão `Obrigado! Entraremos em contato em breve.`"
+        },
+        "redirect_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Endereço `http://` ou `https://` (sem usuário e senha, até 2.048 caracteres) para onde o visitante vai após o envio. `null` remove o redirecionamento."
+        },
+        "layout": {
+          "type": "string",
+          "description": "`classic` (tudo numa página, o padrão) ou `step` (uma pergunta por vez)."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Se `false`, a página pública e o envio de respostas ficam desativados. Padrão `true`."
+        }
+      },
+      "required": [
+        "title"
+      ]
+    },
+    "category": "write",
+    "scope": "forms:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "method": "POST",
+    "path": "/forms"
+  },
+  {
+    "name": "dizpara_forms_update",
+    "description": "Altera um formulário (título, slug, campos, aparência, ativo)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do formulário (campo `id` devolvido por `GET /forms`)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Novo título, de 1 a 200 caracteres."
+        },
+        "slug": {
+          "type": "string",
+          "description": "Novo endereço: de 1 a 80 caracteres, só letras minúsculas, números e `-`. É único em toda a plataforma."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "description": "Lista de campos do formulário, de 1 a 30 itens (no `PATCH`, a lista enviada substitui a anterior inteira). Cada item tem: `key` (obrigatório; 1 a 50 caracteres, só letras, números, `_` e `-`; não pode repetir), `label` (obrigatório; texto exibido, até 300 caracteres), `type` (obrigatório; `text`, `email`, `phone`, `textarea`, `select`, `number`, `rating`, `multiple_choice`, `yes_no` ou `date`), `required` (true/false; padrão false), `options` (lista de 1 a 50 textos de até 200 caracteres, sem repetição; obrigatória em `select` e `multiple_choice`, proibida nos outros tipos; em `multiple_choice` nenhuma opção pode conter `|`), `placeholder` (até 300 caracteres), `description` (texto de ajuda, até 1.000), `scale` (só em `rating`: 5 = estrelas de 1 a 5, 10 = nota de 0 a 10), `multi_select` (true/false; só em `multiple_choice`) e `max_length` (só em `text` e `textarea`; até 5.000 e 20.000; sem ele, as respostas aceitam no máximo 255 e 2.000 caracteres). As chaves `name`, `email` e `phone` são reservadas: preenchem nome, e-mail e telefone do lead e exigem os tipos `text`, `email` e `phone`; os tipos `email` e `phone` só valem nessas chaves. As demais chaves viram campos personalizados do lead."
+        },
+        "subtitle": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Subtítulo exibido abaixo do título, até 200 caracteres. Texto vazio ou `null` remove."
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Texto de apresentação da página, até 2.000 caracteres. Texto vazio ou `null` remove."
+        },
+        "theme_color": {
+          "type": "string",
+          "description": "Cor principal em hexadecimal, como `#0A0A93` (aceita 3, 6 ou 8 dígitos). Padrão `#0A0A93`."
+        },
+        "background_color": {
+          "type": "string",
+          "description": "Cor de fundo em hexadecimal, como `#F8F9FA`. Padrão `#F8F9FA`."
+        },
+        "button_text": {
+          "type": "string",
+          "description": "Texto do botão de envio, de 1 a 100 caracteres. Padrão `Enviar`."
+        },
+        "confirmation_message": {
+          "type": "string",
+          "description": "Mensagem exibida depois do envio, de 1 a 1.000 caracteres. Padrão `Obrigado! Entraremos em contato em breve.`"
+        },
+        "redirect_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Endereço `http://` ou `https://` (sem usuário e senha, até 2.048 caracteres) para onde o visitante vai após o envio. `null` remove o redirecionamento."
+        },
+        "layout": {
+          "type": "string",
+          "description": "`classic` (tudo numa página, o padrão) ou `step` (uma pergunta por vez)."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Se `false`, a página pública e o envio de respostas ficam desativados. Padrão `true`."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "write",
+    "scope": "forms:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "PATCH",
+    "path": "/forms/:id"
+  },
+  {
+    "name": "dizpara_forms_delete",
+    "description": "Exclui um formulário (owner/admin); os leads já capturados são mantidos",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do formulário (campo `id` devolvido por `GET /forms`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "write",
+    "scope": "forms:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "DELETE",
+    "path": "/forms/:id"
+  },
+  {
+    "name": "dizpara_forms_submissions_list",
+    "description": "Respostas recebidas por um formulário (os leads gerados), mais recentes primeiro. Exige que o dono do token possa exportar leads",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do formulário (campo `id` devolvido por `GET /forms`)."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Itens por página, de 1 a 200 (padrão 50)."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Valor de `meta.next_cursor` da página anterior, para buscar a próxima. Omita na primeira página."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "read",
+    "scope": "forms:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/forms/:id/submissions"
+  },
+  {
+    "name": "dizpara_forms_submissions_create",
+    "description": "Envia uma resposta ao formulário como se fosse o visitante (pelo mesmo caminho do formulário público) Cada lead novo ocupa 1 espaço na base de leads do plano; reenvio de um contato que já respondeu não ocupa. Não gasta a cota mensal de captura.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "description": "Slug do formulário (campo `slug`, o mesmo de `/f/<slug>`), não o `id`."
+        },
+        "Idempotency-Key": {
+          "type": "string",
+          "description": "Opcional, mas recomendado: um valor único por operação (ex.: um UUID). Repetir a mesma requisição com a mesma chave devolve a resposta original sem executar nada de novo."
+        },
+        "fields": {
+          "type": "object",
+          "description": "Respostas no formato `{ \"chave do campo\": \"resposta\" }`, de 1 a 30 chaves. Todo valor é TEXTO (até 20.000 caracteres), inclusive número e avaliação (`\"5\"`). Campo obrigatório vazio dá 400. Formato por tipo: `text`/`textarea` até o `max_length` do campo (padrão 255/2.000); `email` com e-mail válido (domínios descartáveis como mailinator.com são recusados); `phone` em qualquer formato brasileiro (vira 55 + DDD + número); `number` numérico (vírgula decimal vale); `select` exatamente uma das opções; `multiple_choice` opções separadas por `|` (até 20); `rating` inteiro de 1 a 5, ou de 0 a 10 se `scale` for 10; `yes_no` `sim` ou `não`; `date` no formato `AAAA-MM-DD`."
+        },
+        "consent_given": {
+          "type": "boolean",
+          "description": "Precisa ser `true`: você atesta que o titular aceitou o aviso de privacidade, como no formulário público (LGPD). Qualquer outro valor devolve 400."
+        },
+        "consent_notice_version": {
+          "type": "string",
+          "description": "Versão do aviso de privacidade que o titular aceitou, até 40 caracteres. Fica gravada no lead como prova do aceite."
+        }
+      },
+      "required": [
+        "slug",
+        "fields",
+        "consent_given"
+      ]
+    },
+    "category": "action",
+    "scope": "forms:submit",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "method": "POST",
+    "path": "/forms/:slug/submissions"
+  },
+  {
+    "name": "dizpara_pipeline_stages_list",
+    "description": "Etapas do funil da organização (sistema + customizadas), na ordem do Kanban",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "category": "read",
+    "scope": "pipeline:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/pipeline/stages"
+  },
+  {
+    "name": "dizpara_pipeline_summary_get",
+    "description": "Quantidade de leads em cada etapa do funil (mesma contagem de GET /leads?status=; não conta leads anonimizados por LGPD)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "category": "read",
+    "scope": "pipeline:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/pipeline/summary"
+  },
+  {
+    "name": "dizpara_groups_list",
+    "description": "Lista os grupos de leads da organização, com a contagem de membros",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "q": {
+          "type": "string",
+          "description": "Busca por parte do nome, sem diferenciar maiúsculas e minúsculas (de 1 a 100 caracteres)."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Itens por página, de 1 a 200 (padrão 50)."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Valor de `meta.next_cursor` da página anterior, para buscar a próxima. Omita na primeira página."
+        }
+      },
+      "required": []
+    },
+    "category": "read",
+    "scope": "groups:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/groups"
+  },
+  {
+    "name": "dizpara_groups_get",
+    "description": "Detalhe de um grupo de leads (inclui a contagem de membros)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do grupo (campo `id` devolvido por `GET /groups`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "read",
+    "scope": "groups:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/groups/:id"
+  },
+  {
+    "name": "dizpara_groups_create",
+    "description": "Cria um grupo de leads (nome único por organização)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "Idempotency-Key": {
+          "type": "string",
+          "description": "Opcional: um valor único por operação (ex.: um UUID). Repetir a mesma requisição com a mesma chave devolve a resposta original sem executar nada de novo."
+        },
+        "name": {
+          "type": "string",
+          "description": "Nome do grupo, de 2 a 50 caracteres."
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Descrição do grupo, até 200 caracteres. Texto vazio ou `null` deixa o grupo sem descrição."
+        },
+        "color": {
+          "type": "string",
+          "description": "Cor do grupo no formato `#RRGGBB` (6 dígitos hexadecimais), como `#F59E0B`. Padrão `#09C0E0`."
+        },
+        "icon": {
+          "type": "string",
+          "description": "Ícone do grupo: `UsersThree` (padrão), `Star`, `Crown`, `Lightning`, `Heart`, `Tag`, `Briefcase`, `Buildings`, `ShoppingBag`, `Trophy`, `Globe` ou `Rocket`."
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "category": "write",
+    "scope": "groups:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "method": "POST",
+    "path": "/groups"
+  },
+  {
+    "name": "dizpara_groups_update",
+    "description": "Altera nome, descrição, cor ou ícone de um grupo de leads",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do grupo (campo `id` devolvido por `GET /groups`)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Novo nome, de 2 a 50 caracteres."
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Descrição do grupo, até 200 caracteres. Texto vazio ou `null` deixa o grupo sem descrição."
+        },
+        "color": {
+          "type": "string",
+          "description": "Cor do grupo no formato `#RRGGBB` (6 dígitos hexadecimais), como `#F59E0B`. Padrão `#09C0E0`."
+        },
+        "icon": {
+          "type": "string",
+          "description": "Ícone do grupo: `UsersThree` (padrão), `Star`, `Crown`, `Lightning`, `Heart`, `Tag`, `Briefcase`, `Buildings`, `ShoppingBag`, `Trophy`, `Globe` ou `Rocket`."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "write",
+    "scope": "groups:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "PATCH",
+    "path": "/groups/:id"
+  },
+  {
+    "name": "dizpara_groups_delete",
+    "description": "Exclui um grupo de leads (os leads não são apagados, só saem do grupo)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do grupo (campo `id` devolvido por `GET /groups`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "write",
+    "scope": "groups:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "DELETE",
+    "path": "/groups/:id"
+  },
+  {
+    "name": "dizpara_groups_members_list",
+    "description": "Leads de um grupo (mais recentemente adicionados primeiro), paginado por cursor. Exige que o dono do token possa exportar leads",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do grupo (campo `id` devolvido por `GET /groups`)."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Itens por página, de 1 a 200 (padrão 50)."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Valor de `meta.next_cursor` da página anterior, para buscar a próxima. Omita na primeira página."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "read",
+    "scope": "groups:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/groups/:id/members"
+  },
+  {
+    "name": "dizpara_groups_members_add",
+    "description": "Adiciona leads a um grupo (até 200 por chamada; quem já está no grupo é ignorado)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do grupo (campo `id` devolvido por `GET /groups`)."
+        },
+        "Idempotency-Key": {
+          "type": "string",
+          "description": "Opcional: um valor único por operação (ex.: um UUID). Repetir a mesma requisição com a mesma chave devolve a resposta original sem executar nada de novo."
+        },
+        "lead_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "IDs dos leads a adicionar, de 1 a 200 por chamada. Todos precisam ser leads da sua organização."
+        }
+      },
+      "required": [
+        "id",
+        "lead_ids"
+      ]
+    },
+    "category": "write",
+    "scope": "groups:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "method": "POST",
+    "path": "/groups/:id/members"
+  },
+  {
+    "name": "dizpara_groups_members_remove",
+    "description": "Remove um lead de um grupo (o lead continua existindo)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do grupo (campo `id` devolvido por `GET /groups`)."
+        },
+        "lead_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do lead a remover do grupo."
+        }
+      },
+      "required": [
+        "id",
+        "lead_id"
+      ]
+    },
+    "category": "write",
+    "scope": "groups:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "DELETE",
+    "path": "/groups/:id/members/:lead_id"
+  },
+  {
+    "name": "dizpara_smart_lists_list",
+    "description": "Lista as smart lists da organização (mais recentes primeiro)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "description": "Quantidade de itens por página, de 1 a 200. Padrão: 50."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Valor de `meta.next_cursor` da página anterior, para buscar a próxima. Omita na primeira página."
+        }
+      },
+      "required": []
+    },
+    "category": "read",
+    "scope": "smartlists:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/smart-lists"
+  },
+  {
+    "name": "dizpara_smart_lists_get",
+    "description": "Detalhe de uma smart list: regras e quantidade de leads que casam hoje",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da lista inteligente (campo `id` de `GET /smart-lists`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "read",
+    "scope": "smartlists:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/smart-lists/:id"
+  },
+  {
+    "name": "dizpara_smart_lists_leads_list",
+    "description": "Leads que casam com as regras da smart list (mais recentes primeiro, paginado). Exige que o dono do token possa exportar leads",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da lista inteligente (campo `id` de `GET /smart-lists`)."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Quantidade de itens por página, de 1 a 200. Padrão: 50."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Valor de `meta.next_cursor` da página anterior, para buscar a próxima. Omita na primeira página."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "read",
+    "scope": "smartlists:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/smart-lists/:id/leads"
+  },
+  {
+    "name": "dizpara_tags_list",
+    "description": "Lista as tags da organização (registry + tags em uso nos leads) com a contagem de leads",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "category": "read",
+    "scope": "tags:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/tags"
+  },
+  {
+    "name": "dizpara_tags_create",
+    "description": "Cadastra uma tag na organização (nome de 1 a 50 caracteres, sem duplicar maiúsculas/minúsculas)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "Idempotency-Key": {
+          "type": "string",
+          "description": "Valor único por operação (ex.: um UUID). Repetir a mesma requisição com a mesma chave devolve a resposta original, sem cadastrar de novo."
+        },
+        "name": {
+          "type": "string",
+          "description": "Nome da tag, de 1 a 50 caracteres."
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "category": "write",
+    "scope": "tags:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "method": "POST",
+    "path": "/tags"
+  },
+  {
+    "name": "dizpara_tags_delete",
+    "description": "Remove a tag da organização inteira (leads, automações e smart lists); aceita o UUID do cadastro ou o nome exato",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "UUID do cadastro da tag ou o nome exato dela (até 200 caracteres, codificado na URL)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "write",
+    "scope": "tags:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "DELETE",
+    "path": "/tags/:id"
+  },
+  {
+    "name": "dizpara_whatsapp_instances_list",
+    "description": "Lista as conexões de WhatsApp da organização (filtros: provider, status), sem credenciais",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "description": "Filtra pelo tipo de conexão: `evolution` (WhatsApp Web) ou `meta_official` (API Oficial da Meta)."
+        },
+        "status": {
+          "type": "string",
+          "description": "Filtra pela situação: `disconnected`, `qr_pending`, `connected` ou `error`."
+        }
+      },
+      "required": []
+    },
+    "category": "read",
+    "scope": "whatsapp:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/whatsapp/instances"
+  },
+  {
+    "name": "dizpara_whatsapp_instances_get",
+    "description": "Detalhe de uma conexão de WhatsApp (status, qualidade, limites), sem credenciais",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da conexão (o campo `id` devolvido por `GET /whatsapp/instances`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "read",
+    "scope": "whatsapp:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/whatsapp/instances/:id"
+  },
+  {
+    "name": "dizpara_templates_list",
+    "description": "Lista os templates de WhatsApp oficial (filtros: status, category, instance_id)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "Filtra pelo status: `draft` (ainda não enviado à Meta), `pending` (em análise), `approved`, `rejected`, `paused` ou `disabled`."
+        },
+        "category": {
+          "type": "string",
+          "description": "Filtra pela categoria: `MARKETING`, `UTILITY` ou `AUTHENTICATION`."
+        },
+        "instance_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Só templates desta conexão (o `id` de `GET /whatsapp/instances`). Uma conexão de outra organização simplesmente não devolve nada."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Itens por página, de 1 a 200 (padrão 50)."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Valor de `meta.next_cursor` da página anterior. Omita na primeira página."
+        }
+      },
+      "required": []
+    },
+    "category": "read",
+    "scope": "templates:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/templates"
+  },
+  {
+    "name": "dizpara_templates_get",
+    "description": "Detalhe de um template de WhatsApp oficial, com componentes e variáveis",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do template (o campo `id` devolvido por `GET /templates`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "read",
+    "scope": "templates:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/templates/:id"
+  },
+  {
+    "name": "dizpara_webhooks_endpoints_list",
+    "description": "Lista os endpoints de webhook da organização",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "category": "admin",
+    "scope": "webhooks:manage",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/webhooks/endpoints"
+  },
+  {
+    "name": "dizpara_webhooks_endpoints_create",
+    "description": "Registra um endpoint de webhook (o segredo de assinatura é mostrado UMA vez) Ocupa 1 vaga do limite de endpoints do plano: Básico 1, Starter 3, Pro 10 e Business 25 (o Business sob medida pode ter outro valor). Endpoints pausados e desativados também ocupam vaga até serem excluídos.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Nome para você identificar o endpoint, de 1 a 100 caracteres."
+        },
+        "url": {
+          "type": "string",
+          "description": "URL que receberá os eventos. Só `https://`, até 2048 caracteres, sem usuário e senha."
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Eventos que este endpoint recebe, pelo menos um (repetidos são ignorados). Valores aceitos: `lead.created`, `lead.updated`, `lead.status_changed`, `message.received`, `campaign.completed` e `form.submitted`. Todos, menos `campaign.completed` (só contagens), levam dados de pessoas: assiná-los exige que o token tenha também o escopo `leads:read` (senão 403 `insufficient_scope`)."
+        }
+      },
+      "required": [
+        "name",
+        "url",
+        "events"
+      ]
+    },
+    "category": "admin",
+    "scope": "webhooks:manage",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "POST",
+    "path": "/webhooks/endpoints"
+  },
+  {
+    "name": "dizpara_webhooks_endpoints_update",
+    "description": "Altera nome, URL, eventos ou pausa/reativa um endpoint",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do endpoint de webhook (campo `id` de `GET /webhooks/endpoints`)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Novo nome, de 1 a 100 caracteres."
+        },
+        "url": {
+          "type": "string",
+          "description": "Nova URL de destino. Só `https://`, até 2048 caracteres, sem usuário e senha."
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Nova lista completa de eventos, pelo menos um. Valores aceitos: `lead.created`, `lead.updated`, `lead.status_changed`, `message.received`, `campaign.completed` e `form.submitted`. Todos, menos `campaign.completed` (só contagens), levam dados de pessoas: assiná-los exige que o token tenha também o escopo `leads:read` (senão 403 `insufficient_scope`)."
+        },
+        "status": {
+          "type": "string",
+          "description": "`active` para ativar/reativar ou `paused` para pausar."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "admin",
+    "scope": "webhooks:manage",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "PATCH",
+    "path": "/webhooks/endpoints/:id"
+  },
+  {
+    "name": "dizpara_webhooks_endpoints_delete",
+    "description": "Remove um endpoint (e apaga o segredo e o histórico de entregas)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do endpoint de webhook (campo `id` de `GET /webhooks/endpoints`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "admin",
+    "scope": "webhooks:manage",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "DELETE",
+    "path": "/webhooks/endpoints/:id"
+  },
+  {
+    "name": "dizpara_webhooks_endpoints_rotate_secret",
+    "description": "Gera um novo segredo de assinatura (o anterior deixa de valer; o novo aparece UMA vez)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do endpoint de webhook (campo `id` de `GET /webhooks/endpoints`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "admin",
+    "scope": "webhooks:manage",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "POST",
+    "path": "/webhooks/endpoints/:id/rotate-secret"
+  },
+  {
+    "name": "dizpara_webhooks_endpoints_ping",
+    "description": "Envia um evento de teste (webhook.ping) para o endpoint",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do endpoint de webhook (campo `id` de `GET /webhooks/endpoints`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "admin",
+    "scope": "webhooks:manage",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "POST",
+    "path": "/webhooks/endpoints/:id/ping"
+  },
+  {
+    "name": "dizpara_webhooks_deliveries_list",
+    "description": "Histórico de entregas de um endpoint (mais recentes primeiro)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID do endpoint de webhook (campo `id` de `GET /webhooks/endpoints`)."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Quantidade de entregas por página, de 1 a 200. Padrão: 50."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Valor de `meta.next_cursor` da página anterior, para buscar a próxima. Omita na primeira página."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "admin",
+    "scope": "webhooks:manage",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/webhooks/endpoints/:id/deliveries"
+  },
+  {
+    "name": "dizpara_webhooks_deliveries_get",
+    "description": "Detalhe de uma entrega, incluindo o payload enviado",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da entrega (campo `id` de `GET /webhooks/endpoints/:id/deliveries`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "admin",
+    "scope": "webhooks:manage",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/webhooks/deliveries/:id"
+  },
+  {
+    "name": "dizpara_webhooks_deliveries_redeliver",
+    "description": "Reenvia uma entrega já concluída ou esgotada (mesmo evento, nova tentativa)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da entrega (campo `id` de `GET /webhooks/endpoints/:id/deliveries`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "admin",
+    "scope": "webhooks:manage",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "POST",
+    "path": "/webhooks/deliveries/:id/redeliver"
+  }
+]

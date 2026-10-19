@@ -1,0 +1,60 @@
+import type { ApiResourceDoc } from './apiReference.types'
+import { getScopeDef } from './apiScopes'
+import { schemaForType } from './openapi'
+
+// Deriva o manifesto de tools do servidor MCP a partir da MESMA referência tipada
+// (lib/reference/*) que alimenta docs/api/openapi.json (ver openapi.ts) -- uma fonte só,
+// então o que o MCP expõe nunca diverge da API REST pública documentada.
+//
+// O resultado é serializado para supabase/functions/_shared/mcp/tools.generated.ts
+// (arquivo gerado, commitado, self-contained -- Deno não resolve imports de src/) pelo
+// teste __tests__/mcpTools.test.ts, no mesmo padrão UPDATE_X=1 do openapi.json.
+
+export interface McpToolDef {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+  category: 'read' | 'write' | 'action' | 'danger' | 'admin'
+  scope: string | null
+  rateClass: 'read' | 'write' | 'send'
+  idempotency: 'none' | 'optional' | 'required'
+  method: string
+  path: string
+}
+
+/**
+ * Um tool MCP por endpoint. path+query+body ficam achatados no MESMO objeto de
+ * `inputSchema.properties`: um tool call não distingue onde cada argumento "mora" na URL
+ * (path, query ou body) -- só o dispatcher (_shared/mcp/dispatch.ts, Task 4) remonta isso
+ * na hora de reaproveitar o roteador da API REST.
+ */
+export function buildMcpToolManifest(resources: ApiResourceDoc[]): McpToolDef[] {
+  return resources.flatMap((resource) =>
+    resource.endpoints.map(
+      (endpoint): McpToolDef => ({
+        name: `dizpara_${endpoint.id.replaceAll('-', '_')}`,
+        description: [endpoint.summary, endpoint.quotaNote].filter(Boolean).join(' '),
+        inputSchema: {
+          type: 'object',
+          properties: Object.fromEntries(
+            endpoint.params.map((param) => [
+              param.name,
+              { ...schemaForType(param.type), description: param.description },
+            ]),
+          ),
+          required: endpoint.params.filter((param) => param.required).map((param) => param.name),
+        },
+        // scope null (ex.: GET /me) = qualquer token válido = categoria "read" por padrão.
+        // getScopeDef nunca deveria devolver undefined pra um scope da referência real (há
+        // teste de paridade em apiScopes.ts garantindo isso), mas o fallback cobre o caso
+        // defensivo sem lançar.
+        category: endpoint.scope ? (getScopeDef(endpoint.scope)?.kind ?? 'read') : 'read',
+        scope: endpoint.scope,
+        rateClass: endpoint.rateClass,
+        idempotency: endpoint.idempotency,
+        method: endpoint.method,
+        path: endpoint.path,
+      }),
+    ),
+  )
+}
