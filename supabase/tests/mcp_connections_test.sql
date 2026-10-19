@@ -12,6 +12,8 @@
 --   Seção 1 (L1-L5)  plan_resource_limit(plano, 'mcp_connections') = 0/1/3/10 para basico/inicial/pro/business,
 --                    e 0 para qualquer outro valor
 --   Seção 1 (K1-K2)  api_tokens.kind tem default 'api' e o CHECK rejeita valor fora de ('api','mcp')
+--   Seção 2 (T1-T3)  limite de conexões MCP por kind: 2ª conexão bloqueada, tokens de API não consomem
+--                    esse limite, conexão revogada libera vaga
 -- ============================================================
 
 BEGIN;
@@ -55,6 +57,49 @@ BEGIN
   EXCEPTION WHEN check_violation THEN
     INSERT INTO _r VALUES ('K2 kind invalido rejeitado', true);
   END;
+END $$;
+
+-- -- Seção 2: trigger de limite por kind ----------------------------------------------------------------------------------------
+-- Org em plano 'inicial': limite mcp=1, limite api=2 (valores DIFERENTES de propósito, para provar isolamento).
+-- api_tokens tem CHECKs: token_hash ~ '^[0-9a-f]{64}$' (encode(sha256(...),'hex')) e token_prefix com 8 a 32 chars.
+DO $$
+DECLARE
+  v_org  uuid;
+  v_user uuid;
+BEGIN
+  SELECT id INTO v_user FROM auth.users LIMIT 1;
+  IF v_user IS NULL THEN
+    RAISE EXCEPTION 'nenhum auth.users encontrado -- rode este teste num banco com pelo menos 1 usuário (só usado como FK)';
+  END IF;
+
+  INSERT INTO public.organizations (name, slug, plan)
+  VALUES ('__test_mcp_limit__', '__test-mcp-limit-' || gen_random_uuid()::text, 'inicial')
+  RETURNING id INTO v_org;
+
+  -- T1: 1ª conexão MCP passa, 2ª é bloqueada
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind)
+    VALUES (v_org, v_user, 'mcp-1', 'pfx_mcp_1', encode(sha256(convert_to('t3-m1','UTF8')),'hex'), ARRAY['leads:read'], 'mcp');
+  BEGIN
+    INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind)
+      VALUES (v_org, v_user, 'mcp-2', 'pfx_mcp_2', encode(sha256(convert_to('t3-m2','UTF8')),'hex'), ARRAY['leads:read'], 'mcp');
+    INSERT INTO _r VALUES ('T1 2a conexao mcp bloqueada', false);
+  EXCEPTION WHEN check_violation THEN
+    INSERT INTO _r VALUES ('T1 2a conexao mcp bloqueada', true);
+  END;
+
+  -- T2: ter 1 conexão mcp não consome o limite de api_tokens (limite=2, 2 tokens de api devem caber)
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind)
+    VALUES (v_org, v_user, 'api-1', 'pfx_api_1', encode(sha256(convert_to('t3-a1','UTF8')),'hex'), ARRAY['leads:read'], 'api');
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind)
+    VALUES (v_org, v_user, 'api-2', 'pfx_api_2', encode(sha256(convert_to('t3-a2','UTF8')),'hex'), ARRAY['leads:read'], 'api');
+  INSERT INTO _r VALUES ('T2 2 tokens api cabem com 1 mcp presente',
+    (SELECT count(*) FROM public.api_tokens WHERE org_id = v_org AND kind = 'api' AND revoked_at IS NULL) = 2);
+
+  -- T3: revogar a conexão mcp libera vaga pra uma nova
+  UPDATE public.api_tokens SET revoked_at = now() WHERE org_id = v_org AND kind = 'mcp' AND name = 'mcp-1';
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind)
+    VALUES (v_org, v_user, 'mcp-3', 'pfx_mcp_3', encode(sha256(convert_to('t3-m3','UTF8')),'hex'), ARRAY['leads:read'], 'mcp');
+  INSERT INTO _r VALUES ('T3 revogada nao conta, nova conexao passa', true); -- chega aqui = passou
 END $$;
 
 SELECT * FROM _r ORDER BY check_name;

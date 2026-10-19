@@ -153,3 +153,97 @@ $$;
 
 REVOKE ALL ON FUNCTION public.plan_resource_limit(text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.plan_resource_limit(text, text) TO authenticated, service_role;
+
+-- ── 3) Limite de tokens de API passa a contar SÓ kind='api' (conexões MCP têm limite próprio) ──────────────────────────────────
+-- Corpo VIVO de 566_api_tokens_plan_limit.sql:232-268 + um único ajuste: AND kind = 'api' na contagem.
+CREATE OR REPLACE FUNCTION public.enforce_api_tokens_limit()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_plan     text;
+  v_override integer;
+  v_limit    integer;
+  v_count    integer;
+BEGIN
+  -- FOR UPDATE na linha da org serializa INSERTs concorrentes da mesma org
+  -- (2 abas, requisição retentada). Lê plano+override NA MESMA instrução que
+  -- trava, pra não haver janela entre ler e travar.
+  SELECT plan, api_tokens_limit INTO v_plan, v_override
+    FROM public.organizations WHERE id = NEW.org_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN NEW; -- a FK de org_id falha logo em seguida com erro claro
+  END IF;
+
+  v_limit := COALESCE(v_override, public.plan_resource_limit(v_plan, 'api_tokens'));
+
+  SELECT count(*) INTO v_count
+    FROM public.api_tokens
+   WHERE org_id = NEW.org_id
+     AND kind = 'api'
+     AND revoked_at IS NULL
+     AND (expires_at IS NULL OR expires_at > now());
+
+  IF v_count >= v_limit THEN
+    RAISE EXCEPTION 'Limite de % token(s) de API ativo(s) atingido para o plano %. Revogue um token ou faça upgrade.', v_limit, v_plan
+      USING ERRCODE = 'check_violation', HINT = 'plan_limit_exceeded:api_tokens';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.enforce_api_tokens_limit() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.enforce_api_tokens_limit() TO service_role;
+
+DROP TRIGGER IF EXISTS trg_enforce_api_tokens_limit ON public.api_tokens;
+CREATE TRIGGER trg_enforce_api_tokens_limit
+  BEFORE INSERT ON public.api_tokens
+  FOR EACH ROW WHEN (NEW.kind = 'api') EXECUTE FUNCTION public.enforce_api_tokens_limit();
+
+-- ── 4) Limite de conexões MCP ATIVAS por org (kind='mcp'), isolado do limite de tokens de API ─────────────────────────────────
+-- get_org_resource_limit não lista 'mcp_connections' no CASE de override, então cai no
+-- plan_resource_limit acima (sem editar aquela função).
+CREATE OR REPLACE FUNCTION public.enforce_mcp_connections_limit()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_plan  text;
+  v_limit integer;
+  v_count integer;
+BEGIN
+  SELECT plan INTO v_plan FROM public.organizations WHERE id = NEW.org_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN NEW;
+  END IF;
+
+  v_limit := public.get_org_resource_limit(NEW.org_id, 'mcp_connections');
+
+  SELECT count(*) INTO v_count
+    FROM public.api_tokens
+   WHERE org_id = NEW.org_id
+     AND kind = 'mcp'
+     AND revoked_at IS NULL
+     AND (expires_at IS NULL OR expires_at > now());
+
+  IF v_count >= v_limit THEN
+    RAISE EXCEPTION 'Limite de % conexão(ões) MCP ativa(s) atingido para o plano %. Revogue uma conexão ou faça upgrade.', v_limit, v_plan
+      USING ERRCODE = 'check_violation', HINT = 'plan_limit_exceeded:mcp_connections';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.enforce_mcp_connections_limit() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.enforce_mcp_connections_limit() TO service_role;
+
+DROP TRIGGER IF EXISTS trg_enforce_mcp_connections_limit ON public.api_tokens;
+CREATE TRIGGER trg_enforce_mcp_connections_limit
+  BEFORE INSERT ON public.api_tokens
+  FOR EACH ROW WHEN (NEW.kind = 'mcp') EXECUTE FUNCTION public.enforce_mcp_connections_limit();
