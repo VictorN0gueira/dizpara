@@ -41,14 +41,16 @@ BEGIN
   RETURNING id INTO v_org;
 
   -- K1: kind default 'api'
+  -- token_hash precisa ser sha256 hex minúsculo de 64 chars (CHECK api_tokens_token_hash_check) e
+  -- token_prefix de 8 a 32 chars (CHECK char_length); mesmo formato que create_api_token (migration 567).
   INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes)
-    VALUES (v_org, v_user, 'k1', 'pfx_k1', 'hash_k1', ARRAY['leads:read']) RETURNING kind INTO v_kind;
+    VALUES (v_org, v_user, 'k1', 'pfx_k1_xx', encode(sha256(convert_to('k1','UTF8')),'hex'), ARRAY['leads:read']) RETURNING kind INTO v_kind;
   INSERT INTO _r VALUES ('K1 kind default api', v_kind = 'api');
 
   -- K2: kind inválido é rejeitado pelo CHECK
   BEGIN
     INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind)
-      VALUES (v_org, v_user, 'k2', 'pfx_k2', 'hash_k2', ARRAY['leads:read'], 'bogus');
+      VALUES (v_org, v_user, 'k2', 'pfx_k2_xx', encode(sha256(convert_to('k2','UTF8')),'hex'), ARRAY['leads:read'], 'bogus');
     INSERT INTO _r VALUES ('K2 kind invalido rejeitado', false);
   EXCEPTION WHEN check_violation THEN
     INSERT INTO _r VALUES ('K2 kind invalido rejeitado', true);
