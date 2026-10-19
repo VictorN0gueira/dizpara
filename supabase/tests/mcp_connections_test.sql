@@ -387,17 +387,26 @@ BEGIN
 
   UPDATE public.organizations SET mcp_disabled_at = NULL WHERE id = v_org_pro;
 
-  -- L1 + R1: list_mcp_connections só mostra a conexão mcp (agente-2 nunca chegou a existir, bloqueada em C3);
+  -- L1 + R1: list_mcp_connections só mostra kind='mcp', MESMO dentro da MESMA org (um token 'api-1' em
+  -- OUTRA org, como Section 2/Task 3 já tem, provaria pouco -- list_mcp_connections filtra por
+  -- t.org_id = v_org de qualquer forma, então um token de outra org nunca apareceria independente do
+  -- filtro de kind existir). Por isso inserimos um token kind='api' NESTA MESMA v_org_pro antes de
+  -- listar: token_hash precisa ser sha256 hex de 64 chars e token_prefix entre 8 e 32 chars (CHECKs já
+  -- documentados na Seção 2 deste arquivo).
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind)
+    VALUES (v_org_pro, v_owner, 'api-same-org', 'pfx_samorg1',
+            encode(sha256(convert_to('same-org-api','UTF8')), 'hex'), ARRAY['leads:read'], 'api');
+
   -- revoke_api_token funciona pra conexão MCP (opera por id, não filtra kind) e libera a vaga (used volta a 0).
   SET LOCAL ROLE authenticated;
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
   SELECT count(*) INTO v_count FROM public.list_mcp_connections();
-  SELECT EXISTS (SELECT 1 FROM public.list_mcp_connections() WHERE name = 'api-1') INTO v_has_api1;
+  SELECT EXISTS (SELECT 1 FROM public.list_mcp_connections() WHERE name = 'api-same-org') INTO v_has_api1;
   PERFORM public.revoke_api_token((v_result->>'id')::uuid);
   v_status := public.get_mcp_status();
   RESET ROLE;
 
-  INSERT INTO _r VALUES ('L1 lista so mcp', v_count = 1 AND NOT v_has_api1);
+  INSERT INTO _r VALUES ('L1 lista so mcp (mesma org tem 1 mcp + 1 api)', v_count = 1 AND NOT v_has_api1);
   INSERT INTO _r VALUES ('R1 revoke_api_token funciona pra mcp', (v_status->>'used')::int = 0);
 
   -- E1: membro comum (role='member', sem can_manage_api_tokens) não pode mexer no toggle da própria org.
