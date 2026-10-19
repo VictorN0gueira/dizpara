@@ -465,3 +465,219 @@ $$;
 
 REVOKE ALL ON FUNCTION public.mcp_set_config(boolean, timestamptz, uuid[], boolean) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.mcp_set_config(boolean, timestamptz, uuid[], boolean) TO authenticated, service_role;
+
+-- ── 4) RPCs de usuário: status, liga/desliga, criar e listar conexões MCP ────────────────────────────────────────────────────
+-- Espelha create_api_token/list_api_tokens (567_api_token_rpcs.sql:52-269) na mesma ordem de validação. 3 diferenças em
+-- create_mcp_connection: checa mcp_enabled_for(v_org) logo após a permissão; chama assert_org_payment_ok() como 2ª
+-- instrução do corpo (assert_org_payment_ok só enforce quando current_setting('role',true)='authenticated' --
+-- 593:38-55 -- chamada de servidor/service_role não é afetada); usa prefixo 'dzp_mcp_', kind='mcp',
+-- token_prefix := left(v_token, 16) e action='mcp_connection_created'. revoke_api_token e
+-- list_grantable_api_scopes são reaproveitadas sem alteração (não filtram/dependem de kind).
+CREATE OR REPLACE FUNCTION public.get_mcp_status()
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid   uuid := auth.uid();
+  v_org   uuid;
+  v_plan  text;
+  v_used  integer;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  SELECT pr.org_id, o.plan INTO v_org, v_plan
+    FROM public.profiles pr JOIN public.organizations o ON o.id = pr.org_id
+   WHERE pr.id = v_uid;
+
+  SELECT count(*) INTO v_used
+    FROM public.api_tokens
+   WHERE org_id = v_org AND kind = 'mcp' AND revoked_at IS NULL
+     AND (expires_at IS NULL OR expires_at > now());
+
+  RETURN jsonb_build_object(
+    'enabled', public.mcp_enabled_for(v_org),
+    'limit', public.get_org_resource_limit(v_org, 'mcp_connections'),
+    'used', v_used,
+    'plan', v_plan
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_mcp_status() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_mcp_status() TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.set_mcp_enabled(p_enabled boolean)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid   uuid := auth.uid();
+  v_org   uuid;
+  v_role  text;
+  v_perms jsonb;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  SELECT pr.org_id, pr.role, pr.permissions INTO v_org, v_role, v_perms
+    FROM public.profiles pr WHERE pr.id = v_uid;
+
+  IF NOT public.api_profile_has_permission(v_role, v_perms, 'can_manage_api_tokens') THEN
+    RAISE EXCEPTION 'Você não tem permissão para gerenciar a conexão MCP'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  UPDATE public.organizations
+     SET mcp_disabled_at = CASE WHEN p_enabled THEN NULL ELSE now() END
+   WHERE id = v_org;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.set_mcp_enabled(boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.set_mcp_enabled(boolean) TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.create_mcp_connection(
+  p_name text,
+  p_scopes text[],
+  p_expires_in_days integer DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid      uuid := auth.uid();
+  v_org      uuid;
+  v_role     text;
+  v_perms    jsonb;
+  v_name     text;
+  v_scopes   text[];
+  v_scope    text;
+  v_expires  timestamptz;
+  v_token    text;
+  v_prefix   text;
+  v_hash     text;
+  v_id       uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  PERFORM public.assert_org_payment_ok();
+
+  SELECT pr.org_id, pr.role, pr.permissions INTO v_org, v_role, v_perms
+    FROM public.profiles pr WHERE pr.id = v_uid;
+  IF v_org IS NULL THEN
+    RAISE EXCEPTION 'Perfil não encontrado';
+  END IF;
+
+  IF NOT public.api_profile_has_permission(v_role, v_perms, 'can_manage_api_tokens') THEN
+    RAISE EXCEPTION 'Você não tem permissão para gerenciar conexões MCP'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  IF NOT public.mcp_enabled_for(v_org) THEN
+    RAISE EXCEPTION 'Conexões MCP não estão disponíveis para esta organização no momento.';
+  END IF;
+
+  v_name := btrim(coalesce(p_name, ''));
+  IF char_length(v_name) NOT BETWEEN 1 AND 100 THEN
+    RAISE EXCEPTION 'Nome da conexão deve ter entre 1 e 100 caracteres';
+  END IF;
+
+  SELECT array_agg(DISTINCT s ORDER BY s) INTO v_scopes
+    FROM unnest(coalesce(p_scopes, ARRAY[]::text[])) AS s;
+  IF v_scopes IS NULL OR cardinality(v_scopes) = 0 THEN
+    RAISE EXCEPTION 'Selecione ao menos um escopo';
+  END IF;
+
+  FOREACH v_scope IN ARRAY v_scopes LOOP
+    IF NOT (v_scope = ANY (public.api_token_allowed_scopes())) THEN
+      RAISE EXCEPTION 'Escopo inválido: %', v_scope;
+    END IF;
+    IF NOT public.api_profile_can_scope(v_role, v_perms, v_scope) THEN
+      RAISE EXCEPTION 'Você não tem permissão para conceder o escopo %', v_scope
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END LOOP;
+
+  IF p_expires_in_days IS NOT NULL THEN
+    IF p_expires_in_days < 1 OR p_expires_in_days > 3650 THEN
+      RAISE EXCEPTION 'Expiração deve ser entre 1 e 3650 dias (ou sem expiração)';
+    END IF;
+    v_expires := now() + make_interval(days => p_expires_in_days);
+  END IF;
+
+  v_token  := 'dzp_mcp_' || encode(extensions.gen_random_bytes(32), 'hex');
+  v_prefix := left(v_token, 16);
+  v_hash   := encode(sha256(convert_to(v_token, 'UTF8')), 'hex');
+
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, expires_at, kind)
+  VALUES (v_org, v_uid, v_name, v_prefix, v_hash, v_scopes, v_expires, 'mcp')
+  RETURNING id INTO v_id;
+
+  PERFORM public.log_org_event(
+    v_org, v_uid, 'mcp_connection_created', v_name,
+    jsonb_build_object('connection_id', v_id, 'token_prefix', v_prefix, 'scopes', v_scopes, 'expires_at', v_expires)
+  );
+
+  RETURN jsonb_build_object(
+    'id', v_id,
+    'token', v_token,
+    'token_prefix', v_prefix,
+    'name', v_name,
+    'scopes', to_jsonb(v_scopes),
+    'expires_at', v_expires,
+    'organization_id', v_org
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.create_mcp_connection(text, text[], integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.create_mcp_connection(text, text[], integer) TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.list_mcp_connections(p_include_revoked boolean DEFAULT false)
+RETURNS TABLE(
+  id uuid, name text, token_prefix text, scopes text[], status text,
+  created_at timestamptz, expires_at timestamptz, last_used_at timestamptz
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid  uuid := auth.uid();
+  v_org  uuid;
+  v_role text;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  SELECT pr.org_id, pr.role INTO v_org, v_role FROM public.profiles pr WHERE pr.id = v_uid;
+
+  RETURN QUERY
+  SELECT t.id, t.name, t.token_prefix, t.scopes,
+         CASE WHEN t.revoked_at IS NOT NULL THEN 'revoked'
+              WHEN t.expires_at IS NOT NULL AND t.expires_at <= now() THEN 'expired'
+              ELSE 'active' END,
+         t.created_at, t.expires_at, t.last_used_at
+    FROM public.api_tokens t
+   WHERE t.org_id = v_org AND t.kind = 'mcp'
+     AND (p_include_revoked OR t.revoked_at IS NULL)
+     AND (v_role IN ('owner','admin') OR t.created_by = v_uid)
+   ORDER BY t.created_at DESC;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.list_mcp_connections(boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.list_mcp_connections(boolean) TO authenticated, service_role;
+
+NOTIFY pgrst, 'reload schema';
