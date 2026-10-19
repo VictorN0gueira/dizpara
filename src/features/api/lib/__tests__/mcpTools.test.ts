@@ -80,21 +80,62 @@ describe('buildMcpToolManifest', () => {
       const endpoint = endpointByToolName.get(tool.name)
       expect(endpoint, tool.name).toBeDefined()
       expect(tool.inputSchema.type, tool.name).toBe('object')
+      // path+query+body -- NUNCA header (ver teste dedicado abaixo: tool MCP não tem canal
+      // de HTTP header, e idempotência é derivada automaticamente pelo dispatcher).
+      const visibleParams = endpoint!.params.filter((param) => param.in !== 'header')
       const properties = tool.inputSchema.properties as Record<string, unknown>
-      expect(Object.keys(properties).sort(), tool.name).toEqual(endpoint!.params.map((param) => param.name).sort())
-      for (const param of endpoint!.params) {
+      expect(Object.keys(properties).sort(), tool.name).toEqual(visibleParams.map((param) => param.name).sort())
+      for (const param of visibleParams) {
         expect(properties[param.name], `${tool.name}.${param.name}`).toEqual({
           ...schemaForType(param.type),
           description: param.description,
         })
       }
       expect(tool.inputSchema.required, tool.name).toEqual(
-        endpoint!.params.filter((param) => param.required).map((param) => param.name),
+        visibleParams.filter((param) => param.required).map((param) => param.name),
       )
     }
     // Sanidade: existe ao menos um endpoint sem parâmetro nenhum (GET /me) -- prova que o
     // schema vazio ({} de propriedades, [] de required) também é coberto, não só o caso com params.
     expect(manifest.some((tool) => Object.keys(tool.inputSchema.properties as Record<string, unknown>).length === 0)).toBe(true)
+  })
+
+  it('params in:"header" (ex.: Idempotency-Key) nunca aparecem no inputSchema -- MCP não tem canal de HTTP header', () => {
+    // leads-create tem um header Idempotency-Key opcional (idempotencyHeader() em reference/leads.ts)
+    // MISTURADO com params de body reais -- prova que o filtro é por `.in`, não por nome literal,
+    // e que ele não derruba os params legítimos da MESMA rota.
+    const endpoint = allEndpoints().find((e) => e.id === 'leads-create')
+    expect(endpoint, 'fixture desta rota mudou -- ajuste o teste').toBeDefined()
+    const headerParamNames = endpoint!.params.filter((param) => param.in === 'header').map((param) => param.name)
+    expect(headerParamNames, 'a rota leads-create precisa continuar tendo um param de header pra este teste fazer sentido').toContain(
+      'Idempotency-Key',
+    )
+    const bodyParamNames = endpoint!.params.filter((param) => param.in === 'body').map((param) => param.name)
+    expect(bodyParamNames.length).toBeGreaterThan(0)
+
+    const tool = manifest.find((t) => t.name === toolName('leads-create'))
+    expect(tool).toBeDefined()
+    const properties = tool!.inputSchema.properties as Record<string, unknown>
+
+    for (const headerName of headerParamNames) {
+      expect(Object.keys(properties), `inputSchema não deve conter o header "${headerName}"`).not.toContain(headerName)
+    }
+    expect(tool!.inputSchema.required as string[], 'required não deve conter nenhum header').not.toContain('Idempotency-Key')
+    // Os params de body da MESMA rota continuam presentes -- o filtro não derrubou nada além do header.
+    for (const bodyName of bodyParamNames) {
+      expect(Object.keys(properties), `inputSchema deveria conter o param de body "${bodyName}"`).toContain(bodyName)
+    }
+
+    // Nenhum tool do manifesto inteiro expõe um param de header, não só leads-create.
+    for (const t of manifest) {
+      const e = allEndpoints().find((candidate) => toolName(candidate.id) === t.name)!
+      const headerNames = e.params.filter((param) => param.in === 'header').map((param) => param.name)
+      for (const headerName of headerNames) {
+        expect(Object.keys(t.inputSchema.properties as Record<string, unknown>), `${t.name} não deve expor "${headerName}"`).not.toContain(
+          headerName,
+        )
+      }
+    }
   })
 
   it('nomes de tool são únicos', () => {

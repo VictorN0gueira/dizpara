@@ -27,22 +27,31 @@ export interface McpToolDef {
  * `inputSchema.properties`: um tool call não distingue onde cada argumento "mora" na URL
  * (path, query ou body) -- só o dispatcher (_shared/mcp/dispatch.ts, Task 4) remonta isso
  * na hora de reaproveitar o roteador da API REST.
+ *
+ * Params `in: 'header'` (ex.: o `Idempotency-Key` opcional de várias rotas de escrita) NUNCA
+ * entram no schema: um tool call de MCP não tem canal de HTTP header, e a idempotência é
+ * derivada automaticamente pelo dispatcher (deriveIdempotencyKey) -- um agente de IA nunca
+ * deveria precisar saber que esse conceito existe, muito menos ver uma propriedade chamada
+ * literalmente "Idempotency-Key" no schema. `_idempotency_key` continua existindo como
+ * escape hatch NÃO documentado (de propósito) que um chamador pode passar em `arguments`
+ * mesmo sem aparecer aqui -- isso é tratado pelo dispatcher, não por este gerador.
  */
 export function buildMcpToolManifest(resources: ApiResourceDoc[]): McpToolDef[] {
   return resources.flatMap((resource) =>
-    resource.endpoints.map(
-      (endpoint): McpToolDef => ({
+    resource.endpoints.map((endpoint): McpToolDef => {
+      const visibleParams = endpoint.params.filter((param) => param.in !== 'header')
+      return {
         name: `dizpara_${endpoint.id.replaceAll('-', '_')}`,
         description: [endpoint.summary, endpoint.quotaNote].filter(Boolean).join(' '),
         inputSchema: {
           type: 'object',
           properties: Object.fromEntries(
-            endpoint.params.map((param) => [
+            visibleParams.map((param) => [
               param.name,
               { ...schemaForType(param.type), description: param.description },
             ]),
           ),
-          required: endpoint.params.filter((param) => param.required).map((param) => param.name),
+          required: visibleParams.filter((param) => param.required).map((param) => param.name),
         },
         // scope null (ex.: GET /me) = qualquer token válido = categoria "read" por padrão.
         // getScopeDef nunca deveria devolver undefined pra um scope da referência real (há
@@ -54,7 +63,7 @@ export function buildMcpToolManifest(resources: ApiResourceDoc[]): McpToolDef[] 
         idempotency: endpoint.idempotency,
         method: endpoint.method,
         path: endpoint.path,
-      }),
-    ),
+      }
+    }),
   )
 }

@@ -125,10 +125,6 @@ export const MCP_TOOLS: McpToolDef[] = [
     "inputSchema": {
       "type": "object",
       "properties": {
-        "Idempotency-Key": {
-          "type": "string",
-          "description": "Opcional. Valor único por operação (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`; ex.: um UUID). Repetir a requisição com a mesma chave devolve a resposta original sem criar outro lead."
-        },
         "name": {
           "type": "string",
           "description": "Nome do lead ou da empresa (1 a 200 caracteres)."
@@ -394,10 +390,6 @@ export const MCP_TOOLS: McpToolDef[] = [
           "format": "uuid",
           "description": "ID do lead (o campo `id` devolvido pelas rotas de leads)."
         },
-        "Idempotency-Key": {
-          "type": "string",
-          "description": "Opcional. Valor único por operação (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`; ex.: um UUID). Repetir a requisição com a mesma chave devolve a resposta original sem acrescentar a nota de novo."
-        },
         "text": {
           "type": "string",
           "description": "Texto da nota (1 a 2.000 caracteres). A data e a hora são colocadas na frente automaticamente."
@@ -425,10 +417,6 @@ export const MCP_TOOLS: McpToolDef[] = [
           "type": "string",
           "format": "uuid",
           "description": "ID do lead (o campo `id` devolvido pelas rotas de leads)."
-        },
-        "Idempotency-Key": {
-          "type": "string",
-          "description": "Opcional. Valor único por operação (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`; ex.: um UUID). Repetir a requisição com a mesma chave devolve a resposta original sem aplicar o ajuste de novo."
         },
         "operation": {
           "type": "string",
@@ -579,10 +567,6 @@ export const MCP_TOOLS: McpToolDef[] = [
     "inputSchema": {
       "type": "object",
       "properties": {
-        "Idempotency-Key": {
-          "type": "string",
-          "description": "Obrigatório. Valor único por busca (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`; ex.: um UUID). Repetir a requisição com a mesma chave devolve a resposta original sem buscar nem cobrar cota de novo."
-        },
         "query": {
           "type": "string",
           "description": "O que buscar, de 2 a 500 caracteres, ex.: `Dentista`. Para vários nichos, separe por vírgula (`Dentista, Academia`; até 10)."
@@ -597,7 +581,6 @@ export const MCP_TOOLS: McpToolDef[] = [
         }
       },
       "required": [
-        "Idempotency-Key",
         "query",
         "location"
       ]
@@ -718,15 +701,10 @@ export const MCP_TOOLS: McpToolDef[] = [
           "type": "string",
           "format": "uuid",
           "description": "ID da campanha (o campo `id` devolvido por `GET /campaigns`)."
-        },
-        "Idempotency-Key": {
-          "type": "string",
-          "description": "Chave única por operação (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`), por exemplo um UUID. Repetir a mesma chave devolve a resposta original, sem executar nada de novo e sem cobrar cota."
         }
       },
       "required": [
-        "id",
-        "Idempotency-Key"
+        "id"
       ]
     },
     "category": "action",
@@ -746,10 +724,6 @@ export const MCP_TOOLS: McpToolDef[] = [
           "type": "string",
           "format": "uuid",
           "description": "ID da campanha (o campo `id` devolvido por `GET /campaigns`)."
-        },
-        "Idempotency-Key": {
-          "type": "string",
-          "description": "Opcional. Chave única por operação (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`). Repetir a mesma chave devolve a resposta original sem executar de novo."
         }
       },
       "required": [
@@ -773,10 +747,6 @@ export const MCP_TOOLS: McpToolDef[] = [
           "type": "string",
           "format": "uuid",
           "description": "ID da campanha (o campo `id` devolvido por `GET /campaigns`)."
-        },
-        "Idempotency-Key": {
-          "type": "string",
-          "description": "Opcional. Chave única por operação (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`). Repetir a mesma chave devolve a resposta original sem executar de novo."
         }
       },
       "required": [
@@ -800,10 +770,6 @@ export const MCP_TOOLS: McpToolDef[] = [
           "type": "string",
           "format": "uuid",
           "description": "ID da campanha (o campo `id` devolvido por `GET /campaigns`)."
-        },
-        "Idempotency-Key": {
-          "type": "string",
-          "description": "Opcional. Chave única por operação (1 a 255 caracteres: letras, números, `_`, `-`, `:` e `.`). Repetir a mesma chave devolve a resposta original sem executar de novo."
         }
       },
       "required": [
@@ -874,10 +840,6 @@ export const MCP_TOOLS: McpToolDef[] = [
     "inputSchema": {
       "type": "object",
       "properties": {
-        "Idempotency-Key": {
-          "type": "string",
-          "description": "Opcional, mas recomendado: um valor único por operação (ex.: um UUID). Repetir a mesma requisição com a mesma chave devolve a resposta original sem executar nada de novo."
-        },
         "title": {
           "type": "string",
           "description": "Título do formulário, de 1 a 200 caracteres."
@@ -1097,10 +1059,6 @@ export const MCP_TOOLS: McpToolDef[] = [
           "type": "string",
           "description": "Slug do formulário (campo `slug`, o mesmo de `/f/<slug>`), não o `id`."
         },
-        "Idempotency-Key": {
-          "type": "string",
-          "description": "Opcional, mas recomendado: um valor único por operação (ex.: um UUID). Repetir a mesma requisição com a mesma chave devolve a resposta original sem executar nada de novo."
-        },
         "fields": {
           "type": "object",
           "description": "Respostas no formato `{ \"chave do campo\": \"resposta\" }`, de 1 a 30 chaves. Todo valor é TEXTO (até 20.000 caracteres), inclusive número e avaliação (`\"5\"`). Campo obrigatório vazio dá 400. Formato por tipo: `text`/`textarea` até o `max_length` do campo (padrão 255/2.000); `email` com e-mail válido (domínios descartáveis como mailinator.com são recusados); `phone` em qualquer formato brasileiro (vira 55 + DDD + número); `number` numérico (vírgula decimal vale); `select` exatamente uma das opções; `multiple_choice` opções separadas por `|` (até 20); `rating` inteiro de 1 a 5, ou de 0 a 10 se `scale` for 10; `yes_no` `sim` ou `não`; `date` no formato `AAAA-MM-DD`."
@@ -1214,10 +1172,6 @@ export const MCP_TOOLS: McpToolDef[] = [
     "inputSchema": {
       "type": "object",
       "properties": {
-        "Idempotency-Key": {
-          "type": "string",
-          "description": "Opcional: um valor único por operação (ex.: um UUID). Repetir a mesma requisição com a mesma chave devolve a resposta original sem executar nada de novo."
-        },
         "name": {
           "type": "string",
           "description": "Nome do grupo, de 2 a 50 caracteres."
@@ -1355,10 +1309,6 @@ export const MCP_TOOLS: McpToolDef[] = [
           "type": "string",
           "format": "uuid",
           "description": "ID do grupo (campo `id` devolvido por `GET /groups`)."
-        },
-        "Idempotency-Key": {
-          "type": "string",
-          "description": "Opcional: um valor único por operação (ex.: um UUID). Repetir a mesma requisição com a mesma chave devolve a resposta original sem executar nada de novo."
         },
         "lead_ids": {
           "type": "array",
@@ -1509,10 +1459,6 @@ export const MCP_TOOLS: McpToolDef[] = [
     "inputSchema": {
       "type": "object",
       "properties": {
-        "Idempotency-Key": {
-          "type": "string",
-          "description": "Valor único por operação (ex.: um UUID). Repetir a mesma requisição com a mesma chave devolve a resposta original, sem cadastrar de novo."
-        },
         "name": {
           "type": "string",
           "description": "Nome da tag, de 1 a 50 caracteres."
