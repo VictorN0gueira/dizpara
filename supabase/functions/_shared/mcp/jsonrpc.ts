@@ -8,7 +8,8 @@ export const MCP_PROTOCOL_VERSION = '2025-06-18'
 
 export interface JsonRpcRequest {
   jsonrpc: '2.0'
-  id: string | number | null
+  // Ausente = notificação (JSON-RPC 2.0 §4.1): a chave `id` não existe no objeto.
+  id?: string | number | null
   method: string
   params?: Record<string, unknown>
 }
@@ -59,20 +60,22 @@ export function parseJsonRpcRequest(raw: string): JsonRpcRequest {
     throw new JsonRpcProtocolError(INVALID_REQUEST, 'method é obrigatório e deve ser uma string')
   }
 
+  // id ausente é notificação válida; id presente precisa ser string, número ou null.
+  const hasId = 'id' in parsed
   const id = parsed.id
   const isValidId = id === null || typeof id === 'string' || typeof id === 'number'
-  if (!isValidId) {
-    throw new JsonRpcProtocolError(INVALID_REQUEST, 'id deve ser string, número ou null')
+  if (hasId && !isValidId) {
+    throw new JsonRpcProtocolError(INVALID_REQUEST, 'id, quando presente, deve ser string, número ou null')
   }
 
   if (parsed.params !== undefined && !isPlainObject(parsed.params)) {
     throw new JsonRpcProtocolError(INVALID_REQUEST, 'params, quando presente, deve ser um objeto')
   }
 
-  // params ausente fica ausente (sem chave), não vira `params: undefined`.
+  // id e params ausentes ficam ausentes (sem chave), não viram `undefined` explícito.
   return {
     jsonrpc: '2.0',
-    id,
+    ...(hasId ? { id: id as string | number | null } : {}),
     method: parsed.method,
     ...(parsed.params !== undefined ? { params: parsed.params as Record<string, unknown> } : {}),
   }

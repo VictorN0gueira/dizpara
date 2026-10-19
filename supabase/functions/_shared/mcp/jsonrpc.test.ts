@@ -58,15 +58,27 @@ Deno.test('parseJsonRpcRequest: method ausente ou não-string -> INVALID_REQUEST
   )
 })
 
-Deno.test('parseJsonRpcRequest: id de tipo errado ou ausente -> INVALID_REQUEST', () => {
+Deno.test('parseJsonRpcRequest: id presente de tipo errado -> INVALID_REQUEST', () => {
   assertProtocolError(
     () => parseJsonRpcRequest('{"jsonrpc":"2.0","id":{"x":1},"method":"ping"}'),
     INVALID_REQUEST,
   )
   assertProtocolError(
-    () => parseJsonRpcRequest('{"jsonrpc":"2.0","method":"ping"}'),
+    () => parseJsonRpcRequest('{"jsonrpc":"2.0","id":true,"method":"ping"}'),
     INVALID_REQUEST,
   )
+})
+
+Deno.test('parseJsonRpcRequest: objeto sem a chave id (notificação) parseia sem lançar', () => {
+  const req = parseJsonRpcRequest('{"jsonrpc":"2.0","method":"notifications/initialized"}')
+
+  assertEquals(req.id, undefined)
+  assertEquals('id' in req, false)
+  assertEquals(req.method, 'notifications/initialized')
+})
+
+Deno.test('parseJsonRpcRequest: id null continua válido', () => {
+  assertEquals(parseJsonRpcRequest('{"jsonrpc":"2.0","id":null,"method":"x"}').id, null)
 })
 
 Deno.test('parseJsonRpcRequest: payload que não é objeto JSON -> INVALID_REQUEST', () => {
