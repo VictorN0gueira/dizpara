@@ -25,10 +25,14 @@ function fakeSb(validateResult: unknown) {
   }
 }
 
-/** Chama authenticateToken esperando que ela LANCE ApiError, e devolve o erro capturado. */
-async function captureError(sb: ReturnType<typeof fakeSb>): Promise<ApiError> {
+/**
+ * Chama authenticateToken esperando que ela LANCE ApiError, e devolve o erro capturado.
+ * `expectedKind` omitido (undefined) exercita o parâmetro default ('api') da própria função --
+ * passar `undefined` explicitamente tem o mesmo efeito que omitir o 3º argumento.
+ */
+async function captureError(sb: ReturnType<typeof fakeSb>, expectedKind?: 'api' | 'mcp'): Promise<ApiError> {
   try {
-    await authenticateToken(sb, TOKEN)
+    await authenticateToken(sb, TOKEN, expectedKind)
   } catch (err) {
     assert(err instanceof ApiError, `esperava ApiError, recebeu ${String(err)}`)
     return err
@@ -125,4 +129,85 @@ Deno.test('extractBearerToken rejeita token dzp_mcp_ (formato de conexão MCP) a
 
 Deno.test('extractBearerToken aceita o formato dzp_live_ + 64 hex (token de API de verdade)', () => {
   assertEquals(extractBearerToken(makeRequest(`Bearer ${TOKEN}`)), TOKEN)
+})
+
+// ─── Plano 2/N: extractBearerToken/authenticateToken parametrizados por kind ('api' | 'mcp') ──
+// O gateway MCP (construído numa task posterior, não neste arquivo) vai chamar as DUAS funções
+// passando expectedKind='mcp' -- esta seção prova que (a) o novo 2º/3º argumento funciona pro
+// caso mcp e (b) os dois call sites existentes de gateway.ts (que chamam sem esse argumento)
+// continuam se comportando exatamente como antes, já que o valor-padrão é 'api'.
+
+const MCP_TOKEN = 'dzp_mcp_' + 'a'.repeat(64)
+
+Deno.test('extractBearerToken(req, "mcp") aceita dzp_mcp_<64hex> e rejeita dzp_live_<64hex>', () => {
+  assertEquals(extractBearerToken(makeRequest(`Bearer ${MCP_TOKEN}`), 'mcp'), MCP_TOKEN)
+  const err = assertThrows(
+    () => extractBearerToken(makeRequest(`Bearer ${TOKEN}`), 'mcp'),
+    ApiError,
+  )
+  assertEquals(err.status, 401)
+})
+
+Deno.test('authenticateToken(sb, token, "mcp") aceita kind="mcp" e rejeita kind="api" (mesma mensagem 401)', async () => {
+  const sbMcp = fakeSb({
+    valid: true, kind: 'mcp', token_id: TOKEN_ID, org_id: ORG, user_id: USER,
+    scopes: ['leads:read'], plan: 'pro',
+  })
+  const result = await authenticateToken(sbMcp, TOKEN, 'mcp')
+  assertEquals(result.orgId, ORG)
+  assertEquals(result.userId, USER)
+  assertEquals(result.tokenId, TOKEN_ID)
+
+  // Um token kind='api' de verdade, batendo no gateway MCP (expectedKind='mcp'): mesma
+  // mensagem/caminho de { valid: false } -- nunca revela que o segredo existe mas é do outro tipo.
+  const apiKindErr = await captureError(fakeSb({
+    valid: true, kind: 'api', token_id: TOKEN_ID, org_id: ORG, user_id: USER,
+    scopes: ['leads:read'], plan: 'pro',
+  }), 'mcp')
+  const invalidErr = await captureError(fakeSb({ valid: false }))
+  assertEquals(apiKindErr.status, invalidErr.status)
+  assertEquals(apiKindErr.code, invalidErr.code)
+  assertEquals(apiKindErr.message, invalidErr.message)
+  assertEquals(apiKindErr.status, 401)
+})
+
+Deno.test('authenticateToken default (sem 3º argumento) continua exigindo kind="api" — regressão', async () => {
+  // Mesmos dois call sites de gateway.ts: authenticateToken(sb, token), sem 3º argumento.
+  const sbApi = fakeSb({
+    valid: true, kind: 'api', token_id: TOKEN_ID, org_id: ORG, user_id: USER,
+    scopes: ['leads:read'], plan: 'pro',
+  })
+  const result = await authenticateToken(sbApi, TOKEN)
+  assertEquals(result.tokenId, TOKEN_ID)
+
+  // Uma conexão MCP batendo no gateway REST (sem passar expectedKind) continua rejeitada.
+  const mcpErr = await captureError(fakeSb({
+    valid: true, kind: 'mcp', token_id: TOKEN_ID, org_id: ORG, user_id: USER,
+    scopes: ['leads:read'], plan: 'pro',
+  }))
+  assertEquals(mcpErr.status, 401)
+})
+
+Deno.test('plan_token_limit com kind="mcp" e expectedKind="mcp" devolve 402 com texto de "conexões MCP"', async () => {
+  const sb = fakeSb({ valid: false, reason: 'plan_token_limit', limit: 3, kind: 'mcp' })
+  let mcpLimitErr: ApiError | undefined
+  try {
+    await authenticateToken(sb, TOKEN, 'mcp')
+  } catch (err) {
+    assert(err instanceof ApiError, `esperava ApiError, recebeu ${String(err)}`)
+    mcpLimitErr = err
+  }
+  if (!mcpLimitErr) throw new Error('authenticateToken deveria ter lançado ApiError')
+  assertEquals(mcpLimitErr.status, 402)
+  assertEquals(mcpLimitErr.code, 'plan_limit_reached')
+  assert(
+    mcpLimitErr.message.includes('conexão(ões) MCP'),
+    `mensagem deveria citar "conexão(ões) MCP", recebeu: ${mcpLimitErr.message}`,
+  )
+  assert(
+    !mcpLimitErr.message.includes('token(s) de API'),
+    `mensagem não deveria citar "token(s) de API" pra expectedKind='mcp', recebeu: ${mcpLimitErr.message}`,
+  )
+  assertEquals((mcpLimitErr.details as { reason?: string } | undefined)?.reason, 'mcp_connections_over_plan_limit')
+  assertEquals((mcpLimitErr.details as { limit?: number } | undefined)?.limit, 3)
 })
