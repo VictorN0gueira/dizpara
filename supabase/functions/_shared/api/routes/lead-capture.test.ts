@@ -493,7 +493,7 @@ function gatewayFor(opts: { scopes: string[]; idem?: unknown }) {
       switch (name) {
         case 'validate_api_token':
           return Promise.resolve({
-            data: { valid: true, token_id: GW_TOKEN_ID, org_id: TEST_ORG, user_id: GW_USER, scopes: opts.scopes, plan: 'pro' },
+            data: { valid: true, kind: 'api', token_id: GW_TOKEN_ID, org_id: TEST_ORG, user_id: GW_USER, scopes: opts.scopes, plan: 'pro' },
             error: null,
           })
         case 'check_subscription_active':

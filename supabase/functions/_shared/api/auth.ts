@@ -79,6 +79,7 @@ export async function authenticateToken(sb: SupabaseLike, token: string): Promis
     token_id?: string
     org_id?: string
     user_id?: string
+    kind?: string
     scopes?: string[]
     plan?: string
     can_export_leads?: boolean
@@ -95,7 +96,10 @@ export async function authenticateToken(sb: SupabaseLike, token: string): Promis
       { details: { reason: 'api_tokens_over_plan_limit', limit: result.limit } },
     )
   }
-  if (!result?.valid || !result.token_id || !result.org_id || !result.user_id || !Array.isArray(result.scopes)) {
+  // kind !== 'api' no MESMO branch que !valid: uma conexão MCP (kind='mcp') tem hash e dono
+  // reais, mas não é um token REST -- o gateway nega com a mesma mensagem/caminho de token
+  // inválido, nunca revelando que o segredo existe mas é de outro tipo (migration 613).
+  if (!result?.valid || !result.token_id || !result.org_id || !result.user_id || !Array.isArray(result.scopes) || result.kind !== 'api') {
     throw unauthorized(INVALID_TOKEN_MESSAGE)
   }
   return {

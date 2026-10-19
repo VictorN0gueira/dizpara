@@ -247,3 +247,113 @@ DROP TRIGGER IF EXISTS trg_enforce_mcp_connections_limit ON public.api_tokens;
 CREATE TRIGGER trg_enforce_mcp_connections_limit
   BEFORE INSERT ON public.api_tokens
   FOR EACH ROW WHEN (NEW.kind = 'mcp') EXECUTE FUNCTION public.enforce_mcp_connections_limit();
+
+-- ── 5) validate_api_token aceita kind='mcp' + limite por downgrade isolado por kind ─────────────────────────────────────────────
+-- Corpo VIVO de 579_api_leads_export_permission.sql:28-114 (CLAUDE.md: CREATE OR REPLACE perde
+-- lógica sem colar o corpo inteiro) + 4 edições pontuais: (1) formato aceita o prefixo dzp_mcp_
+-- (8 chars) além de dzp_live_ (9 chars); (2) SELECT inclui t.kind; (3) limite por downgrade usa
+-- 'mcp_connections'+kind='mcp' quando a linha é kind='mcp' (senão 'api_tokens'+kind='api', como
+-- já era); (4) o retorno de sucesso inclui 'kind'. Resto idêntico, inclusive comentários.
+-- Mesma assinatura (text -> jsonb): CREATE OR REPLACE substitui a função existente, não cria
+-- sobrecarga nova (armadilha do CLAUDE.md sobre GRANT aberto em sobrecarga só vale quando a
+-- ASSINATURA muda -- aqui não muda).
+CREATE OR REPLACE FUNCTION public.validate_api_token(p_token text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_hash   text;
+  v_row    record;
+  v_scopes text[];
+  v_limit  integer;
+  v_older  integer;
+BEGIN
+  -- Formato barato primeiro: evita hashear lixo gigante.
+  IF p_token IS NULL OR length(p_token) < 20 OR length(p_token) > 200
+     OR (left(p_token, 9) <> 'dzp_live_' AND left(p_token, 8) <> 'dzp_mcp_') THEN
+    RETURN jsonb_build_object('valid', false);
+  END IF;
+
+  v_hash := encode(sha256(convert_to(p_token, 'UTF8')), 'hex');
+
+  SELECT t.id, t.org_id, t.created_by, t.kind, t.scopes, t.last_used_at, t.created_at,
+         o.plan, pr.role, pr.permissions, pr.org_id AS profile_org_id
+    INTO v_row
+    FROM public.api_tokens t
+    JOIN public.organizations o ON o.id = t.org_id
+    JOIN public.profiles pr ON pr.id = t.created_by
+   WHERE t.token_hash = v_hash
+     AND t.revoked_at IS NULL
+     AND (t.expires_at IS NULL OR t.expires_at > now());
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('valid', false);
+  END IF;
+
+  -- O dono mudou de organização (transferência de membro): o token não vale
+  -- mais pra org antiga.
+  IF v_row.profile_org_id IS DISTINCT FROM v_row.org_id THEN
+    RETURN jsonb_build_object('valid', false);
+  END IF;
+
+  -- O dono perdeu a permissão de gerenciar tokens: o token para junto.
+  IF NOT public.api_profile_has_permission(v_row.role, v_row.permissions, 'can_manage_api_tokens') THEN
+    RETURN jsonb_build_object('valid', false);
+  END IF;
+
+  -- Downgrade de plano: os triggers só barram INSERT, então uma org que voltou a
+  -- um plano menor ficaria com todos os tokens antigos valendo. Só os N tokens
+  -- ativos MAIS ANTIGOS valem (N = limite do plano); o resto volta sozinho num
+  -- upgrade. A mesma contagem do trigger enforce_api_tokens_limit (566).
+  -- NOVO (613): conexões MCP (kind='mcp') têm o próprio limite/contagem
+  -- ('mcp_connections'), isolado do limite de tokens de API ('api_tokens') --
+  -- mesmo raciocínio do trigger de INSERT (enforce_mcp_connections_limit acima).
+  v_limit := coalesce(public.get_org_resource_limit(v_row.org_id,
+    CASE v_row.kind WHEN 'mcp' THEN 'mcp_connections' ELSE 'api_tokens' END), 2147483647);
+  SELECT count(*) INTO v_older
+    FROM public.api_tokens t2
+   WHERE t2.org_id = v_row.org_id
+     AND t2.kind = v_row.kind
+     AND t2.revoked_at IS NULL
+     AND (t2.expires_at IS NULL OR t2.expires_at > now())
+     AND (t2.created_at, t2.id) < (v_row.created_at, v_row.id);
+  IF v_older >= v_limit THEN
+    RETURN jsonb_build_object('valid', false, 'reason', 'plan_token_limit', 'limit', v_limit);
+  END IF;
+
+  -- Escopo efetivo = escopos do token ∩ o que o dono pode HOJE.
+  SELECT coalesce(array_agg(s ORDER BY s), ARRAY[]::text[]) INTO v_scopes
+    FROM unnest(v_row.scopes) AS s
+   WHERE public.api_profile_can_scope(v_row.role, v_row.permissions, s);
+
+  IF cardinality(v_scopes) = 0 THEN
+    RETURN jsonb_build_object('valid', false);
+  END IF;
+
+  -- last_used_at com throttle de 5 min: evita hot-row/bloat sob alto volume.
+  IF v_row.last_used_at IS NULL OR v_row.last_used_at < now() - interval '5 minutes' THEN
+    UPDATE public.api_tokens SET last_used_at = now() WHERE id = v_row.id;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'valid', true,
+    'token_id', v_row.id,
+    'org_id', v_row.org_id,
+    'user_id', v_row.created_by,
+    -- NOVO (613): tipo da credencial ('api' ou 'mcp'). O gateway REST
+    -- (auth.ts/authenticateToken) rejeita qualquer coisa que não seja 'api',
+    -- com a MESMA mensagem/caminho de token inválido -- nunca revela que o
+    -- token existe mas é do tipo errado.
+    'kind', v_row.kind,
+    'scopes', to_jsonb(v_scopes),
+    'plan', v_row.plan,
+    -- NOVO (579): permissão de exportar leads do dono, HOJE (mesma regra da tela).
+    'can_export_leads', public.api_profile_has_permission(v_row.role, v_row.permissions, 'can_export_leads')
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.validate_api_token(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.validate_api_token(text) TO service_role;

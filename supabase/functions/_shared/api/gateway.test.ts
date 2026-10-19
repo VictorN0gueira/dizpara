@@ -30,7 +30,7 @@ function fakeSb(opts: FakeOpts = {}) {
         case 'validate_api_token':
           return Promise.resolve({
             data: opts.validate ?? {
-              valid: true, token_id: TOKEN_ID, org_id: ORG, user_id: USER,
+              valid: true, kind: 'api', token_id: TOKEN_ID, org_id: ORG, user_id: USER,
               scopes: ['leads:read', 'leads:write'], plan: 'pro',
             },
             error: null,
@@ -211,7 +211,7 @@ Deno.test('escopo ausente no token -> 403 insufficient_scope e o handler NÃO ro
 })
 
 Deno.test('rota com scope null aceita qualquer token válido', async () => {
-  const { sb } = fakeSb({ validate: { valid: true, token_id: TOKEN_ID, org_id: ORG, user_id: USER, scopes: ['org:read'], plan: 'basico' } })
+  const { sb } = fakeSb({ validate: { valid: true, kind: 'api', token_id: TOKEN_ID, org_id: ORG, user_id: USER, scopes: ['org:read'], plan: 'basico' } })
   const res = await createGateway({ sb, routes, appSecret: APP_KEY })(req('/open'))
   assertEquals(res.status, 200)
 })
@@ -334,7 +334,7 @@ const exportRoutes = compileRoutes([
 ])
 
 const validWith = (extra: Record<string, unknown>) => ({
-  valid: true, token_id: TOKEN_ID, org_id: ORG, user_id: USER, scopes: ['leads:read'], plan: 'pro', ...extra,
+  valid: true, kind: 'api', token_id: TOKEN_ID, org_id: ORG, user_id: USER, scopes: ['leads:read'], plan: 'pro', ...extra,
 })
 
 Deno.test('can_export_leads=true -> a listagem em massa passa', async () => {
