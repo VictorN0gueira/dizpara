@@ -320,7 +320,11 @@ BEGIN
      AND (t2.expires_at IS NULL OR t2.expires_at > now())
      AND (t2.created_at, t2.id) < (v_row.created_at, v_row.id);
   IF v_older >= v_limit THEN
-    RETURN jsonb_build_object('valid', false, 'reason', 'plan_token_limit', 'limit', v_limit);
+    -- NOVO (613): inclui 'kind' aqui também -- o gateway REST (auth.ts/authenticateToken) só
+    -- revela o 402 plan_limit_reached distinto quando kind='api'; sem isso, a condição
+    -- result.kind === 'api' do lado TS é SEMPRE falsa pra este branch (pra 'api' e 'mcp'),
+    -- regredindo o 402 legítimo de um token de API de verdade pra um 401 genérico.
+    RETURN jsonb_build_object('valid', false, 'reason', 'plan_token_limit', 'limit', v_limit, 'kind', v_row.kind);
   END IF;
 
   -- Escopo efetivo = escopos do token ∩ o que o dono pode HOJE.

@@ -214,10 +214,16 @@ BEGIN
   v_new := public.validate_api_token(v_t_new);
 
   INSERT INTO _r VALUES ('D1 mais antiga continua valid=true apos downgrade', (v_old->>'valid')::boolean IS TRUE);
-  INSERT INTO _r VALUES ('D2 do meio bloqueada por plan_token_limit limit=1',
-    (v_mid->>'valid')::boolean IS NOT TRUE AND v_mid->>'reason' = 'plan_token_limit' AND (v_mid->>'limit')::int = 1);
-  INSERT INTO _r VALUES ('D3 mais nova bloqueada por plan_token_limit limit=1',
-    (v_new->>'valid')::boolean IS NOT TRUE AND v_new->>'reason' = 'plan_token_limit' AND (v_new->>'limit')::int = 1);
+  -- 'kind' tem que vir JUNTO com plan_token_limit -- o gateway REST (auth.ts/authenticateToken)
+  -- só revela o 402 distinto quando kind='api'; sem 'kind' aqui, essa checagem do lado TS fica
+  -- sempre falsa (regressão real já achada uma vez: um token de API legítimo acima do limite
+  -- caía no 401 genérico em vez do 402 esperado).
+  INSERT INTO _r VALUES ('D2 do meio bloqueada por plan_token_limit limit=1 e kind=mcp',
+    (v_mid->>'valid')::boolean IS NOT TRUE AND v_mid->>'reason' = 'plan_token_limit' AND (v_mid->>'limit')::int = 1
+    AND v_mid->>'kind' = 'mcp');
+  INSERT INTO _r VALUES ('D3 mais nova bloqueada por plan_token_limit limit=1 e kind=mcp',
+    (v_new->>'valid')::boolean IS NOT TRUE AND v_new->>'reason' = 'plan_token_limit' AND (v_new->>'limit')::int = 1
+    AND v_new->>'kind' = 'mcp');
 END $$;
 
 SELECT * FROM _r ORDER BY check_name;
