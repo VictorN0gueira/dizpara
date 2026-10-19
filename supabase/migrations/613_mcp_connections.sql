@@ -1,0 +1,155 @@
+-- Migration 613: conexões MCP da DizPara — coluna discriminadora em api_tokens, limite por plano,
+-- liga/desliga global e por org, RPCs de gestão. Ver docs/superpowers/specs/2026-10-18-mcp-server-design.md.
+
+-- ── 1) api_tokens.kind: mesma tabela para tokens REST ('api') e conexões MCP ('mcp') ────────────────────────────────────────────
+ALTER TABLE public.api_tokens
+  ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'api' CHECK (kind IN ('api','mcp'));
+
+COMMENT ON COLUMN public.api_tokens.kind IS
+  'Tipo de credencial: ''api'' (token REST, prefixo dzp_live_) ou ''mcp'' (conexão MCP, prefixo dzp_mcp_). Mesma tabela, quota/limite/escopo avaliados por kind.';
+
+-- ── 2) plan_resource_limit: corpo VIVO de 605_lead_site_enrichment.sql + ramo mcp_connections ───────────────────────────────────
+-- ATENÇÃO (CLAUDE.md): CREATE OR REPLACE sem colar o CASE inteiro já apagou recursos de outros planos duas vezes (230, 417).
+CREATE OR REPLACE FUNCTION public.plan_resource_limit(p_plan text, p_resource text)
+RETURNS integer
+LANGUAGE sql
+IMMUTABLE PARALLEL SAFE
+AS $$
+  SELECT CASE
+    WHEN p_resource = 'email_configs' THEN
+      CASE p_plan
+        WHEN 'inicial'  THEN 2
+        WHEN 'pro'      THEN 5
+        WHEN 'business' THEN 10
+        ELSE 1
+      END
+    WHEN p_resource = 'whatsapp_instances' THEN
+      CASE p_plan
+        WHEN 'inicial'  THEN 2
+        WHEN 'pro'      THEN 5  -- era 3; sem sub-limite de tipo, qualquer combinação até 5+
+        WHEN 'business' THEN 5
+        ELSE 0
+      END
+    WHEN p_resource = 'flow_automations' THEN
+      CASE p_plan
+        WHEN 'basico'   THEN 1
+        WHEN 'inicial'  THEN 5
+        WHEN 'pro'      THEN 10
+        WHEN 'business' THEN 25
+        ELSE 1
+      END
+    WHEN p_resource = 'triggers' THEN
+      CASE p_plan
+        WHEN 'basico'   THEN 1
+        WHEN 'inicial'  THEN 5
+        WHEN 'pro'      THEN 10
+        WHEN 'business' THEN 25
+        ELSE 1
+      END
+    WHEN p_resource = 'radar_monitors' THEN
+      CASE p_plan
+        WHEN 'basico'   THEN 1
+        WHEN 'inicial'  THEN 3
+        WHEN 'pro'      THEN 10
+        WHEN 'business' THEN 9999
+        ELSE 1
+      END
+    WHEN p_resource = 'campaign_schedules' THEN
+      CASE p_plan
+        WHEN 'basico'   THEN 1
+        WHEN 'inicial'  THEN 3
+        WHEN 'pro'      THEN 10
+        WHEN 'business' THEN 25
+        ELSE 1
+      END
+    -- Recursos novos (Fase 2, Bloco 1, 2026-09-21) --------------------------
+    WHEN p_resource = 'whatsapp_templates' THEN
+      CASE p_plan
+        WHEN 'inicial'  THEN 10
+        WHEN 'pro'      THEN 30
+        WHEN 'business' THEN 100
+        ELSE 0
+      END
+    WHEN p_resource = 'official_automations' THEN
+      CASE p_plan
+        WHEN 'inicial'  THEN 2
+        WHEN 'pro'      THEN 5
+        WHEN 'business' THEN 15
+        ELSE 0
+      END
+    WHEN p_resource = 'pipeline_followup_rules' THEN
+      CASE p_plan
+        WHEN 'basico'   THEN 1
+        WHEN 'inicial'  THEN 1
+        WHEN 'pro'      THEN 3
+        WHEN 'business' THEN 10
+        ELSE 0
+      END
+    WHEN p_resource = 'pipeline_followup_volume_monthly' THEN
+      CASE p_plan
+        WHEN 'basico'   THEN 30
+        WHEN 'inicial'  THEN 100
+        WHEN 'pro'      THEN 500
+        WHEN 'business' THEN 2000
+        ELSE 0
+      END
+    WHEN p_resource = 'automation_send_volume_monthly' THEN
+      CASE p_plan
+        WHEN 'basico'   THEN 150
+        WHEN 'inicial'  THEN 500
+        WHEN 'pro'      THEN 3000
+        WHEN 'business' THEN 10000
+        ELSE 0
+      END
+    -- Recurso novo (migration 561): envios reais de Fluxos PLUS por mês, por org (WhatsApp + e-mail juntos, nós de ação de um
+    -- fluxo). Mesmos números de automation_send_volume_monthly -- mesma categoria/filosofia (teto de segurança generoso,
+    -- feature estabelecida).
+    WHEN p_resource = 'flow_send_volume_monthly' THEN
+      CASE p_plan
+        WHEN 'basico'   THEN 150
+        WHEN 'inicial'  THEN 500
+        WHEN 'pro'      THEN 3000
+        WHEN 'business' THEN 10000
+        ELSE 0
+      END
+    -- NOVO 566: API pública. Existe em TODOS os planos; o que muda é a quantidade de credenciais (as cotas de
+    -- leads/campanhas/etc. que a API consome continuam sendo as do plano).
+    WHEN p_resource = 'api_tokens' THEN
+      CASE p_plan
+        WHEN 'basico'   THEN 1
+        WHEN 'inicial'  THEN 2
+        WHEN 'pro'      THEN 5
+        WHEN 'business' THEN 20
+        ELSE 0
+      END
+    WHEN p_resource = 'api_webhook_endpoints' THEN
+      CASE p_plan
+        WHEN 'basico'   THEN 1
+        WHEN 'inicial'  THEN 3
+        WHEN 'pro'      THEN 10
+        WHEN 'business' THEN 25
+        ELSE 0
+      END
+    -- NOVO 605: leituras de site de lead por mês, por org (cota do enriquecimento pelo site).
+    WHEN p_resource = 'lead_enrichment_monthly' THEN
+      CASE p_plan
+        WHEN 'basico'   THEN 400
+        WHEN 'inicial'  THEN 900
+        WHEN 'pro'      THEN 2600
+        WHEN 'business' THEN 30000
+        ELSE 0
+      END
+    -- NOVO 613: conexões MCP ativas por org (servidor MCP da DizPara).
+    WHEN p_resource = 'mcp_connections' THEN
+      CASE p_plan
+        WHEN 'inicial'  THEN 1
+        WHEN 'pro'      THEN 3
+        WHEN 'business' THEN 10
+        ELSE 0
+      END
+    ELSE 0
+  END;
+$$;
+
+REVOKE ALL ON FUNCTION public.plan_resource_limit(text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.plan_resource_limit(text, text) TO authenticated, service_role;

@@ -108,6 +108,15 @@ export const OFFICIAL_AUTOMATION_LIMITS: Record<string, number> = {
   business: 15,
 }
 
+// Limite de conexões MCP ativas por org. Sincronizar com plan_resource_limit() (migration 613).
+// Mesmo estilo das constantes acima (Record<string, number>); basico fica 0 (sem conexão MCP).
+export const MCP_CONNECTIONS_LIMITS: Record<string, number> = {
+  basico: 0,
+  inicial: 1,
+  pro: 3,
+  business: 10,
+}
+
 // Desativa flows excedentes ao limite do novo plano. Usada em downgrade
 // (webhook e ação administrativa), cancelamento e pausa de assinatura.
 // WHERE org_id explícito — service_role bypassa RLS, isolamento manual obrigatório.
