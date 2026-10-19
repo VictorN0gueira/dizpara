@@ -1,6 +1,8 @@
 -- Migration 613: conexões MCP da DizPara — coluna discriminadora em api_tokens, limite por plano,
 -- liga/desliga global e por org, RPCs de gestão. Ver docs/superpowers/specs/2026-10-18-mcp-server-design.md.
 
+SET lock_timeout = '3s';
+
 -- ── 1) api_tokens.kind: mesma tabela para tokens REST ('api') e conexões MCP ('mcp') ────────────────────────────────────────────
 ALTER TABLE public.api_tokens
   ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'api' CHECK (kind IN ('api','mcp'));
@@ -381,6 +383,15 @@ CREATE TABLE IF NOT EXISTS public.mcp_config_events (
   created_at      timestamptz NOT NULL DEFAULT now()
 );
 
+-- NOVO (achado "Minor" da revisão final, item 9): quem fez a mudança. Nullable, sem FK -- é só
+-- um rastro de auditoria (mesmo espírito de org_activity_log: estado, não dado pessoal sensível),
+-- nunca bloqueia a escrita se por algum motivo vier NULL (ex.: chamada futura via service_role
+-- sem auth.uid()).
+ALTER TABLE public.mcp_config_events
+  ADD COLUMN IF NOT EXISTS actor_id uuid;
+COMMENT ON COLUMN public.mcp_config_events.actor_id IS
+  'auth.uid() de quem chamou mcp_set_config no momento da mudança. Sem FK -- só rastro de auditoria.';
+
 ALTER TABLE public.mcp_config ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.mcp_config_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.mcp_config FROM PUBLIC, anon, authenticated, service_role;
@@ -430,6 +441,11 @@ $$;
 REVOKE ALL ON FUNCTION public.mcp_enabled_for(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.mcp_enabled_for(uuid) TO service_role;
 
+-- ACHADO (revisão final, item 2): o COALESCE(p_effective_at, effective_at) original deixava uma
+-- vigência antiga "grudada" depois de um desligar + religar com p_effective_at omitido/NULL --
+-- religar com NULL devia LIMPAR a vigência, não preservar a antiga. Reescrito pra espelhar
+-- site_enrich_set_config (607:73-104) exatamente: ligar SEMPRE sobrescreve effective_at com o
+-- que foi passado (mesmo NULL); desligar só desliga (nunca toca effective_at/early_org_ids).
 CREATE OR REPLACE FUNCTION public.mcp_set_config(
   p_enabled boolean,
   p_effective_at timestamptz DEFAULT NULL,
@@ -447,19 +463,35 @@ BEGIN
       USING ERRCODE = 'insufficient_privilege';
   END IF;
 
-  IF p_effective_at IS NOT NULL AND p_effective_at < now() AND NOT p_open_now THEN
-    RAISE EXCEPTION 'effective_at no passado exige p_open_now => true (confirma abrir imediatamente)';
+  IF p_enabled IS NULL THEN
+    RAISE EXCEPTION 'p_enabled não pode ser nulo';
   END IF;
 
-  UPDATE public.mcp_config SET
-    enabled = p_enabled,
-    effective_at = COALESCE(p_effective_at, effective_at),
-    early_org_ids = COALESCE(p_early_org_ids, early_org_ids),
-    updated_at = now()
-  WHERE id = true;
+  IF p_enabled THEN
+    IF p_effective_at IS NOT NULL AND p_effective_at < now() AND NOT COALESCE(p_open_now, false) THEN
+      RAISE EXCEPTION 'effective_at no passado exige p_open_now => true (confirma abrir imediatamente)';
+    END IF;
 
-  INSERT INTO public.mcp_config_events (enabled, effective_at, early_org_count)
-  SELECT enabled, effective_at, cardinality(early_org_ids) FROM public.mcp_config WHERE id = true;
+    -- Ligar: effective_at é SEMPRE sobrescrito (inclusive com NULL) -- sem isso, religar sem
+    -- informar vigência deixaria a vigência ANTIGA valendo, possivelmente já no passado, abrindo
+    -- pra organizações que não deveriam estar habilitadas ainda (ver G7-G9 do teste SQL).
+    UPDATE public.mcp_config SET
+      enabled = true,
+      effective_at = p_effective_at,
+      early_org_ids = COALESCE(p_early_org_ids, early_org_ids),
+      updated_at = now()
+    WHERE id = true;
+  ELSE
+    -- Desligar SÓ desliga: vigência e organizações antecipadas continuam gravadas (religar sem
+    -- informá-las de novo não as perde).
+    UPDATE public.mcp_config SET
+      enabled = false,
+      updated_at = now()
+    WHERE id = true;
+  END IF;
+
+  INSERT INTO public.mcp_config_events (enabled, effective_at, early_org_count, actor_id)
+  SELECT enabled, effective_at, cardinality(early_org_ids), auth.uid() FROM public.mcp_config WHERE id = true;
 END;
 $$;
 
@@ -473,6 +505,9 @@ GRANT EXECUTE ON FUNCTION public.mcp_set_config(boolean, timestamptz, uuid[], bo
 -- 593:38-55 -- chamada de servidor/service_role não é afetada); usa prefixo 'dzp_mcp_', kind='mcp',
 -- token_prefix := left(v_token, 16) e action='mcp_connection_created'. revoke_api_token e
 -- list_grantable_api_scopes são reaproveitadas sem alteração (não filtram/dependem de kind).
+-- ACHADO (revisão final, item 8): 'enabled' é o resultado COMBINADO (global + plano + toggle da
+-- org, via mcp_enabled_for) -- a tela não conseguia distinguir "a própria org desligou" de "o
+-- global/plano está bloqueando". 'org_enabled' isola só o toggle da org (mcp_disabled_at).
 CREATE OR REPLACE FUNCTION public.get_mcp_status()
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -480,16 +515,17 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_uid   uuid := auth.uid();
-  v_org   uuid;
-  v_plan  text;
-  v_used  integer;
+  v_uid      uuid := auth.uid();
+  v_org      uuid;
+  v_plan     text;
+  v_used     integer;
+  v_disabled timestamptz;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Não autenticado' USING ERRCODE = 'insufficient_privilege';
   END IF;
 
-  SELECT pr.org_id, o.plan INTO v_org, v_plan
+  SELECT pr.org_id, o.plan, o.mcp_disabled_at INTO v_org, v_plan, v_disabled
     FROM public.profiles pr JOIN public.organizations o ON o.id = pr.org_id
    WHERE pr.id = v_uid;
 
@@ -500,6 +536,7 @@ BEGIN
 
   RETURN jsonb_build_object(
     'enabled', public.mcp_enabled_for(v_org),
+    'org_enabled', (v_disabled IS NULL),
     'limit', public.get_org_resource_limit(v_org, 'mcp_connections'),
     'used', v_used,
     'plan', v_plan
@@ -510,6 +547,12 @@ $$;
 REVOKE ALL ON FUNCTION public.get_mcp_status() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_mcp_status() TO authenticated, service_role;
 
+-- ACHADO (revisão final, item 6): falta portão de pagamento no LIGAR (create_mcp_connection já
+-- tem, set_mcp_enabled(true) não tinha), falta checagem explícita de p_enabled NULL, e faltava
+-- trilha em org_activity_log (log_org_event, mesmo padrão de create_mcp_connection acima).
+-- Desligar NUNCA é bloqueado pelo pagamento -- reduz superfície, mesmo padrão de toda ação de
+-- "desligar/pausar/revogar" já estabelecido no projeto (CLAUDE.md: nunca bloquear o que reduz
+-- exposição).
 CREATE OR REPLACE FUNCTION public.set_mcp_enabled(p_enabled boolean)
 RETURNS void
 LANGUAGE plpgsql
@@ -526,6 +569,10 @@ BEGIN
     RAISE EXCEPTION 'Não autenticado' USING ERRCODE = 'insufficient_privilege';
   END IF;
 
+  IF p_enabled IS NULL THEN
+    RAISE EXCEPTION 'p_enabled não pode ser nulo';
+  END IF;
+
   SELECT pr.org_id, pr.role, pr.permissions INTO v_org, v_role, v_perms
     FROM public.profiles pr WHERE pr.id = v_uid;
 
@@ -534,9 +581,17 @@ BEGIN
       USING ERRCODE = 'insufficient_privilege';
   END IF;
 
+  IF p_enabled THEN
+    PERFORM public.assert_org_payment_ok();
+  END IF;
+
   UPDATE public.organizations
      SET mcp_disabled_at = CASE WHEN p_enabled THEN NULL ELSE now() END
    WHERE id = v_org;
+
+  PERFORM public.log_org_event(
+    v_org, v_uid, 'mcp_enabled_changed', NULL, jsonb_build_object('enabled', p_enabled)
+  );
 END;
 $$;
 
@@ -643,6 +698,12 @@ $$;
 REVOKE ALL ON FUNCTION public.create_mcp_connection(text, text[], integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.create_mcp_connection(text, text[], integer) TO authenticated, service_role;
 
+-- ACHADO (revisão final, item 5): mirror de list_api_tokens (581:361-417) -- (1) precondição
+-- can_manage_api_tokens no CHAMADOR antes de listar (list_api_tokens já exige isso; aqui só
+-- filtrava linha por linha, sem barrar quem não gerencia nada); (2) status 'suspended' pelos
+-- MESMOS motivos (dono saiu da org / perdeu can_manage_api_tokens / ficou sem escopo efetivo /
+-- downgrade de plano -- t2.kind = t.kind isola a contagem de 'mcp_connections' igual ao
+-- raciocínio já aplicado em validate_api_token/enforce_mcp_connections_limit acima).
 CREATE OR REPLACE FUNCTION public.list_mcp_connections(p_include_revoked boolean DEFAULT false)
 RETURNS TABLE(
   id uuid, name text, token_prefix text, scopes text[], status text,
@@ -653,23 +714,46 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_uid  uuid := auth.uid();
-  v_org  uuid;
-  v_role text;
+  v_uid   uuid := auth.uid();
+  v_org   uuid;
+  v_role  text;
+  v_perms jsonb;
+  v_limit integer;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Não autenticado' USING ERRCODE = 'insufficient_privilege';
   END IF;
 
-  SELECT pr.org_id, pr.role INTO v_org, v_role FROM public.profiles pr WHERE pr.id = v_uid;
+  SELECT pr.org_id, pr.role, pr.permissions INTO v_org, v_role, v_perms
+    FROM public.profiles pr WHERE pr.id = v_uid;
+  IF v_org IS NULL THEN
+    RAISE EXCEPTION 'Perfil não encontrado';
+  END IF;
+
+  IF NOT public.api_profile_has_permission(v_role, v_perms, 'can_manage_api_tokens') THEN
+    RAISE EXCEPTION 'Você não tem permissão para gerenciar conexões MCP'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  v_limit := coalesce(public.get_org_resource_limit(v_org, 'mcp_connections'), 2147483647);
 
   RETURN QUERY
   SELECT t.id, t.name, t.token_prefix, t.scopes,
-         CASE WHEN t.revoked_at IS NOT NULL THEN 'revoked'
-              WHEN t.expires_at IS NOT NULL AND t.expires_at <= now() THEN 'expired'
-              ELSE 'active' END,
+         CASE
+           WHEN t.revoked_at IS NOT NULL THEN 'revoked'
+           WHEN t.expires_at IS NOT NULL AND t.expires_at <= now() THEN 'expired'
+           WHEN p.id IS NULL OR p.org_id IS DISTINCT FROM t.org_id
+                OR NOT public.api_profile_has_permission(p.role, p.permissions, 'can_manage_api_tokens')
+                OR NOT EXISTS (SELECT 1 FROM unnest(t.scopes) AS s WHERE public.api_profile_can_scope(p.role, p.permissions, s))
+                OR (SELECT count(*) FROM public.api_tokens t2
+                     WHERE t2.org_id = t.org_id AND t2.kind = t.kind AND t2.revoked_at IS NULL
+                       AND (t2.expires_at IS NULL OR t2.expires_at > now())
+                       AND (t2.created_at, t2.id) < (t.created_at, t.id)) >= v_limit THEN 'suspended'
+           ELSE 'active'
+         END,
          t.created_at, t.expires_at, t.last_used_at
     FROM public.api_tokens t
+    LEFT JOIN public.profiles p ON p.id = t.created_by
    WHERE t.org_id = v_org AND t.kind = 'mcp'
      AND (p_include_revoked OR t.revoked_at IS NULL)
      AND (v_role IN ('owner','admin') OR t.created_by = v_uid)
@@ -679,5 +763,75 @@ $$;
 
 REVOKE ALL ON FUNCTION public.list_mcp_connections(boolean) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.list_mcp_connections(boolean) TO authenticated, service_role;
+
+-- ── 6) list_api_tokens: filtra por kind='api' -- conexões MCP não aparecem entre os tokens REST ─────────────────────────────────
+-- ACHADO (revisão final, item 1): corpo VIVO de 581_realtime_delete_score_ledger_status_reasons.sql:361-417 (CLAUDE.md:
+-- CREATE OR REPLACE perde lógica sem colar o corpo inteiro) + 2 edições pontuais: (1) AND t.kind = 'api' no WHERE da query
+-- principal (sem isso, depois desta migration uma conexão MCP apareceria na tela "Tokens de API"); (2) AND t2.kind = t.kind
+-- na subquery que conta "tokens mais antigos" pro status suspended (sem isso, uma conexão MCP mais antiga contaria contra o
+-- limite de api_tokens de um token de API mais novo, e vice-versa -- mesmo raciocínio de isolamento por kind já aplicado em
+-- validate_api_token/enforce_*_limit acima). Mesma assinatura (boolean -> TABLE): CREATE OR REPLACE substitui a função
+-- existente, não cria sobrecarga nova.
+CREATE OR REPLACE FUNCTION public.list_api_tokens(p_include_revoked boolean DEFAULT false)
+ RETURNS TABLE(id uuid, name text, token_prefix text, scopes text[], expires_at timestamp with time zone, last_used_at timestamp with time zone, created_at timestamp with time zone, created_by uuid, created_by_name text, revoked_at timestamp with time zone, revoked_by uuid, status text)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_uid   uuid := auth.uid();
+  v_org   uuid;
+  v_role  text;
+  v_perms jsonb;
+  v_limit integer;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  SELECT pr.org_id, pr.role, pr.permissions INTO v_org, v_role, v_perms
+    FROM public.profiles pr WHERE pr.id = v_uid;
+  IF v_org IS NULL THEN
+    RAISE EXCEPTION 'Perfil não encontrado';
+  END IF;
+
+  IF NOT public.api_profile_has_permission(v_role, v_perms, 'can_manage_api_tokens') THEN
+    RAISE EXCEPTION 'Você não tem permissão para gerenciar tokens de API'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  v_limit := coalesce(public.get_org_resource_limit(v_org, 'api_tokens'), 2147483647);
+
+  RETURN QUERY
+  SELECT t.id, t.name, t.token_prefix, t.scopes, t.expires_at, t.last_used_at,
+         t.created_at, t.created_by, p.name, t.revoked_at, t.revoked_by,
+         CASE
+           WHEN t.revoked_at IS NOT NULL THEN 'revoked'
+           WHEN t.expires_at IS NOT NULL AND t.expires_at <= now() THEN 'expired'
+           -- Os mesmos motivos pelos quais validate_api_token recusa um token que ainda
+           -- não foi revogado nem expirou (a tela dizia "Ativo" e a API devolvia 401/402):
+           -- dono saiu da org, perdeu a permissão de gerenciar tokens, ficou sem nenhum
+           -- escopo efetivo, ou o plano atual permite menos tokens (só os mais antigos valem).
+           WHEN p.id IS NULL OR p.org_id IS DISTINCT FROM t.org_id
+                OR NOT public.api_profile_has_permission(p.role, p.permissions, 'can_manage_api_tokens')
+                OR NOT EXISTS (SELECT 1 FROM unnest(t.scopes) AS s WHERE public.api_profile_can_scope(p.role, p.permissions, s))
+                OR (SELECT count(*) FROM public.api_tokens t2
+                     WHERE t2.org_id = t.org_id AND t2.kind = t.kind AND t2.revoked_at IS NULL
+                       AND (t2.expires_at IS NULL OR t2.expires_at > now())
+                       AND (t2.created_at, t2.id) < (t.created_at, t.id)) >= v_limit THEN 'suspended'
+           ELSE 'active'
+         END
+    FROM public.api_tokens t
+    LEFT JOIN public.profiles p ON p.id = t.created_by
+   WHERE t.org_id = v_org
+     AND t.kind = 'api'
+     AND (v_role IN ('owner', 'admin') OR t.created_by = v_uid)
+     AND (p_include_revoked OR t.revoked_at IS NULL)
+   ORDER BY t.created_at DESC;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.list_api_tokens(boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.list_api_tokens(boolean) TO authenticated, service_role;
 
 NOTIFY pgrst, 'reload schema';

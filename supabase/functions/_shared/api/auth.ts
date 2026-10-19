@@ -104,7 +104,16 @@ export async function authenticateToken(sb: SupabaseLike, token: string): Promis
   // kind !== 'api' no MESMO branch que !valid: uma conexão MCP (kind='mcp') tem hash e dono
   // reais, mas não é um token REST -- o gateway nega com a mesma mensagem/caminho de token
   // inválido, nunca revelando que o segredo existe mas é de outro tipo (migration 613).
-  if (!result?.valid || !result.token_id || !result.org_id || !result.user_id || !Array.isArray(result.scopes) || result.kind !== 'api') {
+  //
+  // `result.kind ?? 'api'`: um banco SEM a migration 613 aplicada ainda não tem a coluna `kind`,
+  // então `validate_api_token` nem devolve essa chave no jsonb pra um token 'api' válido de
+  // verdade -- sem o fallback, `result.kind !== 'api'` seria SEMPRE verdadeiro (undefined !==
+  // 'api') e 401'aria TODA requisição da API REST, não só as de conexão MCP. Isso tornava o
+  // deploy frágil por ORDEM: publicar este auth.ts ANTES da migration 613 aplicar derrubava a
+  // API inteira. Uma conexão MCP de verdade SEMPRE tem kind='mcp' explícito (NOT NULL DEFAULT
+  // na coluna, migration 613) -- então esse fallback não abre brecha nenhuma pra ela.
+  const kind = result?.kind ?? 'api'
+  if (!result?.valid || !result.token_id || !result.org_id || !result.user_id || !Array.isArray(result.scopes) || kind !== 'api') {
     throw unauthorized(INVALID_TOKEN_MESSAGE)
   }
   return {

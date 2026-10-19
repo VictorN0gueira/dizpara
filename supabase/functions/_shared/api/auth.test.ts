@@ -7,8 +7,8 @@
 //
 // Rodar: deno test --allow-env --allow-read _shared/api/auth.test.ts
 
-import { assert, assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { authenticateToken } from './auth.ts'
+import { assert, assertEquals, assertThrows } from 'https://deno.land/std@0.224.0/assert/mod.ts'
+import { authenticateToken, extractBearerToken } from './auth.ts'
 import { ApiError } from './types.ts'
 
 const TOKEN = 'dzp_live_' + 'a'.repeat(64)
@@ -61,15 +61,20 @@ Deno.test("authenticateToken rejects a token of kind 'mcp'", async () => {
   assertEquals(mcpErr.status, 401)
 })
 
-Deno.test('token sem "kind" nenhum (banco sem a migration 613) -> mesma falha de token inválido (fail-closed)', async () => {
-  const semKindErr = await captureError(fakeSb({
+// ACHADO (revisão final, item 3): este teste ANTES afirmava o oposto (que a ausência de "kind"
+// devia cair no 401 fail-closed) -- só que isso 401'aria TODA requisição REST se auth.ts fosse
+// deployado antes da migration 613 aplicar (um banco sem a coluna `kind` nem devolve essa chave
+// no jsonb pra um token 'api' válido de verdade). O comportamento correto é tratar "kind
+// ausente" exatamente como 'api' -- o mesmo que acontecia ANTES de a migration 613 existir.
+Deno.test('token sem "kind" nenhum (banco sem a migration 613) -> autentica normalmente (kind ausente == api)', async () => {
+  const sb = fakeSb({
     valid: true, token_id: TOKEN_ID, org_id: ORG, user_id: USER,
     scopes: ['leads:read'], plan: 'pro',
-  }))
-  const invalidErr = await captureError(fakeSb({ valid: false }))
-  assertEquals(semKindErr.status, invalidErr.status)
-  assertEquals(semKindErr.code, invalidErr.code)
-  assertEquals(semKindErr.message, invalidErr.message)
+  })
+  const result = await authenticateToken(sb, TOKEN)
+  assertEquals(result.orgId, ORG)
+  assertEquals(result.userId, USER)
+  assertEquals(result.tokenId, TOKEN_ID)
 })
 
 // ─── plan_token_limit só revela o 402 distinto pra kind='api' (achado do revisor) ────────────
@@ -96,4 +101,28 @@ Deno.test("plan_token_limit com kind='api' continua revelando o 402 plan_limit_r
   }))
   assertEquals(apiLimitErr.status, 402)
   assertEquals(apiLimitErr.code, 'plan_limit_reached')
+})
+
+// ─── TOKEN_RE barra dzp_mcp_ antes de tocar o banco (achado "Important" item 3 da revisão) ────
+// Essa fronteira já existia (TOKEN_RE só casa com dzp_live_ + 64 hex), mas nunca tinha teste
+// travando-a: uma conexão MCP (prefixo dzp_mcp_) nunca deveria sequer chegar a validate_api_token
+// pela rota REST -- extractBearerToken já rejeita pelo FORMATO, barato, sem gastar uma chamada de
+// RPC. Esse teste não depende de fakeSb nenhum -- é puramente sobre o regex.
+function makeRequest(authHeader: string | null): Request {
+  const headers = new Headers()
+  if (authHeader !== null) headers.set('authorization', authHeader)
+  return new Request('https://api.dizpara.com/v1/leads', { headers })
+}
+
+Deno.test('extractBearerToken rejeita token dzp_mcp_ (formato de conexão MCP) antes de ir ao banco', () => {
+  const mcpToken = 'dzp_mcp_' + 'a'.repeat(64)
+  const err = assertThrows(
+    () => extractBearerToken(makeRequest(`Bearer ${mcpToken}`)),
+    ApiError,
+  )
+  assertEquals(err.status, 401)
+})
+
+Deno.test('extractBearerToken aceita o formato dzp_live_ + 64 hex (token de API de verdade)', () => {
+  assertEquals(extractBearerToken(makeRequest(`Bearer ${TOKEN}`)), TOKEN)
 })

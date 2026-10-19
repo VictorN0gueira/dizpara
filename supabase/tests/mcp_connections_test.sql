@@ -14,9 +14,19 @@
 --   Seção 1 (K1-K2)  api_tokens.kind tem default 'api' e o CHECK rejeita valor fora de ('api','mcp')
 --   Seção 2 (T1-T3)  limite de conexões MCP por kind: 2ª conexão bloqueada, tokens de API não consomem
 --                    esse limite, conexão revogada libera vaga
---   Seção 3 (V1-V2,   validate_api_token aceita o prefixo dzp_mcp_ e devolve kind='mcp'; prefixo
---            D0-D3)   desconhecido continua inválido; downgrade de plano (pro->inicial) com 3
---                    conexões no limite: só as N (=novo limite) mais antigas continuam valid:true
+--   Seção 3 (V1-V2)  validate_api_token aceita o prefixo dzp_mcp_ e devolve kind='mcp'; prefixo desconhecido
+--                    continua inválido
+--   Seção 3b (ISO-*) isolamento por kind SEM downgrade: 1 token mais antigo de OUTRO kind nunca conta contra
+--                    o limite do kind avaliado (nos dois sentidos: api->mcp e mcp->api)
+--   (D0-D3)          downgrade de plano (pro->inicial) com 3 conexões no limite: só as N (=novo limite)
+--                    mais antigas continuam valid:true
+--   Seção 4 (G1-G10) interruptor global + vigência: liga/desliga, early_org_ids, não-admin bloqueado,
+--                    religar com p_effective_at=NULL LIMPA a vigência (não fica "grudada"), actor_id gravado
+--   Seção 5 (S1-P3)  RPCs de usuário: status (com org_enabled), criar/listar/revogar conexão, membro comum
+--                    bloqueado, portão de pagamento em create_mcp_connection e em set_mcp_enabled(true)
+--                    (nunca em set_mcp_enabled(false))
+--   Seção 5b (LS1)   list_mcp_connections mostra status != 'active' quando o dono perdeu can_manage_api_tokens
+--   Seção 6 (LAT1-2) list_api_tokens filtra por kind='api' e isola a contagem de "suspended" por kind
 -- ============================================================
 
 BEGIN;
@@ -112,38 +122,30 @@ END $$;
 -- já era).
 --
 -- validate_api_token exige que o PERFIL do dono do token pertença à MESMA org do token
--- (profile_org_id = org_id) e tenha can_manage_api_tokens -- por isso o usuário arbitrário de
--- auth.users (só usado como FK nas Seções 1-2) tem org_id/role temporariamente redirecionados
--- pro org de teste AQUI DENTRO da transação, desfeitos pelo ROLLBACK no fim do arquivo (nenhum
--- dado real sobrevive). prevent_profile_sensitive_update (migration 504) bloqueia UPDATE de
--- role/org_id por padrão; o `role` GUC (current_setting('role')) é um parâmetro de sessão
--- DISTINTO de current_user/session_user e só é setado pelo PostgREST por requisição (via
--- `SET LOCAL role`) -- conectando direto via psql (ex.: `psql -U supabase_admin`),
--- current_setting('role', true) continua 'none', então o bypass por role NUNCA dispara aqui.
--- Por isso sinalizamos o bypass explícito que o próprio trigger já suporta desde a migration
--- 142: `PERFORM set_config('app.trusted_role_update', 'true', true)` imediatamente antes do
--- UPDATE -- o MESMO mecanismo que update_member_role() usa pra passar por este trigger.
+-- (profile_org_id = org_id) e tenha can_manage_api_tokens. ACHADO DA REVISÃO FINAL (item 10): a
+-- versão anterior deste teste redirecionava um usuário REAL de auth.users pra org de teste via
+-- `UPDATE public.profiles SET org_id = ...` -- isso dispara trg_revoke_api_tokens_on_org_change
+-- (CLAUDE.md) e trava a linha desse usuário (possivelmente um cliente pagante de verdade) pela
+-- duração da transação, mesmo com ROLLBACK no final. Trocado pelo MESMO bypass _direct_creation
+-- que a Seção 5 já usa (handle_new_user, migration 384:52-55:
+-- raw_user_meta_data->>'_direct_creation' = 'true' vira no-op no trigger on_auth_user_created,
+-- sem criar org/profile/subscription sozinho): cria um usuário DESCARTÁVEL e insere o profile
+-- dele direto como 'owner' da org de teste -- nenhum dado real é tocado, nenhum lock em linha
+-- alheia.
 DO $$
 DECLARE
   v_org    uuid;
-  v_user   uuid;
+  v_user   uuid := gen_random_uuid();
   v_token  text;
   v_result jsonb;
 BEGIN
-  SELECT id INTO v_user FROM auth.users LIMIT 1;
-  IF v_user IS NULL THEN
-    RAISE EXCEPTION 'nenhum auth.users encontrado -- rode este teste num banco com pelo menos 1 usuário (só usado como FK)';
-  END IF;
+  INSERT INTO auth.users (id, raw_user_meta_data) VALUES (v_user, '{"_direct_creation": true}'::jsonb);
 
   INSERT INTO public.organizations (name, slug, plan)
   VALUES ('__test_mcp_validate__', '__test-mcp-validate-' || gen_random_uuid()::text, 'business')
   RETURNING id INTO v_org;
 
-  -- Redireciona o perfil pra esta org de teste como 'owner' (can_manage_api_tokens=true
-  -- incondicionalmente pra owner, independente das permissions reais do perfil escolhido).
-  -- set_config sinaliza o bypass de prevent_profile_sensitive_update (ver comentário da Seção 3).
-  PERFORM set_config('app.trusted_role_update', 'true', true);
-  UPDATE public.profiles SET org_id = v_org, role = 'owner' WHERE id = v_user;
+  INSERT INTO public.profiles (id, org_id, role) VALUES (v_user, v_org, 'owner');
 
   -- V1: token dzp_mcp_ válido devolve kind='mcp'
   v_token := 'dzp_mcp_' || encode(extensions.gen_random_bytes(32), 'hex');
@@ -158,6 +160,73 @@ BEGIN
     (public.validate_api_token('dzp_bogus_' || repeat('a',64))->>'valid')::boolean IS NOT TRUE);
 END $$;
 
+-- -- Seção 3b: isolamento por kind no limite -- SEM downgrade (achado "Important" item 4 da revisão final) -------------------------
+-- D0-D3 (abaixo) já provam que o LIMITE por downgrade funciona; isso não prova que o filtro
+-- `t2.kind = v_row.kind` da subquery de v_older realmente importa (um limite igual pros dois
+-- kinds mascararia a ausência do filtro). Aqui os limites são DIFERENTES de propósito (plano
+-- 'inicial': api_tokens=2, mcp_connections=1) e os dois kinds convivem na MESMA org desde o
+-- início, sem nenhum downgrade.
+DO $$
+DECLARE
+  v_org_a   uuid;
+  v_org_b   uuid;
+  v_user_a  uuid := gen_random_uuid();
+  v_user_b  uuid := gen_random_uuid();
+  v_tok_api text;
+  v_tok_mcp text;
+  v_mcp_b   text;
+  v_api_b1  text;
+  v_api_b2  text;
+BEGIN
+  INSERT INTO auth.users (id, raw_user_meta_data) VALUES
+    (v_user_a, '{"_direct_creation": true}'::jsonb),
+    (v_user_b, '{"_direct_creation": true}'::jsonb);
+
+  INSERT INTO public.organizations (name, slug, plan)
+  VALUES ('__test_mcp_iso_a__', '__test-mcp-iso-a-' || gen_random_uuid()::text, 'inicial')
+  RETURNING id INTO v_org_a;
+  INSERT INTO public.organizations (name, slug, plan)
+  VALUES ('__test_mcp_iso_b__', '__test-mcp-iso-b-' || gen_random_uuid()::text, 'inicial')
+  RETURNING id INTO v_org_b;
+
+  INSERT INTO public.profiles (id, org_id, role) VALUES
+    (v_user_a, v_org_a, 'owner'),
+    (v_user_b, v_org_b, 'owner');
+
+  -- Cenário A: 1 token de API criado PRIMEIRO, 1 conexão MCP DEPOIS, na mesma org 'inicial'
+  -- (api_tokens limite=2, mcp_connections limite=1). Sem o filtro de kind em v_older, a conexão
+  -- MCP veria 1 "token mais antigo" de kind DIFERENTE e poderia ser avaliada incorretamente
+  -- contra o limite de mcp_connections (=1).
+  v_tok_api := 'dzp_live_' || encode(extensions.gen_random_bytes(32), 'hex');
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind, created_at)
+    VALUES (v_org_a, v_user_a, 'iso-a-api', left(v_tok_api,16), encode(sha256(convert_to(v_tok_api,'UTF8')),'hex'), ARRAY['leads:read'], 'api', now() - interval '1 minute');
+  v_tok_mcp := 'dzp_mcp_' || encode(extensions.gen_random_bytes(32), 'hex');
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind, created_at)
+    VALUES (v_org_a, v_user_a, 'iso-a-mcp', left(v_tok_mcp,16), encode(sha256(convert_to(v_tok_mcp,'UTF8')),'hex'), ARRAY['leads:read'], 'mcp', now());
+
+  INSERT INTO _r VALUES ('ISO-A conexao mcp valida apos 1 token api mais antigo (kind isolado)',
+    (public.validate_api_token(v_tok_mcp)->>'valid')::boolean IS TRUE);
+
+  -- Cenário B: outra org 'inicial' limpa -- 1 conexão MCP PRIMEIRO, 2 tokens de API DEPOIS. A
+  -- conexão MCP preexistente não pode contar contra o limite de api_tokens (=2); os 2 tokens de
+  -- API têm que caber e os dois serem válidos.
+  v_mcp_b := 'dzp_mcp_' || encode(extensions.gen_random_bytes(32), 'hex');
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind, created_at)
+    VALUES (v_org_b, v_user_b, 'iso-b-mcp', left(v_mcp_b,16), encode(sha256(convert_to(v_mcp_b,'UTF8')),'hex'), ARRAY['leads:read'], 'mcp', now() - interval '2 minutes');
+
+  v_api_b1 := 'dzp_live_' || encode(extensions.gen_random_bytes(32), 'hex');
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind, created_at)
+    VALUES (v_org_b, v_user_b, 'iso-b-api1', left(v_api_b1,16), encode(sha256(convert_to(v_api_b1,'UTF8')),'hex'), ARRAY['leads:read'], 'api', now() - interval '1 minute');
+  v_api_b2 := 'dzp_live_' || encode(extensions.gen_random_bytes(32), 'hex');
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind, created_at)
+    VALUES (v_org_b, v_user_b, 'iso-b-api2', left(v_api_b2,16), encode(sha256(convert_to(v_api_b2,'UTF8')),'hex'), ARRAY['leads:read'], 'api', now());
+
+  INSERT INTO _r VALUES ('ISO-B 1o token api valido com mcp preexistente (kind isolado)',
+    (public.validate_api_token(v_api_b1)->>'valid')::boolean IS TRUE);
+  INSERT INTO _r VALUES ('ISO-B 2o token api valido com mcp preexistente (kind isolado)',
+    (public.validate_api_token(v_api_b2)->>'valid')::boolean IS TRUE);
+END $$;
+
 -- Downgrade: org em 'pro' (limite mcp_connections=3) com 3 conexões MCP ativas -- já no
 -- limite --, depois UPDATE organizations SET plan='inicial' (limite cai pra 1): as 2 MAIS NOVAS
 -- devolvem {valid:false, reason:'plan_token_limit', limit:1}; a MAIS ANTIGA continua valid:true
@@ -169,7 +238,7 @@ END $$;
 DO $$
 DECLARE
   v_org   uuid;
-  v_user  uuid;
+  v_user  uuid := gen_random_uuid();
   v_t_old text;
   v_t_mid text;
   v_t_new text;
@@ -177,18 +246,15 @@ DECLARE
   v_mid   jsonb;
   v_new   jsonb;
 BEGIN
-  SELECT id INTO v_user FROM auth.users LIMIT 1;
-  IF v_user IS NULL THEN
-    RAISE EXCEPTION 'nenhum auth.users encontrado -- rode este teste num banco com pelo menos 1 usuário (só usado como FK)';
-  END IF;
+  -- Mesmo bypass _direct_creation da Seção 3/Seção 5 (ver comentário acima) -- usuário
+  -- descartável, nunca mutação de um perfil real.
+  INSERT INTO auth.users (id, raw_user_meta_data) VALUES (v_user, '{"_direct_creation": true}'::jsonb);
 
   INSERT INTO public.organizations (name, slug, plan)
   VALUES ('__test_mcp_downgrade__', '__test-mcp-downgrade-' || gen_random_uuid()::text, 'pro')
   RETURNING id INTO v_org;
 
-  -- Mesmo bypass explicado na Seção 3 acima (prevent_profile_sensitive_update, migration 504).
-  PERFORM set_config('app.trusted_role_update', 'true', true);
-  UPDATE public.profiles SET org_id = v_org, role = 'owner' WHERE id = v_user;
+  INSERT INTO public.profiles (id, org_id, role) VALUES (v_user, v_org, 'owner');
 
   v_t_old := 'dzp_mcp_' || encode(extensions.gen_random_bytes(32), 'hex');
   v_t_mid := 'dzp_mcp_' || encode(extensions.gen_random_bytes(32), 'hex');
@@ -234,14 +300,18 @@ END $$;
 -- Então o admin de teste é um auth.users real inserido em platform_admins (FK exige usuário existente; ROLLBACK desfaz) e
 -- o não-admin é um uuid qualquer fora de platform_admins (não precisa existir em auth.users, só vai no claim).
 --
--- mcp_set_config(..., p_open_now=true) só CONFIRMA a vigência passada; o COALESCE mantém effective_at NULL se ela
--- não for passada. Por isso G3 passa uma vigência explícita no passado (now() - 1 min), que é o que 'abrir agora' quer dizer.
+-- mcp_set_config(..., p_open_now=true) só CONFIRMA a vigência passada -- não dispensa informá-la. Por isso G3 passa uma
+-- vigência explícita no passado (now() - 1 min), que é o que 'abrir agora' quer dizer. ACHADO DA REVISÃO FINAL (item 2):
+-- ligar SEMPRE sobrescreve effective_at com o que foi passado (inclusive NULL, sem COALESCE com o valor antigo) --
+-- G7-G9 abaixo provam exatamente isso (religar com p_effective_at=NULL depois de um desligar limpa a vigência, não
+-- deixa uma vigência antiga "grudada").
 DO $$
 DECLARE
   v_admin       uuid;
   v_user        uuid := gen_random_uuid();
   v_org_pro     uuid;
   v_org_basico  uuid;
+  v_org_inicial uuid;
   v_blocked     boolean := false;
 BEGIN
   SELECT id INTO v_admin FROM auth.users LIMIT 1;
@@ -257,6 +327,12 @@ BEGIN
   INSERT INTO public.organizations (name, slug, plan)
   VALUES ('__test_mcp_cfg_basico__', '__test-mcp-cfg-basico-' || gen_random_uuid()::text, 'basico')
   RETURNING id INTO v_org_basico;
+  -- Org extra pro teste de effective_at (G7-G9): plano 'inicial' tem limite mcp_connections=1
+  -- (>0, diferente de 'basico'), então qualquer bloqueio dela em G9 só pode vir do interruptor
+  -- global/vigência, nunca do limite de plano -- isola exatamente o que G7-G9 quer provar.
+  INSERT INTO public.organizations (name, slug, plan)
+  VALUES ('__test_mcp_cfg_inicial__', '__test-mcp-cfg-inicial-' || gen_random_uuid()::text, 'inicial')
+  RETURNING id INTO v_org_inicial;
 
   -- G1: 1 linha, desligado por padrão
   INSERT INTO _r VALUES ('G1 config singleton 1 linha', (SELECT count(*) FROM public.mcp_config) = 1);
@@ -273,6 +349,7 @@ BEGIN
 
   UPDATE public.organizations SET mcp_disabled_at = now() WHERE id = v_org_pro;
   INSERT INTO _r VALUES ('G5 desligado por org vence o global', NOT public.mcp_enabled_for(v_org_pro));
+  UPDATE public.organizations SET mcp_disabled_at = NULL WHERE id = v_org_pro;
 
   -- G6: não-admin não pode mexer no interruptor global (espera insufficient_privilege)
   SET LOCAL ROLE authenticated;
@@ -284,6 +361,46 @@ BEGIN
   END;
   RESET ROLE;
   INSERT INTO _r VALUES ('G6 nao-admin bloqueado', v_blocked);
+
+  -- G7-G9 (achado "Important" item 2 da revisão final): effective_at não pode "grudar" de uma
+  -- abertura anterior depois de um desligar + religar com p_effective_at omitido/NULL -- mesmo
+  -- padrão de site_enrich_set_config (607:87-99), que SEMPRE sobrescreve effective_at no ligar
+  -- (mesmo com NULL) e NUNCA toca nele no desligar.
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  PERFORM public.mcp_set_config(false);
+  RESET ROLE;
+  INSERT INTO _r VALUES ('G7 desligado globalmente', NOT public.mcp_enabled_for(v_org_pro));
+
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  PERFORM public.mcp_set_config(true, NULL, ARRAY[v_org_pro]);
+  RESET ROLE;
+
+  INSERT INTO _r VALUES ('G8 org antecipada (early_org_ids) habilitada mesmo com effective_at NULL',
+    public.mcp_enabled_for(v_org_pro));
+  -- Se o COALESCE antigo ainda estivesse em vigor, effective_at continuaria "colado" no valor
+  -- passado da G3 (now() - 1 minuto, já no passado) e esta org -- fora de early_org_ids, limite
+  -- de plano > 0, não desligada -- ficaria incorretamente habilitada por um resquício de
+  -- vigência antiga, em vez de precisar estar em early_org_ids (como deveria, já que
+  -- effective_at é NULL agora).
+  INSERT INTO _r VALUES ('G9 org NAO antecipada continua desabilitada (effective_at foi limpo, nao ficou obsoleto)',
+    NOT public.mcp_enabled_for(v_org_inicial));
+
+  -- G10 (achado "Minor" item 9 da revisão final): mcp_config_events grava o admin que fez a
+  -- última mudança (mcp_set_config(true, NULL, ARRAY[v_org_pro]) acima, chamado como v_admin).
+  INSERT INTO _r VALUES ('G10 actor_id do admin gravado no ultimo evento',
+    (SELECT actor_id FROM public.mcp_config_events ORDER BY id DESC LIMIT 1) = v_admin);
+
+  -- IMPORTANTE: G7-G9 deixaram o interruptor global restrito a early_org_ids=[v_org_pro] (desta
+  -- Seção 4) com effective_at=NULL -- as Seções 5/5b/6 (abaixo) criam organizações NOVAS, com
+  -- UUIDs diferentes, que dependiam do estado ORIGINAL desta seção (effective_at no passado,
+  -- aberto pra QUALQUER org, não só early_org_ids). Restaura esse estado "aberto geral" aqui no
+  -- fim, pra não quebrar a independência das seções seguintes.
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  PERFORM public.mcp_set_config(true, now() - interval '1 minute', NULL, true);
+  RESET ROLE;
 END $$;
 
 -- -- Seção 5: RPCs de usuário (get_mcp_status, set_mcp_enabled, create_mcp_connection, list_mcp_connections) --------------------
@@ -357,8 +474,10 @@ BEGIN
   v_result := public.create_mcp_connection('agente-1', ARRAY['leads:read']);
   RESET ROLE;
 
+  -- 'org_enabled' novo (achado "Minor" item 8 da revisão final): distingue o toggle DA ORG do
+  -- resultado combinado ('enabled', que também considera o interruptor global + plano).
   INSERT INTO _r VALUES ('S1 status inicial',
-    v_status = jsonb_build_object('enabled', true, 'limit', 3, 'used', 0, 'plan', 'pro'));
+    v_status = jsonb_build_object('enabled', true, 'org_enabled', true, 'limit', 3, 'used', 0, 'plan', 'pro'));
   INSERT INTO _r VALUES ('C1 token comeca com dzp_mcp_', left(v_result->>'token', 8) = 'dzp_mcp_');
 
   -- C2: depois de criar 1 conexão, used=1.
@@ -439,7 +558,127 @@ BEGIN
 
   INSERT INTO _r VALUES ('P1 payment gate bloqueia create_mcp_connection (org suspensa)', v_blocked);
 
+  -- P2-P3 (achado "Minor" item 6 da revisão final): set_mcp_enabled(true) também é bloqueado
+  -- pelo portão de pagamento (mesma org ainda suspensa) -- set_mcp_enabled(false) continua
+  -- funcionando (desligar reduz superfície, nunca deve ser bloqueado pela assinatura).
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+  v_blocked := false;
+  BEGIN
+    PERFORM public.set_mcp_enabled(true);
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  RESET ROLE;
+  INSERT INTO _r VALUES ('P2 payment gate bloqueia set_mcp_enabled(true) (org suspensa)', v_blocked);
+
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+  v_blocked := false;
+  BEGIN
+    PERFORM public.set_mcp_enabled(false);
+  EXCEPTION WHEN OTHERS THEN
+    v_blocked := true;
+  END;
+  RESET ROLE;
+  INSERT INTO _r VALUES ('P3 set_mcp_enabled(false) continua funcionando com org suspensa', NOT v_blocked);
+
   UPDATE public.organizations SET suspended_at = NULL WHERE id = v_org_pro;
+END $$;
+
+-- -- Seção 5b: list_mcp_connections mostra status != 'active' quando o DONO perdeu can_manage_api_tokens -------------------------
+-- Cobre o achado "Minor" (item 5) da revisão final: list_mcp_connections precisa do mesmo
+-- raciocínio de "suspended" que list_api_tokens já tem (581) -- uma conexão com hash/dono reais
+-- mas cujo dono não pode mais gerenciar credenciais não deveria aparecer como 'active' pra quem
+-- lista.
+DO $$
+DECLARE
+  v_org        uuid;
+  v_owner      uuid := gen_random_uuid();
+  v_member_mcp uuid := gen_random_uuid();
+  v_conn       jsonb;
+  v_status     text;
+BEGIN
+  INSERT INTO auth.users (id, raw_user_meta_data) VALUES
+    (v_owner, '{"_direct_creation": true}'::jsonb),
+    (v_member_mcp, '{"_direct_creation": true}'::jsonb);
+
+  INSERT INTO public.organizations (name, slug, plan)
+  VALUES ('__test_mcp_list_status__', '__test-mcp-list-status-' || gen_random_uuid()::text, 'pro')
+  RETURNING id INTO v_org;
+  INSERT INTO public.subscriptions (org_id, status) VALUES (v_org, 'active');
+
+  INSERT INTO public.profiles (id, org_id, role, permissions) VALUES
+    (v_owner, v_org, 'owner', '{}'::jsonb),
+    (v_member_mcp, v_org, 'member', '{"can_manage_api_tokens": true}'::jsonb);
+
+  -- O membro com a permissão concedida cria a própria conexão.
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_member_mcp, 'role', 'authenticated')::text, true);
+  v_conn := public.create_mcp_connection('agente-do-membro', ARRAY['leads:read']);
+  RESET ROLE;
+
+  -- O dono da conexão perde a permissão (ex.: um admin tirou o acesso dele). Mesmo bypass
+  -- _direct_creation/app.trusted_role_update já documentado acima pra UPDATE direto de
+  -- public.profiles.permissions fora de uma sessão authenticated real.
+  PERFORM set_config('app.trusted_role_update', 'true', true);
+  UPDATE public.profiles SET permissions = '{}'::jsonb WHERE id = v_member_mcp;
+
+  -- O owner da org lista: a conexão do ex-permissionado não pode estar 'active'.
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+  SELECT status INTO v_status FROM public.list_mcp_connections() WHERE id = (v_conn->>'id')::uuid;
+  RESET ROLE;
+
+  INSERT INTO _r VALUES ('LS1 conexao com dono sem can_manage_api_tokens nao e active', v_status IS DISTINCT FROM 'active');
+END $$;
+
+-- -- Seção 6: list_api_tokens filtra por kind='api' (achado "Important" item 1 da revisão final) --------------------------------
+-- Depois da migration 613, api_tokens tem linhas kind='api' (tokens REST) e kind='mcp' (conexões
+-- MCP) na MESMA tabela. list_api_tokens() é a RPC que alimenta a tela "Tokens de API" -- sem o
+-- filtro AND t.kind = 'api', uma conexão MCP apareceria ali, e sem AND t2.kind = t.kind na
+-- subquery de "suspended", uma conexão MCP mais antiga contaria contra o limite de api_tokens de
+-- um token de API mais novo (e vice-versa).
+DO $$
+DECLARE
+  v_org    uuid;
+  v_owner  uuid := gen_random_uuid();
+  v_t_mcp  text;
+  v_t_api  text;
+  v_count  integer;
+  v_status text;
+BEGIN
+  INSERT INTO auth.users (id, raw_user_meta_data) VALUES (v_owner, '{"_direct_creation": true}'::jsonb);
+
+  INSERT INTO public.organizations (name, slug, plan)
+  VALUES ('__test_list_api_tokens_kind__', '__test-list-api-tokens-kind-' || gen_random_uuid()::text, 'inicial')
+  RETURNING id INTO v_org;
+  -- Override: limite de api_tokens=1 pra esta org (plano 'inicial' já dá mcp_connections=1 sem
+  -- override nenhum -- get_org_resource_limit não lista 'mcp_connections' no CASE de override).
+  UPDATE public.organizations SET api_tokens_limit = 1 WHERE id = v_org;
+
+  INSERT INTO public.profiles (id, org_id, role) VALUES (v_owner, v_org, 'owner');
+
+  -- 1 conexão MCP MAIS ANTIGA...
+  v_t_mcp := 'dzp_mcp_' || encode(extensions.gen_random_bytes(32), 'hex');
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind, created_at)
+    VALUES (v_org, v_owner, 'kind-mcp-old', left(v_t_mcp,16), encode(sha256(convert_to(v_t_mcp,'UTF8')),'hex'), ARRAY['leads:read'], 'mcp', now() - interval '2 minutes');
+  -- ...e 1 token de API MAIS NOVO, único token de API da org (limite=1). Se a subquery de
+  -- "suspended" não filtrasse por kind, a conexão MCP mais antiga contaria como "1 token mais
+  -- antigo" e este token de API apareceria incorretamente como suspended (1 >= limite 1).
+  v_t_api := 'dzp_live_' || encode(extensions.gen_random_bytes(32), 'hex');
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind, created_at)
+    VALUES (v_org, v_owner, 'kind-api-new', left(v_t_api,16), encode(sha256(convert_to(v_t_api,'UTF8')),'hex'), ARRAY['leads:read'], 'api', now() - interval '1 minute');
+
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+  SELECT count(*) INTO v_count FROM public.list_api_tokens();
+  SELECT status INTO v_status FROM public.list_api_tokens() WHERE name = 'kind-api-new';
+  RESET ROLE;
+
+  INSERT INTO _r VALUES ('LAT1 list_api_tokens mostra so 1 (so kind=api, nao conta a conexao mcp)', v_count = 1);
+  INSERT INTO _r VALUES ('LAT2 status active (kind isolado na subquery de suspended, nao contaminado pela conexao mcp mais antiga)',
+    v_status = 'active');
 END $$;
 
 -- -- Verificação de grants (Step 5 do brief): as 4 roles em todo objeto novo desta migration --------------------------------------
