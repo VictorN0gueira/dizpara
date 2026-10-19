@@ -87,7 +87,12 @@ export async function authenticateToken(sb: SupabaseLike, token: string): Promis
   // Downgrade de plano: o segredo é de um token real (o hash bateu), só excede o
   // limite de tokens ativos do plano atual -- vale dizer o motivo em vez de um 401
   // genérico (quem chegou até aqui já conhece o segredo; nada novo é revelado).
-  if (result?.valid === false && result.reason === 'plan_token_limit' && typeof result.limit === 'number') {
+  // `kind === 'api'` é OBRIGATÓRIO aqui: depois da migration 613, validate_api_token também
+  // devolve reason:'plan_token_limit' para uma conexão MCP (kind='mcp') acima do limite de
+  // mcp_connections da org -- sem essa checagem, esse branch vazaria o 402 plan_limit_reached
+  // (confirmando que o segredo é uma credencial real e rastreada) em vez de cair no 401
+  // uniforme que o branch de baixo já garante para qualquer kind !== 'api'.
+  if (result?.valid === false && result.kind === 'api' && result.reason === 'plan_token_limit' && typeof result.limit === 'number') {
     throw new ApiError(
       402,
       'plan_limit_reached',

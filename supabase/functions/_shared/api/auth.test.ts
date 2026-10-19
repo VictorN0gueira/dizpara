@@ -71,3 +71,29 @@ Deno.test('token sem "kind" nenhum (banco sem a migration 613) -> mesma falha de
   assertEquals(semKindErr.code, invalidErr.code)
   assertEquals(semKindErr.message, invalidErr.message)
 })
+
+// ─── plan_token_limit só revela o 402 distinto pra kind='api' (achado do revisor) ────────────
+// validate_api_token também devolve reason:'plan_token_limit' para uma conexão MCP (kind='mcp')
+// acima do limite de mcp_connections da org (migration 613, cenário de downgrade D2/D3 do teste
+// SQL). Sem checar `kind` no branch do 402, isso vazaria "este segredo é uma credencial real e
+// rastreada, só está acima do limite" pra quem segura uma conexão MCP -- exatamente o que a
+// checagem de `kind !== 'api'` logo abaixo deveria impedir.
+
+Deno.test("plan_token_limit com kind='mcp' -> NÃO revela o 402 distinto; cai no 401 uniforme de token inválido", async () => {
+  const mcpLimitErr = await captureError(fakeSb({
+    valid: false, reason: 'plan_token_limit', limit: 1, kind: 'mcp',
+  }))
+  const invalidErr = await captureError(fakeSb({ valid: false }))
+  assertEquals(mcpLimitErr.status, invalidErr.status)
+  assertEquals(mcpLimitErr.code, invalidErr.code)
+  assertEquals(mcpLimitErr.message, invalidErr.message)
+  assertEquals(mcpLimitErr.status, 401)
+})
+
+Deno.test("plan_token_limit com kind='api' continua revelando o 402 plan_limit_reached (não regrediu)", async () => {
+  const apiLimitErr = await captureError(fakeSb({
+    valid: false, reason: 'plan_token_limit', limit: 2, kind: 'api',
+  }))
+  assertEquals(apiLimitErr.status, 402)
+  assertEquals(apiLimitErr.code, 'plan_limit_reached')
+})

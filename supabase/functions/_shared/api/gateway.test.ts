@@ -161,7 +161,7 @@ Deno.test('token válido no formato mas rejeitado pelo banco -> 401 com a MESMA 
 
 Deno.test('token acima do limite de tokens do plano (downgrade) -> 402 plan_limit_reached com orientação; a rota nem roda', async () => {
   handlerRuns = 0
-  const { sb } = fakeSb({ validate: { valid: false, reason: 'plan_token_limit', limit: 2 } })
+  const { sb } = fakeSb({ validate: { valid: false, kind: 'api', reason: 'plan_token_limit', limit: 2 } })
   const res = await createGateway({ sb, routes, appSecret: APP_KEY })(req('/ping'))
   assertEquals(res.status, 402)
   const body = await json(res)
