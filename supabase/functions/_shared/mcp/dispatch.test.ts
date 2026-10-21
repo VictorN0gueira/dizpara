@@ -13,8 +13,10 @@ import {
   canonicalJson,
   DERIVED_IDEMPOTENCY_WINDOW_MS,
   deriveIdempotencyKey,
+  DESTRUCTIVE_POST_TOOLS,
   findTool,
   resolveToolRoutes,
+  toolAnnotations,
   visibleTools,
 } from './dispatch.ts'
 import { MCP_TOOLS, type McpToolDef } from './tools.generated.ts'
@@ -367,4 +369,75 @@ Deno.test('resolveToolRoutes (achado I2): classe de rate limit, idempotência ou
   assertStringIncludes(several.message, 'dizpara_x (POST /campaigns/:id/dispatch): rateClass')
   assertStringIncludes(several.message, 'dizpara_x (POST /campaigns/:id/dispatch): idempotency')
   assert(!several.message.includes('dizpara_ok'))
+})
+
+// ─── toolAnnotations (achado M1: anotações não podem prometer segurança falsa) ───
+
+// POSTs do catálogo revisados como NÃO destrutivos (criação/acréscimo, pausa, teste de webhook).
+// Tool POST nova que não estiver aqui nem em DESTRUCTIVE_POST_TOOLS quebra o teste abaixo: alguém
+// tem que decidir conscientemente se ela sobrescreve dado ou tem efeito irreversível.
+const REVIEWED_NON_DESTRUCTIVE_POSTS = [
+  'dizpara_leads_create',
+  'dizpara_leads_add_note',
+  'dizpara_leads_add_tags',
+  'dizpara_lead_search_run',
+  'dizpara_campaigns_pause',
+  'dizpara_forms_create',
+  'dizpara_forms_submissions_create',
+  'dizpara_groups_create',
+  'dizpara_groups_members_add',
+  'dizpara_tags_create',
+  'dizpara_webhooks_endpoints_create',
+  'dizpara_webhooks_endpoints_ping',
+  'dizpara_webhooks_deliveries_redeliver',
+]
+
+Deno.test('toolAnnotations (achado M1): DESTRUCTIVE_POST_TOOLS só tem tools POST reais do catálogo, e todo POST do catálogo foi classificado', () => {
+  const byName = new Map(MCP_TOOLS.map((tool) => [tool.name, tool]))
+  for (const name of DESTRUCTIVE_POST_TOOLS) {
+    assertEquals(byName.get(name)?.method, 'POST', `${name} não é uma tool POST do catálogo (renomeada?)`)
+  }
+  for (const name of REVIEWED_NON_DESTRUCTIVE_POSTS) {
+    assertEquals(byName.get(name)?.method, 'POST', `${name} não é uma tool POST do catálogo (renomeada?)`)
+    assert(!DESTRUCTIVE_POST_TOOLS.has(name), `${name} está nas duas listas`)
+  }
+  const unclassified = MCP_TOOLS
+    .filter((tool) => tool.method === 'POST')
+    .filter((tool) => !DESTRUCTIVE_POST_TOOLS.has(tool.name) && !REVIEWED_NON_DESTRUCTIVE_POSTS.includes(tool.name))
+    .map((tool) => tool.name)
+  assertEquals(unclassified, [], 'tool POST nova sem classificação de destructiveHint')
+})
+
+Deno.test('toolAnnotations (achado M1): readOnlyHint = GET; destructiveHint cobre DELETE/PUT/PATCH, "danger" e os POSTs irreversíveis; nada é anunciado idempotente', () => {
+  const ann = (name: string) => toolAnnotations(MCP_TOOLS.find((tool) => tool.name === name)!)
+
+  // Os que o achado citou como falsamente "não destrutivos".
+  for (
+    const name of [
+      'dizpara_leads_delete', 'dizpara_tags_delete', 'dizpara_forms_delete', 'dizpara_groups_delete',
+      'dizpara_webhooks_endpoints_delete', 'dizpara_groups_members_remove', 'dizpara_leads_remove_tag',
+      'dizpara_campaigns_restart', 'dizpara_webhooks_endpoints_rotate_secret', 'dizpara_leads_replace_tags',
+      // e os demais que sobrescrevem/enviam (PATCH/PUT e POSTs da lista)
+      'dizpara_leads_update', 'dizpara_leads_move_stage', 'dizpara_leads_set_score', 'dizpara_campaigns_dispatch',
+      'dizpara_campaigns_resume', 'dizpara_webhooks_endpoints_update',
+    ]
+  ) {
+    assertEquals(ann(name), { readOnlyHint: false, destructiveHint: true, idempotentHint: false }, name)
+  }
+  // GETs de webhook (categoria 'admin') agora são somente-leitura, como os demais GETs.
+  for (const name of ['dizpara_webhooks_endpoints_list', 'dizpara_webhooks_deliveries_get', 'dizpara_leads_get', 'dizpara_me_get']) {
+    assertEquals(ann(name), { readOnlyHint: true, destructiveHint: false, idempotentHint: false }, name)
+  }
+  // Criação/acréscimo e pausa: nem somente-leitura nem destrutivos.
+  for (const name of ['dizpara_leads_create', 'dizpara_lead_search_run', 'dizpara_campaigns_pause', 'dizpara_leads_add_tags']) {
+    assertEquals(ann(name), { readOnlyHint: false, destructiveHint: false, idempotentHint: false }, name)
+  }
+  // Invariantes no catálogo inteiro: todo GET é readOnly (e nunca destrutivo); todo DELETE/PUT/PATCH é destrutivo.
+  for (const tool of MCP_TOOLS) {
+    const a = toolAnnotations(tool)
+    assertEquals(a.readOnlyHint, tool.method === 'GET', tool.name)
+    if (tool.method === 'GET') assertEquals(a.destructiveHint, false, tool.name)
+    if (['DELETE', 'PUT', 'PATCH'].includes(tool.method)) assertEquals(a.destructiveHint, true, tool.name)
+    if (tool.category === 'danger') assertEquals(a.destructiveHint, true, tool.name)
+  }
 })

@@ -3,20 +3,24 @@
 // testável sem rede: `mcp-v1/index.ts` só liga env + Deno.serve a isto.
 //
 // ORDEM (cada etapa só roda se a anterior passou; as baratas vêm antes das que tocam o banco):
+//   0. (boot, createMcpGateway) catálogo de tools x rotas vivas: escopo/classe/idempotência têm que
+//      bater (resolveToolRoutes) -- divergência derruba o worker, nunca autoriza pelo catálogo velho
 //   1. OPTIONS                          -> 204 (sem CORS: cliente MCP não é navegador)
 //   2. chave de borda (x-app-key)       -> 401
-//   3. método HTTP != POST              -> 405, sem tocar o banco (GET é a sonda de stream SSE do
+//   3. Origin, SÓ se presente           -> 403 fora das origens do app (sem o header passa: é o normal
+//                                           de um cliente MCP servidor-a-servidor)
+//   4. método HTTP != POST              -> 405, sem tocar o banco (GET é a sonda de stream SSE do
 //                                           transporte Streamable HTTP; este servidor não oferece stream)
-//   4. Bearer dzp_mcp_ + validate_api_token(kind='mcp') -> 401/402 (token de API REST nega igual a inválido)
-//   5. assinatura ativa                 -> 403
-//   6. mcp_enabled_for(org)             -> 403 (a CADA requisição: desligar o MCP vale na hora)
-//   7. corpo (teto real de bytes)       -> 413
-//   8. envelope JSON-RPC + resolução da tool chamada (puro, sem banco)
-//   9. rate limit: UMA unidade por requisição, na classe da tool (tools/call resolvido) ou 'read'
-//  10. despacho; tools/call: escopo -> idempotência -> handler REST -> auditoria + idempotência
+//   5. Bearer dzp_mcp_ + validate_api_token(kind='mcp') -> 401/402 (token de API REST nega igual a inválido)
+//   6. assinatura ativa                 -> 403
+//   7. mcp_enabled_for(org)             -> 403 (a CADA requisição: desligar o MCP vale na hora)
+//   8. corpo (teto real de bytes)       -> 413, que também gasta 1 unidade 'read' de rate limit
+//   9. envelope JSON-RPC + resolução da tool chamada (puro, sem banco)
+//  10. rate limit: UMA unidade por requisição, na classe da tool (tools/call resolvido) ou 'read'
+//  11. despacho; tools/call: escopo -> idempotência -> handler REST -> auditoria + idempotência
 //
 // FRONTEIRA HTTP x JSON-RPC (Review Focus #1 do plano 2026-10-19-mcp-server-plan-2-gateway):
-//   - erro ANTES de identificar a tool (etapas 2-7, e o rate limit de quem não é um tools/call
+//   - erro ANTES de identificar a tool (etapas 2-8, e o rate limit de quem não é um tools/call
 //     resolvido) é resposta HTTP pura, com o envelope de erro da API REST (buildErrorResponse);
 //   - violação de protocolo (JSON inválido, envelope inválido, método desconhecido, tools/call sem
 //     name/arguments válidos, tool inexistente) é `error` JSON-RPC dentro de HTTP 200;
@@ -49,6 +53,7 @@ import {
   findTool,
   isValidIdempotencyKey,
   resolveToolRoutes,
+  toolAnnotations,
   visibleTools,
 } from './dispatch.ts'
 import {
@@ -115,11 +120,33 @@ type Envelope = { rpc: JsonRpcRequest; protocolError: null } | { rpc: null; prot
 
 type ToolResolution = { target: ToolTarget; invalid: null } | { target: null; invalid: string }
 
-/** Só pra observabilidade (logs): o que foi pedido, sem corpo nem token. */
+/** UMA requisição: id de correlação + o que foi pedido e como terminou. Só observabilidade (sem corpo nem token). */
 interface Trace {
+  requestId: string
   orgId?: string
   label: string
+  /**
+   * Status do ApiError (500 pra erro inesperado) que virou `isError` num tools/call. Essa falha
+   * viaja dentro de HTTP 200, então o log de atenção (429/5xx) olha isto além do status HTTP --
+   * senão um 503/429 de tool nunca apareceria no log, ao contrário do mesmo erro na API REST.
+   */
+  toolErrorStatus?: number
 }
+
+/**
+ * Origens de NAVEGADOR aceitas (as do app, as mesmas de _shared/cors.ts sem o localhost de
+ * desenvolvimento -- teste de paridade em gateway.test.ts). Cliente MCP de verdade (Claude Code,
+ * Claude.ai, Cursor, n8n) chama servidor-a-servidor e NÃO manda `Origin`: requisição sem o header
+ * passa intocada. Com o header, só uma origem do app passa -- defesa barata contra uma página
+ * qualquer usando o navegador da vítima (checklist de transporte do spec 2026-10-18-mcp-server-design).
+ */
+const ALLOWED_BROWSER_ORIGINS: ReadonlySet<string> = new Set([
+  'https://dizpara.com',
+  'https://www.dizpara.com',
+  'https://dizpara.com.br',
+  'https://www.dizpara.com.br',
+  'https://app.dizpara.com',
+])
 
 /**
  * Lança na CONSTRUÇÃO (mcp-v1/index.ts chama no boot, junto de compileRoutes) se o catálogo de
@@ -134,16 +161,16 @@ export function createMcpGateway(deps: McpGatewayDeps): (req: Request) => Promis
   const { sb, appSecret } = runtime
 
   return async function handle(req: Request): Promise<Response> {
-    const requestId = newRequestId()
     const startedAt = Date.now()
-    const trace: Trace = { label: 'pre-jsonrpc' }
+    const trace: Trace = { requestId: newRequestId(), label: 'pre-jsonrpc' }
     let response: Response
 
     try {
       if (req.method === 'OPTIONS') {
-        return new Response(null, { status: 204, headers: { Allow: ALLOW_HEADER, 'X-Request-Id': requestId } })
+        return new Response(null, { status: 204, headers: { Allow: ALLOW_HEADER, 'X-Request-Id': trace.requestId } })
       }
       verifyEdgeKey(req, appSecret)
+      assertAllowedOrigin(req)
       if (req.method !== 'POST') {
         throw new ApiError(405, 'method_not_allowed', 'O servidor MCP só aceita POST com JSON-RPC 2.0.', {
           headers: { Allow: ALLOW_HEADER },
@@ -155,25 +182,64 @@ export function createMcpGateway(deps: McpGatewayDeps): (req: Request) => Promis
       await requireActiveSubscription(sb, auth.orgId)
       await requireMcpEnabled(sb, auth.orgId)
 
-      const rawBody = await readBodyText(req)
-      response = await processJsonRpc(runtime, auth, requestId, rawBody, trace)
+      const rawBody = await readBodyCharged(sb, auth, req)
+      response = await processJsonRpc(runtime, auth, rawBody, trace)
     } catch (e) {
-      response = await httpErrorResponse(sb, e, requestId, trace)
+      response = await httpErrorResponse(sb, e, trace)
     }
 
-    // Observabilidade barata: só o que pede atenção (5xx e 429), nunca corpo nem token.
-    if (response.status >= 500 || response.status === 429) {
+    // Observabilidade barata: só o que pede atenção (5xx e 429), nunca corpo nem token -- inclusive
+    // a falha de tool que voltou como isError dentro de HTTP 200.
+    if (needsAttention(response.status) || needsAttention(trace.toolErrorStatus)) {
       console.warn(JSON.stringify({
-        src: FUNCTION_NAME, request_id: requestId, rpc: trace.label, status: response.status,
-        org_id: trace.orgId ?? null, ms: Date.now() - startedAt,
+        src: FUNCTION_NAME, request_id: trace.requestId, rpc: trace.label, status: response.status,
+        tool_error_status: trace.toolErrorStatus ?? null, org_id: trace.orgId ?? null, ms: Date.now() - startedAt,
       }))
     }
     return response
   }
 }
 
+function needsAttention(status: number | undefined): boolean {
+  return status !== undefined && (status >= 500 || status === 429)
+}
+
+/** Sem `Origin` (cliente servidor-a-servidor) passa; com ele, só as origens do app. Ver ALLOWED_BROWSER_ORIGINS. */
+function assertAllowedOrigin(req: Request): void {
+  const origin = req.headers.get('origin')
+  if (origin !== null && !ALLOWED_BROWSER_ORIGINS.has(origin)) {
+    throw new ApiError(403, 'forbidden', 'Origem não permitida para o servidor MCP.')
+  }
+}
+
+/**
+ * Lê o corpo; se a leitura falhar (413 corpo grande demais, ou o cliente derrubou a conexão no
+ * meio), gasta UMA unidade 'read' de rate limit antes de propagar o erro. O rate limit normal só
+ * roda depois do corpo (a classe depende da tool chamada): sem isto, um Bearer válido mandando
+ * corpos gigantes dispararia as 3 RPCs de auth acima sem limite nenhum. Estourou o limite -> o 429
+ * (ou 503 do contador) vence o 413. O 413 sai com os headers X-RateLimit-*.
+ */
+async function readBodyCharged(sb: SupabaseLike, auth: AuthenticatedToken, req: Request): Promise<string> {
+  try {
+    return await readBodyText(req)
+  } catch (e) {
+    const rateHeaders = await enforceRateLimit(sb, {
+      tokenId: auth.tokenId,
+      orgId: auth.orgId,
+      plan: auth.plan,
+      routeClass: 'read',
+    })
+    if (!(e instanceof ApiError)) throw e
+    throw new ApiError(e.status, e.code, e.message, {
+      details: e.details,
+      headers: { ...rateHeaders, ...(e.headers ?? {}) },
+    })
+  }
+}
+
 /** Erro antes de identificar a tool: resposta HTTP pura, mesmo envelope e códigos da API REST. */
-async function httpErrorResponse(sb: SupabaseLike, e: unknown, requestId: string, trace: Trace): Promise<Response> {
+async function httpErrorResponse(sb: SupabaseLike, e: unknown, trace: Trace): Promise<Response> {
+  const { requestId } = trace
   if (e instanceof ApiError) return buildErrorResponse(e, requestId)
   // Falha inesperada: detalhe vai pro platform_error_log, o cliente só recebe o request_id.
   console.error('[mcp-v1] erro inesperado:', e)
@@ -211,10 +277,10 @@ async function requireMcpEnabled(sb: SupabaseLike, orgId: string): Promise<void>
 async function processJsonRpc(
   deps: McpRuntime,
   auth: AuthenticatedToken,
-  requestId: string,
   rawBody: string,
   trace: Trace,
 ): Promise<Response> {
+  const { requestId } = trace
   const envelope = readEnvelope(rawBody)
   const isCall = envelope.rpc !== null && !isNotification(envelope.rpc) && envelope.rpc.method === 'tools/call'
   const resolution = isCall ? resolveToolCall(envelope.rpc?.params, rawBody, deps.tools) : null
@@ -235,7 +301,7 @@ async function processJsonRpc(
   } catch (e) {
     // Sem tool identificada, o limite é do transporte: HTTP 429/503 puro, com Retry-After.
     if (target === null || envelope.rpc === null) throw e
-    const failure = await toolFailure(deps.sb, e, { orgId: auth.orgId, requestId, toolName: target.tool.name })
+    const failure = await toolFailure(deps.sb, e, { orgId: auth.orgId, toolName: target.tool.name }, trace)
     return buildJsonRpcHttpResponse(jsonRpcResult(envelope.rpc.id, failure), requestId)
   }
 
@@ -248,16 +314,16 @@ async function processJsonRpc(
     // Notification nunca recebe resposta (nem de erro): 202 sem corpo, como manda o transporte HTTP do MCP.
     return new Response(null, { status: 202, headers: { 'X-Request-Id': requestId, ...rateHeaders } })
   }
-  const body = await dispatchMethod(deps, auth, requestId, envelope.rpc, resolution)
+  const body = await dispatchMethod(deps, auth, envelope.rpc, resolution, trace)
   return buildJsonRpcHttpResponse(body, requestId, rateHeaders)
 }
 
 async function dispatchMethod(
   deps: McpRuntime,
   auth: AuthenticatedToken,
-  requestId: string,
   rpc: JsonRpcRequest,
   resolution: ToolResolution | null,
+  trace: Trace,
 ): Promise<JsonRpcBody> {
   switch (rpc.method) {
     case 'initialize':
@@ -282,8 +348,8 @@ async function dispatchMethod(
       }
       const { target } = resolution
       // Rede de segurança: o que escapar de executeTool continua sendo erro DA TOOL, nunca HTTP 500.
-      const result = await executeTool(deps, auth, requestId, target).catch((e) =>
-        toolFailure(deps.sb, e, { orgId: auth.orgId, requestId, toolName: target.tool.name })
+      const result = await executeTool(deps, auth, target, trace).catch((e) =>
+        toolFailure(deps.sb, e, { orgId: auth.orgId, toolName: target.tool.name }, trace)
       )
       return jsonRpcResult(rpc.id, result)
     }
@@ -295,14 +361,15 @@ async function dispatchMethod(
 async function executeTool(
   deps: McpRuntime,
   auth: AuthenticatedToken,
-  requestId: string,
   target: ToolTarget,
+  trace: Trace,
 ): Promise<CallToolResult> {
   const { sb, routes } = deps
+  const { requestId } = trace
   const { tool, args } = target
   // O MESMO predicado de tools/list: o que não aparece na lista da conexão também não pode ser chamado.
   if (visibleTools([tool], auth.scopes).length === 0) {
-    return toolErrorFromApiError(errors.insufficientScope(String(tool.scope)))
+    return toolApiError(errors.insufficientScope(String(tool.scope)), trace)
   }
 
   let heldKey: string | null = null
@@ -323,9 +390,9 @@ async function executeTool(
     run = { result: await def.handler(ctx), auditEntries }
   } catch (e) {
     if (heldKey !== null) await releaseIdempotency(sb, auth.orgId, heldKey)
-    return await toolFailure(sb, e, { orgId: auth.orgId, requestId, toolName: tool.name })
+    return await toolFailure(sb, e, { orgId: auth.orgId, toolName: tool.name }, trace)
   }
-  return await settleToolRun(sb, auth, requestId, heldKey, { ...run, toolName: tool.name })
+  return await settleToolRun(sb, auth, heldKey, { ...run, toolName: tool.name }, trace)
 }
 
 /**
@@ -374,15 +441,16 @@ function declaredRoute(deps: McpRuntime, tool: McpToolDef, pathname: string): Ro
 async function settleToolRun(
   sb: SupabaseLike,
   auth: AuthenticatedToken,
-  requestId: string,
   heldKey: string | null,
   run: { result: ApiResult; auditEntries: AuditEntry[]; toolName: string },
+  trace: Trace,
 ): Promise<CallToolResult> {
   const { result, auditEntries, toolName } = run
   if (result.status < 200 || result.status >= 300) {
     // Não-2xx sem exceção (nenhum handler atual faz isso; espelha o gateway REST): libera a chave
     // e devolve o corpo como erro da tool.
     if (heldKey !== null) await releaseIdempotency(sb, auth.orgId, heldKey)
+    trace.toolErrorStatus = result.status
     return { ...toolSuccess(result.data, result.meta), isError: true }
   }
   try {
@@ -390,7 +458,7 @@ async function settleToolRun(
       orgId: auth.orgId,
       userId: auth.userId,
       tokenId: auth.tokenId,
-      requestId,
+      requestId: trace.requestId,
       entries: tagMcpAudit(auditEntries, toolName),
     })
     if (heldKey !== null) await completeIdempotency(sb, auth.orgId, heldKey, result)
@@ -421,9 +489,10 @@ function tagMcpAudit(entries: AuditEntry[], toolName: string): AuditEntry[] {
 async function toolFailure(
   sb: SupabaseLike,
   e: unknown,
-  info: { orgId: string; requestId: string; toolName: string },
+  info: { orgId: string; toolName: string },
+  trace: Trace,
 ): Promise<CallToolResult> {
-  if (e instanceof ApiError) return toolErrorFromApiError(e)
+  if (e instanceof ApiError) return toolApiError(e, trace)
   // Erro inesperado: a mensagem crua (pode citar tabela/coluna) vai só pro platform_error_log; o
   // agente recebe uma mensagem fixa + request_id, igual ao branch 500 do gateway REST.
   console.error('[mcp-v1] erro inesperado na tool:', e)
@@ -431,9 +500,16 @@ async function toolFailure(
     functionName: FUNCTION_NAME,
     error: e,
     orgId: info.orgId,
-    context: { request_id: info.requestId, tool: info.toolName },
+    context: { request_id: trace.requestId, tool: info.toolName },
   })
-  return toolErrorInternal(info.requestId)
+  trace.toolErrorStatus = 500
+  return toolErrorInternal(trace.requestId)
+}
+
+/** ApiError -> isError, guardando o status no rastro (log de atenção) e carregando o request_id. */
+function toolApiError(e: ApiError, trace: Trace): CallToolResult {
+  trace.toolErrorStatus = e.status
+  return toolErrorFromApiError(e, trace.requestId)
 }
 
 function readEnvelope(rawBody: string): Envelope {
@@ -487,14 +563,7 @@ function toolToMcpSchema(tool: McpToolDef): Record<string, unknown> {
     name: tool.name,
     description: tool.description,
     inputSchema: tool.inputSchema,
-    annotations: {
-      readOnlyHint: tool.category === 'read',
-      destructiveHint: tool.category === 'danger',
-      // Só 'required' deduplica sozinho (chave derivada no servidor); 'optional' só com a chave
-      // explícita `_idempotency_key`, que não é anunciada no inputSchema -- repetir uma tool
-      // 'optional' sem ela repete o efeito, então anunciá-la como idempotente seria falso.
-      idempotentHint: tool.idempotency === 'required',
-    },
+    annotations: toolAnnotations(tool),
   }
 }
 

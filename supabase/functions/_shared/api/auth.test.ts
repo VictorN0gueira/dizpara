@@ -211,3 +211,35 @@ Deno.test('plan_token_limit com kind="mcp" e expectedKind="mcp" devolve 402 com 
   assertEquals((mcpLimitErr.details as { reason?: string } | undefined)?.reason, 'mcp_connections_over_plan_limit')
   assertEquals((mcpLimitErr.details as { limit?: number } | undefined)?.limit, 3)
 })
+
+// ─── achado M5: a frase do 402 é inteira por kind (concordância), e a de API não mudou ─────────
+
+async function planLimitError(kind: 'api' | 'mcp', limit: number): Promise<ApiError> {
+  try {
+    await authenticateToken(fakeSb({ valid: false, reason: 'plan_token_limit', limit, kind }), TOKEN, kind)
+  } catch (err) {
+    assert(err instanceof ApiError, `esperava ApiError, recebeu ${String(err)}`)
+    return err
+  }
+  throw new Error('authenticateToken deveria ter lançado ApiError')
+}
+
+Deno.test('402 plan_token_limit kind="api": texto EXATO de antes, byte a byte (a API REST em produção não muda)', async () => {
+  const err = await planLimitError('api', 2)
+  assertEquals(
+    err.message,
+    'Seu plano permite 2 token(s) de API ativo(s) e este token excede o limite (valem os mais antigos). ' +
+      'Revogue tokens que não usa em "API e Integrações" ou faça upgrade do plano.',
+  )
+})
+
+Deno.test('402 plan_token_limit kind="mcp": frase inteira no feminino ("conexão"), sem "token" em lugar nenhum', async () => {
+  const err = await planLimitError('mcp', 1)
+  assertEquals(
+    err.message,
+    'Seu plano permite 1 conexão(ões) MCP ativa(s) e esta conexão excede o limite (valem as mais antigas). ' +
+      'Revogue as conexões que não usa em "API e Integrações" ou faça upgrade do plano.',
+  )
+  assert(!/token/i.test(err.message), `não deveria falar em token: ${err.message}`)
+  assert(!err.message.includes('ativo(s)'), `concordância: ${err.message}`)
+})

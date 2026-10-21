@@ -6,6 +6,7 @@
 //   - erro de uma tool já identificada -> `result.isError: true` dentro de HTTP 200.
 
 import { assert, assertEquals, assertStringIncludes, assertThrows } from 'https://deno.land/std@0.224.0/assert/mod.ts'
+import { corsApp } from '../cors.ts'
 import { created, encodeCursor, list, ok } from '../api/http.ts'
 import { compileRoutes } from '../api/router.ts'
 import { allRoutes } from '../api/routes/index.ts'
@@ -1097,4 +1098,123 @@ Deno.test('(I2) o catálogo REAL (MCP_TOOLS) com a tabela REAL (allRoutes) -- o 
   const { sb } = fakeSb({ validate: validMcp(['leads:read']) })
   const res = await realGateway(sb)(post(rpc('ping')))
   assertEquals(res.status, 200)
+})
+
+// ─── revisão final da branch: achados Minor (M1, M3, M4, M6) ───────────────
+
+const ALL_SCOPES = [
+  'leads:read', 'leads:write', 'leads:delete', 'leads:capture', 'campaigns:read', 'campaigns:send',
+  'forms:read', 'forms:write', 'forms:submit', 'pipeline:read', 'pipeline:write', 'groups:read', 'groups:write',
+  'smartlists:read', 'tags:read', 'tags:write', 'whatsapp:read', 'templates:read', 'org:read', 'webhooks:manage',
+]
+
+Deno.test('(M1) tools/list anuncia as anotações de toolAnnotations: apagar tag/formulário/grupo é destrutivo, GET de webhook é somente-leitura', async () => {
+  const { sb } = fakeSb({ validate: validMcp(ALL_SCOPES) })
+  const listed = (await rpcJson(await realGateway(sb)(post(rpc('tools/list'))))).result?.tools as Array<Record<string, unknown>>
+  assertEquals(listed.length, MCP_TOOLS.length)
+  const annotations = new Map(listed.map((t) => [t.name as string, t.annotations as Record<string, boolean>]))
+  for (const name of ['dizpara_tags_delete', 'dizpara_forms_delete', 'dizpara_groups_delete', 'dizpara_campaigns_restart', 'dizpara_leads_replace_tags']) {
+    assertEquals(annotations.get(name)?.destructiveHint, true, name)
+  }
+  assertEquals(annotations.get('dizpara_webhooks_endpoints_list'), { readOnlyHint: true, destructiveHint: false, idempotentHint: false })
+})
+
+Deno.test('(M3) corpo grande demais (413) gasta UMA unidade "read" de rate limit e sai com os headers X-RateLimit-*', async () => {
+  const { sb, calls } = fakeSb()
+  const res = await gateway(sb)(post('x'.repeat(1_048_577), { raw: true }))
+  assertEquals(res.status, 413)
+  assertEquals(((await res.json()) as { error: { code: string } }).error.code, 'payload_too_large')
+  const checks = calls.filter((c) => c.name === 'api_check_rate_limits')
+  assertEquals(checks.length, 1)
+  assertEquals(checks[0].args.p_token_key, `api:t:${TOKEN_ID}:read`)
+  assertEquals(res.headers.get('x-ratelimit-remaining'), '99')
+})
+
+Deno.test('(M3) rajada de corpos grandes com o rate limit esgotado -> 429 (o limite vence o 413): um Bearer válido não dispara as RPCs de auth sem limite', async () => {
+  const { sb } = fakeSb({ rateBudget: { [`api:t:${TOKEN_ID}:read`]: 2 } })
+  const gw = gateway(sb)
+  const statuses: number[] = []
+  for (let i = 0; i < 4; i++) statuses.push((await gw(post('x'.repeat(1_048_577), { raw: true }))).status)
+  assertEquals(statuses, [413, 413, 429, 429])
+})
+
+/** Roda `run` capturando o que o gateway manda pro console.warn (o log de atenção). */
+async function captureWarn(run: () => Promise<void>): Promise<Array<Record<string, unknown>>> {
+  const original = console.warn
+  const lines: Array<Record<string, unknown>> = []
+  console.warn = (msg: unknown) => {
+    lines.push(JSON.parse(String(msg)) as Record<string, unknown>)
+  }
+  try {
+    await run()
+  } finally {
+    console.warn = original
+  }
+  return lines
+}
+
+Deno.test('(M4a) falha de tool com status 429/5xx (isError dentro de HTTP 200) aparece no log de atenção, com tool_error_status; 403 de escopo não', async () => {
+  const limited = fakeSb({ rate: { allowed: false, limited_by: 'token', limit_value: 30, remaining: 0, reset_in_seconds: 42 } })
+  const limitedLog = await captureWarn(async () => {
+    const res = await gateway(limited.sb)(post(callTool('dizpara_things_create', { name: 'Acme' })))
+    assertEquals(res.status, 200)
+  })
+  assertEquals(limitedLog.length, 1)
+  assertEquals(limitedLog[0].status, 200)
+  assertEquals(limitedLog[0].tool_error_status, 429)
+  assertEquals(limitedLog[0].rpc, 'tools/call dizpara_things_create')
+
+  const boom = fakeSb()
+  const boomLog = await captureWarn(async () => {
+    await gateway(boom.sb)(post(callTool('dizpara_boom', {})))
+  })
+  assertEquals(boomLog.map((l) => l.tool_error_status), [500])
+
+  const noScope = fakeSb({ validate: validMcp(['leads:read']) })
+  const scopeLog = await captureWarn(async () => {
+    await gateway(noScope.sb)(post(callTool('dizpara_things_delete', { id: 'x' })))
+  })
+  assertEquals(scopeLog, [])
+})
+
+Deno.test('(M4b) todo erro de tool (escopo, rate limit, validação) carrega error.request_id = X-Request-Id, como toda resposta de erro da API REST', async () => {
+  const cases: Array<[ReturnType<typeof fakeSb>, Record<string, unknown>]> = [
+    [fakeSb({ validate: validMcp(['leads:read']) }), callTool('dizpara_things_delete', { id: 'x' })],
+    [fakeSb({ rate: { allowed: false, limited_by: 'token', limit_value: 30, remaining: 0, reset_in_seconds: 42 } }), callTool('dizpara_things_create', { name: 'A' })],
+    [fakeSb(), callTool('dizpara_things_run', {})],
+  ]
+  for (const [fake, req] of cases) {
+    const res = await gateway(fake.sb)(post(req))
+    const body = await rpcJson(res)
+    assertEquals(body.result?.isError, true)
+    const error = toolText(body).error as { request_id: string }
+    assert(error.request_id.startsWith('req_'))
+    assertEquals(error.request_id, res.headers.get('x-request-id'))
+  }
+})
+
+Deno.test('(M6) Origin de fora do app -> 403 HTTP puro sem tocar o banco; Origin do app ou ausente -> passa', async () => {
+  const { sb, calls } = fakeSb()
+  const gw = gateway(sb)
+  const withOrigin = (origin: string) => {
+    const req = post(rpc('ping'))
+    req.headers.set('origin', origin)
+    return req
+  }
+  for (const evil of ['https://evil.example', 'null', 'http://localhost:5173', 'https://dizpara.com.evil.example', '']) {
+    const res = await gw(withOrigin(evil))
+    assertEquals(res.status, 403, evil)
+    const body = await res.json() as Record<string, unknown>
+    assertEquals('jsonrpc' in body, false)
+    assertEquals((body.error as { code: string }).code, 'forbidden')
+  }
+  assertEquals(calls.length, 0)
+
+  for (const origin of ['https://dizpara.com', 'https://www.dizpara.com', 'https://dizpara.com.br', 'https://www.dizpara.com.br', 'https://app.dizpara.com']) {
+    assertEquals((await gw(withOrigin(origin))).status, 200, origin)
+    // Paridade com a allowlist do app (_shared/cors.ts): corsApp ecoa exatamente as origens que aceita.
+    assertEquals(corsApp(withOrigin(origin))['Access-Control-Allow-Origin'], origin, origin)
+  }
+  // Cliente MCP servidor-a-servidor (sem Origin): segue funcionando, é o caso normal.
+  assertEquals((await gw(post(rpc('ping')))).status, 200)
 })

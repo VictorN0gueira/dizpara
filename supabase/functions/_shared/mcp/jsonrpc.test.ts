@@ -148,25 +148,32 @@ Deno.test('toolSuccess com meta ausente ou vazio -> texto continua JSON.stringif
   assertEquals(toolSuccess(data, {}).content[0].text, JSON.stringify(data))
 })
 
-Deno.test('toolErrorFromApiError: isError true, texto contém code e message, details omitido quando undefined', () => {
-  const withoutDetails = toolErrorFromApiError({ code: 'not_found', message: 'Lead não encontrado' })
+Deno.test('toolErrorFromApiError: isError true, texto contém code, message e request_id; details omitido quando undefined', () => {
+  const withoutDetails = toolErrorFromApiError({ code: 'not_found', message: 'Lead não encontrado' }, 'req_abc')
 
   assertEquals(withoutDetails.isError, true)
   assertEquals(withoutDetails.content.length, 1)
   assertEquals(
     JSON.parse(withoutDetails.content[0].text),
-    { error: { code: 'not_found', message: 'Lead não encontrado' } },
+    { error: { code: 'not_found', message: 'Lead não encontrado', request_id: 'req_abc' } },
   )
 
   const withDetails = toolErrorFromApiError({
     code: 'validation_error',
     message: 'Dados inválidos',
     details: { field: 'email' },
-  })
+  }, 'req_def')
   assertEquals(
     JSON.parse(withDetails.content[0].text),
-    { error: { code: 'validation_error', message: 'Dados inválidos', details: { field: 'email' } } },
+    { error: { code: 'validation_error', message: 'Dados inválidos', details: { field: 'email' }, request_id: 'req_def' } },
   )
+})
+
+Deno.test('toolErrorFromApiError e toolErrorInternal põem o request_id no MESMO lugar (error.request_id), achado M4', () => {
+  const domain = JSON.parse(toolErrorFromApiError({ code: 'rate_limited', message: 'x' }, 'req_1').content[0].text)
+  const internal = JSON.parse(toolErrorInternal('req_1').content[0].text)
+  assertEquals(domain.error.request_id, 'req_1')
+  assertEquals(internal.error.request_id, 'req_1')
 })
 
 Deno.test('toolErrorInternal: nunca contém o texto de um erro arbitrário passado — só request_id fixo', () => {

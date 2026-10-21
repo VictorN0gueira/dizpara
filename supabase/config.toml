@@ -175,6 +175,14 @@ verify_jwt = false
 [functions.api-v1]
 verify_jwt = false
 
+# Servidor MCP (JSON-RPC 2.0; https://mcp.dizpara.com/v1 -> Cloudflare -> /functions/v1/mcp-v1).
+# Mesma razão da api-v1: autenticação própria (Bearer `dzp_mcp_...` validado no banco por
+# validate_api_token com kind='mcp' + chave de borda x-app-key=MCP_EDGE_SECRET), nunca um JWT do
+# GoTrue. Neste projeto self-hosted a entrada não muda nada em runtime; documenta a intenção e
+# mantém os dois gateways simétricos caso o deploy um dia passe pela CLI/plataforma do Supabase.
+[functions.mcp-v1]
+verify_jwt = false
+
 # Dispatcher de webhooks de saída: acordado pelo pg_cron (dispatch_api_webhooks,
 # migration 570) com apenas X-Internal-Token (sem JWT de usuário), fail-closed.
 [functions.api-webhook-dispatcher]

@@ -110,12 +110,20 @@ export function toolSuccess(data: unknown, meta?: Record<string, unknown>): Call
   return { content: [{ type: 'text', text: JSON.stringify(payload) }] }
 }
 
-/** Erro de domínio vindo do gateway (ApiError-like): o código e a mensagem são seguros para o cliente. */
-export function toolErrorFromApiError(err: { code: string; message: string; details?: unknown }): CallToolResult {
+/**
+ * Erro de domínio vindo do gateway (ApiError-like): o código e a mensagem são seguros para o cliente.
+ * `request_id` vai no MESMO lugar que em toolErrorInternal (`error.request_id`): todo erro de tool
+ * pode ser correlacionado com o suporte, como toda resposta de erro da API REST (meta.request_id).
+ */
+export function toolErrorFromApiError(
+  err: { code: string; message: string; details?: unknown },
+  requestId: string,
+): CallToolResult {
   const error = {
     code: err.code,
     message: err.message,
     ...(err.details !== undefined ? { details: err.details } : {}),
+    request_id: requestId,
   }
   return { content: [{ type: 'text', text: JSON.stringify({ error }) }], isError: true }
 }

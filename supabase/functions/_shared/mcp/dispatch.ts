@@ -53,6 +53,57 @@ export function visibleTools(tools: McpToolDef[], scopes: ReadonlySet<string>): 
   return tools.filter((tool) => tool.scope === null || scopes.has(tool.scope))
 }
 
+// Métodos que, por natureza, removem ou sobrescrevem dado que já existe.
+const OVERWRITING_METHODS: ReadonlySet<string> = new Set(['DELETE', 'PUT', 'PATCH'])
+
+/**
+ * POSTs (o método não denuncia) que também SOBRESCREVEM dado existente ou têm efeito que não se
+ * desfaz sobre pessoas fora da org. Revisado contra as 18 tools POST do catálogo em 2026-10-20.
+ * Teste em dispatch.test.ts: todo nome aqui existe no catálogo como POST (um rename que escapasse
+ * daqui faria a tool voltar, em silêncio, a se anunciar "não destrutiva") e toda tool POST NOVA
+ * quebra o teste até alguém classificá-la aqui ou na lista de revisadas do teste.
+ * Ficam DE FORA, de propósito: criações e acréscimos (leads_create, add_note, add_tags,
+ * lead_search_run, forms/groups/tags/webhooks_endpoints_create, groups_members_add,
+ * forms_submissions_create), pausar campanha (o lado seguro: para de enviar e se desfaz com resume)
+ * e ping/redeliver de webhook (teste/reenvio pro endpoint da PRÓPRIA org).
+ */
+export const DESTRUCTIVE_POST_TOOLS: ReadonlySet<string> = new Set([
+  'dizpara_leads_set_score', // "define um valor": sobrescreve o score anterior
+  'dizpara_campaigns_dispatch', // envia mensagens a leads reais: não tem como desfazer
+  'dizpara_campaigns_resume', // volta a enviar mensagens a leads reais: idem
+  'dizpara_campaigns_restart', // "irreversível": zera o progresso e a marca de cota já contada
+  'dizpara_webhooks_endpoints_rotate_secret', // o segredo anterior deixa de valer na hora
+])
+
+export interface McpToolAnnotations {
+  readOnlyHint: boolean
+  destructiveHint: boolean
+  idempotentHint: boolean
+}
+
+/**
+ * Anotações `Tool.annotations` da spec MCP. Hosts as usam pra decidir quando pedir confirmação ao
+ * usuário: uma anotação otimista demais é uma promessa de segurança FALSA (achado M1 da revisão
+ * final -- antes só `category === 'danger'` era destrutiva, e apagar tag/formulário/grupo/endpoint,
+ * substituir tags e reiniciar campanha se anunciavam inofensivos).
+ *   - readOnlyHint: só GET (nenhuma rota GET da API tem efeito colateral). Inclui os GETs de
+ *     webhook (categoria 'admin'), que antes saíam false.
+ *   - destructiveHint: DELETE/PUT/PATCH, categoria 'danger' ou DESTRUCTIVE_POST_TOOLS.
+ *   - idempotentHint: sempre false. Com a janela de 5 min da chave derivada (achado I1), nem as
+ *     tools 'required' são idempotentes de forma incondicional como a spec define ("repetir com os
+ *     mesmos argumentos não tem efeito adicional"): lead_search_run repetida 10 min depois busca e
+ *     cobra de novo. O retry imediato continua deduplicado no servidor -- a dica só não promete mais.
+ */
+export function toolAnnotations(tool: McpToolDef): McpToolAnnotations {
+  const readOnly = tool.method === 'GET'
+  return {
+    readOnlyHint: readOnly,
+    destructiveHint: !readOnly &&
+      (OVERWRITING_METHODS.has(tool.method) || tool.category === 'danger' || DESTRUCTIVE_POST_TOOLS.has(tool.name)),
+    idempotentHint: false,
+  }
+}
+
 // Campos que o gateway MCP aplica a partir do CATÁLOGO gerado (escopo, classe de rate limit,
 // idempotência) e que por isso têm que ser idênticos aos da rota REST viva.
 const AUTHORIZATION_FIELDS = ['scope', 'rateClass', 'idempotency'] as const

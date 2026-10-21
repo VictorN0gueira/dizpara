@@ -69,10 +69,20 @@ export interface AuthenticatedToken {
   canExportLeads: boolean
 }
 
-// Rótulo e motivo do 402 plan_token_limit, por kind -- usados só na mensagem/detalhe abaixo.
+// Mensagem e motivo do 402 plan_token_limit, por kind. A frase INTEIRA é por kind (não só o
+// rótulo): "token" é masculino e "conexão" feminino, então artigo, demonstrativo e particípio mudam
+// junto ("ativo(s)"/"ativa(s)", "este token"/"esta conexão", "os mais antigos"/"as mais antigas").
+// O texto de `api` é o mesmo de antes, byte a byte (a API REST em produção não muda).
 // `mcp` usa um `reason` PRÓPRIO ('mcp_connections_over_plan_limit'), nunca reaproveita
 // 'api_tokens_over_plan_limit': são limites de planos DIFERENTES (tokens de API vs. conexões MCP).
-const PLAN_TOKEN_LIMIT_LABEL: Record<'api' | 'mcp', string> = { api: 'token(s) de API', mcp: 'conexão(ões) MCP' }
+const PLAN_TOKEN_LIMIT_MESSAGE: Record<'api' | 'mcp', (limit: number) => string> = {
+  api: (limit) =>
+    `Seu plano permite ${limit} token(s) de API ativo(s) e este token excede o limite (valem os mais antigos). ` +
+    'Revogue tokens que não usa em "API e Integrações" ou faça upgrade do plano.',
+  mcp: (limit) =>
+    `Seu plano permite ${limit} conexão(ões) MCP ativa(s) e esta conexão excede o limite (valem as mais antigas). ` +
+    'Revogue as conexões que não usa em "API e Integrações" ou faça upgrade do plano.',
+}
 const PLAN_TOKEN_LIMIT_REASON: Record<'api' | 'mcp', string> = {
   api: 'api_tokens_over_plan_limit',
   mcp: 'mcp_connections_over_plan_limit',
@@ -125,8 +135,7 @@ export async function authenticateToken(
     throw new ApiError(
       402,
       'plan_limit_reached',
-      `Seu plano permite ${result.limit} ${PLAN_TOKEN_LIMIT_LABEL[expectedKind]} ativo(s) e este token excede o limite (valem os mais antigos). ` +
-        'Revogue tokens que não usa em "API e Integrações" ou faça upgrade do plano.',
+      PLAN_TOKEN_LIMIT_MESSAGE[expectedKind](result.limit),
       { details: { reason: PLAN_TOKEN_LIMIT_REASON[expectedKind], limit: result.limit } },
     )
   }
