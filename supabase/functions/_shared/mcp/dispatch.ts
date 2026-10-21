@@ -247,7 +247,11 @@ export function buildSyntheticContext(args: {
   const url = new URL(`https://mcp.dizpara.com/v1${interpolatedPath}`)
   for (const name of tool.queryParams) {
     const value = toolArgs[name]
-    if (value === undefined || value === null) continue
+    // String vazia = "deixei em branco" (agente de IA preenchendo o schema), igual a ausente: todo
+    // query param do catálogo é filtro ou paginação, onde vazio só pode significar "sem filtro". Sem
+    // isto `limit: ''` virava `?limit=` e o handler REST respondia 400 ("limit deve ser um inteiro").
+    // Feito só aqui, no contexto sintético do MCP: a API REST segue tratando `?limit=` como antes.
+    if (value === undefined || value === null || value === '') continue
     // Querystring HTTP real só carrega texto -- o handler REST já espera coerção de string
     // (ex. `s.boolean({ coerce: true })`), igual um client HTTP de verdade mandaria.
     url.searchParams.set(name, String(value))

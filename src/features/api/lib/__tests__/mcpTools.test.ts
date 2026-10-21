@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { getScopeDef } from '../apiScopes'
-import { buildMcpToolManifest, type McpToolDef } from '../mcpTools'
+import { buildMcpToolManifest, joinSentences, type McpToolDef } from '../mcpTools'
 import { schemaForType } from '../openapi'
 import { RESOURCE_DOCS } from '../reference'
 
@@ -161,6 +161,26 @@ describe('buildMcpToolManifest', () => {
     // com bodyParams vazio (toda rota GET) -- os dois extremos que o dispatcher MCP precisa tratar.
     expect(manifest.some((tool) => tool.pathParams.length >= 2)).toBe(true)
     expect(manifest.some((tool) => tool.bodyParams.length === 0)).toBe(true)
+  })
+
+  it('description junta resumo e nota de cota como duas frases (". "), sem ponto duplicado nem ponto final inventado', () => {
+    expect(joinSentences('Cria um lead (bloqueia duplicata)', 'Ocupa 1 vaga.')).toBe('Cria um lead (bloqueia duplicata). Ocupa 1 vaga.')
+    expect(joinSentences('Termina com ponto.', 'Nota.')).toBe('Termina com ponto. Nota.')
+    expect(joinSentences('Só o resumo', undefined)).toBe('Só o resumo')
+    expect(joinSentences('Só o resumo', '   ')).toBe('Só o resumo')
+    expect(joinSentences('', 'Só a nota.')).toBe('Só a nota.')
+
+    // No manifesto real: tool com nota de cota tem as duas frases separadas; sem nota, só o resumo intacto.
+    const endpointByToolName = new Map(allEndpoints().map((endpoint) => [toolName(endpoint.id), endpoint]))
+    for (const tool of manifest) {
+      const endpoint = endpointByToolName.get(tool.name)!
+      if (endpoint.quotaNote) {
+        expect(tool.description, tool.name).toContain(`. ${endpoint.quotaNote.trim()}`)
+      } else {
+        expect(tool.description, tool.name).toBe(endpoint.summary)
+      }
+    }
+    expect(manifest.some((tool) => endpointByToolName.get(tool.name)!.quotaNote)).toBe(true)
   })
 
   it('nomes de tool são únicos', () => {

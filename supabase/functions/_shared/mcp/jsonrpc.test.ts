@@ -67,6 +67,15 @@ Deno.test('parseJsonRpcRequest: id presente de tipo errado -> INVALID_REQUEST', 
     () => parseJsonRpcRequest('{"jsonrpc":"2.0","id":true,"method":"ping"}'),
     INVALID_REQUEST,
   )
+  // Array é `object` em JS: o guard de tipo de id tem que recusá-lo também (nunca vira id válido).
+  assertProtocolError(
+    () => parseJsonRpcRequest('{"jsonrpc":"2.0","id":[1,2],"method":"ping"}'),
+    INVALID_REQUEST,
+  )
+  assertProtocolError(
+    () => parseJsonRpcRequest('{"jsonrpc":"2.0","id":[],"method":"ping"}'),
+    INVALID_REQUEST,
+  )
 })
 
 Deno.test('parseJsonRpcRequest: objeto sem a chave id (notificação) parseia sem lançar', () => {

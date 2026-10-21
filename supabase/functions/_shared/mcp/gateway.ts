@@ -38,6 +38,7 @@ import {
   authenticateToken,
   extractBearerToken,
   requireActiveSubscription,
+  type TokenKind,
   verifyEdgeKey,
 } from '../api/auth.ts'
 import { flushAudit } from '../api/effects.ts'
@@ -73,6 +74,8 @@ import {
 import type { McpToolDef } from './tools.generated.ts'
 
 const FUNCTION_NAME = 'mcp-v1'
+// O tipo de credencial que ESTE gateway aceita: formato dzp_mcp_ e kind='mcp' no banco.
+const TOKEN_KIND: TokenKind = 'mcp'
 const ALLOW_HEADER = 'POST, OPTIONS'
 const MCP_DISABLED_MESSAGE = 'Conexões MCP não estão disponíveis para esta organização no momento.'
 const SERVER_INFO = { name: 'dizpara', version: '1.0.0' }
@@ -177,7 +180,7 @@ export function createMcpGateway(deps: McpGatewayDeps): (req: Request) => Promis
         })
       }
 
-      const auth = await authenticateToken(sb, extractBearerToken(req, 'mcp'), 'mcp')
+      const auth = await authenticateToken(sb, extractBearerToken(req, TOKEN_KIND), TOKEN_KIND)
       trace.orgId = auth.orgId
       await requireActiveSubscription(sb, auth.orgId)
       await requireMcpEnabled(sb, auth.orgId)
@@ -448,10 +451,15 @@ async function settleToolRun(
   const { result, auditEntries, toolName } = run
   if (result.status < 200 || result.status >= 300) {
     // Não-2xx sem exceção (nenhum handler atual faz isso; espelha o gateway REST): libera a chave
-    // e devolve o corpo como erro da tool.
+    // e devolve erro da tool no MESMO formato dos demais ({error:{code,message,details,request_id}}),
+    // com o corpo que a API REST teria devolvido em details.data -- o agente lê um formato só.
     if (heldKey !== null) await releaseIdempotency(sb, auth.orgId, heldKey)
     trace.toolErrorStatus = result.status
-    return { ...toolSuccess(result.data, result.meta), isError: true }
+    return toolErrorFromApiError({
+      code: 'unexpected_status',
+      message: `A operação não foi concluída (a rota respondeu com status ${result.status}).`,
+      details: { status: result.status, ...(result.data !== undefined && result.data !== null ? { data: result.data } : {}) },
+    }, trace.requestId)
   }
   try {
     await flushAudit(sb, {

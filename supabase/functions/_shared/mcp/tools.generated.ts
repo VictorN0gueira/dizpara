@@ -147,7 +147,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   },
   {
     "name": "dizpara_leads_create",
-    "description": "Cria um lead manualmente (conta na base de leads do plano; bloqueia duplicata por telefone/site) Ocupa 1 vaga na base de leads do plano (limite do plano; confira o saldo em `quotas.leads_storage` de GET /me). Não consome a cota mensal de captura.",
+    "description": "Cria um lead manualmente (conta na base de leads do plano; bloqueia duplicata por telefone/site). Ocupa 1 vaga na base de leads do plano (limite do plano; confira o saldo em `quotas.leads_storage` de GET /me). Não consome a cota mensal de captura.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -678,7 +678,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   },
   {
     "name": "dizpara_lead_search_run",
-    "description": "Busca leads no Google Maps e os salva na base (consome a cota mensal de captura, igual à tela de Busca) Gasta a cota mensal de captura de leads (primeiro a do plano, depois os pacotes extras): 1 captura por resultado analisado, até `max_results`. Resultados duplicados (já existentes na sua base) também contam, pois a consulta ao Google foi feita. A cota reservada que a busca não usa volta sozinha. Cada lead novo ainda ocupa 1 vaga na base de leads do plano. Repetir a mesma `Idempotency-Key` não cobra de novo; GET /me mostra o saldo em `quotas.lead_captures`.",
+    "description": "Busca leads no Google Maps e os salva na base (consome a cota mensal de captura, igual à tela de Busca). Gasta a cota mensal de captura de leads (primeiro a do plano, depois os pacotes extras): 1 captura por resultado analisado, até `max_results`. Resultados duplicados (já existentes na sua base) também contam, pois a consulta ao Google foi feita. A cota reservada que a busca não usa volta sozinha. Cada lead novo ainda ocupa 1 vaga na base de leads do plano. Repetir a mesma `Idempotency-Key` não cobra de novo; GET /me mostra o saldo em `quotas.lead_captures`.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -839,7 +839,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   },
   {
     "name": "dizpara_campaigns_dispatch",
-    "description": "Dispara uma campanha em rascunho (consome a cota de campanhas do plano, como no app) 1 vaga da cota mensal de campanhas WhatsApp do plano (usa primeiro o saldo do plano e depois as campanhas extras compradas), por campanha e não por mensagem. A vaga é reservada de forma idempotente: novos lotes, retomadas e repetições da mesma chamada não cobram de novo. Só campanhas de WhatsApp (ou sequências com pelo menos um passo de WhatsApp) consomem; campanhas de e-mail não. Valem também o limite diário e o aquecimento do número. Veja o saldo em `GET /me` (`quotas.whatsapp_campaigns`).",
+    "description": "Dispara uma campanha em rascunho (consome a cota de campanhas do plano, como no app). 1 vaga da cota mensal de campanhas WhatsApp do plano (usa primeiro o saldo do plano e depois as campanhas extras compradas), por campanha e não por mensagem. A vaga é reservada de forma idempotente: novos lotes, retomadas e repetições da mesma chamada não cobram de novo. Só campanhas de WhatsApp (ou sequências com pelo menos um passo de WhatsApp) consomem; campanhas de e-mail não. Valem também o limite diário e o aquecimento do número. Veja o saldo em `GET /me` (`quotas.whatsapp_campaigns`).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -923,7 +923,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   },
   {
     "name": "dizpara_campaigns_restart",
-    "description": "Reinicia do zero uma campanha concluída, pausada ou com erro (volta a rascunho; irreversível) Reiniciar em si não debita nada, mas zera a marca de campanha já contada: o próximo `dispatch` consome **uma nova vaga** da cota mensal de campanhas WhatsApp (`402 quota_exceeded` se a cota tiver acabado).",
+    "description": "Reinicia do zero uma campanha concluída, pausada ou com erro (volta a rascunho; irreversível). Reiniciar em si não debita nada, mas zera a marca de campanha já contada: o próximo `dispatch` consome **uma nova vaga** da cota mensal de campanhas WhatsApp (`402 quota_exceeded` se a cota tiver acabado).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1014,7 +1014,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   },
   {
     "name": "dizpara_forms_create",
-    "description": "Cria um formulário de captura (respeita o limite de formulários do plano) Conta no limite de formulários do plano: Básico 1, Starter 5, Pro 25, Business sem limite.",
+    "description": "Cria um formulário de captura (respeita o limite de formulários do plano). Conta no limite de formulários do plano: Básico 1, Starter 5, Pro 25, Business sem limite.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1276,7 +1276,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   },
   {
     "name": "dizpara_forms_submissions_create",
-    "description": "Envia uma resposta ao formulário como se fosse o visitante (pelo mesmo caminho do formulário público) Cada lead novo ocupa 1 espaço na base de leads do plano; reenvio de um contato que já respondeu não ocupa. Não gasta a cota mensal de captura.",
+    "description": "Envia uma resposta ao formulário como se fosse o visitante (pelo mesmo caminho do formulário público). Cada lead novo ocupa 1 espaço na base de leads do plano; reenvio de um contato que já respondeu não ocupa. Não gasta a cota mensal de captura.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1977,7 +1977,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   },
   {
     "name": "dizpara_webhooks_endpoints_create",
-    "description": "Registra um endpoint de webhook (o segredo de assinatura é mostrado UMA vez) Ocupa 1 vaga do limite de endpoints do plano: Básico 1, Starter 3, Pro 10 e Business 25 (o Business sob medida pode ter outro valor). Endpoints pausados e desativados também ocupam vaga até serem excluídos.",
+    "description": "Registra um endpoint de webhook (o segredo de assinatura é mostrado UMA vez). Ocupa 1 vaga do limite de endpoints do plano: Básico 1, Starter 3, Pro 10 e Business 25 (o Business sob medida pode ter outro valor). Endpoints pausados e desativados também ocupam vaga até serem excluídos.",
     "inputSchema": {
       "type": "object",
       "properties": {

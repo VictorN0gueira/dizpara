@@ -8,7 +8,7 @@
 // Rodar: deno test --allow-env --allow-read _shared/api/auth.test.ts
 
 import { assert, assertEquals, assertThrows } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { authenticateToken, extractBearerToken } from './auth.ts'
+import { authenticateToken, extractBearerToken, type TokenKind } from './auth.ts'
 import { ApiError } from './types.ts'
 
 const TOKEN = 'dzp_live_' + 'a'.repeat(64)
@@ -30,7 +30,7 @@ function fakeSb(validateResult: unknown) {
  * `expectedKind` omitido (undefined) exercita o parâmetro default ('api') da própria função --
  * passar `undefined` explicitamente tem o mesmo efeito que omitir o 3º argumento.
  */
-async function captureError(sb: ReturnType<typeof fakeSb>, expectedKind?: 'api' | 'mcp'): Promise<ApiError> {
+async function captureError(sb: ReturnType<typeof fakeSb>, expectedKind?: TokenKind): Promise<ApiError> {
   try {
     await authenticateToken(sb, TOKEN, expectedKind)
   } catch (err) {
@@ -214,7 +214,7 @@ Deno.test('plan_token_limit com kind="mcp" e expectedKind="mcp" devolve 402 com 
 
 // ─── achado M5: a frase do 402 é inteira por kind (concordância), e a de API não mudou ─────────
 
-async function planLimitError(kind: 'api' | 'mcp', limit: number): Promise<ApiError> {
+async function planLimitError(kind: TokenKind, limit: number): Promise<ApiError> {
   try {
     await authenticateToken(fakeSb({ valid: false, reason: 'plan_token_limit', limit, kind }), TOKEN, kind)
   } catch (err) {
@@ -242,4 +242,22 @@ Deno.test('402 plan_token_limit kind="mcp": frase inteira no feminino ("conexão
   )
   assert(!/token/i.test(err.message), `não deveria falar em token: ${err.message}`)
   assert(!err.message.includes('ativo(s)'), `concordância: ${err.message}`)
+})
+
+// ─── LOW da revisão final: banco SEM a migration 613 (sem `kind`) batendo no gateway MCP ───────
+// O fallback de `kind` ausente é 'api' (fixo, não expectedKind): num banco antigo nenhuma conexão
+// MCP pode existir (a coluna nem existe), então o gateway MCP tem que NEGAR -- com a mesma
+// mensagem/caminho de token inválido -- e nunca tratar a ausência como "é do tipo que eu espero".
+Deno.test('authenticateToken(sb, token, "mcp") com resposta SEM "kind" (banco anterior à migration 613) -> 401 igual a token inválido', async () => {
+  const noKindErr = await captureError(fakeSb({
+    valid: true, token_id: TOKEN_ID, org_id: ORG, user_id: USER, scopes: ['leads:read'], plan: 'pro',
+  }), 'mcp')
+  const invalidErr = await captureError(fakeSb({ valid: false }), 'mcp')
+  assertEquals(noKindErr.status, 401)
+  assertEquals(noKindErr.code, invalidErr.code)
+  assertEquals(noKindErr.message, invalidErr.message)
+
+  // E um plan_token_limit sem `kind` também nunca vira o 402 de conexões MCP.
+  const noKindLimitErr = await captureError(fakeSb({ valid: false, reason: 'plan_token_limit', limit: 1 }), 'mcp')
+  assertEquals(noKindLimitErr.status, 401)
 })

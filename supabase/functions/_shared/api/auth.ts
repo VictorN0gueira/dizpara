@@ -3,10 +3,13 @@
 
 import { ApiError, type SupabaseLike } from './types.ts'
 
+/** Tipo de credencial (coluna `kind` de api_tokens, migration 613): token da API REST ou conexão MCP. */
+export type TokenKind = 'api' | 'mcp'
+
 // 'dzp_live_' + 64 hex (256 bits) pro gateway REST; 'dzp_mcp_' + 64 hex (migration 613) pro
 // gateway MCP. Formato conferido ANTES de ir ao banco: lixo (scanner, token de outro sistema, ou
 // o prefixo do OUTRO gateway) nem gasta uma chamada de RPC.
-const TOKEN_RE: Record<'api' | 'mcp', RegExp> = {
+const TOKEN_RE: Record<TokenKind, RegExp> = {
   api: /^dzp_live_[0-9a-f]{64}$/,
   mcp: /^dzp_mcp_[0-9a-f]{64}$/,
 }
@@ -49,7 +52,7 @@ export function verifyEdgeKey(req: Request, expected: string): void {
  * `expectedKind` default 'api' preserva 100% o comportamento atual pros dois call sites de
  * `gateway.ts` (REST), que chamam sem esse argumento. O gateway MCP (task posterior) passa 'mcp'.
  */
-export function extractBearerToken(req: Request, expectedKind: 'api' | 'mcp' = 'api'): string {
+export function extractBearerToken(req: Request, expectedKind: TokenKind = 'api'): string {
   const header = (req.headers.get('authorization') ?? '').trim()
   const match = /^Bearer\s+(\S+)$/i.exec(header)
   if (!match) {
@@ -75,7 +78,7 @@ export interface AuthenticatedToken {
 // O texto de `api` é o mesmo de antes, byte a byte (a API REST em produção não muda).
 // `mcp` usa um `reason` PRÓPRIO ('mcp_connections_over_plan_limit'), nunca reaproveita
 // 'api_tokens_over_plan_limit': são limites de planos DIFERENTES (tokens de API vs. conexões MCP).
-const PLAN_TOKEN_LIMIT_MESSAGE: Record<'api' | 'mcp', (limit: number) => string> = {
+const PLAN_TOKEN_LIMIT_MESSAGE: Record<TokenKind, (limit: number) => string> = {
   api: (limit) =>
     `Seu plano permite ${limit} token(s) de API ativo(s) e este token excede o limite (valem os mais antigos). ` +
     'Revogue tokens que não usa em "API e Integrações" ou faça upgrade do plano.',
@@ -83,7 +86,7 @@ const PLAN_TOKEN_LIMIT_MESSAGE: Record<'api' | 'mcp', (limit: number) => string>
     `Seu plano permite ${limit} conexão(ões) MCP ativa(s) e esta conexão excede o limite (valem as mais antigas). ` +
     'Revogue as conexões que não usa em "API e Integrações" ou faça upgrade do plano.',
 }
-const PLAN_TOKEN_LIMIT_REASON: Record<'api' | 'mcp', string> = {
+const PLAN_TOKEN_LIMIT_REASON: Record<TokenKind, string> = {
   api: 'api_tokens_over_plan_limit',
   mcp: 'mcp_connections_over_plan_limit',
 }
@@ -99,7 +102,7 @@ const PLAN_TOKEN_LIMIT_REASON: Record<'api' | 'mcp', string> = {
 export async function authenticateToken(
   sb: SupabaseLike,
   token: string,
-  expectedKind: 'api' | 'mcp' = 'api',
+  expectedKind: TokenKind = 'api',
 ): Promise<AuthenticatedToken> {
   const { data, error } = await sb.rpc('validate_api_token', { p_token: token })
   if (error) {

@@ -1218,3 +1218,50 @@ Deno.test('(M6) Origin de fora do app -> 403 HTTP puro sem tocar o banco; Origin
   // Cliente MCP servidor-a-servidor (sem Origin): segue funcionando, é o caso normal.
   assertEquals((await gw(post(rpc('ping')))).status, 200)
 })
+
+// ─── LOW da revisão final: handler que DEVOLVE (não lança) um ApiResult não-2xx ───
+
+Deno.test('(LOW) handler devolve ApiResult não-2xx -> isError no MESMO formato {error:{code,message,details,request_id}}, chave liberada, sem auditoria; 5xx entra no log de atenção', async () => {
+  const statusRoutes = compileRoutes([
+    defineRoute({
+      method: 'POST', path: '/recusa', scope: 'leads:write', rateClass: 'write', idempotency: 'required', summary: 'recusa',
+      handler: (ctx) => {
+        ctx.audit({ action: 'nao_deveria_gravar' })
+        return Promise.resolve({ status: 409, data: { motivo: 'estado inválido' } })
+      },
+    }),
+    defineRoute({
+      method: 'POST', path: '/indisponivel', scope: 'leads:write', rateClass: 'write', idempotency: 'none', summary: 'indisponivel',
+      handler: () => Promise.resolve({ status: 503, data: null }),
+    }),
+  ])
+  const statusTools = [
+    tool({ name: 'dizpara_recusa', method: 'POST', path: '/recusa', scope: 'leads:write', rateClass: 'write', idempotency: 'required' }),
+    tool({ name: 'dizpara_indisponivel', method: 'POST', path: '/indisponivel', scope: 'leads:write', rateClass: 'write' }),
+  ]
+  const { sb, calls, idem } = fakeSb()
+  const gw = createMcpGateway({ sb, routes: statusRoutes, tools: statusTools, appSecret: APP_KEY, now: () => FIXED_NOW })
+
+  const res = await gw(post(callTool('dizpara_recusa', { a: 1 })))
+  const body = await rpcJson(res)
+  assertEquals(body.result?.isError, true)
+  assertEquals(toolText(body), {
+    error: {
+      code: 'unexpected_status',
+      message: 'A operação não foi concluída (a rota respondeu com status 409).',
+      details: { status: 409, data: { motivo: 'estado inválido' } },
+      request_id: res.headers.get('x-request-id'),
+    },
+  })
+  const names = calls.map((c) => c.name)
+  assert(names.includes('api_idempotency_release'))
+  assert(!names.includes('api_idempotency_complete'))
+  assert(!names.includes('log_org_event'))
+  assertEquals(idem.size, 0)
+
+  const warned = await captureWarn(async () => {
+    const r = await rpcJson(await gw(post(callTool('dizpara_indisponivel', {}))))
+    assertEquals((toolText(r).error as { details: unknown }).details, { status: 503 })
+  })
+  assertEquals(warned.map((l) => l.tool_error_status), [503])
+})

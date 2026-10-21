@@ -4,7 +4,7 @@
 
 import { assert, assertEquals, assertStringIncludes, assertThrows } from 'https://deno.land/std@0.224.0/assert/mod.ts'
 import type { AuthenticatedToken } from '../api/auth.ts'
-import { hashRequest } from '../api/idempotency.ts'
+import { hashRequest, parseIdempotencyKey } from '../api/idempotency.ts'
 import { compileRoutes } from '../api/router.ts'
 import { allRoutes } from '../api/routes/index.ts'
 import { ApiError, defineRoute, type ApiResult, type RouteDef } from '../api/types.ts'
@@ -15,6 +15,7 @@ import {
   deriveIdempotencyKey,
   DESTRUCTIVE_POST_TOOLS,
   findTool,
+  isValidIdempotencyKey,
   resolveToolRoutes,
   toolAnnotations,
   visibleTools,
@@ -440,4 +441,57 @@ Deno.test('toolAnnotations (achado M1): readOnlyHint = GET; destructiveHint cobr
     if (['DELETE', 'PUT', 'PATCH'].includes(tool.method)) assertEquals(a.destructiveHint, true, tool.name)
     if (tool.category === 'danger') assertEquals(a.destructiveHint, true, tool.name)
   }
+})
+
+Deno.test('buildSyntheticContext (LOW da revisão final): query param string vazia = ausente (nunca vira `?limit=`, que o handler REST recusaria com 400)', () => {
+  const route = mkRoute({ method: 'GET', path: '/leads', scope: 'leads:read' })
+  const routes = compileRoutes([route])
+  const tool = makeTool({ method: 'GET', path: '/leads', queryParams: ['limit', 'status', 'q', 'cursor'] })
+
+  const { ctx } = buildSyntheticContext({
+    tool,
+    routes,
+    toolArgs: { limit: '', status: '', q: 'padaria', cursor: '' },
+    auth: makeAuth(),
+    sb: {},
+    requestId: 'req_5',
+  })
+
+  assertEquals(Array.from(ctx.query.keys()), ['q'])
+  assertEquals(ctx.query.get('limit'), null)
+  assertEquals(ctx.query.get('q'), 'padaria')
+  // Valores falsy que NÃO são string vazia continuam indo (0 e false são escolhas reais do agente).
+  const { ctx: ctx2 } = buildSyntheticContext({
+    tool: makeTool({ method: 'GET', path: '/leads', queryParams: ['limit', 'is_favorite'] }),
+    routes,
+    toolArgs: { limit: 0, is_favorite: false },
+    auth: makeAuth(),
+    sb: {},
+    requestId: 'req_6',
+  })
+  assertEquals(ctx2.query.get('limit'), '0')
+  assertEquals(ctx2.query.get('is_favorite'), 'false')
+})
+
+Deno.test('isValidIdempotencyKey (LOW da revisão final): aceita/recusa EXATAMENTE o que o KEY_RE original de idempotency.ts aceita/recusa no header Idempotency-Key', () => {
+  // Só amostras que cabem num valor de header HTTP (sem CR/LF/NUL, Latin-1) e sem espaço nas pontas
+  // (Headers já apara as pontas e parseIdempotencyKey também; a chave MCP vem num JSON, sem aparo).
+  const samples = [
+    'a', 'abc-DEF_123:4.5', 'disp-campanha-1', '0', '...', ':::', '_-_', 'a'.repeat(255), 'a'.repeat(256), '',
+    'chave com espaço', 'chave/barra', 'chave+mais', 'chave=igual', 'chave%25', 'chave"aspas', 'chave@x', 'chave#1',
+    'çedilha', 'tab\tno meio', 'b'.repeat(254) + '!', 'Z'.repeat(255),
+  ]
+  for (const key of samples) {
+    let restAccepts: boolean
+    try {
+      restAccepts = parseIdempotencyKey(new Request('https://api.test/v1/x', { headers: { 'idempotency-key': key } })) === key
+    } catch (e) {
+      assert(e instanceof ApiError, `${JSON.stringify(key)}: esperava ApiError, recebeu ${String(e)}`)
+      restAccepts = false
+    }
+    assertEquals(isValidIdempotencyKey(key), restAccepts, JSON.stringify(key))
+  }
+  // Sanidade: as amostras cobrem os dois lados (senão o teste passaria com qualquer regex).
+  assert(samples.some((key) => isValidIdempotencyKey(key)))
+  assert(samples.some((key) => !isValidIdempotencyKey(key)))
 })

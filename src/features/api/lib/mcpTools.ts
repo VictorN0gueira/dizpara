@@ -34,6 +34,17 @@ export interface McpToolDef {
 }
 
 /**
+ * Junta o resumo e a nota de cota como duas frases. O resumo é "uma linha" sem ponto final (ex.
+ * "... por telefone/site)") e a nota começa com maiúscula: um espaço só colava as duas numa frase
+ * corrida. Põe ". " entre partes, sem duplicar o ponto de uma parte que já termina em pontuação e
+ * sem inventar ponto final quando só existe uma parte.
+ */
+export function joinSentences(...parts: Array<string | undefined>): string {
+  const present = parts.map((part) => part?.trim() ?? '').filter((part) => part !== '')
+  return present.reduce((text, part) => (text === '' ? part : `${text}${/[.!?]$/.test(text) ? ' ' : '. '}${part}`), '')
+}
+
+/**
  * Um tool MCP por endpoint. path+query+body ficam achatados no MESMO objeto de
  * `inputSchema.properties`: um tool call não distingue onde cada argumento "mora" na URL
  * (path, query ou body) -- só o dispatcher (_shared/mcp/dispatch.ts, Task 4) remonta isso
@@ -53,7 +64,7 @@ export function buildMcpToolManifest(resources: ApiResourceDoc[]): McpToolDef[] 
       const visibleParams = endpoint.params.filter((param) => param.in !== 'header')
       return {
         name: `dizpara_${endpoint.id.replaceAll('-', '_')}`,
-        description: [endpoint.summary, endpoint.quotaNote].filter(Boolean).join(' '),
+        description: joinSentences(endpoint.summary, endpoint.quotaNote),
         inputSchema: {
           type: 'object',
           properties: Object.fromEntries(
