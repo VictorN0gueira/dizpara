@@ -109,6 +109,15 @@ export default function McpConsentPage() {
   const isMountedRef = useRef(true)
   useEffect(() => { isMountedRef.current = true; return () => { isMountedRef.current = false } }, [])
 
+  // Backstop síncrono pros guards de `isApproving`/`isCancelling` abaixo (achado da revisão: um
+  // estado de `useState`, lido por closure, só reflete o clique anterior depois que o React
+  // processa aquele clique -- cobre qualquer clique real do navegador (que o React já serializa
+  // antes do próximo evento), mas não um double-fire sintético na MESMA closure/tick, ex. dois
+  // `fireEvent.click()` sem um `act()`/render no meio. Uma `ref` mutada de forma síncrona na 1ª
+  // linha de CADA handler fecha essa janela de verdade, pra qualquer um dos dois lados (Aprovar
+  // cria recurso; Cancelar é idempotente, mas compartilha a mesma trava por simplicidade).
+  const actionInFlightRef = useRef(false)
+
   const loadScopes = useCallback(() => {
     if (!request) return
     setPhase({ kind: 'loading' })
@@ -130,7 +139,8 @@ export default function McpConsentPage() {
   useEffect(() => { loadScopes() }, [loadScopes])
 
   async function handleApprove() {
-    if (!request || phase.kind !== 'ready' || isApproving) return
+    if (!request || phase.kind !== 'ready' || isApproving || actionInFlightRef.current) return
+    actionInFlightRef.current = true
     setIsApproving(true)
     setActionError(null)
     let createdConnectionId: string | null = null
@@ -164,6 +174,7 @@ export default function McpConsentPage() {
           console.error('Falha ao revogar conexão MCP órfã após erro em create_mcp_authorization_code:', cleanupErr)
         }
       }
+      actionInFlightRef.current = false
       if (!isMountedRef.current) return
       setActionError(errorMessage(err))
       setIsApproving(false)
@@ -171,7 +182,8 @@ export default function McpConsentPage() {
   }
 
   async function handleCancel() {
-    if (!request || isCancelling) return
+    if (!request || isCancelling || actionInFlightRef.current) return
+    actionInFlightRef.current = true
     setIsCancelling(true)
     setActionError(null)
     let allowed = false
@@ -182,15 +194,20 @@ export default function McpConsentPage() {
     }
     if (!isMountedRef.current) return
     if (!allowed) {
+      actionInFlightRef.current = false
       setPhase({ kind: 'blocked' })
       setIsCancelling(false)
       return
     }
     try {
       window.location.href = appendParams(request.redirectUri, { error: 'access_denied', state: request.state })
-    } catch {
+    } catch (err) {
       // Se montar a URL de retorno falhar por algum motivo (redirect_uri com formato que `new URL`
       // recusa), nunca deixa o botão travado em "isCancelling=true" pra sempre sem explicação nenhuma.
+      // console.error (achado da revisão): sem log, uma falha aqui nunca deixaria rastro nenhum pra
+      // debugar -- o irmão deste catch em handleApprove (limpeza de conexão órfã) já loga.
+      console.error('Falha ao montar a URL de retorno em handleCancel:', err)
+      actionInFlightRef.current = false
       setPhase({ kind: 'blocked' })
       setIsCancelling(false)
     }
