@@ -7,6 +7,8 @@ import {
   createdWebhookSchema,
   grantableScopesSchema,
   mcpAuthorizationCodeSchema,
+  mcpConnectionListSchema,
+  mcpStatusSchema,
   rotatedSecretSchema,
   uuidResultSchema,
   webhookDeliveryDetailSchema,
@@ -15,6 +17,8 @@ import {
   type ApiToken,
   type CreatedApiToken,
   type CreatedWebhook,
+  type McpConnection,
+  type McpStatus,
   type RotatedSecret,
   type WebhookDelivery,
   type WebhookDeliveryDetail,
@@ -232,4 +236,17 @@ export const apiRpc = {
   /** mcp_oauth_client_allows_redirect (migration 621) -- correspondência EXATA, nunca por prefixo. Usada antes de redirecionar no fluxo de "Cancelar" (o Open Redirect que a Task 3 fecha no /oauth/authorize não é coberto por essa rota, já que esta tela lê redirect_uri direto da query string). */
   mcpOauthClientAllowsRedirect: (clientId: string, redirectUri: string): Promise<boolean> =>
     rpc('mcp_oauth_client_allows_redirect', { p_client_id: clientId, p_redirect_uri: redirectUri }, booleanResultSchema),
+
+  // ─── Conexões MCP (Plano 3/N, migration 613) ──────────────────────────────────
+  // Consumidas pela aba "MCP" de /api (Fase 5). revokeToken (acima) já serve pra
+  // revogar uma conexão também (revoke_api_token não distingue por kind).
+
+  listMcpConnections: (includeRevoked: boolean): Promise<McpConnection[]> =>
+    rpc('list_mcp_connections', { p_include_revoked: includeRevoked }, mcpConnectionListSchema),
+
+  getMcpStatus: (): Promise<McpStatus> => rpc('get_mcp_status', undefined, mcpStatusSchema),
+
+  setMcpEnabled: async (enabled: boolean): Promise<void> => {
+    await callRpc('set_mcp_enabled', { p_enabled: enabled })
+  },
 }

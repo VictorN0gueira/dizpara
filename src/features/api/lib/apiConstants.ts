@@ -25,3 +25,19 @@ export const WEBHOOK_SIGNATURE_TOLERANCE_SECONDS = 300
 
 /** Tamanho de página da lista de entregas de um endpoint. */
 export const DELIVERIES_PAGE_SIZE = 25
+
+// ─── MCP (Plano 3/N) ────────────────────────────────────────────────────────
+
+/**
+ * URL pública pretendida do servidor MCP (Fase 8, Cloudflare -- ainda não configurada
+ * nesta data). Mostrada nas instruções de conexão com um aviso: nenhum cliente externo
+ * alcança isto de verdade até a Fase 8 existir (o gateway já está no ar, mas só responde
+ * à chave de borda própria do MCP, injetada apenas por essa regra do Cloudflare).
+ */
+export const MCP_BASE_URL = 'https://mcp.dizpara.com'
+
+/** Prefixo de toda conexão MCP (`dzp_mcp_` + 64 hex) -- distinto de `dzp_live_` (API REST). */
+export const MCP_TOKEN_PREFIX = 'dzp_mcp_'
+
+/** Placeholder não hexadecimal pros exemplos de conexão (nunca aceito pelo gateway). */
+export const MCP_TOKEN_PLACEHOLDER = 'dzp_mcp_SEU_TOKEN'

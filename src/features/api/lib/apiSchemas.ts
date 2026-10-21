@@ -121,3 +121,34 @@ export const mcpAuthorizationCodeSchema = z.string()
 
 /** Resposta de mcp_oauth_client_allows_redirect: nunca revela mais do que sim/não. */
 export const booleanResultSchema = z.boolean()
+
+// ─── Conexões MCP (Plano 3/N, migration 613) ───────────────────────────────────
+
+/** list_mcp_connections devolve os mesmos 4 estados de list_api_tokens (mesma tabela, kind='mcp'). */
+export const mcpConnectionSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  token_prefix: z.string(),
+  scopes: z.array(z.string()),
+  status: apiTokenStatusSchema,
+  created_at: timestamp,
+  expires_at: timestamp.nullable(),
+  last_used_at: timestamp.nullable(),
+})
+export type McpConnection = z.infer<typeof mcpConnectionSchema>
+
+export const mcpConnectionListSchema = z.array(mcpConnectionSchema)
+
+/**
+ * Resposta de get_mcp_status: `enabled` é o resultado COMBINADO (global + plano + toggle da
+ * org); `org_enabled` isola só o toggle da própria org (distingue "eu desliguei" de "está
+ * bloqueado por fora", migration 613).
+ */
+export const mcpStatusSchema = z.object({
+  enabled: z.boolean(),
+  org_enabled: z.boolean(),
+  limit: z.number(),
+  used: z.number(),
+  plan: z.string(),
+})
+export type McpStatus = z.infer<typeof mcpStatusSchema>
