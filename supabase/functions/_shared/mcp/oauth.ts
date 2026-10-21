@@ -111,6 +111,59 @@ function methodNotAllowed(allow: string[]): Response {
   return oauthError(405, 'invalid_request', `Método não permitido. Use ${allow.join(', ')}.`, { Allow: allow.join(', ') })
 }
 
+// ── rate limit de /oauth/token e /oauth/authorize (Important, revisão de segurança 2026-10-21) ──
+//
+// A única proteção que essas duas rotas tinham antes era a chave de borda estática (x-app-key),
+// que não é por-cliente/IP: qualquer um com ela poderia martelar sem limite, forçando um
+// `SELECT ... FOR UPDATE` por tentativa nas tabelas de código/refresh (migration 620). A entropia
+// de 256 bits do code/refresh_token já torna ADIVINHAÇÃO inviável (Review Focus #1-#4 continuam
+// intactos) -- isto é defesa contra EXAUSTÃO DE RECURSOS, não contra roubo de credencial.
+//
+// Reusa `check_rate_limit` (migration 116, GRANT a service_role já concedido) -- o MESMO contador
+// atômico que `register_mcp_oauth_client` já usa internamente pro rate limit do DCR; NUNCA uma
+// implementação nova, e a migration 620 (já revisada/aprovada/dry-run 82/82) não é tocada.
+//
+// Chave por `client_id`, nunca por IP: o Edge Function não resolve IP de forma confiável atrás do
+// Cloudflare, e `client_id` já é o identificador natural do RFC 7591. Teto GENEROSO de propósito:
+// um único `client_id` de DCR (ex. "Claude.ai", "n8n") pode ser compartilhado por MUITAS
+// orgs/usuários diferentes da DizPara ao mesmo tempo -- o volume legítimo escala com o número de
+// conexões ativas daquele client, não com 1 usuário só.
+const TOKEN_RATE_LIMIT_MAX = 90
+const TOKEN_RATE_LIMIT_WINDOW_SECONDS = 300
+const AUTHORIZE_RATE_LIMIT_MAX = 90
+const AUTHORIZE_RATE_LIMIT_WINDOW_SECONDS = 300
+
+/**
+ * `null` quando a chamada pode seguir; a Response pronta (429 ou 503) quando deve parar aqui.
+ * Fail-CLOSED na dúvida (erro de RPC = nega) -- mesmo padrão de todo outro ponto deste arquivo que
+ * trata falha de infra (finishTokenExchange/handleAuthorize/handleRevoke): nunca "segue sem
+ * ritmo" aqui, porque ritmo é exatamente a defesa que está sendo aplicada.
+ */
+async function checkOAuthRateLimit(
+  sb: SupabaseLike,
+  key: string,
+  max: number,
+  windowSeconds: number,
+): Promise<Response | null> {
+  const { data, error } = await sb.rpc('check_rate_limit', { p_key: key, p_max: max, p_window_seconds: windowSeconds })
+  if (error) {
+    console.error('[mcp-v1] check_rate_limit (OAuth) falhou:', error.message)
+    return oauthError(503, 'server_error', 'Não foi possível processar a solicitação agora. Tente novamente.')
+  }
+  if (data !== true) {
+    // 'slow_down': não é um erro OAuth padrão pra este endpoint (RFC 6749 não define um código
+    // específico de rate limit), mas é reconhecido na família OAuth (RFC 8628 §3.5) e comunica a
+    // intenção melhor que forçar um dos códigos "de negócio" (ex. invalid_grant sugeriria que a
+    // credencial está errada, não que o volume está). Retry-After só com o tamanho da janela (o
+    // `check_rate_limit` booleano de migration 116 não devolve o tempo exato de reset, diferente
+    // de `api_check_rate_limits`/_shared/api/rate-limit.ts -- aproximação aceitável aqui).
+    return oauthError(429, 'slow_down', 'Muitas tentativas. Aguarde alguns minutos e tente novamente.', {
+      'Retry-After': String(windowSeconds),
+    })
+  }
+  return null
+}
+
 /**
  * Despacha pelos 6 paths OAuth/.well-known. Cada handler faz a PRÓPRIA validação de método/corpo
  * (nunca passa pelo parsing JSON-RPC). Chamada por gateway.ts logo depois de `verifyEdgeKey` +
@@ -255,6 +308,14 @@ async function handleAuthorize(sb: SupabaseLike, url: URL): Promise<Response> {
     return oauthError(400, 'invalid_request', 'client_id ou redirect_uri inválido.')
   }
 
+  // Rate limit por client_id (Important, revisão de segurança -- ver comentário de
+  // TOKEN_RATE_LIMIT_MAX acima), SÓ depois de confirmar que o client existe de verdade: checar
+  // ANTES daria a qualquer um uma chave de rate limit livre inventando client_id à vontade.
+  // Estourou -> erro JSON, NUNCA redireciona (mesmo princípio já estabelecido abaixo: só o único
+  // caminho de sucesso totalmente validado chama Response.redirect).
+  const limited = await checkOAuthRateLimit(sb, `mcp_oauth_authorize:${clientId}`, AUTHORIZE_RATE_LIMIT_MAX, AUTHORIZE_RATE_LIMIT_WINDOW_SECONDS)
+  if (limited) return limited
+
   // PKCE obrigatório, sempre S256 (Global Constraints do plano, "Authorization Code Protection"):
   // igual ao redirect_uri acima, uma falha AQUI também NUNCA redireciona -- o brief deste plano
   // escolhe JSON 400 por simplicidade (não há UI própria do backend) pra QUALQUER falha de
@@ -291,6 +352,15 @@ async function handleToken(sb: SupabaseLike, req: Request): Promise<Response> {
     params = await readFormOrJsonBody(req)
   } catch (e) {
     return oauthError(400, 'invalid_request', e instanceof ApiError ? e.message : 'Corpo inválido.')
+  }
+  // Rate limit por client_id (Important, revisão de segurança -- ver comentário de
+  // TOKEN_RATE_LIMIT_MAX acima), ANTES de despachar pro grant handler. client_id ausente cai direto
+  // no invalid_request de cada grant handler abaixo SEM nunca tocar a RPC de redeem (nenhum
+  // SELECT ... FOR UPDATE acontece) -- não há recurso caro sendo gasto nesse caso, então não há
+  // chave nenhuma pra rate-limitar.
+  if (params.client_id) {
+    const limited = await checkOAuthRateLimit(sb, `mcp_oauth_token:${params.client_id}`, TOKEN_RATE_LIMIT_MAX, TOKEN_RATE_LIMIT_WINDOW_SECONDS)
+    if (limited) return limited
   }
   switch (params.grant_type) {
     case 'authorization_code':
@@ -368,6 +438,14 @@ function finishTokenExchange(data: unknown, error: { message: string } | null): 
 // ── /oauth/revoke: RFC 7009 ──────────────────────────────────────────────────────────────────────
 
 async function handleRevoke(sb: SupabaseLike, req: Request): Promise<Response> {
+  // DECISÃO (revisão de segurança, 2026-10-21): SEM rate limit dedicado aqui, de propósito --
+  // diferente de /oauth/token e /oauth/authorize. RFC 7009 não exige `client_id` no corpo de
+  // revoke, e nem `revoke_mcp_oauth_token` nem este handler leem esse campo -- não há uma chave
+  // natural de rate limit pra usar sem inventar uma dimensão de identidade que o protocolo não
+  // pede. Também é o endpoint de MENOR risco dos três: sempre devolve 200 (RFC 7009 §2.2), nunca
+  // revela se o token existia, e o efeito colateral (2 UPDATEs por hash, sem FOR UPDATE, em
+  // tabelas de bookkeeping pequenas) é bem mais barato que o SELECT ... FOR UPDATE + geração de
+  // token novo de /oauth/token.
   let params: Record<string, string>
   try {
     params = await readFormOrJsonBody(req)

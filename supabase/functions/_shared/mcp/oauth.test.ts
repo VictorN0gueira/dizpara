@@ -37,14 +37,32 @@ interface FakeOauthOpts {
   redeemRefreshResult?: RpcResultOrResolver
   revokeError?: { message: string } | null
   rpcInfraError?: { message: string } | null
+  /**
+   * Teto de chamadas PERMITIDAS por chave de `check_rate_limit` (`mcp_oauth_token:<client_id>` /
+   * `mcp_oauth_authorize:<client_id>`) antes de recusar -- simula o contador atômico real
+   * (migration 116). Chave ausente aqui = sempre permitido (comportamento normal de QUALQUER
+   * teste que não seja sobre rate limit -- sem isso, todo teste de /oauth/authorize e /oauth/token
+   * já existente quebraria, já que `check_rate_limit` nem era chamado antes desta rodada).
+   */
+  rateLimitBudget?: Record<string, number>
 }
 
 function fakeSb(opts: FakeOauthOpts = {}) {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = []
+  const rateLimitCounts = new Map<string, number>()
   const sb = {
     rpc(name: string, args: Record<string, unknown> = {}) {
       calls.push({ name, args })
       switch (name) {
+        case 'check_rate_limit': {
+          if (opts.rpcInfraError) return Promise.resolve({ data: null, error: opts.rpcInfraError })
+          const key = String(args.p_key)
+          const budget = opts.rateLimitBudget?.[key]
+          if (budget === undefined) return Promise.resolve({ data: true, error: null })
+          const count = (rateLimitCounts.get(key) ?? 0) + 1
+          rateLimitCounts.set(key, count)
+          return Promise.resolve({ data: count <= budget, error: null })
+        }
         case 'register_mcp_oauth_client':
           if (opts.rpcInfraError) return Promise.resolve({ data: null, error: opts.rpcInfraError })
           if (opts.registerError) return Promise.resolve({ data: null, error: opts.registerError })
@@ -363,6 +381,33 @@ Deno.test('POST /oauth/authorize -> 405 (so GET)', async () => {
   assertEquals(res.status, 405)
 })
 
+Deno.test('GET /oauth/authorize com client_id estourando o rate limit -> 429 {error:"slow_down"} com Retry-After, NUNCA redireciona (Important, revisao de seguranca 2026-10-21)', async () => {
+  const key = `mcp_oauth_authorize:${CLIENT_ID}`
+  const { sb } = fakeSb({ clients: { [CLIENT_ID]: [REDIRECT_URI] }, rateLimitBudget: { [key]: 1 } })
+  const first = await call(sb, `/oauth/authorize?${authorizeQuery()}`)
+  assertEquals(first.status, 302)
+  const second = await call(sb, `/oauth/authorize?${authorizeQuery()}`)
+  assertEquals(second.status, 429)
+  assertEquals(second.headers.get('location'), null)
+  const body = await second.json() as Record<string, unknown>
+  assertEquals(body.error, 'slow_down')
+  assertEquals(second.headers.get('retry-after'), String(5 * 60))
+})
+
+Deno.test('GET /oauth/authorize com client_id DESCONHECIDO nunca chama check_rate_limit (confirma client antes de gastar a chave de rate limit)', async () => {
+  const { sb, calls } = fakeSb({ clients: {} })
+  const res = await call(sb, `/oauth/authorize?${authorizeQuery()}`)
+  assertEquals(res.status, 400)
+  assert(!calls.some((c) => c.name === 'check_rate_limit'))
+})
+
+Deno.test('GET /oauth/authorize com erro de INFRA no check_rate_limit -> 503 server_error (fail-closed)', async () => {
+  const { sb } = fakeSb({ clients: { [CLIENT_ID]: [REDIRECT_URI] }, rpcInfraError: { message: 'contador fora do ar' } })
+  const res = await call(sb, `/oauth/authorize?${authorizeQuery()}`)
+  assertEquals(res.status, 503)
+  assertEquals((await res.json() as Record<string, unknown>).error, 'server_error')
+})
+
 // ─── POST /oauth/token ─────────────────────────────────────────────────────────
 
 Deno.test('POST /oauth/token grant_type=authorization_code com code/code_verifier/client_id/redirect_uri/resource corretos -> 200 {access_token, token_type:"bearer", expires_in, refresh_token, scope}', async () => {
@@ -418,7 +463,7 @@ Deno.test('POST /oauth/token com redirect_uri diferente do usado em /oauth/autho
   assertEquals((await res.json() as Record<string, unknown>).error, 'invalid_grant')
 })
 
-Deno.test('POST /oauth/token grant_type=authorization_code sem resource -> 400 invalid_request (RFC 8707), sem chamar a RPC', async () => {
+Deno.test('POST /oauth/token grant_type=authorization_code sem resource -> 400 invalid_request (RFC 8707), sem chamar redeem_mcp_authorization_code', async () => {
   const { sb, calls } = fakeSb({ redeemCodeResult: TOKEN_SUCCESS })
   const res = await call(sb, '/oauth/token', {
     method: 'POST',
@@ -429,7 +474,11 @@ Deno.test('POST /oauth/token grant_type=authorization_code sem resource -> 400 i
   })
   assertEquals(res.status, 400)
   assertEquals((await res.json() as Record<string, unknown>).error, 'invalid_request')
-  assertEquals(calls.length, 0)
+  // client_id está presente (só resource falta) -- a checagem de rate limit por client_id roda
+  // ANTES do grant handler validar os campos obrigatórios, então ela SIM chama check_rate_limit;
+  // o que este teste garante é que a RPC de troca de verdade (redeem_mcp_authorization_code) nunca
+  // é alcançada com um corpo incompleto.
+  assert(!calls.some((c) => c.name === 'redeem_mcp_authorization_code'))
 })
 
 Deno.test('POST /oauth/token grant_type=refresh_token com refresh_token valido -> 200 novo access_token+refresh_token', async () => {
@@ -502,6 +551,67 @@ Deno.test('GET /oauth/token -> 405 (so POST)', async () => {
   const res = await call(sb, '/oauth/token', { method: 'GET' })
   assertEquals(res.status, 405)
   assertEquals(res.headers.get('allow'), 'POST')
+})
+
+Deno.test('POST /oauth/token com client_id estourando o rate limit -> 429 {error:"slow_down"} com Retry-After, ANTES de despachar pro grant handler (Important, revisao de seguranca 2026-10-21)', async () => {
+  const key = `mcp_oauth_token:${CLIENT_ID}`
+  const { sb, calls } = fakeSb({ redeemCodeResult: TOKEN_SUCCESS, rateLimitBudget: { [key]: 2 } })
+  const body = {
+    grant_type: 'authorization_code',
+    code: 'codigo',
+    code_verifier: 'verifier-valido-com-pelo-menos-43-caracteres-aqui',
+    client_id: CLIENT_ID,
+    redirect_uri: REDIRECT_URI,
+    resource: 'https://mcp.dizpara.com',
+  }
+  assertEquals((await call(sb, '/oauth/token', { method: 'POST', body })).status, 200)
+  assertEquals((await call(sb, '/oauth/token', { method: 'POST', body })).status, 200)
+  const third = await call(sb, '/oauth/token', { method: 'POST', body })
+  assertEquals(third.status, 429)
+  const errBody = await third.json() as Record<string, unknown>
+  assertEquals(errBody.error, 'slow_down')
+  assertEquals(third.headers.get('retry-after'), String(5 * 60))
+  // a 3a tentativa nunca chegou a chamar redeem_mcp_authorization_code -- barrada ANTES.
+  assertEquals(calls.filter((c) => c.name === 'redeem_mcp_authorization_code').length, 2)
+})
+
+Deno.test('POST /oauth/token sem client_id (corpo invalido) nunca chama check_rate_limit -- nao ha chave de recurso caro sendo gasto', async () => {
+  const { sb, calls } = fakeSb()
+  const res = await call(sb, '/oauth/token', { method: 'POST', body: { grant_type: 'authorization_code', code: 'c' } })
+  assertEquals(res.status, 400)
+  assert(!calls.some((c) => c.name === 'check_rate_limit'))
+})
+
+Deno.test('POST /oauth/token com erro de INFRA no check_rate_limit -> 503 server_error, antes de qualquer RPC de redeem (fail-closed)', async () => {
+  const { sb, calls } = fakeSb({ rpcInfraError: { message: 'contador fora do ar' } })
+  const res = await call(sb, '/oauth/token', {
+    method: 'POST',
+    body: {
+      grant_type: 'authorization_code', code: 'c', code_verifier: 'v'.repeat(45),
+      client_id: CLIENT_ID, redirect_uri: REDIRECT_URI, resource: 'r',
+    },
+  })
+  assertEquals(res.status, 503)
+  assertEquals((await res.json() as Record<string, unknown>).error, 'server_error')
+  assert(!calls.some((c) => c.name === 'redeem_mcp_authorization_code'))
+})
+
+Deno.test('rate limit de /oauth/token e /oauth/authorize sao INDEPENDENTES por rota, mesmo client_id (chaves com prefixo diferente)', async () => {
+  const tokenKey = `mcp_oauth_token:${CLIENT_ID}`
+  const { sb } = fakeSb({
+    clients: { [CLIENT_ID]: [REDIRECT_URI] },
+    redeemCodeResult: TOKEN_SUCCESS,
+    rateLimitBudget: { [tokenKey]: 1 },
+  })
+  const body = {
+    grant_type: 'authorization_code', code: 'c', code_verifier: 'v'.repeat(45),
+    client_id: CLIENT_ID, redirect_uri: REDIRECT_URI, resource: 'r',
+  }
+  assertEquals((await call(sb, '/oauth/token', { method: 'POST', body })).status, 200)
+  assertEquals((await call(sb, '/oauth/token', { method: 'POST', body })).status, 429)
+  // /oauth/authorize usa outra chave (mcp_oauth_authorize:<client_id>) -- sem orçamento configurado
+  // pra ELA, continua liberado mesmo com o de /oauth/token já estourado.
+  assertEquals((await call(sb, `/oauth/authorize?${authorizeQuery()}`)).status, 302)
 })
 
 // ─── POST /oauth/revoke ────────────────────────────────────────────────────────
