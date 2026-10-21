@@ -119,6 +119,9 @@ describe('McpConsentPage: permissão (Review Focus #5)', () => {
     expect(container.textContent).toContain('Você não tem permissão para autorizar aplicativos')
     expect(container.querySelector('input[type="checkbox"]')).toBeNull()
     expect(buttonByText('Aprovar')).toBeUndefined()
+    // É uma mensagem informativa de estado (não um erro de ação disparado pelo usuário) --
+    // role="status" (não "alert", reservado ao Callout de actionError) pra leitor de tela anunciar sem roubar foco.
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Você não tem permissão para autorizar aplicativos')
   })
 })
 
@@ -138,6 +141,16 @@ describe('McpConsentPage: formulário de consentimento', () => {
     expect(campaignsSend).toBeDefined()
     expect(campaignsSend?.checked).toBe(false)
     expect(campaignsSend?.disabled).toBe(true)
+    expect(buttonByText('Aprovar')).toBeDefined()
+  })
+
+  it('scope totalmente ausente da query (nem a chave aparece): vira array vazio, formulário carrega normal com 0 escopos pré-selecionados', async () => {
+    apiRpcMock.listGrantableScopes.mockResolvedValue(['leads:read', 'leads:write'])
+    await renderPage(buildSearch({ scope: undefined }))
+
+    expect(container.textContent).toContain(CLIENT_ID)
+    expect(checkboxFor('leads:read')?.checked).toBe(false)
+    expect(checkboxFor('leads:write')?.checked).toBe(false)
     expect(buttonByText('Aprovar')).toBeDefined()
   })
 
@@ -269,5 +282,46 @@ describe('McpConsentPage: negar (Cancelar)', () => {
     const url = new URL(location.href)
     expect(url.searchParams.has('state')).toBe(true)
     expect(url.searchParams.get('state')).toBe('')
+  })
+})
+
+describe('McpConsentPage: reentrância (actionInFlightRef, achado Important da revisão final)', () => {
+  // `isApproving`/`isCancelling` (useState) só refletem o clique anterior depois que o React
+  // processa aquele clique -- não fecham a janela de um double-fire SÍNCRONO (duas chamadas de
+  // clique na MESMA closure/tick, antes de qualquer `await`/render intermediário). Só a ref
+  // mutada sincronamente na 1ª linha de cada handler (`actionInFlightRef`) bloqueia isso de
+  // verdade. Dois `dispatchEvent` dentro do MESMO `act()` (sem await entre eles) reproduzem
+  // exatamente essa janela -- diferente de `buttonByText(...)?.click()` duas vezes em dois
+  // `act()` separados, que já passaria mesmo sem a ref (o React reconciliaria o `disabled` entre
+  // os dois).
+  it('double-click síncrono em Aprovar: create_mcp_connection é chamado exatamente 1 vez, não 2', async () => {
+    apiRpcMock.listGrantableScopes.mockResolvedValue(['leads:read'])
+    apiRpcMock.createMcpConnection.mockResolvedValue({
+      id: 'conn-1', token: 'dzp_mcp_plaintext_token', token_prefix: 'dzp_mcp_pl', name: 'x', scopes: ['leads:read'], expires_at: null, organization_id: 'org-1',
+    })
+    apiRpcMock.createMcpAuthorizationCode.mockResolvedValue('authcode-xyz')
+    await renderPage(buildSearch({ scope: 'leads:read' }))
+
+    await act(async () => {
+      const btn = buttonByText('Aprovar')!
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+
+    expect(apiRpcMock.createMcpConnection).toHaveBeenCalledTimes(1)
+  })
+
+  it('double-click síncrono em Cancelar: mcp_oauth_client_allows_redirect é chamado exatamente 1 vez, não 2', async () => {
+    apiRpcMock.listGrantableScopes.mockResolvedValue(['leads:read'])
+    apiRpcMock.mcpOauthClientAllowsRedirect.mockResolvedValue(true)
+    await renderPage(buildSearch())
+
+    await act(async () => {
+      const btn = buttonByText('Cancelar')!
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+
+    expect(apiRpcMock.mcpOauthClientAllowsRedirect).toHaveBeenCalledTimes(1)
   })
 })

@@ -242,7 +242,7 @@ export default function McpConsentPage() {
       )}
 
       {phase.kind === 'no-permission' && (
-        <Callout tone="warning">
+        <Callout tone="warning" role="status">
           <span className="inline-flex items-center gap-1.5 font-semibold">
             <LockKey size={14} weight="fill" aria-hidden="true" />
             Você não tem permissão para autorizar aplicativos.
