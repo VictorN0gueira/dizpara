@@ -254,7 +254,11 @@ Deno.test('GET /oauth/authorize com params validos, SEM Bearer -> redireciona (3
   const res = await call(sb, `/oauth/authorize?${authorizeQuery()}`)
   assertEquals(res.status, 302)
   const location = new URL(res.headers.get('location')!)
-  assertEquals(`${location.origin}${location.pathname}`, 'https://app.dizpara.com/mcp/autorizar')
+  // Fallback de frontendBaseUrl() (sem APP_URL configurada no ambiente de teste): o domínio REAL do
+  // app (dizpara.com) -- NUNCA app.dizpara.com, que não existe/não resolve por DNS (achado ao vivo
+  // do deploy do Bloco 10 da Fase 3, docs/runbooks/deploy-frontend-easypanel.md:38; app.dizpara.com
+  // só existe na allowlist de CORS, defensivo/legado, nunca foi o domínio real do app).
+  assertEquals(`${location.origin}${location.pathname}`, 'https://dizpara.com/mcp/autorizar')
   assertEquals(location.searchParams.get('client_id'), CLIENT_ID)
   assertEquals(location.searchParams.get('redirect_uri'), REDIRECT_URI)
   assertEquals(location.searchParams.get('code_challenge'), CODE_CHALLENGE)
@@ -263,6 +267,21 @@ Deno.test('GET /oauth/authorize com params validos, SEM Bearer -> redireciona (3
   assertEquals(location.searchParams.get('state'), 'xyz-state')
   assertEquals(location.searchParams.get('scope'), 'leads:read')
   assert(!calls.some((c) => c.name === 'validate_api_token'))
+})
+
+Deno.test('GET /oauth/authorize respeita APP_URL quando configurada (mesmo padrão de create-checkout-session/create-portal-session, docs/ENV.md)', async () => {
+  const { sb } = fakeSb({ clients: { [CLIENT_ID]: [REDIRECT_URI] } })
+  const original = Deno.env.get('APP_URL')
+  Deno.env.set('APP_URL', 'https://app-de-teste.example')
+  try {
+    const res = await call(sb, `/oauth/authorize?${authorizeQuery()}`)
+    assertEquals(res.status, 302)
+    const location = new URL(res.headers.get('location')!)
+    assertEquals(`${location.origin}${location.pathname}`, 'https://app-de-teste.example/mcp/autorizar')
+  } finally {
+    if (original === undefined) Deno.env.delete('APP_URL')
+    else Deno.env.set('APP_URL', original)
+  }
 })
 
 Deno.test('GET /oauth/authorize sem scope/state (opcionais) -> redireciona sem esses params na query', async () => {

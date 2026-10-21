@@ -44,7 +44,7 @@ Nenhuma delas vai em `.env.example` — são configuradas direto no ambiente do 
 | `BUSINESS_SITE_ENRICH` e `BUSINESS_SITE_ENRICH_ORGS` | — (aposentadas) | **Aposentadas na Fase 3 do enriquecimento de leads pelo site (migration 607): nada mais as lê.** O interruptor vive agora **no banco** (`site_enrich_config`; `site_enrich_set_config(enabled, effective_at, early_org_ids, open_now)`): desligado por padrão, abre sozinho para todas as organizações na vigência do texto legal (`effective_at`) e antes disso só para as organizações antecipadas (a do dono). Sem variável de ambiente e sem recriar o container. Se ainda estiverem no `docker-compose.dizpara-secrets.yml`/`.env` do servidor, podem sair. Ver [docs/runbooks/enriquecimento-site-lead.md](runbooks/enriquecimento-site-lead.md). |
 | `CRON_SECRET` | `generate-blog-post`, `run-radar-scans`, `run-scheduled-searches` | Autentica a chamada HTTP feita pelo `pg_cron`/`pg_net` |
 | `SITE_URL` | `invite-member` | Base pra montar o link de convite |
-| `APP_URL` | `create-checkout-session`, `create-portal-session` | URLs de retorno do Stripe Checkout/Portal |
+| `APP_URL` | `create-checkout-session`, `create-portal-session`, `mcp-v1` (`_shared/mcp/oauth.ts`) | URLs de retorno do Stripe Checkout/Portal; em `oauth.ts`, base do redirect de `/oauth/authorize` pra tela de consentimento `/mcp/autorizar` (fallback `https://dizpara.com` — **nunca `app.dizpara.com`**, que não existe/não resolve por DNS, ver `docs/runbooks/deploy-frontend-easypanel.md`) |
 
 ### Integrações externas
 

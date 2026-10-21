@@ -28,10 +28,14 @@
 // em /oauth/authorize: é uma checagem puramente sintática (o método é literalmente "S256"?), sem
 // round-trip ao banco, que barra um client mal-configurado antes de qualquer redirect.
 //
-// FRONTEND_BASE_URL: a tela de consentimento (/mcp/autorizar, Task 5) é servida pelo FRONTEND, não
-// por esta Edge Function. Não existe (e esta task não cria) um campo próprio em McpGatewayDeps
-// pra essa URL -- ela fica fixa aqui, no mesmo espírito de ALLOWED_BROWSER_ORIGINS (gateway.ts) e
-// ALLOWED_ORIGINS (_shared/cors.ts), que já hardcodam as origens do app em vez de injetar por env.
+// frontendBaseUrl(): a tela de consentimento (/mcp/autorizar, Task 5) é servida pelo FRONTEND, não
+// por esta Edge Function. `app.dizpara.com` NÃO é esse domínio -- ele só existe na allowlist de
+// CORS (ALLOWED_BROWSER_ORIGINS, gateway.ts / _shared/cors.ts) como origem aceita, defensivo/
+// legado; o app real roda em `https://dizpara.com` (docs/runbooks/deploy-frontend-easypanel.md:38,
+// achado ao vivo no deploy do Bloco 10 da Fase 3, 2026-09-26: "app.dizpara.com não existe/não
+// resolve por DNS"). Seguimos o MESMO padrão já usado por `create-checkout-session/index.ts` e
+// `create-portal-session/index.ts` (ambos documentados em docs/ENV.md): lê de `APP_URL` com
+// fallback pro domínio real -- nunca hardcoda `app.dizpara.com`.
 //
 // NORMALIZAÇÃO DE PATH: mesmo raciocínio de `normalizePath` (_shared/api/router.ts), adaptado pro
 // nome desta função (mcp-v1 em vez de api-v1) -- ver `normalizeOAuthPath` abaixo. A forma final,
@@ -42,8 +46,17 @@ import { parseJsonObject, readBodyText } from '../api/http.ts'
 import { ApiError, type SupabaseLike } from '../api/types.ts'
 import { isValidCodeChallengeMethod } from './pkce.ts'
 
-const FRONTEND_BASE_URL = 'https://app.dizpara.com'
 const FRONTEND_CONSENT_PATH = '/mcp/autorizar'
+
+/**
+ * Lida em RUNTIME (dentro do handler, nunca num `const` de módulo) -- mesmo padrão já usado por
+ * `create-checkout-session/index.ts`/`create-portal-session/index.ts` (docs/ENV.md) pro mesmo
+ * `APP_URL`. Ler em runtime, não no load do módulo, é o que permite um teste trocar a env var por
+ * requisição sem precisar reimportar o módulo.
+ */
+function frontendBaseUrl(): string {
+  return Deno.env.get('APP_URL') ?? 'https://dizpara.com'
+}
 
 const OAUTH_PATHS: ReadonlySet<string> = new Set([
   '/.well-known/oauth-protected-resource',
@@ -249,7 +262,7 @@ async function handleAuthorize(sb: SupabaseLike, url: URL): Promise<Response> {
 
   // Tudo validado: redireciona pra tela de consentimento do FRONTEND (Task 5, /mcp/autorizar),
   // repassando TODOS os params que ela precisa pra montar/aprovar a conexão MCP.
-  const target = new URL(FRONTEND_CONSENT_PATH, FRONTEND_BASE_URL)
+  const target = new URL(FRONTEND_CONSENT_PATH, frontendBaseUrl())
   target.searchParams.set('client_id', clientId)
   target.searchParams.set('redirect_uri', redirectUri)
   target.searchParams.set('code_challenge', codeChallenge)
