@@ -164,6 +164,12 @@ const LeadGroupDetailPage = lazy(() => import('@/features/leads/LeadGroupDetail'
 const WhatsAppGroupsPage = lazy(() => import('@/features/whatsapp/WhatsAppGroups'))
 const WhatsAppGroupDetailPage = lazy(() => import('@/features/whatsapp/WhatsAppGroupDetail'))
 const AutomationsPage = lazy(() => import('@/features/automations/Automations'))
+// Tela de consentimento OAuth 2.1 do servidor MCP (Plano 3/N, Task 5) -- chega aqui via redirect
+// de /oauth/authorize (gateway mcp-v1). Sem PermissionRoute de propósito: a checagem de
+// can_manage_api_tokens acontece DENTRO da própria tela (list_grantable_api_scopes()), não no
+// roteamento -- quem não tem a permissão vê uma mensagem clara em vez de ser redirecionado
+// (Review Focus #5 do plano).
+const McpConsentPage = lazy(() => import('@/features/api/components/mcp/McpConsentPage'))
 const SmartListsPage  = lazy(() => import('@/features/smart-lists/SmartLists'))
 const FormsPage       = lazy(() => import('@/features/forms/Forms'))
 const RadarPage       = lazy(() => import('@/features/radar/Radar'))
@@ -313,6 +319,9 @@ export default function App() {
               gates de plano/suspensão em paymentGate.resolveGate (LGPD). */}
           <Route path="/conta" element={<Suspense fallback={<PageLoadingFallback />}><AccountDataPage /></Suspense>} />
           <Route path="/notifications" element={<Suspense fallback={<PageLoadingFallback />}><NotificationsPage /></Suspense>} />
+          {/* Sem PermissionRoute de propósito (ver comentário do lazy import acima): a checagem de
+              permissão é feita dentro de McpConsentPage via list_grantable_api_scopes(). */}
+          <Route path="/mcp/autorizar" element={<Suspense fallback={<PageLoadingFallback />}><McpConsentPage /></Suspense>} />
           <Route path="/automations" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_access_automations"><AutomationsPage /></PermissionRoute></Suspense>} />
           <Route path="/forms" element={<Suspense fallback={<PageLoadingFallback />}><PermissionRoute permissionKey="can_manage_forms"><FormsPage /></PermissionRoute></Suspense>} />
 

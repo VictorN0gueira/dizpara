@@ -2,9 +2,11 @@ import type { z } from 'zod'
 import { supabase } from '@/shared/lib/supabase'
 import {
   apiTokenListSchema,
+  booleanResultSchema,
   createdApiTokenSchema,
   createdWebhookSchema,
   grantableScopesSchema,
+  mcpAuthorizationCodeSchema,
   rotatedSecretSchema,
   uuidResultSchema,
   webhookDeliveryDetailSchema,
@@ -191,4 +193,43 @@ export const apiRpc = {
 
   redeliverWebhook: (deliveryId: string): Promise<string> =>
     rpc('redeliver_api_webhook', { p_delivery_id: deliveryId }, uuidResultSchema),
+
+  // ─── MCP OAuth (Plano 3/N) ────────────────────────────────────────────────────
+  // Consumidas pela tela de consentimento /mcp/autorizar (McpConsentPage). Uma
+  // conexão MCP é, por baixo, um api_tokens kind='mcp' -- por isso createMcpConnection
+  // reaproveita createdApiTokenSchema (mesmo shape de create_api_token) e revokeToken
+  // (acima) serve tanto pra revogar um token comum quanto pra limpar uma conexão MCP
+  // órfã (revoke_api_token não distingue por kind).
+
+  createMcpConnection: (input: { name: string; scopes: readonly string[]; expiresInDays: number | null }): Promise<CreatedApiToken> =>
+    rpc(
+      'create_mcp_connection',
+      { p_name: input.name, p_scopes: [...input.scopes], p_expires_in_days: input.expiresInDays },
+      createdApiTokenSchema,
+    ),
+
+  createMcpAuthorizationCode: (input: {
+    connectionId: string
+    plaintextToken: string
+    clientId: string
+    redirectUri: string
+    codeChallenge: string
+    resource?: string
+  }): Promise<string> =>
+    rpc(
+      'create_mcp_authorization_code',
+      defined({
+        p_connection_id: input.connectionId,
+        p_plaintext_token: input.plaintextToken,
+        p_client_id: input.clientId,
+        p_redirect_uri: input.redirectUri,
+        p_code_challenge: input.codeChallenge,
+        p_resource: input.resource,
+      }),
+      mcpAuthorizationCodeSchema,
+    ),
+
+  /** mcp_oauth_client_allows_redirect (migration 621) -- correspondência EXATA, nunca por prefixo. Usada antes de redirecionar no fluxo de "Cancelar" (o Open Redirect que a Task 3 fecha no /oauth/authorize não é coberto por essa rota, já que esta tela lê redirect_uri direto da query string). */
+  mcpOauthClientAllowsRedirect: (clientId: string, redirectUri: string): Promise<boolean> =>
+    rpc('mcp_oauth_client_allows_redirect', { p_client_id: clientId, p_redirect_uri: redirectUri }, booleanResultSchema),
 }

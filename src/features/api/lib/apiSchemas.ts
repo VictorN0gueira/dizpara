@@ -113,3 +113,11 @@ export const webhookDeliveryDetailSchema = webhookDeliverySchema.extend({ payloa
 export type WebhookDeliveryDetail = z.infer<typeof webhookDeliveryDetailSchema>
 
 export const uuidResultSchema = z.string()
+
+// ─── MCP OAuth (Plano 3/N, migration 620) ──────────────────────────────────────
+
+/** Resposta de create_mcp_authorization_code: o authorization_code em claro, só existe nesta resposta. */
+export const mcpAuthorizationCodeSchema = z.string()
+
+/** Resposta de mcp_oauth_client_allows_redirect: nunca revela mais do que sim/não. */
+export const booleanResultSchema = z.boolean()

@@ -1,0 +1,237 @@
+import { useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { CircleNotch, LockKey, Plugs } from '@phosphor-icons/react'
+import { Button } from '@/shared/ui/button'
+import { apiRpc, errorMessage } from '../../lib/apiRpc'
+import { ScopePicker } from '../tokens/ScopePicker'
+import { Callout } from '../Callout'
+import { ErrorState } from '../ListStates'
+
+// Tela de consentimento OAuth 2.1 do servidor MCP (/mcp/autorizar, Plano 3/N -- Task 5,
+// docs/superpowers/plans/2026-10-21-mcp-server-plan-3-oauth.md). Chega aqui via redirect do
+// backend (/oauth/authorize, Task 3), que já validou client_id/redirect_uri/PKCE antes de
+// redirecionar -- MAS esta própria URL pode ser acessada direto (sem passar pelo backend), então
+// o fluxo de "Cancelar" nunca confia cegamente no redirect_uri da query string: ele confirma com
+// mcp_oauth_client_allows_redirect (migration 621) antes de montar a URL de retorno. O fluxo de
+// "Aprovar" já é protegido indiretamente -- create_mcp_authorization_code (620) valida a mesma
+// coisa no servidor e nunca devolve um code se não bater, então um redirect_uri forjado nunca
+// chega a navegar o usuário pra lugar nenhum.
+//
+// Sem PermissionRoute na rota (App.tsx) -- a checagem de permissão é feita AQUI, via
+// list_grantable_api_scopes(): quem não tem can_manage_api_tokens vê uma mensagem clara em vez de
+// um formulário que pareceria funcional mas falharia ao clicar em "Aprovar" (Review Focus #5).
+
+interface OAuthRequest {
+  clientId: string
+  redirectUri: string
+  codeChallenge: string
+  state: string | null
+  resource: string | null
+  requestedScopes: string[]
+}
+
+function parseOAuthRequest(params: URLSearchParams): OAuthRequest | null {
+  const clientId = params.get('client_id')?.trim() ?? ''
+  const redirectUri = params.get('redirect_uri')?.trim() ?? ''
+  const codeChallenge = params.get('code_challenge')?.trim() ?? ''
+  if (!clientId || !redirectUri || !codeChallenge) return null
+  return {
+    clientId,
+    redirectUri,
+    codeChallenge,
+    state: params.get('state'),
+    resource: params.get('resource'),
+    requestedScopes: (params.get('scope') ?? '').split(/\s+/).filter(Boolean),
+  }
+}
+
+/** Monta a URL de retorno (redirect_uri + query params extras), sem reescrever o que já estava lá. */
+function appendParams(redirectUri: string, extra: Record<string, string | null | undefined>): string {
+  const url = new URL(redirectUri)
+  for (const [key, value] of Object.entries(extra)) {
+    if (value) url.searchParams.set(key, value)
+  }
+  return url.toString()
+}
+
+type Phase =
+  | { kind: 'loading' }
+  | { kind: 'load-error'; message: string }
+  | { kind: 'no-permission' }
+  | { kind: 'ready'; grantable: ReadonlySet<string> }
+  | { kind: 'blocked' }
+
+function CenteredCard({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-muted/30 p-4">
+      <div className="w-full max-w-lg space-y-5 rounded-3xl border bg-card p-6 shadow-sm sm:p-8">
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function Header({ clientId }: { clientId: string }) {
+  return (
+    <div className="space-y-2 text-center">
+      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-brand text-white shadow-md">
+        <Plugs size={22} weight="fill" aria-hidden="true" />
+      </div>
+      <h1 className="text-lg font-bold">Autorizar aplicativo</h1>
+      <p className="text-sm text-muted-foreground">
+        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-medium">{clientId}</code> quer se conectar à sua conta DizPara.
+      </p>
+    </div>
+  )
+}
+
+export default function McpConsentPage() {
+  const [searchParams] = useSearchParams()
+  const request = parseOAuthRequest(searchParams)
+
+  const [phase, setPhase] = useState<Phase>(request ? { kind: 'loading' } : { kind: 'load-error', message: '' })
+  const [selectedScopes, setSelectedScopes] = useState<string[]>([])
+  const [isApproving, setIsApproving] = useState(false)
+  const [isCancelling, setIsCancelling] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  const loadScopes = useCallback(() => {
+    if (!request) return
+    setPhase({ kind: 'loading' })
+    apiRpc.listGrantableScopes().then((grantableList) => {
+      if (grantableList.length === 0) {
+        setPhase({ kind: 'no-permission' })
+        return
+      }
+      const grantable = new Set(grantableList)
+      setSelectedScopes(request.requestedScopes.filter((scope) => grantable.has(scope)))
+      setPhase({ kind: 'ready', grantable })
+    }).catch((err: unknown) => {
+      setPhase({ kind: 'load-error', message: errorMessage(err) })
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `request` é derivado da query string, estável entre renders desta página
+  }, [])
+
+  useEffect(() => { loadScopes() }, [loadScopes])
+
+  async function handleApprove() {
+    if (!request || phase.kind !== 'ready') return
+    setIsApproving(true)
+    setActionError(null)
+    let createdConnectionId: string | null = null
+    try {
+      const connection = await apiRpc.createMcpConnection({
+        name: `Conectado via ${request.clientId}`,
+        scopes: selectedScopes,
+        expiresInDays: 1,
+      })
+      createdConnectionId = connection.id
+      const code = await apiRpc.createMcpAuthorizationCode({
+        connectionId: connection.id,
+        plaintextToken: connection.token,
+        clientId: request.clientId,
+        redirectUri: request.redirectUri,
+        codeChallenge: request.codeChallenge,
+        resource: request.resource ?? undefined,
+      })
+      window.location.href = appendParams(request.redirectUri, { code, state: request.state })
+    } catch (err) {
+      // A conexão MCP já foi criada (token válido), mas a troca pelo authorization_code falhou --
+      // fica uma conexão órfã sem nenhuma forma de ser revogada manualmente ainda (a tela de
+      // gerenciar conexões MCP é uma fase futura do plano). Best-effort: tenta limpar, mas o erro
+      // original é sempre mostrado ao usuário, mesmo que a limpeza também falhe.
+      if (createdConnectionId) {
+        try {
+          await apiRpc.revokeToken(createdConnectionId)
+        } catch (cleanupErr) {
+          // Best-effort: não esconde a falha de limpeza, mas também não sobrepõe o erro real mostrado ao usuário (ver catch externo abaixo).
+          console.error('Falha ao revogar conexão MCP órfã após erro em create_mcp_authorization_code:', cleanupErr)
+        }
+      }
+      setActionError(errorMessage(err))
+      setIsApproving(false)
+    }
+  }
+
+  async function handleCancel() {
+    if (!request) return
+    setIsCancelling(true)
+    setActionError(null)
+    let allowed = false
+    try {
+      allowed = await apiRpc.mcpOauthClientAllowsRedirect(request.clientId, request.redirectUri)
+    } catch {
+      allowed = false
+    }
+    if (!allowed) {
+      setPhase({ kind: 'blocked' })
+      setIsCancelling(false)
+      return
+    }
+    window.location.href = appendParams(request.redirectUri, { error: 'access_denied', state: request.state })
+  }
+
+  if (!request) {
+    return (
+      <CenteredCard>
+        <ErrorState
+          title="Link de autorização inválido"
+          message="Este link está incompleto ou foi copiado incorretamente. Peça ao aplicativo para iniciar a conexão novamente."
+        />
+      </CenteredCard>
+    )
+  }
+
+  const canCancel = phase.kind !== 'loading' && phase.kind !== 'blocked'
+
+  return (
+    <CenteredCard>
+      <Header clientId={request.clientId} />
+
+      {phase.kind === 'loading' && (
+        <div role="status" aria-label="Carregando" className="animate-pulse space-y-2">
+          <div className="h-14 rounded-xl bg-muted" />
+          <div className="h-14 rounded-xl bg-muted" />
+        </div>
+      )}
+
+      {phase.kind === 'load-error' && (
+        <ErrorState message={phase.message || 'Não foi possível carregar suas permissões.'} onRetry={loadScopes} />
+      )}
+
+      {phase.kind === 'no-permission' && (
+        <Callout tone="warning">
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            <LockKey size={14} weight="fill" aria-hidden="true" />
+            Você não tem permissão para autorizar aplicativos.
+          </span>
+          <p className="mt-1">Peça ao proprietário da conta para liberar a permissão de gerenciar conexões de API, ou para autorizar este aplicativo.</p>
+        </Callout>
+      )}
+
+      {phase.kind === 'blocked' && (
+        <ErrorState title="Não foi possível continuar com segurança" message="Não conseguimos confirmar este aplicativo. Feche esta aba e tente novamente a partir dele." />
+      )}
+
+      {phase.kind === 'ready' && (
+        <>
+          <ScopePicker value={selectedScopes} onChange={setSelectedScopes} grantable={phase.grantable} disabled={isApproving} />
+          {actionError && <Callout tone="danger">{actionError}</Callout>}
+        </>
+      )}
+
+      <div className="flex items-center justify-end gap-2 pt-2">
+        {canCancel && (
+          <Button type="button" variant="ghost" onClick={handleCancel} disabled={isApproving || isCancelling}>
+            Cancelar
+          </Button>
+        )}
+        {phase.kind === 'ready' && (
+          <Button type="button" onClick={handleApprove} disabled={isApproving || isCancelling}>
+            {isApproving ? <><CircleNotch size={15} className="animate-spin" aria-hidden="true" />Autorizando...</> : 'Aprovar'}
+          </Button>
+        )}
+      </div>
+    </CenteredCard>
+  )
+}
