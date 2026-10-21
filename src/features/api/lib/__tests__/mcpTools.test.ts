@@ -13,6 +13,9 @@ import { RESOURCE_DOCS } from '../reference'
 //   UPDATE_MCP_TOOLS=1 pnpm exec vitest run src/features/api/lib/__tests__/mcpTools.test.ts
 
 const GENERATED_FILE = new URL('../../../../../supabase/functions/_shared/mcp/tools.generated.ts', import.meta.url)
+// docs/mcp/tools.json (Fase 7, documentação): mesmo manifesto, só pra leitura humana/referência
+// externa -- nunca importado por código nenhum (o runtime Deno usa só o .ts acima).
+const DOCS_TOOLS_FILE = new URL('../../../../../docs/mcp/tools.json', import.meta.url)
 
 const manifest = buildMcpToolManifest(RESOURCE_DOCS)
 
@@ -196,5 +199,15 @@ describe('buildMcpToolManifest', () => {
     expect(existsSync(GENERATED_FILE), 'tools.generated.ts não existe: rode com UPDATE_MCP_TOOLS=1').toBe(true)
     const committed = readFileSync(GENERATED_FILE, 'utf-8').replace(/\r\n/g, '\n')
     expect(committed, 'tools.generated.ts desatualizado: rode com UPDATE_MCP_TOOLS=1').toBe(generated)
+  })
+
+  it('docs/mcp/tools.json (referência humana) é idêntico ao gerado', () => {
+    const generated = `${JSON.stringify(manifest, null, 2)}\n`
+    if (process.env.UPDATE_MCP_TOOLS === '1') {
+      writeFileSync(DOCS_TOOLS_FILE, generated, 'utf-8')
+    }
+    expect(existsSync(DOCS_TOOLS_FILE), 'docs/mcp/tools.json não existe: rode com UPDATE_MCP_TOOLS=1').toBe(true)
+    const committed = readFileSync(DOCS_TOOLS_FILE, 'utf-8').replace(/\r\n/g, '\n')
+    expect(committed, 'docs/mcp/tools.json desatualizado: rode com UPDATE_MCP_TOOLS=1').toBe(generated)
   })
 })

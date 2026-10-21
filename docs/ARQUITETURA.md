@@ -96,6 +96,20 @@ Como o gateway roda com `service_role` (RLS não vale), **todo handler filtra po
 
 **Webhooks de saída** (`api_webhook_endpoints` / `api_webhook_deliveries`): eventos `lead.created`, `lead.updated`, `lead.status_changed`, `message.received`, `campaign.completed` nascem de **triggers de banco** (migration 572) — nunca de código de aplicação, para pegarem todos os caminhos de escrita; `form.submitted` sai de `submit-capture-form`. Um cron de 30 s aciona `api-webhook-dispatcher` (claim `FOR UPDATE SKIP LOCKED`, assina `HMAC-SHA256(secret, "${t}.${body}")` no header `X-DizPara-Signature`, backoff exponencial até 6 h, desativação automática após falhas consecutivas). O segredo fica no Vault.
 
+## Servidor MCP — IA conectando direto, mesmo motor da API
+
+[Servidor MCP](./mcp/README.md) (Model Context Protocol): um assistente de IA (Claude Code, Cursor, Claude.ai, ChatGPT, n8n) opera a conta via **tools**, cada uma a mesma rota da API pública acima chamada pelo mesmo handler — **não é um motor paralelo**. `tools/call` monta um `ApiContext` sintético e chama `def.handler(ctx)`, então cota, limite de plano, auditoria e isolamento por `org_id` saem idênticos à API REST.
+
+```
+Cliente MCP → Cloudflare (mcp.dizpara.com, Fase 8 pendente — hoje só acessível via o app)
+            → Kong → Edge Function `mcp-v1` → _shared/mcp/gateway.ts (reusa _shared/api/*)
+```
+
+- **Transporte:** Streamable HTTP, JSON-RPC 2.0 (`initialize`/`tools/list`/`tools/call`). Manifesto das 56 tools gerado do mesmo contrato tipado que gera `docs/api/openapi.json` (`src/features/api/lib/mcpTools.ts` → `_shared/mcp/tools.generated.ts`) — uma rota nova da API vira tool automaticamente, sem drift.
+- **Autenticação:** Bearer direto (`dzp_mcp_...`, mesma tabela `api_tokens` com `kind='mcp'`) **ou** OAuth 2.1 completo (DCR RFC 7591, PKCE S256 obrigatório, `.well-known` RFC 9728/8414) — detalhe em [docs/mcp/oauth.md](./mcp/oauth.md).
+- **Conexões MCP** são um recurso de plano próprio (Starter 1 / Pro 3 / Business 10, Básico sem MCP), com interruptor global da plataforma (rollout controlado) **e** por organização.
+- Migrations: 613 (base), 620–622 (OAuth), 623 (visão do superadmin). Referência completa: [docs/mcp/README.md](./mcp/README.md).
+
 ## Fluxo de dados de uma campanha (ponta a ponta)
 
 1. **Criação** — `CampaignCreateModal.tsx` monta a campanha (avulsa, agendada, recorrente ou sequência) e persiste em `campaigns` + `campaign_steps` + `campaign_recipients` (o público é resolvido e congelado em linhas nessa tabela no momento da criação — exceto pra Smart Lists/grupos dinâmicos, reavaliados a cada disparo).
@@ -121,5 +135,6 @@ Como o gateway roda com `service_role` (RLS não vale), **todo handler filtra po
 - **Subir isso do zero:** [docs/INSTALACAO.md](./INSTALACAO.md)
 - **Variável de ambiente específica:** [docs/ENV.md](./ENV.md)
 - **API pública, tokens e webhooks:** [docs/api/README.md](./api/README.md)
+- **Servidor MCP (IA conectando via tools):** [docs/mcp/README.md](./mcp/README.md)
 - **Operar em produção (deploy, backup, incidente):** [docs/runbooks/](./runbooks/)
 - **Por que uma decisão foi tomada assim:** [docs/adr/](./adr/)

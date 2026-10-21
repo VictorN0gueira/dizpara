@@ -132,6 +132,10 @@ Respostas seguem o envelope `{ "data", "error", "meta": { "request_id" } }`. As 
 
 Guia completo (autenticação por ferramenta, cotas, idempotência, códigos de erro, todas as rotas): **[docs/api/README.md](docs/api/README.md)** · Webhooks: [docs/api/webhooks.md](docs/api/webhooks.md) · Publicação no Cloudflare: [docs/api/cloudflare-setup.md](docs/api/cloudflare-setup.md).
 
+### Servidor MCP (IA conectando direto)
+
+Além da API REST, a DizPara expõe um [servidor MCP](https://modelcontextprotocol.io) remoto (`mcp.dizpara.com`, Streamable HTTP + JSON-RPC 2.0) para assistentes de IA (Claude Code, Cursor, Claude.ai, ChatGPT, n8n) operarem a conta via **tools** — mesmo motor da API acima (mesma cota, mesmo limite de plano), com autenticação por token Bearer ou OAuth 2.1. Disponível em Starter, Pro e Business. Guia completo: **[docs/mcp/README.md](docs/mcp/README.md)** · OAuth: [docs/mcp/oauth.md](docs/mcp/oauth.md).
+
 ---
 
 ## Planos e preços
@@ -268,6 +272,8 @@ Subir um Supabase local do zero (containers, migrations, buckets, Edge Functions
 | [docs/api/webhooks.md](docs/api/webhooks.md) | Webhooks de saída: eventos, assinatura HMAC, reenvio e política de falhas |
 | [docs/api/openapi.json](docs/api/openapi.json) | Contrato OpenAPI 3.1, importável no Postman, Insomnia e N8N |
 | [docs/api/cloudflare-setup.md](docs/api/cloudflare-setup.md) | Publicação de `api.dizpara.com/v1` no Cloudflare |
+| [docs/mcp/README.md](docs/mcp/README.md) | Servidor MCP: como conectar (Bearer/OAuth), tools/escopos, rate limit, cotas de conexão |
+| [docs/mcp/oauth.md](docs/mcp/oauth.md) | Servidor MCP: fluxo OAuth 2.1 completo (DCR, PKCE, authorize/token/revoke) |
 | [docs/runbooks/](docs/runbooks/) | Operação em produção: deploy de frontend/backend, backup, Stripe, Google Places, WhatsApp oficial, enriquecimento pelo site do lead, filtro de saída (egress) do VPS, aviso de mudança dos Termos e diagnóstico de incidentes |
 | [supabase/migrations/README.md](supabase/migrations/README.md) | Convenção de numeração e como aplicar uma migration nova |
 | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) | Fluxo de branch/PR, Conventional Commits e checklist antes de abrir PR |

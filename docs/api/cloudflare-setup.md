@@ -105,3 +105,24 @@ Se quiser reduzir ruído e superfície, nesta ordem:
 - **Rotacionar `API_EDGE_SECRET`:** troque no container de Edge Functions (reinicie `functions`) **e** nesta regra/Worker, na mesma janela — enquanto estiverem diferentes, a API responde `401`. Rotacionar não afeta o login do app (`APP_AUTH_SECRET` é outro segredo).
 - Logs de uso: o DizPara guarda `last_used_at` por token e a auditoria de cada ação em *Configurações → Atividade* (atribuída ao usuário dono do token, com o ID do token).
 - Limite do runtime: cada requisição tem **60 s** de relógio no servidor; operações longas (busca de leads) respondem `202 processing`.
+
+## Subdomínio futuro: `mcp.dizpara.com` (Fase 8 do servidor MCP, pendente)
+
+O [servidor MCP](../mcp/README.md) reaproveita o **mesmo padrão** desta página, só que num subdomínio e com uma chave de borda **própria** (nunca reusar `API_EDGE_SECRET`):
+
+1. **Reescrever o caminho:** `mcp.dizpara.com/<resto>` → `/functions/v1/mcp-v1/<resto>` (cobre `/v1/*` do JSON-RPC, **e também** `/oauth/*` e `/.well-known/*` — esses dois últimos não existem na API REST).
+2. **Injetar 2 headers:** `apikey` (mesma anon key) + `x-app-key` = **`MCP_EDGE_SECRET`** (variável própria, já configurada no container de Edge Functions desde a Fase 3 do plano do MCP — distinta de `API_EDGE_SECRET`).
+3. **`/.well-known/*` e `/oauth/register`/`/oauth/authorize` precisam continuar acessíveis sem `Authorization`** — o gateway (`_shared/mcp/gateway.ts`) já trata isso internamente (essas rotas são desviadas do pipeline de Bearer antes da checagem de token), mas a regra de Cloudflare deve injetar `x-app-key` em **todos** esses caminhos, não só nos autenticados — sem ele, mesmo a descoberta do servidor recebe `401`.
+4. **Erros de origem viram 503, nunca 502/504** (mesma regra da API REST — o Cloudflare reescreve 502/504 para HTML, quebrando o envelope JSON que o cliente MCP espera).
+5. **Depois de configurado**, preencher `MCP_BASE_URL` no ambiente (hoje vazia de propósito) — isso faz o `.well-known/oauth-protected-resource` passar a devolver `resource` preenchido, permitindo que clientes OAuth (Claude.ai, ChatGPT) descubram o servidor sozinhos. `VITE_MCP_BASE_URL` (se o frontend precisar exibir a URL pública em vez do placeholder) exige `ARG`+`ENV` no `Dockerfile` — mesma armadilha das outras `VITE_*` (CLAUDE.md).
+
+Verificação (mesmo princípio dos passos 1-3 acima, adaptado):
+
+```bash
+curl -i https://mcp.dizpara.com/.well-known/oauth-authorization-server
+# esperado: 200 JSON com grant_types_supported, code_challenge_methods_supported=["S256"], etc.
+
+curl -i https://mcp.dizpara.com/v1 -X POST -d '{"jsonrpc":"2.0","method":"tools/list","id":1}' \
+  -H "Authorization: Bearer dzp_mcp_SEU_TOKEN" -H "Content-Type: application/json"
+# esperado: 200 JSON-RPC com a lista de tools permitidas pelos escopos do token
+```
