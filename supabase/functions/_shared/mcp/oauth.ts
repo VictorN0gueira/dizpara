@@ -1,0 +1,396 @@
+// Endpoints OAuth 2.1 do servidor MCP (mcp-v1): Dynamic Client Registration (RFC 7591), Protected
+// Resource Metadata (RFC 9728), Authorization Server Metadata (RFC 8414), o fluxo de autorização
+// com PKCE obrigatório (authorization_code + refresh_token rotativo) e revogação (RFC 7009).
+// Plano 3/N (docs/superpowers/plans/2026-10-21-mcp-server-plan-3-oauth.md, Task 3).
+//
+// TERCEIRO FORMATO DE RESPOSTA deste projeto (além do envelope {data,error,meta} da API REST e do
+// envelope JSON-RPC 2.0 do restante do gateway MCP, _shared/mcp/gateway.ts): toda resposta OAUTH
+// segue RFC 6749 §5.2 -- sucesso é o shape específico de cada endpoint (ex.: {access_token,...} em
+// /oauth/token), erro é SEMPRE o literal `{ error: string, error_description?: string }` com
+// `Content-Type: application/json`. NUNCA misture os três formatos -- um erro aqui nunca tem
+// {data,error,meta} nem {jsonrpc,...}.
+//
+// CONTENT-TYPE de /oauth/token e /oauth/revoke (decisão própria desta task -- não estava no texto
+// literal do brief original do plano): aceitam TANTO `application/x-www-form-urlencoded` (RFC 6749
+// §3.2 / RFC 7009 §2.1 -- o formato PRIMÁRIO que QUALQUER implementação de cliente OAuth de
+// mercado manda por padrão: bibliotecas padrão, ChatGPT, Claude.ai) QUANTO `application/json`
+// (aceito como conveniência). O Content-Type do request decide qual parser rodar; sem um
+// reconhecido, tenta urlencoded (nunca lança por isso -- a ausência de campos obrigatórios vira
+// invalid_request no handler, não um erro de parsing). `/oauth/register` (RFC 7591, DCR) é SEMPRE
+// JSON -- não é um formulário, nunca aceita urlencoded.
+//
+// PKCE: a verificação AUTORITATIVA roda dentro de `redeem_mcp_authorization_code` (migration 620,
+// service_role, sob `FOR UPDATE` na mesma transação que marca o código como usado) -- não há
+// pré-checagem de PKCE aqui com `verifyPkce` (pkce.ts). Fazer isso exigiria ler o code_challenge
+// armazenado em `mcp_oauth_authorization_codes` (tabela sem policy, só service_role) ANTES de
+// chamar a RPC, duplicando um SELECT que ela já faz atomicamente e abrindo espaço pra pré-checagem
+// e a checagem real divergirem no futuro. `isValidCodeChallengeMethod` (pkce.ts) É usada abaixo,
+// em /oauth/authorize: é uma checagem puramente sintática (o método é literalmente "S256"?), sem
+// round-trip ao banco, que barra um client mal-configurado antes de qualquer redirect.
+//
+// FRONTEND_BASE_URL: a tela de consentimento (/mcp/autorizar, Task 5) é servida pelo FRONTEND, não
+// por esta Edge Function. Não existe (e esta task não cria) um campo próprio em McpGatewayDeps
+// pra essa URL -- ela fica fixa aqui, no mesmo espírito de ALLOWED_BROWSER_ORIGINS (gateway.ts) e
+// ALLOWED_ORIGINS (_shared/cors.ts), que já hardcodam as origens do app em vez de injetar por env.
+//
+// NORMALIZAÇÃO DE PATH: mesmo raciocínio de `normalizePath` (_shared/api/router.ts), adaptado pro
+// nome desta função (mcp-v1 em vez de api-v1) -- ver `normalizeOAuthPath` abaixo. A forma final,
+// depois da Fase 8 (supabase/config.toml): `https://mcp.dizpara.com/v1/...` -> Cloudflare ->
+// `/functions/v1/mcp-v1/...`; até lá, os testes batem direto na origem com o path completo.
+
+import { parseJsonObject, readBodyText } from '../api/http.ts'
+import { ApiError, type SupabaseLike } from '../api/types.ts'
+import { isValidCodeChallengeMethod } from './pkce.ts'
+
+const FRONTEND_BASE_URL = 'https://app.dizpara.com'
+const FRONTEND_CONSENT_PATH = '/mcp/autorizar'
+
+const OAUTH_PATHS: ReadonlySet<string> = new Set([
+  '/.well-known/oauth-protected-resource',
+  '/.well-known/oauth-authorization-server',
+  '/oauth/register',
+  '/oauth/authorize',
+  '/oauth/token',
+  '/oauth/revoke',
+])
+
+const OAUTH_HEADERS: Record<string, string> = {
+  'Content-Type': 'application/json; charset=utf-8',
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+}
+
+/**
+ * Remove o prefixo de infraestrutura -- o runtime pode entregar o path com ou sem
+ * `/functions/v1`, com ou sem `/mcp-v1`, e com ou sem `/v1` (a forma final depois da Fase 8).
+ * Aceita todas essas formas, igual ao gateway REST (`normalizePath`, _shared/api/router.ts).
+ */
+function normalizeOAuthPath(pathname: string): string {
+  let p = pathname
+  p = p.replace(/^\/functions\/v1/, '')
+  p = p.replace(/^\/mcp-v1(?=\/|$)/, '')
+  p = p.replace(/^\/v1(?=\/|$)/, '')
+  if (p.length > 1) p = p.replace(/\/+$/, '')
+  return p === '' ? '/' : p
+}
+
+/** `true` pros 6 paths OAuth/.well-known deste gateway -- gateway.ts usa isto pra desviar do pipeline JSON-RPC. */
+export function isOAuthPath(pathname: string): boolean {
+  return OAUTH_PATHS.has(normalizeOAuthPath(pathname))
+}
+
+function oauthError(
+  status: number,
+  error: string,
+  description?: string,
+  extraHeaders: Record<string, string> = {},
+): Response {
+  const body: Record<string, unknown> = { error }
+  if (description) body.error_description = description
+  return new Response(JSON.stringify(body), { status, headers: { ...OAUTH_HEADERS, ...extraHeaders } })
+}
+
+function oauthJson(status: number, body: unknown, extraHeaders: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), { status, headers: { ...OAUTH_HEADERS, ...extraHeaders } })
+}
+
+function methodNotAllowed(allow: string[]): Response {
+  return oauthError(405, 'invalid_request', `Método não permitido. Use ${allow.join(', ')}.`, { Allow: allow.join(', ') })
+}
+
+/**
+ * Despacha pelos 6 paths OAuth/.well-known. Cada handler faz a PRÓPRIA validação de método/corpo
+ * (nunca passa pelo parsing JSON-RPC). Chamada por gateway.ts logo depois de `verifyEdgeKey` +
+ * `assertAllowedOrigin` -- a chave de borda já foi exigida, mas NENHUMA destas rotas passa por
+ * `extractBearerToken`/`authenticateToken`: DCR e /oauth/authorize são pré-login por natureza (o
+ * cliente MCP ainda não tem credencial nenhuma quando os chama); /oauth/token e /oauth/revoke
+ * autenticam por posse criptográfica do code/refresh/access token, não por sessão de usuário.
+ */
+export async function handleOAuthRoute(sb: SupabaseLike, req: Request, url: URL, mcpBaseUrl: string): Promise<Response> {
+  const path = normalizeOAuthPath(url.pathname)
+  switch (path) {
+    case '/.well-known/oauth-protected-resource':
+      return req.method === 'GET' ? handleProtectedResourceMetadata(mcpBaseUrl) : methodNotAllowed(['GET'])
+    case '/.well-known/oauth-authorization-server':
+      return req.method === 'GET' ? handleAuthorizationServerMetadata(mcpBaseUrl) : methodNotAllowed(['GET'])
+    case '/oauth/register':
+      return req.method === 'POST' ? await handleRegister(sb, req) : methodNotAllowed(['POST'])
+    case '/oauth/authorize':
+      return req.method === 'GET' ? await handleAuthorize(sb, url) : methodNotAllowed(['GET'])
+    case '/oauth/token':
+      return req.method === 'POST' ? await handleToken(sb, req) : methodNotAllowed(['POST'])
+    case '/oauth/revoke':
+      return req.method === 'POST' ? await handleRevoke(sb, req) : methodNotAllowed(['POST'])
+    default:
+      // isOAuthPath já filtrou -- só chegaria aqui se um path fosse adicionado a um dos dois sem
+      // o outro (bug de programação), nunca em uso normal.
+      return oauthError(404, 'invalid_request', 'Rota OAuth desconhecida.')
+  }
+}
+
+// ── RFC 9728 (Protected Resource Metadata) + RFC 8414 (Authorization Server Metadata) ──────────
+// Só GET, sem autenticação nenhuma -- são os documentos que um cliente MCP busca ANTES de ter
+// qualquer credencial, pra descobrir onde ficam os outros endpoints.
+
+function handleProtectedResourceMetadata(mcpBaseUrl: string): Response {
+  return oauthJson(200, {
+    resource: mcpBaseUrl,
+    authorization_servers: [mcpBaseUrl],
+    bearer_methods_supported: ['header'],
+  })
+}
+
+function handleAuthorizationServerMetadata(mcpBaseUrl: string): Response {
+  return oauthJson(200, {
+    issuer: mcpBaseUrl,
+    authorization_endpoint: `${mcpBaseUrl}/oauth/authorize`,
+    token_endpoint: `${mcpBaseUrl}/oauth/token`,
+    revocation_endpoint: `${mcpBaseUrl}/oauth/revoke`,
+    registration_endpoint: `${mcpBaseUrl}/oauth/register`,
+    response_types_supported: ['code'],
+    grant_types_supported: ['authorization_code', 'refresh_token'],
+    code_challenge_methods_supported: ['S256'],
+    token_endpoint_auth_methods_supported: ['none'],
+  })
+}
+
+// ── RFC 7591 (Dynamic Client Registration) -- sempre JSON, aberto (sem auth), só rate limit ────
+
+async function handleRegister(sb: SupabaseLike, req: Request): Promise<Response> {
+  let body: Record<string, unknown>
+  try {
+    body = parseJsonObject(await readBodyText(req))
+  } catch (e) {
+    return oauthError(400, 'invalid_client_metadata', e instanceof ApiError ? e.message : 'Corpo inválido.')
+  }
+  const clientName = body.client_name
+  const redirectUris = body.redirect_uris
+  // Checagem rasa de FORMATO (tipo/presença) só -- o formato de cada URI em si (https/localhost,
+  // sem fragmento) e o teto de quantidade são validados por inteiro dentro da RPC
+  // (_mcp_oauth_valid_redirect_uri, migration 620); não duplicamos essa lógica aqui.
+  if (
+    typeof clientName !== 'string' ||
+    !Array.isArray(redirectUris) ||
+    redirectUris.length === 0 ||
+    !redirectUris.every((u) => typeof u === 'string')
+  ) {
+    return oauthError(400, 'invalid_client_metadata', 'client_name (string) e redirect_uris (array de strings, ao menos um) são obrigatórios.')
+  }
+
+  const { data, error } = await sb.rpc('register_mcp_oauth_client', {
+    p_client_name: clientName,
+    p_redirect_uris: redirectUris,
+  })
+  if (error) {
+    // '54000' (program_limit_exceeded): o ERRCODE que register_mcp_oauth_client usa de propósito
+    // pro rate limit (migration 620) -- 429 avisa "tente de novo mais tarde" em vez do 400
+    // genérico de metadado inválido, que sugeriria (errado) que client_name/redirect_uris em si
+    // têm problema.
+    if (error.code === '54000') return oauthError(429, 'invalid_client_metadata', error.message)
+    return oauthError(400, 'invalid_client_metadata', error.message)
+  }
+  // `data` já é exatamente {client_id, client_name, redirect_uris, token_endpoint_auth_method}
+  // (o jsonb que a RPC devolve) -- repassado tal qual, RFC 7591 não pede mais nada.
+  return oauthJson(201, data)
+}
+
+// ── /oauth/authorize: valida e redireciona pra tela de consentimento do FRONTEND (Task 5) ──────
+
+async function handleAuthorize(sb: SupabaseLike, url: URL): Promise<Response> {
+  const q = url.searchParams
+  const clientId = q.get('client_id')
+  const redirectUri = q.get('redirect_uri')
+  const codeChallenge = q.get('code_challenge')
+  const codeChallengeMethod = q.get('code_challenge_method')
+  const resource = q.get('resource')
+  const responseType = q.get('response_type')
+  const scope = q.get('scope')
+  const state = q.get('state')
+
+  // client_id/redirect_uri ausentes: sem um client_id pra consultar, não há COMO confirmar que o
+  // redirect_uri é legítimo -- erro renderizado aqui mesmo, nunca um redirect "na esperança".
+  if (!clientId || !redirectUri) {
+    return oauthError(400, 'invalid_request', 'client_id e redirect_uri são obrigatórios.')
+  }
+  if (responseType !== null && responseType !== 'code') {
+    return oauthError(400, 'unsupported_response_type', 'Este servidor só suporta response_type=code.')
+  }
+
+  // Correspondência EXATA, nunca por prefixo (Global Constraints do plano, "Open Redirection"):
+  // client_id desconhecido OU redirect_uri que não é um elemento LITERAL do array registrado
+  // nunca geram um redirect, mesmo pra um destino que parece legítimo.
+  const { data: client, error } = await sb
+    .from('mcp_oauth_clients')
+    .select('redirect_uris')
+    .eq('client_id', clientId)
+    .maybeSingle()
+  if (error) {
+    console.error('[mcp-v1] leitura de mcp_oauth_clients falhou:', error.message)
+    return oauthError(503, 'server_error', 'Não foi possível validar o cliente agora. Tente novamente.')
+  }
+  const registeredRedirects: unknown = client?.redirect_uris
+  if (!Array.isArray(registeredRedirects) || !registeredRedirects.includes(redirectUri)) {
+    return oauthError(400, 'invalid_request', 'client_id ou redirect_uri inválido.')
+  }
+
+  // PKCE obrigatório, sempre S256 (Global Constraints do plano, "Authorization Code Protection"):
+  // igual ao redirect_uri acima, uma falha AQUI também NUNCA redireciona -- o brief deste plano
+  // escolhe JSON 400 por simplicidade (não há UI própria do backend) pra QUALQUER falha de
+  // /oauth/authorize, não só as anteriores a esta checagem.
+  if (!codeChallenge || codeChallengeMethod === null || !isValidCodeChallengeMethod(codeChallengeMethod)) {
+    return oauthError(400, 'invalid_request', 'code_challenge e code_challenge_method=S256 são obrigatórios (PKCE, OAuth 2.1).')
+  }
+
+  // RFC 8707 (resource indicator): obrigatório em /authorize E /token (Global Constraints do
+  // plano) -- identifica a URI canônica do servidor MCP ao qual este access_token vai se aplicar.
+  if (!resource) {
+    return oauthError(400, 'invalid_request', 'resource é obrigatório (RFC 8707).')
+  }
+
+  // Tudo validado: redireciona pra tela de consentimento do FRONTEND (Task 5, /mcp/autorizar),
+  // repassando TODOS os params que ela precisa pra montar/aprovar a conexão MCP.
+  const target = new URL(FRONTEND_CONSENT_PATH, FRONTEND_BASE_URL)
+  target.searchParams.set('client_id', clientId)
+  target.searchParams.set('redirect_uri', redirectUri)
+  target.searchParams.set('code_challenge', codeChallenge)
+  target.searchParams.set('code_challenge_method', codeChallengeMethod)
+  target.searchParams.set('resource', resource)
+  if (scope) target.searchParams.set('scope', scope)
+  if (state) target.searchParams.set('state', state)
+
+  return Response.redirect(target.toString(), 302)
+}
+
+// ── /oauth/token: troca authorization_code OU refresh_token por um access_token ─────────────────
+
+async function handleToken(sb: SupabaseLike, req: Request): Promise<Response> {
+  let params: Record<string, string>
+  try {
+    params = await readFormOrJsonBody(req)
+  } catch (e) {
+    return oauthError(400, 'invalid_request', e instanceof ApiError ? e.message : 'Corpo inválido.')
+  }
+  switch (params.grant_type) {
+    case 'authorization_code':
+      return await handleAuthorizationCodeGrant(sb, params)
+    case 'refresh_token':
+      return await handleRefreshTokenGrant(sb, params)
+    default:
+      return oauthError(400, 'unsupported_grant_type', 'grant_type deve ser "authorization_code" ou "refresh_token".')
+  }
+}
+
+async function handleAuthorizationCodeGrant(sb: SupabaseLike, params: Record<string, string>): Promise<Response> {
+  const code = params.code
+  const codeVerifier = params.code_verifier
+  const clientId = params.client_id
+  const redirectUri = params.redirect_uri
+  const resource = params.resource
+  // resource É OBRIGATÓRIO aqui (RFC 8707, Global Constraints do plano) -- diferente do refresh
+  // token abaixo, cuja RPC (redeem_mcp_refresh_token) nem tem esse parâmetro na assinatura.
+  if (!code || !codeVerifier || !clientId || !redirectUri || !resource) {
+    return oauthError(
+      400,
+      'invalid_request',
+      'code, code_verifier, client_id, redirect_uri e resource são obrigatórios para grant_type=authorization_code.',
+    )
+  }
+  const { data, error } = await sb.rpc('redeem_mcp_authorization_code', {
+    p_code: code,
+    p_code_verifier: codeVerifier,
+    p_client_id: clientId,
+    p_redirect_uri: redirectUri,
+    p_resource: resource,
+  })
+  return finishTokenExchange(data, error)
+}
+
+async function handleRefreshTokenGrant(sb: SupabaseLike, params: Record<string, string>): Promise<Response> {
+  const refreshToken = params.refresh_token
+  const clientId = params.client_id
+  if (!refreshToken || !clientId) {
+    return oauthError(400, 'invalid_request', 'refresh_token e client_id são obrigatórios para grant_type=refresh_token.')
+  }
+  const { data, error } = await sb.rpc('redeem_mcp_refresh_token', {
+    p_refresh_token: refreshToken,
+    p_client_id: clientId,
+  })
+  return finishTokenExchange(data, error)
+}
+
+/**
+ * Lê o retorno das duas RPCs de troca (redeem_mcp_authorization_code/redeem_mcp_refresh_token):
+ * elas NUNCA lançam exceção de negócio (migration 620 -- gotcha real do Postgres documentado no
+ * cabeçalho das duas funções: um `RAISE EXCEPTION` desfaria um `UPDATE` de revogação que já tinha
+ * rodado na MESMA chamada). Sucesso é um jsonb SEM a chave 'error'; falha é SEMPRE o literal
+ * `{error: 'invalid_grant'}`, nunca revela qual campo bateu errado (Review Focus #1/#2/#3/#4 do
+ * plano). O `error` do supabase-js (`{data, error}`) só vem populado aqui por falha de INFRA
+ * (rede, banco fora do ar) -- isso vira 503, nunca invalid_grant.
+ */
+function finishTokenExchange(data: unknown, error: { message: string } | null): Response {
+  if (error) {
+    console.error('[mcp-v1] troca de token OAuth falhou (infra):', error.message)
+    return oauthError(503, 'server_error', 'Não foi possível processar a troca agora. Tente novamente.')
+  }
+  const result = data as Record<string, unknown> | null
+  if (!result || typeof result.error === 'string') {
+    return oauthError(
+      400,
+      'invalid_grant',
+      'Código, verifier, client_id, redirect_uri, resource ou refresh_token inválidos, expirados ou já usados.',
+    )
+  }
+  return oauthJson(200, result)
+}
+
+// ── /oauth/revoke: RFC 7009 ──────────────────────────────────────────────────────────────────────
+
+async function handleRevoke(sb: SupabaseLike, req: Request): Promise<Response> {
+  let params: Record<string, string>
+  try {
+    params = await readFormOrJsonBody(req)
+  } catch (e) {
+    return oauthError(400, 'invalid_request', e instanceof ApiError ? e.message : 'Corpo inválido.')
+  }
+  const token = params.token
+  // RFC 7009 §2.1: "token" é o único parâmetro obrigatório. Isso é erro de PROTOCOLO (parâmetro
+  // ausente) -- diferente de "token desconhecido", que a RPC abaixo sempre trata como sucesso
+  // (200 vazio), nunca erro, por desenho do próprio RFC (§2.2).
+  if (!token) {
+    return oauthError(400, 'invalid_request', 'O parâmetro token é obrigatório.')
+  }
+  const { error } = await sb.rpc('revoke_mcp_oauth_token', {
+    p_token: token,
+    p_token_type_hint: params.token_type_hint ?? null,
+  })
+  if (error) {
+    console.error('[mcp-v1] revoke_mcp_oauth_token falhou (infra):', error.message)
+    return oauthError(503, 'server_error', 'Não foi possível revogar o token agora. Tente novamente.')
+  }
+  return new Response(null, { status: 200, headers: OAUTH_HEADERS })
+}
+
+// ── leitura de corpo: application/x-www-form-urlencoded (primário) OU application/json ──────────
+
+/**
+ * /oauth/token e /oauth/revoke aceitam os dois formatos -- ver decisão no cabeçalho do arquivo.
+ * Decide pelo Content-Type; sem um reconhecido, tenta urlencoded (nunca lança por isso -- a
+ * ausência de campos obrigatórios vira invalid_request no handler chamador, não um erro de
+ * parsing aqui). Valores não-string de um corpo JSON são ignorados (um grant_type que seja
+ * number/array nunca "por acidente" vira um grant_type válido via coerção implícita).
+ */
+async function readFormOrJsonBody(req: Request): Promise<Record<string, string>> {
+  const contentType = (req.headers.get('content-type') ?? '').toLowerCase()
+  const raw = await readBodyText(req)
+  if (contentType.includes('application/json')) {
+    const parsed = parseJsonObject(raw)
+    const out: Record<string, string> = {}
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'string') out[key] = value
+    }
+    return out
+  }
+  const out: Record<string, string> = {}
+  for (const [key, value] of new URLSearchParams(raw)) out[key] = value
+  return out
+}

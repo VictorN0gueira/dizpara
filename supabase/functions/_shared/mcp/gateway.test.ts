@@ -206,6 +206,16 @@ function fakeSb(opts: FakeOpts = {}) {
           if (idem.get(String(args.p_key))?.state === 'in_progress') idem.delete(String(args.p_key))
           return reply(null)
         }
+        // Só pra provar a FIAÇÃO do desvio OAuth em gateway.ts (handle() -> isOAuthPath ->
+        // handleOAuthRoute, Task 3 do plano 3/N) -- a matriz completa de comportamento de
+        // register_mcp_oauth_client vive em oauth.test.ts com seu próprio fakeSb dedicado.
+        case 'register_mcp_oauth_client':
+          return reply({
+            client_id: 'mcp_client_test',
+            client_name: args.p_client_name,
+            redirect_uris: args.p_redirect_uris,
+            token_endpoint_auth_method: 'none',
+          })
         default:
           return reply(null)
       }
@@ -353,7 +363,22 @@ function toolText(body: RpcBody): Record<string, unknown> {
 }
 
 function gateway(sb: unknown, toolList: McpToolDef[] = tools, now: () => number = () => FIXED_NOW) {
-  return createMcpGateway({ sb, routes, tools: toolList, appSecret: APP_KEY, now })
+  return createMcpGateway({ sb, routes, tools: toolList, appSecret: APP_KEY, mcpBaseUrl: MCP_URL, now })
+}
+
+/** Requisição pra uma rota OAuth/.well-known (GET por padrão, path relativo a MCP_URL). */
+function oauthReq(
+  path: string,
+  init: { method?: string; key?: string | null; body?: unknown; contentType?: string } = {},
+): Request {
+  const headers = new Headers()
+  if (init.key !== null) headers.set('x-app-key', init.key ?? APP_KEY)
+  if (init.body !== undefined) headers.set('content-type', init.contentType ?? 'application/json')
+  return new Request(`${MCP_URL}${path}`, {
+    method: init.method ?? 'GET',
+    headers,
+    body: init.body === undefined ? undefined : typeof init.body === 'string' ? init.body : JSON.stringify(init.body),
+  })
 }
 
 // ─── os 18 testes do brief (Task 5) ─────────────────────────────────────────
@@ -378,7 +403,7 @@ Deno.test('sem x-app-key ou errado -> 401 HTTP puro, sem tocar o banco', async (
   const body = await chaveErrada.json() as Record<string, unknown>
   assertEquals('jsonrpc' in body, false)
   assertEquals((body.error as { code: string }).code, 'unauthorized')
-  const vazio = await createMcpGateway({ sb, routes, tools, appSecret: '' })(post(rpc('ping'), { key: '' }))
+  const vazio = await createMcpGateway({ sb, routes, tools, appSecret: '', mcpBaseUrl: MCP_URL })(post(rpc('ping'), { key: '' }))
   assertEquals(vazio.status, 401)
   assertEquals(calls.length, 0)
 })
@@ -478,7 +503,7 @@ Deno.test('tools/list -> só tools visíveis pelo escopo do token (Review Focus 
   // Tabela de rotas REAL também: desde o achado I2, o gateway confere no boot que cada tool do
   // catálogo tem a rota viva correspondente (a tabela de brinquedo acima recusaria o catálogo real).
   const { sb } = fakeSb({ validate: validMcp(['leads:read']) })
-  const res = await createMcpGateway({ sb, routes: compileRoutes(allRoutes), tools: MCP_TOOLS, appSecret: APP_KEY })(post(rpc('tools/list')))
+  const res = await createMcpGateway({ sb, routes: compileRoutes(allRoutes), tools: MCP_TOOLS, appSecret: APP_KEY, mcpBaseUrl: MCP_URL })(post(rpc('tools/list')))
   assertEquals(res.status, 200)
   const listed = (await rpcJson(res)).result?.tools as Array<Record<string, unknown>>
   const names = listed.map((t) => t.name as string)
@@ -749,7 +774,7 @@ Deno.test('handler que lança Error genérico com idempotência -> chave liberad
   ])
   const falha = tool({ name: 'dizpara_falha', method: 'POST', path: '/falha', scope: 'leads:write', rateClass: 'write', idempotency: 'required' })
   const { sb, calls, idem } = fakeSb()
-  const res = await createMcpGateway({ sb, routes: boomRoutes, tools: [falha], appSecret: APP_KEY })(post(callTool('dizpara_falha', { a: 1 })))
+  const res = await createMcpGateway({ sb, routes: boomRoutes, tools: [falha], appSecret: APP_KEY, mcpBaseUrl: MCP_URL })(post(callTool('dizpara_falha', { a: 1 })))
   const body = await rpcJson(res)
   assertEquals(body.result?.isError, true)
   const names = calls.map((c) => c.name)
@@ -811,7 +836,7 @@ Deno.test('(A) tool de listagem REAL (dizpara_leads_list) -> meta.next_cursor/ha
     }),
   ])
   const { sb } = fakeSb()
-  const gw = createMcpGateway({ sb, routes: listRoutes, tools: [leadsList], appSecret: APP_KEY })
+  const gw = createMcpGateway({ sb, routes: listRoutes, tools: [leadsList], appSecret: APP_KEY, mcpBaseUrl: MCP_URL })
 
   const page1 = toolText(await rpcJson(await gw(post(callTool('dizpara_leads_list', { limit: 1 })))))
   assertEquals(page1, { data: [{ id: 'lead-1' }], meta: { has_more: true, next_cursor: nextCursor } })
@@ -872,7 +897,7 @@ Deno.test('arguments aninhados demais ou com Unicode inválido -> INVALID_PARAMS
 // rotas reais, não um duplo fictício.
 
 function realGateway(sb: unknown, now: () => number = () => FIXED_NOW) {
-  return createMcpGateway({ sb, routes: compileRoutes(allRoutes), tools: MCP_TOOLS, appSecret: APP_KEY, now })
+  return createMcpGateway({ sb, routes: compileRoutes(allRoutes), tools: MCP_TOOLS, appSecret: APP_KEY, mcpBaseUrl: MCP_URL, now })
 }
 
 /**
@@ -1090,7 +1115,7 @@ Deno.test('(I2) createMcpGateway com tool cujo escopo diverge da rota viva -> la
     name: 'dizpara_things_create', method: 'POST', path: '/things', category: 'write', scope: 'leads:read',
     rateClass: 'write', idempotency: 'required', bodyParams: ['name', 'tags'],
   })
-  const err = assertThrows(() => createMcpGateway({ sb, routes, tools: [stale], appSecret: APP_KEY }), Error)
+  const err = assertThrows(() => createMcpGateway({ sb, routes, tools: [stale], appSecret: APP_KEY, mcpBaseUrl: MCP_URL }), Error)
   assertStringIncludes(err.message, 'dizpara_things_create (POST /things): scope do catálogo = "leads:read", da rota = "leads:write"')
 })
 
@@ -1240,7 +1265,7 @@ Deno.test('(LOW) handler devolve ApiResult não-2xx -> isError no MESMO formato 
     tool({ name: 'dizpara_indisponivel', method: 'POST', path: '/indisponivel', scope: 'leads:write', rateClass: 'write' }),
   ]
   const { sb, calls, idem } = fakeSb()
-  const gw = createMcpGateway({ sb, routes: statusRoutes, tools: statusTools, appSecret: APP_KEY, now: () => FIXED_NOW })
+  const gw = createMcpGateway({ sb, routes: statusRoutes, tools: statusTools, appSecret: APP_KEY, mcpBaseUrl: MCP_URL, now: () => FIXED_NOW })
 
   const res = await gw(post(callTool('dizpara_recusa', { a: 1 })))
   const body = await rpcJson(res)
@@ -1264,4 +1289,62 @@ Deno.test('(LOW) handler devolve ApiResult não-2xx -> isError no MESMO formato 
     assertEquals((toolText(r).error as { details: unknown }).details, { status: 503 })
   })
   assertEquals(warned.map((l) => l.tool_error_status), [503])
+})
+
+// ─── Task 3 (OAuth 2.1, plano 2026-10-21-mcp-server-plan-3-oauth.md): desvio por path em
+// gateway.ts intercepta /oauth/* e /.well-known/* ANTES do pipeline JSON-RPC (method!==POST->405,
+// Bearer, validate_api_token) -- mas DEPOIS da chave de borda, que continua obrigatória pra
+// QUALQUER path (Global Constraints do plano). A matriz completa de comportamento OAuth (DCR,
+// authorize, token, revoke, well-known) está em oauth.test.ts; aqui só se prova a FIAÇÃO.
+
+Deno.test('(OAuth) rota /.well-known/* exige x-app-key (401 ANTES do despacho OAuth), mas funciona sem Bearer nenhum e sem tocar validate_api_token/check_subscription_active/mcp_enabled_for', async () => {
+  const { sb, calls } = fakeSb()
+  const gw = gateway(sb)
+
+  const semChave = await gw(oauthReq('/.well-known/oauth-protected-resource', { key: null }))
+  assertEquals(semChave.status, 401)
+  assertEquals(calls.length, 0)
+
+  const res = await gw(oauthReq('/.well-known/oauth-protected-resource'))
+  assertEquals(res.status, 200)
+  const body = await res.json() as Record<string, unknown>
+  assertEquals(body.resource, MCP_URL)
+  assertEquals(body.authorization_servers, [MCP_URL])
+  assert(!calls.some((c) => ['validate_api_token', 'check_subscription_active', 'mcp_enabled_for'].includes(c.name)))
+})
+
+Deno.test('(OAuth) POST /oauth/register funciona sem Authorization (DCR é aberto por design) e nunca passa por extractBearerToken/authenticateToken', async () => {
+  const { sb, calls } = fakeSb()
+  const res = await gateway(sb)(oauthReq('/oauth/register', {
+    method: 'POST',
+    body: { client_name: 'Cliente de teste', redirect_uris: ['https://example.com/callback'] },
+  }))
+  assertEquals(res.status, 201)
+  const body = await res.json() as Record<string, unknown>
+  assertEquals(body.token_endpoint_auth_method, 'none')
+  assert(!calls.some((c) => c.name === 'validate_api_token'))
+})
+
+Deno.test('(OAuth) GET /oauth/authorize NÃO cai no 405 "method_not_allowed" do pipeline JSON-RPC (que só aceita POST) -- isOAuthPath intercepta antes', async () => {
+  const { sb } = fakeSb()
+  const challenge = 'a'.repeat(43)
+  const query = `client_id=x&redirect_uri=https%3A%2F%2Fexample.com%2Fcb&code_challenge=${challenge}&code_challenge_method=S256&resource=https%3A%2F%2Fmcp.test`
+  const res = await gateway(sb)(oauthReq(`/oauth/authorize?${query}`))
+  // client_id "x" não existe -> erro de validação OAuth (400, formato {error,error_description}),
+  // nunca o 405 de method_not_allowed do JSON-RPC (que só aceitaria POST).
+  assertEquals(res.status, 400)
+  const body = await res.json() as Record<string, unknown>
+  assertEquals('jsonrpc' in body, false)
+  assertEquals('data' in body, false) // nunca o envelope {data,error,meta} da API REST
+  assertEquals(body.error, 'invalid_request')
+})
+
+Deno.test('(OAuth) ainda exige x-app-key em /oauth/register e /oauth/authorize (401 ANTES de chegar no despacho OAuth)', async () => {
+  const { sb, calls } = fakeSb()
+  const gw = gateway(sb)
+  const semChaveRegister = await gw(oauthReq('/oauth/register', { key: null, method: 'POST', body: { client_name: 'X', redirect_uris: ['https://x.example/cb'] } }))
+  assertEquals(semChaveRegister.status, 401)
+  const semChaveAuthorize = await gw(oauthReq('/oauth/authorize?client_id=x', { key: null }))
+  assertEquals(semChaveAuthorize.status, 401)
+  assertEquals(calls.length, 0)
 })

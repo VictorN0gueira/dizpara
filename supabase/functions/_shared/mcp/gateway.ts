@@ -9,6 +9,10 @@
 //   2. chave de borda (x-app-key)       -> 401
 //   3. Origin, SÓ se presente           -> 403 fora das origens do app (sem o header passa: é o normal
 //                                           de um cliente MCP servidor-a-servidor)
+//   3.5. path OAuth/.well-known (_shared/mcp/oauth.ts, Plano 3/N) -> desvia AQUI do pipeline
+//                                           JSON-RPC inteiro (nunca Bearer/validate_api_token) --
+//                                           DCR, authorize, token, revoke e os dois documentos
+//                                           .well-known fazem a própria validação de método/corpo
 //   4. método HTTP != POST              -> 405, sem tocar o banco (GET é a sonda de stream SSE do
 //                                           transporte Streamable HTTP; este servidor não oferece stream)
 //   5. Bearer dzp_mcp_ + validate_api_token(kind='mcp') -> 401/402 (token de API REST nega igual a inválido)
@@ -57,6 +61,7 @@ import {
   toolAnnotations,
   visibleTools,
 } from './dispatch.ts'
+import { handleOAuthRoute, isOAuthPath } from './oauth.ts'
 import {
   type CallToolResult,
   INVALID_PARAMS,
@@ -101,6 +106,13 @@ export interface McpGatewayDeps {
   tools: McpToolDef[]
   /** Valor esperado em `x-app-key` (MCP_EDGE_SECRET, próprio do MCP). Vazio = nega tudo. */
   appSecret: string
+  /**
+   * URI canônica deste servidor MCP (RFC 8707 `resource`; RFC 8414/9728 `issuer`/`resource` dos
+   * documentos `.well-known`). Vem de `MCP_BASE_URL` em `mcp-v1/index.ts` (Task 4 do plano
+   * 2026-10-21-mcp-server-plan-3-oauth.md) -- até a Fase 8 (mcp.dizpara.com) existir, é a própria
+   * URL da Edge Function usada em teste/produção direta-à-origem.
+   */
+  mcpBaseUrl: string
   /** Relógio da janela da chave de idempotência derivada (deriveIdempotencyKey). Só teste injeta. */
   now?: () => number
 }
@@ -174,19 +186,32 @@ export function createMcpGateway(deps: McpGatewayDeps): (req: Request) => Promis
       }
       verifyEdgeKey(req, appSecret)
       assertAllowedOrigin(req)
-      if (req.method !== 'POST') {
-        throw new ApiError(405, 'method_not_allowed', 'O servidor MCP só aceita POST com JSON-RPC 2.0.', {
-          headers: { Allow: ALLOW_HEADER },
-        })
+
+      const url = new URL(req.url)
+      if (isOAuthPath(url.pathname)) {
+        // Endpoints OAuth 2.1 (DCR, authorize, token, revoke, well-known -- _shared/mcp/oauth.ts):
+        // desvio por path ANTES do pipeline JSON-RPC (method!==POST->405, Bearer,
+        // requireActiveSubscription, mcp_enabled_for). A chave de borda acima continua
+        // obrigatória -- é proteção de ORIGEM, não específica de Bearer (Global Constraints do
+        // plano 3/N). DCR e /oauth/authorize são, por natureza, pré-login: o cliente MCP ainda não
+        // tem credencial nenhuma quando chama estas rotas.
+        trace.label = `oauth ${req.method} ${url.pathname}`.slice(0, MAX_LABEL_LENGTH)
+        response = await handleOAuthRoute(sb, req, url, runtime.mcpBaseUrl)
+      } else {
+        if (req.method !== 'POST') {
+          throw new ApiError(405, 'method_not_allowed', 'O servidor MCP só aceita POST com JSON-RPC 2.0.', {
+            headers: { Allow: ALLOW_HEADER },
+          })
+        }
+
+        const auth = await authenticateToken(sb, extractBearerToken(req, TOKEN_KIND), TOKEN_KIND)
+        trace.orgId = auth.orgId
+        await requireActiveSubscription(sb, auth.orgId)
+        await requireMcpEnabled(sb, auth.orgId)
+
+        const rawBody = await readBodyCharged(sb, auth, req)
+        response = await processJsonRpc(runtime, auth, rawBody, trace)
       }
-
-      const auth = await authenticateToken(sb, extractBearerToken(req, TOKEN_KIND), TOKEN_KIND)
-      trace.orgId = auth.orgId
-      await requireActiveSubscription(sb, auth.orgId)
-      await requireMcpEnabled(sb, auth.orgId)
-
-      const rawBody = await readBodyCharged(sb, auth, req)
-      response = await processJsonRpc(runtime, auth, rawBody, trace)
     } catch (e) {
       response = await httpErrorResponse(sb, e, trace)
     }
