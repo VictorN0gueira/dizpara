@@ -36,7 +36,13 @@ CREATE TABLE IF NOT EXISTS public.mcp_oauth_authorization_codes (
   code_challenge text NOT NULL,
   scopes         text[] NOT NULL DEFAULT '{}',
   connection_id  uuid NOT NULL,
-  pending_token  text NOT NULL,
+  -- SEM NOT NULL (achado do dry-run real contra produção, Task 2): o contrato desta coluna
+  -- sempre previa virar NULL no sucesso da troca (ver COMMENT ON TABLE logo abaixo, escrito
+  -- ainda na Task 1 -- "zera esta coluna... no exato instante da troca bem-sucedida"), mas o
+  -- NOT NULL original da Task 1 nunca foi ajustado pra permitir isso. redeem_mcp_authorization_code
+  -- (Task 2) faz UPDATE ... SET pending_token = NULL no caminho de sucesso -- com NOT NULL esse
+  -- UPDATE violava a constraint e travava TODA troca bem-sucedida.
+  pending_token  text,
   resource       text,
   created_at     timestamptz NOT NULL DEFAULT now(),
   expires_at     timestamptz NOT NULL,
