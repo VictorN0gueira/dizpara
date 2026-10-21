@@ -91,43 +91,63 @@ Deno.test('visibleTools: conexão sem escopo nenhum ainda vê as tools scope=nul
 
 // ─── deriveIdempotencyKey ──────────────────────────────────────────────────
 
+const OTHER_TOKEN_ID = '44444444-4444-4444-8444-444444444444'
+
 Deno.test(
   'deriveIdempotencyKey: "none" -> null; "required" sem _idempotency_key -> hash determinístico; mesmos args em ordem diferente -> MESMO hash; args diferentes -> hash diferente',
   async () => {
     const toolNone = makeTool({ idempotency: 'none' })
-    assertEquals(await deriveIdempotencyKey(toolNone, { a: 1 }), null)
+    assertEquals(await deriveIdempotencyKey(toolNone, { a: 1 }, TOKEN_ID), null)
     // 'none' ignora _idempotency_key mesmo presente -- a tool nunca usa idempotência.
-    assertEquals(await deriveIdempotencyKey(toolNone, { _idempotency_key: 'ignorada' }), null)
+    assertEquals(await deriveIdempotencyKey(toolNone, { _idempotency_key: 'ignorada' }, TOKEN_ID), null)
 
     const toolRequired = makeTool({ idempotency: 'required' })
-    const h1 = await deriveIdempotencyKey(toolRequired, { a: 1, b: 2 })
-    const h2 = await deriveIdempotencyKey(toolRequired, { b: 2, a: 1 })
+    const h1 = await deriveIdempotencyKey(toolRequired, { a: 1, b: 2 }, TOKEN_ID)
+    const h2 = await deriveIdempotencyKey(toolRequired, { b: 2, a: 1 }, TOKEN_ID)
     assertEquals(h1, h2)
     assert(typeof h1 === 'string')
     assertEquals(h1!.length, 64) // SHA-256 em hex
     assert(/^[0-9a-f]+$/.test(h1!))
 
-    const h3 = await deriveIdempotencyKey(toolRequired, { a: 1, b: 3 })
+    const h3 = await deriveIdempotencyKey(toolRequired, { a: 1, b: 3 }, TOKEN_ID)
     assert(h3 !== h1)
 
     // Reaproveita LITERALMENTE o mesmo hashRequest/SHA-256 que a API REST usa pro header
-    // Idempotency-Key -- nenhum mecanismo paralelo foi inventado aqui.
-    const expected = await hashRequest('MCP', toolRequired.name, JSON.stringify({ a: 1, b: 2 }, ['a', 'b']))
+    // Idempotency-Key -- nenhum mecanismo paralelo foi inventado aqui. O token entra no "caminho".
+    const expected = await hashRequest('MCP', `${TOKEN_ID}:${toolRequired.name}`, JSON.stringify({ a: 1, b: 2 }, ['a', 'b']))
     assertEquals(h1, expected)
   },
 )
 
+Deno.test('deriveIdempotencyKey: chave derivada é POR CONEXÃO -- mesmo token+args -> mesma chave; outro token, mesmos args -> chave DIFERENTE', async () => {
+  const toolRequired = makeTool({ idempotency: 'required' })
+  const args = { query: 'Dentista', location: 'Recife - PE' }
+
+  // Retry da MESMA conexão continua deduplicando.
+  assertEquals(
+    await deriveIdempotencyKey(toolRequired, args, TOKEN_ID),
+    await deriveIdempotencyKey(toolRequired, { ...args }, TOKEN_ID),
+  )
+  // Duas conexões da mesma org fazendo a "mesma" chamada: cada uma executa a sua (sem replay cruzado).
+  assert(
+    (await deriveIdempotencyKey(toolRequired, args, TOKEN_ID)) !==
+      (await deriveIdempotencyKey(toolRequired, args, OTHER_TOKEN_ID)),
+  )
+})
+
 Deno.test('deriveIdempotencyKey: "optional" sem _idempotency_key explícita -> null; com -> usa o valor literal', async () => {
   const toolOptional = makeTool({ idempotency: 'optional' })
-  assertEquals(await deriveIdempotencyKey(toolOptional, { a: 1 }), null)
-  assertEquals(await deriveIdempotencyKey(toolOptional, { a: 1, _idempotency_key: 'minha-chave' }), 'minha-chave')
+  assertEquals(await deriveIdempotencyKey(toolOptional, { a: 1 }, TOKEN_ID), null)
+  assertEquals(await deriveIdempotencyKey(toolOptional, { a: 1, _idempotency_key: 'minha-chave' }, TOKEN_ID), 'minha-chave')
 
   // 'required' também honra o valor literal quando presente, sem calcular hash nenhum.
   const toolRequired = makeTool({ idempotency: 'required' })
-  assertEquals(await deriveIdempotencyKey(toolRequired, { a: 1, _idempotency_key: 'outra-chave' }), 'outra-chave')
+  assertEquals(await deriveIdempotencyKey(toolRequired, { a: 1, _idempotency_key: 'outra-chave' }, TOKEN_ID), 'outra-chave')
+  // A chave explícita é escolhida pelo chamador (mesma semântica do header REST): o token NÃO entra nela.
+  assertEquals(await deriveIdempotencyKey(toolRequired, { a: 1, _idempotency_key: 'outra-chave' }, OTHER_TOKEN_ID), 'outra-chave')
 
   // Valor não-string em _idempotency_key é ignorado (cai no comportamento sem a chave explícita).
-  assertEquals(await deriveIdempotencyKey(toolOptional, { _idempotency_key: 123 }), null)
+  assertEquals(await deriveIdempotencyKey(toolOptional, { _idempotency_key: 123 }, TOKEN_ID), null)
 })
 
 // ─── buildSyntheticContext ─────────────────────────────────────────────────

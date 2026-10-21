@@ -35,14 +35,24 @@ export function visibleTools(tools: McpToolDef[], scopes: ReadonlySet<string>): 
  * STRING; sem ela, só 'required' deriva uma chave determinística (os MESMOS argumentos, em
  * QUALQUER ordem de chave, produzem o MESMO hash -- `JSON.stringify(args, chaves_ordenadas)`
  * serializa sempre na ordem do array de chaves, não na ordem de inserção do objeto original).
+ *
+ * A chave DERIVADA inclui o `tokenId` da conexão: api_idempotency_keys é escopada por org, e sem o
+ * token duas conexões MCP diferentes da MESMA org fazendo a "mesma" chamada em 24h gerariam a mesma
+ * chave -- a segunda receberia o replay da primeira sem executar a própria chamada. (Na API REST a
+ * chave é escolhida pelo cliente, um UUID, então isso não acontece.) A chave EXPLÍCITA continua
+ * exatamente o valor do chamador, sem o token: mesma semântica do header Idempotency-Key.
  */
-export async function deriveIdempotencyKey(tool: McpToolDef, args: Record<string, unknown>): Promise<string | null> {
+export async function deriveIdempotencyKey(
+  tool: McpToolDef,
+  args: Record<string, unknown>,
+  tokenId: string,
+): Promise<string | null> {
   if (tool.idempotency === 'none') return null
   const explicit = args[EXPLICIT_IDEMPOTENCY_KEY]
   if (typeof explicit === 'string') return explicit
   if (tool.idempotency === 'optional') return null
   const orderedBody = JSON.stringify(args, Object.keys(args).sort())
-  return await hashRequest('MCP', tool.name, orderedBody)
+  return await hashRequest('MCP', `${tokenId}:${tool.name}`, orderedBody)
 }
 
 /**

@@ -6,7 +6,7 @@
 //   - erro de uma tool já identificada -> `result.isError: true` dentro de HTTP 200.
 
 import { assert, assertEquals, assertStringIncludes } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { created, ok } from '../api/http.ts'
+import { created, encodeCursor, list, ok } from '../api/http.ts'
 import { compileRoutes } from '../api/router.ts'
 import { defineRoute } from '../api/types.ts'
 import { createMcpGateway } from './gateway.ts'
@@ -71,14 +71,14 @@ function fakeSb(opts: FakeOpts = {}) {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = []
   const errorLog: unknown[] = []
   const idem = new Map<string, IdemRow>()
-  const state = { mcpEnabled: opts.mcpEnabled ?? true }
+  const state = { mcpEnabled: opts.mcpEnabled ?? true, validate: opts.validate ?? validMcp(['leads:read', 'leads:write']) }
   const reply = (data: unknown) => Promise.resolve({ data, error: null })
   const sb = {
     rpc(name: string, args: Record<string, unknown> = {}) {
       calls.push({ name, args })
       switch (name) {
         case 'validate_api_token':
-          return reply(opts.validate ?? validMcp(['leads:read', 'leads:write']))
+          return reply(state.validate)
         case 'check_subscription_active':
           return reply(opts.subscription ?? 'ok')
         case 'mcp_enabled_for':
@@ -676,6 +676,64 @@ Deno.test('valor de :param que a normalização de URL transforma em OUTRA rota 
     assertEquals((toolText(body).error as { code: string }).code, 'invalid_request', id)
   }
   assertEquals(handlerRuns, 0)
+})
+
+// ─── correções da rodada de revisão da Task 5 (A, B, C) ─────────────────────
+
+Deno.test('(A) tool de listagem REAL (dizpara_leads_list) -> meta.next_cursor/has_more chegam ao agente e o cursor volta na página seguinte', async () => {
+  const leadsList = MCP_TOOLS.find((t) => t.name === 'dizpara_leads_list')!
+  const nextCursor = encodeCursor('2026-10-01T12:00:00Z', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')
+  const cursorsSeen: Array<string | null> = []
+  // Mesmo método+caminho da rota real, com o MESMO helper `list()` que as rotas REST usam pra paginar.
+  const listRoutes = compileRoutes([
+    defineRoute({
+      method: 'GET', path: '/leads', scope: 'leads:read', rateClass: 'read', idempotency: 'none', summary: 'list',
+      handler: (ctx) => {
+        const cursor = ctx.query.get('cursor')
+        cursorsSeen.push(cursor)
+        return Promise.resolve(list([{ id: cursor ? 'lead-2' : 'lead-1' }], { nextCursor: cursor ? null : nextCursor }))
+      },
+    }),
+  ])
+  const { sb } = fakeSb()
+  const gw = createMcpGateway({ sb, routes: listRoutes, tools: [leadsList], appSecret: APP_KEY })
+
+  const page1 = toolText(await rpcJson(await gw(post(callTool('dizpara_leads_list', { limit: 1 })))))
+  assertEquals(page1, { data: [{ id: 'lead-1' }], meta: { has_more: true, next_cursor: nextCursor } })
+
+  const meta = page1.meta as { next_cursor: string }
+  const page2 = toolText(await rpcJson(await gw(post(callTool('dizpara_leads_list', { limit: 1, cursor: meta.next_cursor })))))
+  assertEquals(page2, { data: [{ id: 'lead-2' }], meta: { has_more: false, next_cursor: null } })
+  assertEquals(cursorsSeen, [null, nextCursor])
+})
+
+Deno.test('(B) duas conexões MCP DIFERENTES da mesma org, mesma tool "required" e mesmos args -> cada uma executa (sem replay cruzado); retry da mesma conexão segue deduplicado', async () => {
+  handlerRuns = 0
+  const { sb, state } = fakeSb()
+  const gw = gateway(sb)
+  const args = { name: 'Acme', tags: ['x'] }
+
+  await gw(post(callTool('dizpara_things_create', args)))
+  state.validate = { ...validMcp(['leads:read', 'leads:write']), token_id: '44444444-4444-4444-8444-444444444444' }
+  await gw(post(callTool('dizpara_things_create', args)))
+  assertEquals(handlerRuns, 2)
+
+  // A segunda conexão repetindo a própria chamada: replay (não roda de novo).
+  await gw(post(callTool('dizpara_things_create', { tags: ['x'], name: 'Acme' })))
+  assertEquals(handlerRuns, 2)
+})
+
+Deno.test('(C) auditoria de tools/call marca transport="mcp" e o nome da tool, sem perder via="api" (selo da tela) nem os campos do handler', async () => {
+  const { sb, calls } = fakeSb()
+  await gateway(sb)(post(callTool('dizpara_things_create', { name: 'Acme' })))
+  const audit = calls.find((c) => c.name === 'log_org_event')!
+  const meta = audit.args.p_metadata as Record<string, unknown>
+  assertEquals(meta.transport, 'mcp')
+  assertEquals(meta.mcp_tool, 'dizpara_things_create')
+  assertEquals(meta.via, 'api')
+  assertEquals(meta.token_id, TOKEN_ID)
+  assertEquals(meta.n, 1) // metadata do próprio handler preservado
+  assertEquals(audit.args.p_event_type, 'api_thing_created')
 })
 
 Deno.test('arguments aninhados demais ou com Unicode inválido -> INVALID_PARAMS (mesma barreira de entrada da API REST)', async () => {

@@ -99,9 +99,15 @@ export interface CallToolResult {
   isError?: boolean
 }
 
-/** Sucesso: o mesmo `data` que a API REST devolveria em result.data, sem o envelope. */
-export function toolSuccess(data: unknown): CallToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(data) }] }
+/**
+ * Sucesso: o mesmo `data` que a API REST devolveria em result.data, sem o envelope. Com `meta`
+ * não-vazio (listagens: `has_more`/`next_cursor`), o texto vira `{ data, meta }` -- sem isso o
+ * agente nunca vê o cursor que o inputSchema da tool manda copiar e não consegue paginar.
+ * `meta` ausente ou `{}` mantém `data` sozinho (formato de sempre pra quem não pagina).
+ */
+export function toolSuccess(data: unknown, meta?: Record<string, unknown>): CallToolResult {
+  const payload = meta !== undefined && Object.keys(meta).length > 0 ? { data, meta } : data
+  return { content: [{ type: 'text', text: JSON.stringify(payload) }] }
 }
 
 /** Erro de domínio vindo do gateway (ApiError-like): o código e a mensagem são seguros para o cliente. */

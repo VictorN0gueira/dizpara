@@ -131,6 +131,23 @@ Deno.test('toolSuccess: content é um único bloco text com JSON.stringify(data)
   assertEquals('isError' in result, false)
 })
 
+Deno.test('toolSuccess com meta não-vazio -> texto é JSON.stringify({ data, meta }) (cursor de paginação chega ao agente)', () => {
+  const data = [{ id: 'a' }]
+  const meta = { has_more: true, next_cursor: 'abc' }
+
+  const result = toolSuccess(data, meta)
+
+  assertEquals(result, { content: [{ type: 'text', text: JSON.stringify({ data, meta }) }] })
+  assertEquals('isError' in result, false)
+})
+
+Deno.test('toolSuccess com meta ausente ou vazio -> texto continua JSON.stringify(data) sozinho (zero mudança pra quem não pagina)', () => {
+  const data = { id: 'a' }
+
+  assertEquals(toolSuccess(data, undefined).content[0].text, JSON.stringify(data))
+  assertEquals(toolSuccess(data, {}).content[0].text, JSON.stringify(data))
+})
+
 Deno.test('toolErrorFromApiError: isError true, texto contém code e message, details omitido quando undefined', () => {
   const withoutDetails = toolErrorFromApiError({ code: 'not_found', message: 'Lead não encontrado' })
 

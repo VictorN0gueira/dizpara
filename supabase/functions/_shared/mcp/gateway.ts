@@ -286,8 +286,9 @@ async function executeTool(
   let heldKey: string | null = null
   let run: { result: ApiResult; auditEntries: AuditEntry[] }
   try {
-    const idem = await beginToolIdempotency(sb, auth.orgId, tool, args)
-    if (idem.replay !== null) return toolSuccess(idem.replay.data)
+    const idem = await beginToolIdempotency(sb, auth, tool, args)
+    // Replay devolve exatamente o que a 1ª chamada devolveu (completeIdempotency guarda data E meta).
+    if (idem.replay !== null) return toolSuccess(idem.replay.data, idem.replay.meta)
     heldKey = idem.key
     // Daqui em diante a chave (se houver) está reservada: QUALQUER erro -- inclusive o ApiError 400
     // que buildSyntheticContext lança pra um :param ausente/inválido, ANTES do handler -- a libera.
@@ -298,20 +299,22 @@ async function executeTool(
     if (heldKey !== null) await releaseIdempotency(sb, auth.orgId, heldKey)
     return await toolFailure(sb, e, { orgId: auth.orgId, requestId, toolName: tool.name })
   }
-  return await settleToolRun(sb, auth, requestId, heldKey, run)
+  return await settleToolRun(sb, auth, requestId, heldKey, { ...run, toolName: tool.name })
 }
 
 /**
- * Chave derivada (ou explícita) + begin. Sem chave: nada a fazer. Se o begin recusar (422
- * mismatch, 409 em andamento, 503), a chave NÃO é desta chamada -- quem chama não pode liberá-la.
+ * Chave derivada (por conexão: entra o tokenId) ou explícita + begin. Sem chave: nada a fazer. Se o
+ * begin recusar (422 mismatch, 409 em andamento, 503), a chave NÃO é desta chamada -- quem chama não
+ * pode liberá-la.
  */
 async function beginToolIdempotency(
   sb: SupabaseLike,
-  orgId: string,
+  auth: AuthenticatedToken,
   tool: McpToolDef,
   args: Record<string, unknown>,
 ): Promise<{ key: string | null; replay: ApiResult | null }> {
-  const key = await deriveIdempotencyKey(tool, args)
+  const { orgId } = auth
+  const key = await deriveIdempotencyKey(tool, args, auth.tokenId)
   if (key === null) return { key: null, replay: null }
   if (!IDEMPOTENCY_KEY_RE.test(key)) {
     throw new ApiError(
@@ -344,14 +347,14 @@ async function settleToolRun(
   auth: AuthenticatedToken,
   requestId: string,
   heldKey: string | null,
-  run: { result: ApiResult; auditEntries: AuditEntry[] },
+  run: { result: ApiResult; auditEntries: AuditEntry[]; toolName: string },
 ): Promise<CallToolResult> {
-  const { result, auditEntries } = run
+  const { result, auditEntries, toolName } = run
   if (result.status < 200 || result.status >= 300) {
     // Não-2xx sem exceção (nenhum handler atual faz isso; espelha o gateway REST): libera a chave
     // e devolve o corpo como erro da tool.
     if (heldKey !== null) await releaseIdempotency(sb, auth.orgId, heldKey)
-    return { ...toolSuccess(result.data), isError: true }
+    return { ...toolSuccess(result.data, result.meta), isError: true }
   }
   try {
     await flushAudit(sb, {
@@ -359,7 +362,7 @@ async function settleToolRun(
       userId: auth.userId,
       tokenId: auth.tokenId,
       requestId,
-      entries: auditEntries,
+      entries: tagMcpAudit(auditEntries, toolName),
     })
     if (heldKey !== null) await completeIdempotency(sb, auth.orgId, heldKey, result)
   } catch (e) {
@@ -367,7 +370,22 @@ async function settleToolRun(
     // repetiria o efeito (mesma regra de completeIdempotency: gravação não derruba a resposta).
     console.error('[mcp-v1] falha ao gravar auditoria/idempotência depois da tool:', e)
   }
-  return toolSuccess(result.data)
+  return toolSuccess(result.data, result.meta)
+}
+
+/**
+ * Marca as entradas de auditoria como vindas do MCP sem tocar em _shared/api/effects.ts (compartilhado
+ * com o gateway REST em produção): flushAudit espalha `entry.metadata` ANTES de gravar
+ * token_id/request_id/via, e log_org_event (migration 170) grava o jsonb como veio. Por isso `via`
+ * continua 'api' (sobrescrito lá; é o que acende o selo "API" no Histórico de Atividades, via
+ * isViaApi) e o canal vai numa chave própria. As chaves do MCP vêm DEPOIS das do handler: nenhum
+ * handler consegue mascarar a origem.
+ */
+function tagMcpAudit(entries: AuditEntry[], toolName: string): AuditEntry[] {
+  return entries.map((entry) => ({
+    ...entry,
+    metadata: { ...(entry.metadata ?? {}), transport: 'mcp', mcp_tool: toolName },
+  }))
 }
 
 /** Falha de uma tool já identificada: sempre CallToolResult com isError, nunca HTTP de erro. */
