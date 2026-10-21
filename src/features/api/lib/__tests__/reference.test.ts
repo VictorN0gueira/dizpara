@@ -82,10 +82,10 @@ function* allBlocks(blocks: readonly DocBlock[]): Generator<DocBlock> {
 }
 
 describe('seções fixas da referência', () => {
-  it('cobrem os 9 temas pedidos, na ordem', () => {
+  it('cobrem os 10 temas pedidos, na ordem (9 originais + MCP, 2026-10-21)', () => {
     expect(API_DOC_SECTIONS.map((s) => s.id)).toEqual([
       'visao-geral', 'autenticacao', 'formato-de-resposta', 'paginacao', 'limites-e-cotas',
-      'idempotencia', 'codigos-de-erro', 'webhooks', 'boas-praticas-de-seguranca',
+      'idempotencia', 'codigos-de-erro', 'webhooks', 'mcp', 'boas-praticas-de-seguranca',
     ])
   })
 

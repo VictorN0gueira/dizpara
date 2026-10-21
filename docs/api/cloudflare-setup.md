@@ -106,23 +106,25 @@ Se quiser reduzir ruído e superfície, nesta ordem:
 - Logs de uso: o DizPara guarda `last_used_at` por token e a auditoria de cada ação em *Configurações → Atividade* (atribuída ao usuário dono do token, com o ID do token).
 - Limite do runtime: cada requisição tem **60 s** de relógio no servidor; operações longas (busca de leads) respondem `202 processing`.
 
-## Subdomínio futuro: `mcp.dizpara.com` (Fase 8 do servidor MCP, pendente)
+## Subdomínio `mcp.dizpara.com` (Fase 8 do servidor MCP — concluída em 2026-10-21)
 
-O [servidor MCP](../mcp/README.md) reaproveita o **mesmo padrão** desta página, só que num subdomínio e com uma chave de borda **própria** (nunca reusar `API_EDGE_SECRET`):
+O [servidor MCP](../mcp/README.md) reaproveita o **mesmo padrão** desta página, só que num subdomínio e com uma chave de borda **própria** (nunca reusar `API_EDGE_SECRET`). Configuração real aplicada:
 
-1. **Reescrever o caminho:** `mcp.dizpara.com/<resto>` → `/functions/v1/mcp-v1/<resto>` (cobre `/v1/*` do JSON-RPC, **e também** `/oauth/*` e `/.well-known/*` — esses dois últimos não existem na API REST).
-2. **Injetar 2 headers:** `apikey` (mesma anon key) + `x-app-key` = **`MCP_EDGE_SECRET`** (variável própria, já configurada no container de Edge Functions desde a Fase 3 do plano do MCP — distinta de `API_EDGE_SECRET`).
-3. **`/.well-known/*` e `/oauth/register`/`/oauth/authorize` precisam continuar acessíveis sem `Authorization`** — o gateway (`_shared/mcp/gateway.ts`) já trata isso internamente (essas rotas são desviadas do pipeline de Bearer antes da checagem de token), mas a regra de Cloudflare deve injetar `x-app-key` em **todos** esses caminhos, não só nos autenticados — sem ele, mesmo a descoberta do servidor recebe `401`.
-4. **Erros de origem viram 503, nunca 502/504** (mesma regra da API REST — o Cloudflare reescreve 502/504 para HTML, quebrando o envelope JSON que o cliente MCP espera).
-5. **Depois de configurado**, preencher `MCP_BASE_URL` no ambiente (hoje vazia de propósito) — isso faz o `.well-known/oauth-protected-resource` passar a devolver `resource` preenchido, permitindo que clientes OAuth (Claude.ai, ChatGPT) descubram o servidor sozinhos. `VITE_MCP_BASE_URL` (se o frontend precisar exibir a URL pública em vez do placeholder) exige `ARG`+`ENV` no `Dockerfile` — mesma armadilha das outras `VITE_*` (CLAUDE.md).
+1. **DNS:** registro `A` proxied (orange cloud) `mcp.dizpara.com` → mesmo IP da VPS que `api.dizpara.com`.
+2. **Reescrever o caminho** (Transform Rule, URL Rewrite): `mcp.dizpara.com/<resto>` → `/functions/v1/mcp-v1/<resto>`. A condição cobre **a URL raiz exata** (`path eq "/"`) além de `/v1*`, `/oauth/*` e `/.well-known/*` — o protocolo MCP (Streamable HTTP/JSON-RPC) usa a URL base como único endpoint (ao contrário da API REST, que sempre tem sub-caminho), então uma regra só com `starts_with(path, "/v1/")` (com barra) não cobre o uso real do cliente. Ver armadilha no `CLAUDE.md` ("Transform Rule... não casa a URL que os próprios clientes usam").
+3. **Injetar 2 headers** (Transform Rule, Modify Request Header): `apikey` (mesma anon key) + `x-app-key` = **`MCP_EDGE_SECRET`** (variável própria, distinta de `API_EDGE_SECRET`, configurada no container de Edge Functions desde a Fase 3 do plano do MCP).
+4. **`/.well-known/*` e `/oauth/register`/`/oauth/authorize` continuam acessíveis sem `Authorization`** — o gateway (`_shared/mcp/gateway.ts`) trata isso internamente (essas rotas são desviadas do pipeline de Bearer antes da checagem de token), mas a regra de Cloudflare injeta `x-app-key` em **todos** esses caminhos, não só nos autenticados.
+5. **Domínio registrado no Easypanel** (não só no Cloudflare): o serviço `compose` "supabase" precisou do domínio `mcp.dizpara.com` acrescentado à lista existente (mesmo `composeService: "kong"`, `port: 8000` de `api.dizpara.com`), pra o Traefik emitir um certificado Let's Encrypt próprio. **Sem isso, o Cloudflare em modo "Full (strict)" devolve 526 pra tudo** (inclusive o próprio desafio ACME do Let's Encrypt — ver a armadilha do deadlock ovo-e-galinha no `CLAUDE.md`). A API de domínios do Easypanel não é documentada publicamente; ver a mesma seção do `CLAUDE.md` pro schema real descoberto por engenharia reversa.
+6. **`MCP_BASE_URL`** já está preenchida no ambiente (`https://mcp.dizpara.com`) — `.well-known/oauth-protected-resource` devolve `resource` corretamente, permitindo que clientes OAuth (Claude.ai, ChatGPT) descubram o servidor sozinhos.
+7. **Erros de origem viram 503, nunca 502/504** (mesma regra da API REST — o Cloudflare reescreve 502/504 para HTML, quebrando o envelope JSON que o cliente MCP espera).
 
-Verificação (mesmo princípio dos passos 1-3 acima, adaptado):
+Verificação (provada ao vivo em produção):
 
 ```bash
 curl -i https://mcp.dizpara.com/.well-known/oauth-authorization-server
-# esperado: 200 JSON com grant_types_supported, code_challenge_methods_supported=["S256"], etc.
+# 200 JSON com grant_types_supported, code_challenge_methods_supported=["S256"], etc.
 
-curl -i https://mcp.dizpara.com/v1 -X POST -d '{"jsonrpc":"2.0","method":"tools/list","id":1}' \
+curl -i https://mcp.dizpara.com/ -X POST -d '{"jsonrpc":"2.0","method":"tools/list","id":1}' \
   -H "Authorization: Bearer dzp_mcp_SEU_TOKEN" -H "Content-Type: application/json"
-# esperado: 200 JSON-RPC com a lista de tools permitidas pelos escopos do token
+# 200 JSON-RPC com a lista de tools permitidas pelos escopos do token (URL RAIZ, sem /v1)
 ```

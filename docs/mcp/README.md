@@ -30,8 +30,6 @@ Servidor [MCP](https://modelcontextprotocol.io) (Model Context Protocol) remoto 
 
 3. O cliente chama `initialize` e `tools/list` sozinho; as tools aparecem com o prefixo `dizpara_`.
 
-> ⚠️ **A URL pública `mcp.dizpara.com` depende de configuração de infraestrutura (Cloudflare) ainda pendente nesta data** — ver [Fase 8](#fase-8-pendente-infraestrutura). A conexão já pode ser criada e gerenciada no app hoje; só a chamada de um cliente **externo** (fora do app) espera essa configuração.
-
 ### Claude.ai, ChatGPT (OAuth 2.1, sem copiar token)
 
 Esses clientes descobrem o servidor sozinhos por `.well-known/oauth-authorization-server` e `.well-known/oauth-protected-resource`, registram-se via DCR (RFC 7591) e levam você para uma tela de consentimento dentro do app (`/mcp/autorizar`) pra aprovar os escopos — sem copiar nenhum token. Fluxo completo: [`oauth.md`](./oauth.md).
@@ -106,9 +104,6 @@ Downgrade de plano **não revoga** conexões existentes: só as **N mais antigas
 - Painel de superadmin: **Sistema → Integrações** (totais da plataforma) e **Organizações → [org] → Integrações** (tokens/conexões/webhooks daquela org, com ação de revogar/desativar/desligar).
 - Deploy: mesmo runbook da API — [`docs/runbooks/deploy-backend-vps.md`](../runbooks/deploy-backend-vps.md) — suba **todo** o `_shared/mcp/` antes do `index.ts`.
 
-### Fase 8 (pendente infraestrutura)
+### Fase 8 (concluída, 2026-10-21)
 
-O subdomínio `mcp.dizpara.com` ainda não está configurado no Cloudflare (Transform Rule injetando `apikey` + `x-app-key=MCP_EDGE_SECRET`, mesmo padrão de [`docs/api/cloudflare-setup.md`](../api/cloudflare-setup.md)). Até lá:
-- O gateway **já está no ar** e funciona de ponta a ponta (testado com `register`→`authorize`→`token`→`tools/call`→`refresh`→`revoke` reais contra produção) — só não é alcançável por um cliente de terceiro de verdade, porque a chave de borda própria do MCP (`MCP_EDGE_SECRET`) só é injetada por essa regra do Cloudflare.
-- `MCP_BASE_URL` fica **vazia de propósito** no ambiente — `.well-known/*` devolve `resource=""`, inofensivo até a Fase 8 existir (nenhum cliente real descobre o servidor antes do subdomínio existir).
-- Criar/listar/revogar conexões e ligar/desligar o MCP da organização **já funcionam hoje**, dentro do app.
+O subdomínio `mcp.dizpara.com` está configurado no Cloudflare (DNS A proxied + Transform Rules cobrindo `/`, `/v1*`, `/oauth/*`, `/.well-known/*`, injetando `apikey` + `x-app-key=MCP_EDGE_SECRET`) e registrado no Easypanel (Traefik, certificado Let's Encrypt próprio). Provado ao vivo ponta a ponta: `tools/list` e `tools/call` reais através da URL pública, com Bearer de uma conexão MCP real, devolvendo dados reais da organização. Detalhes de como foi configurado (útil pra replicar ou depurar): [`docs/api/cloudflare-setup.md`](../api/cloudflare-setup.md).

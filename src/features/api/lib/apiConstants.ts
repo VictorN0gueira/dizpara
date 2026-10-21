@@ -29,10 +29,11 @@ export const DELIVERIES_PAGE_SIZE = 25
 // ─── MCP (Plano 3/N) ────────────────────────────────────────────────────────
 
 /**
- * URL pública pretendida do servidor MCP (Fase 8, Cloudflare -- ainda não configurada
- * nesta data). Mostrada nas instruções de conexão com um aviso: nenhum cliente externo
- * alcança isto de verdade até a Fase 8 existir (o gateway já está no ar, mas só responde
- * à chave de borda própria do MCP, injetada apenas por essa regra do Cloudflare).
+ * URL pública do servidor MCP. Subdomínio configurado no Cloudflare (Fase 8, 2026-10-21):
+ * registro A proxied + Transform Rules (reescreve /, /v1*, /oauth/*, /.well-known/* para
+ * /functions/v1/mcp-v1 e injeta x-app-key=MCP_EDGE_SECRET) + domínio registrado no Easypanel
+ * (Traefik, cert Let's Encrypt próprio). Provado ao vivo ponta a ponta (tools/list e
+ * tools/call reais via esta URL, com Bearer de uma conexão MCP real).
  */
 export const MCP_BASE_URL = 'https://mcp.dizpara.com'
 

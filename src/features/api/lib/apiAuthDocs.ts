@@ -3,6 +3,7 @@ import { AUTH_SECTION, OVERVIEW_SECTION } from './docs/overviewDocs'
 import { ERRORS_SECTION, IDEMPOTENCY_SECTION, PAGINATION_SECTION, RESPONSE_SECTION } from './docs/conventionsDocs'
 import { LIMITS_SECTION } from './docs/limitsDocs'
 import { SECURITY_SECTION, WEBHOOKS_SECTION } from './docs/webhooksDocs'
+import { MCP_SECTION } from './docs/mcpDocs'
 
 /**
  * Seções fixas da referência, na ordem em que aparecem no topo da barra lateral.
@@ -18,5 +19,6 @@ export const API_DOC_SECTIONS: readonly DocSection[] = [
   IDEMPOTENCY_SECTION,
   ERRORS_SECTION,
   WEBHOOKS_SECTION,
+  MCP_SECTION,
   SECURITY_SECTION,
 ]

@@ -34,6 +34,16 @@ const releases: Release[] = [
     ],
   },
   {
+    version: '1.12.2',
+    date: '2026-10-21',
+    highlight: 'Servidor MCP: conecte sua IA direto',
+    changes: [
+      { type: 'new', text: 'Servidor MCP (Model Context Protocol) em mcp.dizpara.com: conecte Claude Code, Cursor, ChatGPT ou outro assistente de IA direto à sua conta. Ele lê e cria leads, dispara campanhas e muito mais, usando os mesmos escopos e a mesma cota da API' },
+      { type: 'new', text: 'Nova aba MCP em API e Integrações: criar e revogar conexões, ligar e desligar o recurso para a organização' },
+      { type: 'new', text: 'Disponível nos planos Starter, Pro e Business: 1 conexão no Starter, 3 no Pro e 10 no Business' },
+    ],
+  },
+  {
     version: '1.12.1',
     date: '2026-10-17',
     highlight: 'Tour guiado e ajuda dentro do app',

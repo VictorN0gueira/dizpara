@@ -11,8 +11,7 @@ interface McpConnectInstructionsProps {
  * Snippets por cliente (Claude Code, Cursor/VS Code, n8n) usando Bearer direto -- nenhum
  * precisa do fluxo OAuth 2.1 (esse é só pra quem conecta via um app de terceiro como
  * Claude.ai/ChatGPT, que descobre o servidor por .well-known). A URL pública (mcp.dizpara.com)
- * ainda não está ativa (Fase 8, Cloudflare) -- o aviso é mostrado sempre, não só uma vez,
- * porque a pessoa pode copiar este bloco meses depois de a conexão já existir.
+ * está ativa desde a Fase 8 (2026-10-21).
  */
 export function McpConnectInstructions({ token }: McpConnectInstructionsProps) {
   const claudeCodeCmd = `claude mcp add --transport http dizpara ${MCP_BASE_URL} --header "Authorization: Bearer ${token}"`
@@ -24,8 +23,8 @@ export function McpConnectInstructions({ token }: McpConnectInstructionsProps) {
 
   return (
     <div className="space-y-4">
-      <Callout tone="warning">
-        A URL pública <code className="font-mono">{MCP_BASE_URL}</code> ainda está em configuração (infraestrutura de rede). Até lá, nenhum cliente externo (fora deste app) consegue se conectar de verdade — guarde o token e repita esta conexão quando estiver no ar.
+      <Callout tone="info">
+        Ao conectar um assistente de IA de terceiro (Claude Code, Cursor, ChatGPT, etc.), os dados que as tools devolvem trafegam para esse provedor — escolha os escopos da conexão com essa consciência.
       </Callout>
       <div className="space-y-2">
         <p className="text-sm font-semibold">Claude Code</p>
@@ -45,7 +44,7 @@ export function McpConnectInstructions({ token }: McpConnectInstructionsProps) {
       <div className="rounded-xl border bg-muted/40 p-3 text-xs leading-relaxed">
         <p className="mb-1 font-bold">Claude.ai, ChatGPT e outros apps com login</p>
         <p className="text-muted-foreground">
-          Esses conectam por OAuth (você aprova direto na tela deles, sem copiar token nenhum) — não usam esta conexão. Também depende da mesma configuração de rede acima.
+          Esses conectam por OAuth (você aprova direto na tela deles, sem copiar token nenhum) — não usam esta conexão.
         </p>
       </div>
     </div>
