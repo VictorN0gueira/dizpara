@@ -200,7 +200,16 @@ async function handleRegister(sb: SupabaseLike, req: Request): Promise<Response>
     // genérico de metadado inválido, que sugeriria (errado) que client_name/redirect_uris em si
     // têm problema.
     if (error.code === '54000') return oauthError(429, 'invalid_client_metadata', error.message)
-    return oauthError(400, 'invalid_client_metadata', error.message)
+    // 'P0001' (raise_exception): o SQLSTATE PADRÃO que o Postgres usa pra todo `RAISE EXCEPTION`
+    // SEM `USING ERRCODE` explícito -- é exatamente o caminho das 3 validações de negócio reais da
+    // RPC (nome fora do tamanho, sem redirect_uris, redirect_uri mal formado; migration 620). SÓ
+    // '54000'/'P0001' são esperados aqui -- qualquer OUTRO código (conexão caiu, timeout, etc.) é
+    // falha de INFRA, não um problema nos metadados do client: vira 503 genérico, igual aos outros
+    // 3 handlers deste arquivo (finishTokenExchange/handleAuthorize/handleRevoke), e NUNCA ecoa
+    // `error.message` bruto (poderia citar detalhe interno de conexão/banco).
+    if (error.code === 'P0001') return oauthError(400, 'invalid_client_metadata', error.message)
+    console.error('[mcp-v1] register_mcp_oauth_client falhou (infra):', error.message)
+    return oauthError(503, 'server_error', 'Não foi possível registrar o cliente agora. Tente novamente.')
   }
   // `data` já é exatamente {client_id, client_name, redirect_uris, token_endpoint_auth_method}
   // (o jsonb que a RPC devolve) -- repassado tal qual, RFC 7591 não pede mais nada.

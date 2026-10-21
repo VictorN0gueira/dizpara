@@ -247,6 +247,19 @@ Deno.test('POST /oauth/register com rate limit estourado (ERRCODE 54000) -> 429,
   assertEquals((await res.json() as Record<string, unknown>).error, 'invalid_client_metadata')
 })
 
+Deno.test('POST /oauth/register com erro de INFRA na RPC (SQLSTATE que NAO e 54000 nem P0001) -> 503 server_error, NUNCA 400 invalid_client_metadata', async () => {
+  // '08006' (connection_failure): um SQLSTATE real de infra, nunca gerado pelas validações de
+  // negócio de register_mcp_oauth_client (que usam '54000' pro rate limit e o padrão 'P0001' pra
+  // todo o resto, migration 620) -- distingue "metadado do client está errado" de "o banco caiu".
+  const { sb } = fakeSb({ registerError: { message: 'conexão com o banco falhou', code: '08006' } })
+  const res = await call(sb, '/oauth/register', { method: 'POST', body: { client_name: 'X', redirect_uris: [REDIRECT_URI] } })
+  assertEquals(res.status, 503)
+  const body = await res.json() as Record<string, unknown>
+  assertEquals(body.error, 'server_error')
+  // Nunca ecoa a message bruta da RPC pro cliente (poderia citar detalhe interno de conexão/banco).
+  assert(!JSON.stringify(body).includes('conexão com o banco falhou'))
+})
+
 // ─── GET /oauth/authorize ──────────────────────────────────────────────────────
 
 Deno.test('GET /oauth/authorize com params validos, SEM Bearer -> redireciona (302) para <frontend>/mcp/autorizar com os MESMOS params na query, incluindo scope e state', async () => {
