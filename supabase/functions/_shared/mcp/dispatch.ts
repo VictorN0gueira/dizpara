@@ -192,8 +192,8 @@ export async function deriveIdempotencyKey(
   const explicit = args[EXPLICIT_IDEMPOTENCY_KEY]
   if (typeof explicit === 'string') return explicit
   if (tool.idempotency === 'optional') return null
-  const window = Math.floor(now() / DERIVED_IDEMPOTENCY_WINDOW_MS)
-  return await hashRequest('MCP', `${tokenId}:${tool.name}:${window}`, canonicalJson(args))
+  const windowIndex = Math.floor(now() / DERIVED_IDEMPOTENCY_WINDOW_MS)
+  return await hashRequest('MCP', `${tokenId}:${tool.name}:${windowIndex}`, canonicalJson(args))
 }
 
 /**

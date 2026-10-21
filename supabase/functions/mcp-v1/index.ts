@@ -21,7 +21,10 @@ const sb = createClient(
 )
 
 // Compila no boot: rota duplicada / path malformado derruba o worker AQUI (o
-// boot-health-check do deploy pega), nunca em runtime de request.
+// boot-health-check do deploy pega), nunca em runtime de request. createMcpGateway
+// também confere aqui o catálogo (tools.generated.ts) contra as rotas vivas
+// (escopo/classe de rate limit/idempotência): mudou uma rota em _shared/api/routes
+// sem regenerar o catálogo, ESTE worker não sobe -- suba os dois juntos.
 // Chave de borda PRÓPRIA do MCP (MCP_EDGE_SECRET), injetada só pelo Cloudflare.
 // NÃO reaproveitar API_EDGE_SECRET (isolamento entre os dois gateways) nem
 // APP_AUTH_SECRET (vai no bundle público). Vazia = nega tudo (fail-closed).

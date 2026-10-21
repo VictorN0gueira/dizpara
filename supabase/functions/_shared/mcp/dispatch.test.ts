@@ -132,8 +132,8 @@ Deno.test(
     // Reaproveita LITERALMENTE o mesmo hashRequest/SHA-256 que a API REST usa pro header
     // Idempotency-Key -- nenhum mecanismo paralelo foi inventado aqui. O token e a janela de 5 min
     // entram no "caminho"; o corpo é a serialização canônica (todos os níveis ordenados).
-    const window = T0 / DERIVED_IDEMPOTENCY_WINDOW_MS
-    const expected = await hashRequest('MCP', `${TOKEN_ID}:${toolRequired.name}:${window}`, canonicalJson({ a: 1, b: 2 }))
+    const windowIndex = T0 / DERIVED_IDEMPOTENCY_WINDOW_MS
+    const expected = await hashRequest('MCP', `${TOKEN_ID}:${toolRequired.name}:${windowIndex}`, canonicalJson({ a: 1, b: 2 }))
     assertEquals(h1, expected)
   },
 )
