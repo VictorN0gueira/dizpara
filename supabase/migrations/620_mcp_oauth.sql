@@ -267,7 +267,12 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.create_mcp_authorization_code(uuid, text, text, text, text, text) FROM PUBLIC, anon, authenticated;
+-- ACHADO (dry-run do controller): ALTER DEFAULT PRIVILEGES do schema public concede EXECUTE a
+-- service_role por padrão em função nova -- igual já documentado no CLAUDE.md pra anon/authenticated
+-- (REVOKE incompleto é no-op silencioso pro role esquecido). service_role precisa ser nomeado
+-- aqui explicitamente, já que esta função é authenticated-only por desenho (diferente de
+-- create_mcp_connection/613, que concede a authenticated E service_role de propósito).
+REVOKE ALL ON FUNCTION public.create_mcp_authorization_code(uuid, text, text, text, text, text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.create_mcp_authorization_code(uuid, text, text, text, text, text) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
