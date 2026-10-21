@@ -130,8 +130,14 @@ describe('McpConsentPage: formulário de consentimento', () => {
     expect(container.textContent).toContain(CLIENT_ID)
     expect(checkboxFor('leads:read')?.checked).toBe(true)
     expect(checkboxFor('leads:write')?.checked).toBe(false)
-    // campaigns:send não é grantable: aparece desabilitado (se existir no catálogo), nunca marcado.
-    expect(checkboxFor('campaigns:send')?.checked ?? false).toBe(false)
+    // campaigns:send não é grantable: tem que EXISTIR na tela (regressão real seria sumir o
+    // checkbox inteiro), aparecer desabilitado e nunca marcado -- as 3 asserções são
+    // independentes de propósito (um "?? false" sozinho passaria igual se o elemento nem
+    // existisse, mascarando exatamente essa regressão).
+    const campaignsSend = checkboxFor('campaigns:send')
+    expect(campaignsSend).toBeDefined()
+    expect(campaignsSend?.checked).toBe(false)
+    expect(campaignsSend?.disabled).toBe(true)
     expect(buttonByText('Aprovar')).toBeDefined()
   })
 
@@ -240,5 +246,28 @@ describe('McpConsentPage: negar (Cancelar)', () => {
 
     expect(location.href).toBe('https://app.dizpara.com/mcp/autorizar')
     expect(container.textContent).toContain('Não foi possível continuar com segurança')
+  })
+
+  it('sem state na query: a URL de retorno não ganha um &state= do nada', async () => {
+    apiRpcMock.listGrantableScopes.mockResolvedValue(['leads:read'])
+    apiRpcMock.mcpOauthClientAllowsRedirect.mockResolvedValue(true)
+    await renderPage(buildSearch({ state: undefined }))
+
+    await act(async () => { buttonByText('Cancelar')?.click() })
+
+    expect(location.href).toBe(`${REDIRECT_URI}?error=access_denied`)
+    expect(location.href).not.toContain('state')
+  })
+
+  it('state="" explícito na query é ecoado de volta tal qual (não tratado como ausente)', async () => {
+    apiRpcMock.listGrantableScopes.mockResolvedValue(['leads:read'])
+    apiRpcMock.mcpOauthClientAllowsRedirect.mockResolvedValue(true)
+    await renderPage(buildSearch({ state: '' }))
+
+    await act(async () => { buttonByText('Cancelar')?.click() })
+
+    const url = new URL(location.href)
+    expect(url.searchParams.has('state')).toBe(true)
+    expect(url.searchParams.get('state')).toBe('')
   })
 })

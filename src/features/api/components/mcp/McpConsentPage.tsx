@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CircleNotch, LockKey, Plugs } from '@phosphor-icons/react'
 import { Button } from '@/shared/ui/button'
@@ -49,7 +49,9 @@ function parseOAuthRequest(params: URLSearchParams): OAuthRequest | null {
 function appendParams(redirectUri: string, extra: Record<string, string | null | undefined>): string {
   const url = new URL(redirectUri)
   for (const [key, value] of Object.entries(extra)) {
-    if (value) url.searchParams.set(key, value)
+    // `!= null` (não `if (value)`): um `state=''` explícito na query precisa ser ecoado de volta
+    // tal qual, não tratado como se fosse ausente -- só `null`/`undefined` (de fato "não veio") são pulados.
+    if (value != null) url.searchParams.set(key, value)
   }
   return url.toString()
 }
@@ -87,18 +89,31 @@ function Header({ clientId }: { clientId: string }) {
 
 export default function McpConsentPage() {
   const [searchParams] = useSearchParams()
-  const request = parseOAuthRequest(searchParams)
+  // useMemo (não uma chamada direta a cada render): `request` precisa ser a MESMA referência
+  // entre renders pra poder entrar na dependência de `loadScopes` abaixo sem causar um loop --
+  // parseOAuthRequest em si não é puro o bastante pra confiar em igualdade estrutural, só
+  // searchParams muda quando a navegação muda de verdade.
+  const request = useMemo(() => parseOAuthRequest(searchParams), [searchParams])
 
-  const [phase, setPhase] = useState<Phase>(request ? { kind: 'loading' } : { kind: 'load-error', message: '' })
+  const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
   const [selectedScopes, setSelectedScopes] = useState<string[]>([])
   const [isApproving, setIsApproving] = useState(false)
   const [isCancelling, setIsCancelling] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
 
+  // Usuário navegou pra outra página do app (a rota fica dentro do AppLayout normal, com
+  // sidebar/header -- não é uma tela isolada) enquanto Aprovar/Cancelar ainda tinham uma RPC em
+  // voo: sem essa checagem, a promise resolve depois do componente já ter sido desmontado e
+  // `window.location.href` forçaria uma navegação (possivelmente pra um domínio de terceiro) a
+  // partir de onde quer que o usuário tenha ido, sem explicação nenhuma.
+  const isMountedRef = useRef(true)
+  useEffect(() => { isMountedRef.current = true; return () => { isMountedRef.current = false } }, [])
+
   const loadScopes = useCallback(() => {
     if (!request) return
     setPhase({ kind: 'loading' })
     apiRpc.listGrantableScopes().then((grantableList) => {
+      if (!isMountedRef.current) return
       if (grantableList.length === 0) {
         setPhase({ kind: 'no-permission' })
         return
@@ -107,15 +122,15 @@ export default function McpConsentPage() {
       setSelectedScopes(request.requestedScopes.filter((scope) => grantable.has(scope)))
       setPhase({ kind: 'ready', grantable })
     }).catch((err: unknown) => {
+      if (!isMountedRef.current) return
       setPhase({ kind: 'load-error', message: errorMessage(err) })
     })
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `request` é derivado da query string, estável entre renders desta página
-  }, [])
+  }, [request])
 
   useEffect(() => { loadScopes() }, [loadScopes])
 
   async function handleApprove() {
-    if (!request || phase.kind !== 'ready') return
+    if (!request || phase.kind !== 'ready' || isApproving) return
     setIsApproving(true)
     setActionError(null)
     let createdConnectionId: string | null = null
@@ -134,6 +149,7 @@ export default function McpConsentPage() {
         codeChallenge: request.codeChallenge,
         resource: request.resource ?? undefined,
       })
+      if (!isMountedRef.current) return
       window.location.href = appendParams(request.redirectUri, { code, state: request.state })
     } catch (err) {
       // A conexão MCP já foi criada (token válido), mas a troca pelo authorization_code falhou --
@@ -148,13 +164,14 @@ export default function McpConsentPage() {
           console.error('Falha ao revogar conexão MCP órfã após erro em create_mcp_authorization_code:', cleanupErr)
         }
       }
+      if (!isMountedRef.current) return
       setActionError(errorMessage(err))
       setIsApproving(false)
     }
   }
 
   async function handleCancel() {
-    if (!request) return
+    if (!request || isCancelling) return
     setIsCancelling(true)
     setActionError(null)
     let allowed = false
@@ -163,12 +180,20 @@ export default function McpConsentPage() {
     } catch {
       allowed = false
     }
+    if (!isMountedRef.current) return
     if (!allowed) {
       setPhase({ kind: 'blocked' })
       setIsCancelling(false)
       return
     }
-    window.location.href = appendParams(request.redirectUri, { error: 'access_denied', state: request.state })
+    try {
+      window.location.href = appendParams(request.redirectUri, { error: 'access_denied', state: request.state })
+    } catch {
+      // Se montar a URL de retorno falhar por algum motivo (redirect_uri com formato que `new URL`
+      // recusa), nunca deixa o botão travado em "isCancelling=true" pra sempre sem explicação nenhuma.
+      setPhase({ kind: 'blocked' })
+      setIsCancelling(false)
+    }
   }
 
   if (!request) {
@@ -216,7 +241,7 @@ export default function McpConsentPage() {
       {phase.kind === 'ready' && (
         <>
           <ScopePicker value={selectedScopes} onChange={setSelectedScopes} grantable={phase.grantable} disabled={isApproving} />
-          {actionError && <Callout tone="danger">{actionError}</Callout>}
+          {actionError && <Callout tone="danger" role="alert">{actionError}</Callout>}
         </>
       )}
 

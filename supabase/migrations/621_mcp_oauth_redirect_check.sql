@@ -12,18 +12,42 @@
 --
 -- SECURITY DEFINER só pra contornar a ausência de policy em mcp_oauth_clients -- a função em si só
 -- confirma/nega correspondência EXATA (nunca prefixo), não revela nenhum outro dado do client.
+--
+-- Rate limit (achado Minor #1 da revisão de segurança, defesa em profundidade): sem ele, qualquer
+-- authenticated de QUALQUER org pode chamar esta função indefinidamente pra testar pares
+-- (client_id, redirect_uri) adivinhados -- risco baixo (128 bits de entropia no client_id gerado
+-- por register_mcp_oauth_client, nenhum dado sensível de org é exposto, é só um oráculo sim/não),
+-- mas a função é SECURITY DEFINER contornando uma tabela sem NENHUMA policy de RLS, então vale a
+-- defesa. 30 chamadas/minuto por usuário (chave por auth.uid(), nunca global como o DCR -- aqui já
+-- existe sessão autenticada, diferente do registro de cliente): generoso pro uso normal (um clique
+-- em "Cancelar" chama isso uma única vez), baixo o bastante pra não virar oráculo de força bruta.
+-- `coalesce(..., 'anon')`: concatenar NULL::text com o resto da chave produziria uma chave NULL
+-- inteira, e `WHERE key = NULL` nunca bate com nada em SQL -- um auth.uid() nulo (não deveria
+-- acontecer, já que GRANT é só pra authenticated, mas é barato se proteger) bypassaria o limitador
+-- por completo em vez de cair num balde "sem usuário" compartilhado.
+--
+-- Fail-closed por composição, não por RAISE EXCEPTION: se o rate limit estourar, a função conclui
+-- normalmente devolvendo `false` -- o chamador (McpConsentPage, fluxo de Cancelar) já trata `false`
+-- exatamente como "não é seguro redirecionar, mostra erro" (é o mesmo tratamento de "client/redirect
+-- não bate"), então uma negação por rate limit é indistinguível de uma negação por correspondência
+-- -- nenhuma mudança necessária no frontend.
 CREATE OR REPLACE FUNCTION public.mcp_oauth_client_allows_redirect(p_client_id text, p_redirect_uri text)
 RETURNS boolean
-LANGUAGE sql
+LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
-STABLE
 AS $$
-  SELECT EXISTS (
+BEGIN
+  IF NOT public.check_rate_limit('mcp_oauth_allows_redirect:' || coalesce(auth.uid()::text, 'anon'), 30, 60) THEN
+    RETURN false;
+  END IF;
+
+  RETURN EXISTS (
     SELECT 1 FROM public.mcp_oauth_clients
      WHERE client_id = p_client_id
        AND p_redirect_uri = ANY (redirect_uris)
   );
+END;
 $$;
 
 REVOKE ALL ON FUNCTION public.mcp_oauth_client_allows_redirect(text, text) FROM PUBLIC, anon, authenticated, service_role;

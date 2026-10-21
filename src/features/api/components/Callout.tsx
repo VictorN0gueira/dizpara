@@ -26,13 +26,15 @@ interface CalloutProps {
   tone?: DocTone
   children: ReactNode
   className?: string
+  /** Erro dinâmico de resultado de ação (ex.: falha ao enviar um formulário): use "alert" para que leitores de tela anunciem o texto sem depender de onde o foco está. */
+  role?: 'alert' | 'status'
 }
 
 /** Aviso com cor semântica e ícone. Texto sempre em cor de corpo (contraste nos 2 temas). */
-export function Callout({ tone = 'info', children, className }: CalloutProps) {
+export function Callout({ tone = 'info', children, className, role }: CalloutProps) {
   const { box, icon } = TONES[tone]
   return (
-    <div className={cn('flex gap-3 rounded-xl border p-3.5 text-sm leading-relaxed', box, className)}>
+    <div role={role} className={cn('flex gap-3 rounded-xl border p-3.5 text-sm leading-relaxed', box, className)}>
       <span className="mt-0.5 shrink-0">{icon}</span>
       <div className="min-w-0 flex-1">{children}</div>
     </div>

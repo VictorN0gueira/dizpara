@@ -17,6 +17,8 @@
 --   T5a  correspondência NUNCA por prefixo: redirect_uri registrado + "/extra" no final -> false
 --   T5b  correspondência NUNCA por prefixo: host registrado sem o path completo -> false
 --   T6   NULL em qualquer argumento -> false (nunca erro)
+--   T7   rate limit (30/min por usuário, Minor #1 da revisão de segurança): a 31a chamada na
+--        mesma janela devolve false mesmo com um par (client_id, redirect_uri) que bate de verdade
 --   G1   grants: authenticated pode executar
 --   G2   grants: anon/service_role/PUBLIC não podem executar
 -- ============================================================
@@ -29,6 +31,12 @@ CREATE TEMP TABLE _r (check_name text, ok boolean);
 -- chave fixa 'mcp_oauth_register:global'; outros testes rodados na mesma sessão/transação podem já
 -- ter consumido parte do teto (mesmo raciocínio de mcp_oauth_test.sql).
 DELETE FROM public.rate_limit_counters WHERE key = 'mcp_oauth_register:global';
+
+-- Reseta também o contador de mcp_oauth_client_allows_redirect -- este script nunca simula sessão
+-- (sem SET LOCAL ROLE authenticated + request.jwt.claims), então auth.uid() é NULL em TODA chamada
+-- daqui pra baixo e todas elas (T1-T7) compartilham a MESMA chave 'mcp_oauth_allows_redirect:anon'
+-- (ver coalesce na migration 621). Resetar aqui garante que T1-T6 comecem de uma janela limpa.
+DELETE FROM public.rate_limit_counters WHERE key = 'mcp_oauth_allows_redirect:anon';
 
 -- -- T1: correspondência exata -> true --------------------------------------------------------------------------------------------------
 DO $$
@@ -95,6 +103,35 @@ BEGIN
   INSERT INTO _r VALUES ('T6b redirect_uri NULL -> false', NOT public.mcp_oauth_client_allows_redirect(v_client_id, NULL));
   INSERT INTO _r VALUES ('T6c os dois NULL -> false', NOT public.mcp_oauth_client_allows_redirect(NULL, NULL));
 END $$;
+
+-- -- T7: rate limit (30/min por usuário) -- a 31a chamada na mesma janela devolve false, mesmo com um par que bate de verdade --------------
+-- Reseta de novo IMEDIATAMENTE ANTES: T1-T6 acima (12 chamadas) já consumiram parte do teto da
+-- MESMA chave 'mcp_oauth_allows_redirect:anon' (auth.uid() é NULL neste script inteiro) -- sem
+-- resetar aqui, o número exato de chamadas pra estourar dependeria de quantos testes rodaram antes.
+DELETE FROM public.rate_limit_counters WHERE key = 'mcp_oauth_allows_redirect:anon';
+
+DO $$
+DECLARE
+  v_client_id text;
+  i           integer;
+  v_last      boolean;
+BEGIN
+  v_client_id := (public.register_mcp_oauth_client('t7-client', ARRAY['https://t7.example.com/cb']))->>'client_id';
+
+  FOR i IN 1..30 LOOP
+    PERFORM public.mcp_oauth_client_allows_redirect(v_client_id, 'https://t7.example.com/cb');
+  END LOOP;
+
+  -- 31a chamada na mesma janela, com um par que BATE DE VERDADE -> ainda assim false (rate limit
+  -- vence antes da correspondência real -- fail-closed por composição, não por exceção).
+  v_last := public.mcp_oauth_client_allows_redirect(v_client_id, 'https://t7.example.com/cb');
+
+  INSERT INTO _r VALUES ('T7 31a chamada na mesma janela devolve false mesmo com par válido (rate limit)', NOT v_last);
+END $$;
+
+-- Reseta de novo pra não vazar consumo pra fora deste bloco (higiene, caso o arquivo seja colado
+-- mais de uma vez na mesma sessão psql antes do ROLLBACK).
+DELETE FROM public.rate_limit_counters WHERE key = 'mcp_oauth_allows_redirect:anon';
 
 -- -- Grants: só authenticated -----------------------------------------------------------------------------------------------------------
 INSERT INTO _r VALUES ('G1 authenticated pode executar mcp_oauth_client_allows_redirect',
