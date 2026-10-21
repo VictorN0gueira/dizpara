@@ -2,7 +2,7 @@
 // ISOLATION: history keyed on (org_id, flow_id, node_id, lead_id) —
 // different nodes NEVER share history, even in the same flow with the same lead.
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { mcpCallTool, type McpServerAuth } from '../_shared/mcpClient.ts'
 import { embedTexts, type EmbeddingProvider } from '../_shared/embeddings.ts'
 import { isPublicHttpUrlResolved } from '../_shared/evolution.ts'
@@ -128,7 +128,7 @@ export function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Pro
 // payload. Fluxos antigos ainda não migrados (sem auth_credential_id) caem
 // no fallback legado — nunca quebra uma integração já configurada.
 async function resolveHttpToolSecret(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   orgId: string,
   payload: HttpToolPayload,
 ): Promise<string | null> {
@@ -148,7 +148,7 @@ async function resolveHttpToolSecret(
 async function executeHttpTool(
   tool: HttpToolNode,
   toolArgs: Record<string, unknown>,
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   orgId: string,
 ): Promise<string> {
   const p = tool.payload
@@ -307,7 +307,7 @@ const AI_FORMAT: Record<string, 'openai' | 'anthropic' | 'gemini'> = {
 }
 
 export async function loadAiHistory(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   orgId: string,
   flowId: string,
   nodeId: string,
@@ -333,7 +333,7 @@ export async function loadAiHistory(
 }
 
 export async function saveAiHistory(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   orgId: string,
   flowId: string,
   nodeId: string,
@@ -619,7 +619,7 @@ export async function callAiProvider(opts: {
   temperature: number
   signal: AbortSignal
   toolNodes?: ToolNode[]
-  supabase: ReturnType<typeof createClient>
+  supabase: SupabaseClient
   orgId: string
 }): Promise<{ text: string; model: string; tokens: number }> {
   const { provider, modelId, apiKey, systemPrompt, history, userMessage, maxTokens, temperature, signal, toolNodes, supabase, orgId } = opts
@@ -1069,7 +1069,7 @@ export function formatKnowledgeBaseMatches(matches: Array<{ chunk_text: string; 
 export async function executeKnowledgeBaseTool(
   tool: KnowledgeBaseToolNode,
   toolArgs: Record<string, unknown>,
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   orgId: string,
 ): Promise<string> {
   const query = String(toolArgs.query ?? '')
@@ -1182,7 +1182,7 @@ export function translateJsonSchemaToGeminiSchema(schema: Record<string, unknown
 export async function executeMcpTool(
   tool: McpToolNode,
   toolArgs: Record<string, unknown>,
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   orgId: string,
 ): Promise<string> {
   try {

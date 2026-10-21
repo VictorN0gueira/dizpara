@@ -25,7 +25,7 @@
 // (ex. a guarda de irreversibilidade abaixo). Não simplificado nem
 // "melhorado" -- é refactor puro de onde o código mora.
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { logError } from './log-error.ts'
 
 // ── Helpers de negócio sobre o jsonb `interactive` salvo em campanhas/steps ──
@@ -105,7 +105,7 @@ export function resolveDegradedNumericReply(interactiveJson: unknown, n: string)
 // 'talvez' deliberadamente não muda status — é hesitação, não sinal forte o
 // bastante pra qualificar ou descartar automaticamente (ver Camada 4).
 export async function applyDeclaredIntentUpdate(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   leadId: string,
   orgId: string,
   intent: 'interessado' | 'sem_interesse' | 'talvez' | 'falar_humano',

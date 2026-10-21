@@ -8,7 +8,7 @@ export interface FakeCalls {
 type TableResult = { data: unknown; error: { message: string } | null }
 
 // deno-lint-ignore no-explicit-any
-export function makeFakeSupabase(tables: Record<string, TableResult> = {}, rpcs: Record<string, TableResult> = {}): any {
+export function makeFakeSupabase(tables: Record<string, TableResult> = {}, rpcs: Record<string, TableResult> = {}): { client: any; calls: FakeCalls } {
   const calls: FakeCalls = { inserts: [], updates: [] }
   const client = {
     // Achado HIGH H3 (auditoria paridade 2026-10-02): processFollowupDue
