@@ -33,6 +33,11 @@ const handle = createMcpGateway({
   routes: compileRoutes(allRoutes),
   tools: MCP_TOOLS,
   appSecret: Deno.env.get('MCP_EDGE_SECRET') ?? '',
+  // URI canônica deste servidor MCP (RFC 8707 resource indicator + metadata OAuth,
+  // _shared/mcp/oauth.ts, Task 3) -- ex. https://mcp.dizpara.com. Vazia até a Fase 8
+  // (Cloudflare) configurar a env var; sem valor, .well-known/* devolve resource="" (inofensivo
+  // até lá, nenhum cliente real descobre o servidor antes do subdomínio existir).
+  mcpBaseUrl: Deno.env.get('MCP_BASE_URL') ?? '',
 })
 
 Deno.serve(handle)
