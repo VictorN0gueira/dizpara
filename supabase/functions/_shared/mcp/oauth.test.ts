@@ -3,12 +3,20 @@
 // `redeem_mcp_refresh_token`/`revoke_mcp_oauth_token` e pra leitura de `mcp_oauth_clients`.
 //
 // A fiação em gateway.ts (desvio por path ANTES do pipeline JSON-RPC, exigindo x-app-key mas
-// NUNCA Bearer) é testada em gateway.test.ts, não aqui -- handleOAuthRoute nem recebe appSecret.
-// O fluxo fim a fim (register -> authorize -> token -> tools/call -> refresh -> revoke) contra o
-// gateway real é a Task 6 do plano (fora do escopo desta task).
+// NUNCA Bearer) é testada em gateway.test.ts, não aqui -- handleOAuthRoute nos testes ACIMA nem
+// recebe appSecret. O fluxo fim a fim (register -> authorize -> token -> tools/call -> refresh ->
+// reuso) contra o gateway REAL (createMcpGateway) é a seção "Task 6" no fim deste arquivo, com um
+// SEGUNDO fakeSb dedicado (fakeE2eGateway) que também simula validate_api_token/
+// check_subscription_active/mcp_enabled_for/api_check_rate_limits -- RPCs que os testes acima,
+// por chamarem handleOAuthRoute isolado, nunca tocam.
 
 import { assert, assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
+import { ok } from '../api/http.ts'
+import { compileRoutes } from '../api/router.ts'
+import { defineRoute } from '../api/types.ts'
+import { createMcpGateway } from './gateway.ts'
 import { handleOAuthRoute, isOAuthPath } from './oauth.ts'
+import type { McpToolDef } from './tools.generated.ts'
 
 const APP_BASE = 'https://mcp.dizpara.com/v1'
 const CLIENT_ID = 'mcp_client_abc123'
@@ -668,4 +676,441 @@ Deno.test('nenhuma rota OAuth/.well-known chama validate_api_token (nunca passam
   assert(!calls.some((c) => c.name === 'validate_api_token'))
   assert(!calls.some((c) => c.name === 'check_subscription_active'))
   assert(!calls.some((c) => c.name === 'mcp_enabled_for'))
+})
+
+// ─── Task 6: fluxo OAuth completo fim a fim contra o gateway REAL (createMcpGateway) ────────────
+//
+// Os testes acima provam cada rota OAuth ISOLADA via handleOAuthRoute (sem appSecret, sem Bearer,
+// sem tools) -- aqui o PIPELINE INTEIRO roda (createMcpGateway, gateway.ts): x-app-key -> desvio
+// OAuth (DCR/authorize/token) -> Bearer + validate_api_token -> tools/call -> handler REST,
+// fechando o loop que o cabeçalho deste arquivo citava como "fora do escopo" das provas acima.
+//
+// O fakeSb usado aqui (fakeE2eGateway) é um SEGUNDO fake, independente do `fakeSb()` do resto do
+// arquivo: precisa simular TAMBÉM validate_api_token/check_subscription_active/mcp_enabled_for/
+// api_check_rate_limits (que handleOAuthRoute isolado nunca chama), com ESTADO MUTÁVEL -- um
+// Map<access_token em texto plano, linha de api_tokens> -- pra provar que revogar uma conexão
+// (reuso de code, replay de refresh, rotação normal de refresh) de fato tira o acesso de um
+// tools/call seguinte, não só "a RPC de troca recusa de novo".
+//
+// A lógica SQL de PKCE/hash/cadeia de revogação JÁ foi provada em mcp_oauth_test.sql (Tasks 1-2,
+// 82/82 no dry-run contra produção) -- o fake aqui SIMULA o resultado dessas RPCs (sem reverificar
+// PKCE de verdade: não é o ponto desta task) pra testar a INTEGRAÇÃO gateway<->oauth<->tools/call.
+
+const E2E_ORG = '55555555-5555-4555-8555-555555555555'
+const E2E_USER = '66666666-6666-4666-8666-666666666666'
+const E2E_RESOURCE = 'https://mcp.dizpara.com'
+const E2E_APP_KEY = 'mcp-e2e-edge-secret'
+
+/**
+ * `dzp_mcp_` + 64 hex: o ÚNICO formato que extractBearerToken (_shared/api/auth.ts) aceita ANTES
+ * de sequer chamar validate_api_token -- um access_token "de mentira" com outro shape nunca
+ * chegaria à RPC, então o fake tem que gerar algo que passe por essa barreira de formato também.
+ */
+function e2eAccessToken(n: number): string {
+  return `dzp_mcp_${n.toString(16).padStart(64, '0')}`
+}
+function e2eRefreshToken(n: number): string {
+  return `dzp_mcp_rt_${n.toString(16).padStart(64, '0')}`
+}
+
+interface E2eCodeRow {
+  used: boolean
+  clientId: string
+  redirectUri: string
+  resource: string
+  scopes: string[]
+  /** access_token emitido pela troca bem-sucedida -- revogado se o MESMO código for reusado (Review Focus #3). */
+  issuedAccessToken: string | null
+}
+
+interface E2eRefreshRow {
+  used: boolean
+  clientId: string
+  /** access_token da conexão ATUAL -- revogado se este refresh token for reusado (replay, Review Focus #4). */
+  accessToken: string
+  scopes: string[]
+}
+
+/**
+ * Segundo fakeSb deste arquivo (Task 6). `issueAuthorizationCode` simula o que o FRONTEND
+ * (McpConsentPage, Task 5) faria depois de `create_mcp_connection` + `create_mcp_authorization_code`
+ * terem rodado de verdade com a sessão do usuário -- essa emissão em si já foi testada em SQL
+ * (Tasks 1-2) e em McpConsentPage.test.tsx (Task 5); o que falta provar é a TROCA por token e o
+ * `tools/call` seguinte, que é o foco real desta task.
+ */
+function fakeE2eGateway() {
+  let clientCounter = 0
+  let tokenCounter = 0
+  const clients = new Map<string, string[]>()
+  const tokens = new Map<string, Record<string, unknown>>()
+  const codes = new Map<string, E2eCodeRow>()
+  const refreshTokens = new Map<string, E2eRefreshRow>()
+  const reply = (data: unknown) => Promise.resolve({ data, error: null })
+
+  function issueConnection(scopes: string[]): { accessToken: string; refreshToken: string } {
+    tokenCounter++
+    const accessToken = e2eAccessToken(tokenCounter)
+    const refreshToken = e2eRefreshToken(tokenCounter)
+    tokens.set(accessToken, {
+      valid: true,
+      kind: 'mcp',
+      token_id: `e2e-token-${tokenCounter}`,
+      org_id: E2E_ORG,
+      user_id: E2E_USER,
+      scopes,
+      plan: 'pro',
+    })
+    return { accessToken, refreshToken }
+  }
+
+  function tokenSuccessBody(pair: { accessToken: string; refreshToken: string }, scopes: string[]) {
+    return {
+      access_token: pair.accessToken,
+      token_type: 'bearer',
+      expires_in: 86400,
+      refresh_token: pair.refreshToken,
+      scope: scopes.join(' '),
+    }
+  }
+
+  const sb = {
+    rpc(name: string, args: Record<string, unknown> = {}) {
+      switch (name) {
+        case 'check_rate_limit':
+          // Rate limit de /oauth/authorize e /oauth/token (checkOAuthRateLimit, oauth.ts): sempre
+          // libera aqui -- não é o foco deste teste (já coberto nos testes de rate limit acima).
+          return reply(true)
+        case 'register_mcp_oauth_client': {
+          clientCounter++
+          const clientId = `mcp_client_e2e_${clientCounter}`
+          clients.set(clientId, args.p_redirect_uris as string[])
+          return reply({
+            client_id: clientId,
+            client_name: args.p_client_name,
+            redirect_uris: args.p_redirect_uris,
+            token_endpoint_auth_method: 'none',
+          })
+        }
+        case 'validate_api_token': {
+          const row = tokens.get(String(args.p_token))
+          return reply(row ?? { valid: false })
+        }
+        case 'check_subscription_active':
+          return reply('ok')
+        case 'mcp_enabled_for':
+          return reply(true)
+        case 'api_rate_limit_per_minute':
+          // enforceRateLimit (_shared/api/rate-limit.ts) consulta o teto POR PLANO/CLASSE antes de
+          // checar o contador -- sem isto, qualquer tools/call falha com 503 antes mesmo de chegar
+          // em api_check_rate_limits (achado ao rodar este teste pela 1ª vez).
+          return reply(100)
+        case 'api_check_rate_limits':
+          return reply([{ allowed: true, limited_by: null, limit_value: 1000, remaining: 999, reset_in_seconds: 60 }])
+        case 'redeem_mcp_authorization_code': {
+          const code = codes.get(String(args.p_code))
+          if (
+            !code || code.clientId !== args.p_client_id || code.redirectUri !== args.p_redirect_uri ||
+            code.resource !== args.p_resource
+          ) {
+            return reply({ error: 'invalid_grant' })
+          }
+          if (code.used) {
+            // Review Focus #3: reuso do MESMO código revoga a conexão que a 1ª troca já emitiu.
+            if (code.issuedAccessToken) tokens.delete(code.issuedAccessToken)
+            return reply({ error: 'invalid_grant' })
+          }
+          code.used = true
+          const pair = issueConnection(code.scopes)
+          code.issuedAccessToken = pair.accessToken
+          refreshTokens.set(pair.refreshToken, {
+            used: false,
+            clientId: code.clientId,
+            accessToken: pair.accessToken,
+            scopes: code.scopes,
+          })
+          return reply(tokenSuccessBody(pair, code.scopes))
+        }
+        case 'redeem_mcp_refresh_token': {
+          const rt = refreshTokens.get(String(args.p_refresh_token))
+          if (!rt || rt.clientId !== args.p_client_id) return reply({ error: 'invalid_grant' })
+          if (rt.used) {
+            // Review Focus #4: replay de um refresh token já rotacionado revoga a conexão corrente.
+            tokens.delete(rt.accessToken)
+            return reply({ error: 'invalid_grant' })
+          }
+          rt.used = true
+          tokens.delete(rt.accessToken) // rotação: a conexão ANTERIOR é sempre revogada (Global Constraints)
+          const pair = issueConnection(rt.scopes)
+          refreshTokens.set(pair.refreshToken, {
+            used: false,
+            clientId: rt.clientId,
+            accessToken: pair.accessToken,
+            scopes: rt.scopes,
+          })
+          return reply(tokenSuccessBody(pair, rt.scopes))
+        }
+        case 'revoke_mcp_oauth_token':
+          return reply(null)
+        default:
+          return reply(null)
+      }
+    },
+    from(table: string) {
+      if (table !== 'mcp_oauth_clients') throw new Error(`fakeE2eGateway: tabela inesperada: ${table}`)
+      return {
+        select: (_cols: string) => ({
+          eq: (_col: string, value: string) => ({
+            maybeSingle: () => {
+              const uris = clients.get(value)
+              return Promise.resolve({ data: uris ? { redirect_uris: uris } : null, error: null })
+            },
+          }),
+        }),
+      }
+    },
+  }
+
+  function issueAuthorizationCode(opts: { clientId: string; redirectUri: string; resource: string; scopes: string[] }): string {
+    const code = `e2e-code-${crypto.randomUUID()}`
+    codes.set(code, {
+      used: false,
+      clientId: opts.clientId,
+      redirectUri: opts.redirectUri,
+      resource: opts.resource,
+      scopes: opts.scopes,
+      issuedAccessToken: null,
+    })
+    return code
+  }
+
+  return { sb, issueAuthorizationCode }
+}
+
+// Rota+tool de teste MÍNIMA (mesmo padrão de gateway.test.ts): só precisa provar que um tools/call
+// de verdade chega a um handler REST de verdade -- o catálogo real (MCP_TOOLS x allRoutes) já é
+// exercitado em gateway.test.ts, não precisa ser duplicado aqui.
+let e2eHandlerRuns = 0
+const e2eRoutes = compileRoutes([
+  defineRoute({
+    method: 'GET',
+    path: '/me',
+    scope: null,
+    rateClass: 'read',
+    idempotency: 'none',
+    summary: 'me (teste E2E)',
+    handler: () => {
+      e2eHandlerRuns++
+      return Promise.resolve(ok({ org: E2E_ORG }))
+    },
+  }),
+])
+const e2eTool: McpToolDef = {
+  name: 'dizpara_me_get',
+  description: 'me (teste E2E)',
+  inputSchema: { type: 'object', properties: {}, required: [] },
+  category: 'read',
+  scope: null,
+  rateClass: 'read',
+  idempotency: 'none',
+  method: 'GET',
+  path: '/me',
+  pathParams: [],
+  queryParams: [],
+  bodyParams: [],
+}
+
+function e2eGateway(sb: unknown): (req: Request) => Promise<Response> {
+  return createMcpGateway({ sb, routes: e2eRoutes, tools: [e2eTool], appSecret: E2E_APP_KEY, mcpBaseUrl: APP_BASE })
+}
+
+/** Requisição pra uma rota OAuth/.well-known através do gateway REAL (exige x-app-key, diferente de `call()` acima). */
+function e2eOauthReq(path: string, init: { method?: string; body?: unknown; contentType?: string } = {}): Request {
+  const headers = new Headers({ 'x-app-key': E2E_APP_KEY })
+  if (init.body !== undefined) headers.set('content-type', init.contentType ?? 'application/json')
+  return new Request(`${APP_BASE}${path}`, {
+    method: init.method ?? 'GET',
+    headers,
+    body: init.body === undefined ? undefined : typeof init.body === 'string' ? init.body : JSON.stringify(init.body),
+  })
+}
+
+/** Requisição JSON-RPC tools/call de verdade, com x-app-key + Authorization: Bearer <access_token>. */
+function e2eToolsCallReq(accessToken: string, toolName: string, args: Record<string, unknown> = {}): Request {
+  return new Request(APP_BASE, {
+    method: 'POST',
+    headers: new Headers({
+      'x-app-key': E2E_APP_KEY,
+      authorization: `Bearer ${accessToken}`,
+      'content-type': 'application/json',
+    }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: toolName, arguments: args } }),
+  })
+}
+
+interface E2eRpcBody {
+  jsonrpc: string
+  id: unknown
+  result?: Record<string, unknown>
+  error?: { code: number; message: string }
+}
+
+Deno.test('(Task 6) fluxo completo: register -> authorize(redirect) -> token(code) -> tools/call com o access_token emitido funciona igual a uma conexao criada pela tela', async () => {
+  e2eHandlerRuns = 0
+  const { sb, issueAuthorizationCode } = fakeE2eGateway()
+  const gw = e2eGateway(sb)
+
+  // 1. DCR: o cliente MCP (Claude.ai/ChatGPT) se registra pela 1ª vez.
+  const regRes = await gw(e2eOauthReq('/oauth/register', {
+    method: 'POST',
+    body: { client_name: 'Cliente de Teste E2E', redirect_uris: [REDIRECT_URI] },
+  }))
+  assertEquals(regRes.status, 201)
+  const { client_id: clientId } = await regRes.json() as { client_id: string }
+
+  // 2. /oauth/authorize redireciona pra tela de consentimento do FRONTEND (Task 5) com os mesmos
+  //    parâmetros -- a aprovação em si (create_mcp_connection + create_mcp_authorization_code) roda
+  //    do lado do frontend, com a sessão do usuário, fora do alcance de um teste de Edge Function
+  //    (já coberta por McpConsentPage.test.tsx); aqui só confirmamos que o redirect de verdade
+  //    acontece, através do MESMO pipeline (x-app-key -> isOAuthPath -> handleAuthorize).
+  const authorizeQs = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: REDIRECT_URI,
+    code_challenge: CODE_CHALLENGE,
+    code_challenge_method: 'S256',
+    resource: E2E_RESOURCE,
+    state: 'estado-123',
+    scope: 'leads:read',
+  }).toString()
+  const authorizeRes = await gw(e2eOauthReq(`/oauth/authorize?${authorizeQs}`))
+  assertEquals(authorizeRes.status, 302)
+  const consentUrl = new URL(authorizeRes.headers.get('location')!)
+  assertEquals(consentUrl.searchParams.get('client_id'), clientId)
+  assertEquals(consentUrl.searchParams.get('redirect_uri'), REDIRECT_URI)
+
+  // 3. Simula o que a tela de consentimento faria a seguir (create_mcp_connection +
+  //    create_mcp_authorization_code, já testadas em SQL nas Tasks 1-2): um código pronto pra ser
+  //    trocado por este client/redirect_uri/resource.
+  const code = issueAuthorizationCode({ clientId, redirectUri: REDIRECT_URI, resource: E2E_RESOURCE, scopes: ['leads:read'] })
+
+  // 4. /oauth/token troca o código por um access_token -- a MESMA RPC (redeem_mcp_authorization_code)
+  //    que um cliente MCP real chamaria.
+  const tokenRes = await gw(e2eOauthReq('/oauth/token', {
+    method: 'POST',
+    body: {
+      grant_type: 'authorization_code',
+      code,
+      code_verifier: 'verifier-valido-com-pelo-menos-43-caracteres-aqui',
+      client_id: clientId,
+      redirect_uri: REDIRECT_URI,
+      resource: E2E_RESOURCE,
+    },
+  }))
+  assertEquals(tokenRes.status, 200)
+  const tokenBody = await tokenRes.json() as { access_token: string; refresh_token: string; token_type: string }
+  assertEquals(tokenBody.token_type, 'bearer')
+
+  // 5. tools/call DE VERDADE com o access_token emitido -- o MESMO pipeline (validate_api_token ->
+  //    requireActiveSubscription -> requireMcpEnabled -> dispatch) que validaria um token dzp_mcp_...
+  //    criado por create_mcp_connection (tela de "API e Integrações"): nenhum código especial pra
+  //    "tokens vindos de OAuth" existe em gateway.ts -- é exatamente isso que este teste prova.
+  const callRes = await gw(e2eToolsCallReq(tokenBody.access_token, 'dizpara_me_get'))
+  assertEquals(callRes.status, 200)
+  const callBody = await callRes.json() as E2eRpcBody
+  assertEquals(callBody.result?.isError, undefined)
+  const content = callBody.result?.content as Array<{ type: string; text: string }>
+  assertEquals(JSON.parse(content[0].text), { org: E2E_ORG })
+  assertEquals(e2eHandlerRuns, 1)
+})
+
+Deno.test('(Task 6) apos refresh bem-sucedido, o access_token ANTERIOR nao funciona mais em tools/call (conexao revogada)', async () => {
+  e2eHandlerRuns = 0
+  const { sb, issueAuthorizationCode } = fakeE2eGateway()
+  const gw = e2eGateway(sb)
+
+  const regRes = await gw(e2eOauthReq('/oauth/register', { method: 'POST', body: { client_name: 'X', redirect_uris: [REDIRECT_URI] } }))
+  const { client_id: clientId } = await regRes.json() as { client_id: string }
+  const code = issueAuthorizationCode({ clientId, redirectUri: REDIRECT_URI, resource: E2E_RESOURCE, scopes: ['leads:read'] })
+  const tokenRes = await gw(e2eOauthReq('/oauth/token', {
+    method: 'POST',
+    body: {
+      grant_type: 'authorization_code',
+      code,
+      code_verifier: 'verifier-valido-com-pelo-menos-43-caracteres-aqui',
+      client_id: clientId,
+      redirect_uri: REDIRECT_URI,
+      resource: E2E_RESOURCE,
+    },
+  }))
+  const { access_token: originalAccessToken, refresh_token: refreshToken } = await tokenRes.json() as {
+    access_token: string
+    refresh_token: string
+  }
+
+  // O token original funciona ANTES do refresh.
+  const before = await gw(e2eToolsCallReq(originalAccessToken, 'dizpara_me_get'))
+  assertEquals(before.status, 200)
+  assertEquals(((await before.json()) as E2eRpcBody).result?.isError, undefined)
+  assertEquals(e2eHandlerRuns, 1)
+
+  // Refresh: rotaciona pra um access_token NOVO e revoga a conexão anterior (Global Constraints do
+  // plano: "cada refresh bem-sucedido também cria uma conexão MCP NOVA... e revoga a anterior").
+  const refreshRes = await gw(e2eOauthReq('/oauth/token', {
+    method: 'POST',
+    body: { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId },
+  }))
+  assertEquals(refreshRes.status, 200)
+  const { access_token: newAccessToken } = await refreshRes.json() as { access_token: string }
+  assert(newAccessToken !== originalAccessToken)
+
+  // O token ORIGINAL agora falha -- erro de AUTENTICAÇÃO (antes de identificar a tool: a conexão nem
+  // existe mais pro gateway), 401 HTTP puro, NUNCA um isError dentro de HTTP 200.
+  const afterOld = await gw(e2eToolsCallReq(originalAccessToken, 'dizpara_me_get'))
+  assertEquals(afterOld.status, 401)
+  assertEquals(e2eHandlerRuns, 1) // o handler não rodou de novo
+
+  // O token NOVO funciona normalmente -- a rotação não quebrou a conexão, só trocou de token.
+  const afterNew = await gw(e2eToolsCallReq(newAccessToken, 'dizpara_me_get'))
+  assertEquals(afterNew.status, 200)
+  assertEquals(((await afterNew.json()) as E2eRpcBody).result?.isError, undefined)
+  assertEquals(e2eHandlerRuns, 2)
+})
+
+Deno.test('(Task 6) apos reuso de authorization_code (Review Focus #3), o access_token da 1a troca TAMBEM para de funcionar em tools/call', async () => {
+  e2eHandlerRuns = 0
+  const { sb, issueAuthorizationCode } = fakeE2eGateway()
+  const gw = e2eGateway(sb)
+
+  const regRes = await gw(e2eOauthReq('/oauth/register', { method: 'POST', body: { client_name: 'X', redirect_uris: [REDIRECT_URI] } }))
+  const { client_id: clientId } = await regRes.json() as { client_id: string }
+  const code = issueAuthorizationCode({ clientId, redirectUri: REDIRECT_URI, resource: E2E_RESOURCE, scopes: ['leads:read'] })
+  const tokenRequestBody = {
+    grant_type: 'authorization_code',
+    code,
+    code_verifier: 'verifier-valido-com-pelo-menos-43-caracteres-aqui',
+    client_id: clientId,
+    redirect_uri: REDIRECT_URI,
+    resource: E2E_RESOURCE,
+  }
+
+  const firstRes = await gw(e2eOauthReq('/oauth/token', { method: 'POST', body: tokenRequestBody }))
+  assertEquals(firstRes.status, 200)
+  const { access_token: firstAccessToken } = await firstRes.json() as { access_token: string }
+
+  // O access_token da 1ª troca funciona.
+  const before = await gw(e2eToolsCallReq(firstAccessToken, 'dizpara_me_get'))
+  assertEquals(before.status, 200)
+  assertEquals(e2eHandlerRuns, 1)
+
+  // Reuso do MESMO código: falha com invalid_grant (a lógica em si já está coberta por X6 em
+  // mcp_oauth_test.sql e por outro teste mais acima neste arquivo) -- o foco aqui é o EFEITO
+  // colateral no gateway MCP, não a resposta de /oauth/token em si.
+  const reuseRes = await gw(e2eOauthReq('/oauth/token', { method: 'POST', body: tokenRequestBody }))
+  assertEquals(reuseRes.status, 400)
+  assertEquals((await reuseRes.json() as Record<string, unknown>).error, 'invalid_grant')
+
+  // O access_token emitido pela 1ª troca TAMBÉM para de funcionar: o reuso revogou a conexão que
+  // ele representa (OAuth 2.1 trata reuso de código como sinal de vazamento).
+  const after = await gw(e2eToolsCallReq(firstAccessToken, 'dizpara_me_get'))
+  assertEquals(after.status, 401)
+  assertEquals(e2eHandlerRuns, 1) // o handler não rodou de novo
 })
