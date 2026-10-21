@@ -1,11 +1,18 @@
 -- Migration 620: OAuth 2.1 para o servidor MCP da DizPara -- tabelas de bookkeeping (clients via
--- DCR, authorization codes de curta duração, refresh tokens) + RPCs de registro de cliente e
--- emissão de authorization code. Plano 3/N (docs/superpowers/sdd/2026-10-21-mcp-server-plan-3-oauth).
+-- DCR, authorization codes de curta duração, refresh tokens) + RPCs de registro de cliente,
+-- emissão de authorization code, troca de code/refresh por access token e revoke (RFC 7009).
+-- Plano 3/N (docs/superpowers/plans/2026-10-21-mcp-server-plan-3-oauth.md).
 --
--- PURAMENTE ADITIVO: não toca em api_tokens, create_mcp_connection, nem em nenhuma
--- função/tabela das migrations 567/571/613. create_mcp_authorization_code é chamada pelo
--- FRONTEND depois que create_mcp_connection (613) já criou a conexão -- esta migration não cria
--- conexões, só emite o authorization code em cima de uma conexão que já existe.
+-- Task 1 (register_mcp_oauth_client/create_mcp_authorization_code) é PURAMENTE ADITIVA sobre
+-- api_tokens -- só LÊ (confere connection_id/org_id), nunca escreve nem revoga. Task 2
+-- (redeem_mcp_authorization_code/redeem_mcp_refresh_token/revoke_mcp_oauth_token) PASSA A
+-- ESCREVER em api_tokens: insere uma linha nova a cada refresh bem-sucedido (o mesmo INSERT que
+-- create_mcp_connection faria, inline -- Amendment 3 do plano vetou extrair um helper
+-- compartilhado com a 613 já em produção) e revoga linhas existentes em 3 cenários de possível
+-- vazamento de credencial (reuso de authorization_code, replay de refresh token já rotacionado,
+-- chamada explícita a revoke_mcp_oauth_token). NUNCA chama create_mcp_connection/revoke_api_token
+-- (613/567) em si -- só a tabela api_tokens que elas também usam, e nunca com auth.uid() (estas
+-- RPCs rodam como service_role, sem sessão de usuário -- a prova de posse é o code/refresh token).
 
 SET lock_timeout = '3s';
 
@@ -37,7 +44,7 @@ CREATE TABLE IF NOT EXISTS public.mcp_oauth_authorization_codes (
 );
 
 COMMENT ON TABLE public.mcp_oauth_authorization_codes IS
-  'Authorization codes de curta duração (5 min, single-use) do fluxo OAuth do MCP. code_hash = sha256 hex do code devolvido ao cliente (nunca gravado em claro); pending_token = o token de conexão MCP em claro (dzp_mcp_...), devolvido ao cliente só na troca pelo access token (task futura, não implementada aqui).';
+  'Authorization codes de curta duração (5 min, single-use) do fluxo OAuth do MCP. code_hash = sha256 hex do code devolvido ao cliente (nunca gravado em claro); pending_token = o token de conexão MCP em claro (dzp_mcp_...), devolvido ao cliente só na troca pelo access token via redeem_mcp_authorization_code (Task 2), que zera esta coluna (used_at preenchido) no exato instante da troca bem-sucedida.';
 
 CREATE INDEX IF NOT EXISTS mcp_oauth_authorization_codes_client_id_idx
   ON public.mcp_oauth_authorization_codes (client_id);
@@ -46,21 +53,31 @@ CREATE INDEX IF NOT EXISTS mcp_oauth_authorization_codes_connection_id_idx
 
 CREATE TABLE IF NOT EXISTS public.mcp_oauth_refresh_tokens (
   token_hash    text PRIMARY KEY,
-  client_id     text REFERENCES public.mcp_oauth_clients(client_id),
-  connection_id uuid,
+  client_id     text NOT NULL REFERENCES public.mcp_oauth_clients(client_id),
+  connection_id uuid NOT NULL,
+  -- chain_id agrupa TODA a linhagem de rotações derivadas de uma mesma troca de
+  -- authorization_code original: gerado uma vez em redeem_mcp_authorization_code e copiado
+  -- adiante a cada redeem_mcp_refresh_token. Não é possível "subir" a árvore a partir de
+  -- rotated_to sozinho (ele só aponta pra FRENTE, pro substituto) -- chain_id é o jeito mais
+  -- simples de achar TODAS as conexões de uma mesma linhagem (ativas ou já revogadas) numa
+  -- query só, pra revogar a cadeia inteira quando um refresh token já rotacionado é reusado
+  -- (Review Focus #4 do plano -- sinal de token roubado).
+  chain_id      uuid NOT NULL,
   created_at    timestamptz NOT NULL DEFAULT now(),
-  expires_at    timestamptz,
+  expires_at    timestamptz NOT NULL,
   revoked_at    timestamptz,
   rotated_to    text
 );
 
 COMMENT ON TABLE public.mcp_oauth_refresh_tokens IS
-  'Refresh tokens rotativos do fluxo OAuth do MCP (rotated_to aponta pro hash do substituto). Schema reservado -- nenhuma RPC desta migration escreve aqui; task futura (troca de code/refresh por access token) populará.';
+  'Refresh tokens rotativos do fluxo OAuth do MCP (rotated_to aponta pro hash do substituto; chain_id agrupa toda a linhagem derivada de uma mesma troca de authorization_code original -- replay de um token já rotacionado revoga TODAS as conexões do mesmo chain_id, não só a mais recente). Populada por redeem_mcp_authorization_code (nasce aqui, chain_id novo) e redeem_mcp_refresh_token (Task 2, chain_id herdado do nó anterior).';
 
 CREATE INDEX IF NOT EXISTS mcp_oauth_refresh_tokens_client_id_idx
   ON public.mcp_oauth_refresh_tokens (client_id);
 CREATE INDEX IF NOT EXISTS mcp_oauth_refresh_tokens_connection_id_idx
   ON public.mcp_oauth_refresh_tokens (connection_id);
+CREATE INDEX IF NOT EXISTS mcp_oauth_refresh_tokens_chain_id_idx
+  ON public.mcp_oauth_refresh_tokens (chain_id);
 
 -- RLS ligada, ZERO policies (nega tudo por padrão) -- só service_role toca estas tabelas
 -- diretamente (ALTER DEFAULT PRIVILEGES do schema public já concede isso a service_role); todo
@@ -274,5 +291,339 @@ $$;
 -- create_mcp_connection/613, que concede a authenticated E service_role de propósito).
 REVOKE ALL ON FUNCTION public.create_mcp_authorization_code(uuid, text, text, text, text, text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.create_mcp_authorization_code(uuid, text, text, text, text, text) TO authenticated;
+
+-- ── 5) redeem_mcp_authorization_code: troca o authorization_code por um access_token (= a própria
+-- conexão MCP já criada pelo frontend) + refresh_token novo ──────────────────────────────────────
+-- SERVICE_ROLE ONLY -- chamada pelo backend (Edge Function mcp-v1, Task 3) com a service role key,
+-- nunca por uma sessão de usuário. A prova de posse é o par (code, code_verifier), não auth.uid().
+--
+-- Toda falha de validação (código inexistente/expirado, client_id/redirect_uri/resource que não
+-- batem com o que create_mcp_authorization_code gravou, PKCE que não bate) usa a MESMA mensagem
+-- genérica + o MESMO par ERRCODE/HINT ('check_violation' + 'mcp_oauth:invalid_grant', o mesmo
+-- padrão de HINT estruturado já usado em enforce_api_tokens_limit/613 pra sinalizar uma condição
+-- de negócio específica pra quem chama via RPC) -- nunca revela qual campo especificamente bateu
+-- errado (Review Focus #1/#2/#3b do plano). Task 3 (fora desta migration) mapeia esse par pro
+-- {error:"invalid_grant"} do RFC 6749 §5.2.
+CREATE OR REPLACE FUNCTION public.redeem_mcp_authorization_code(
+  p_code text,
+  p_code_verifier text,
+  p_client_id text,
+  p_redirect_uri text,
+  p_resource text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_code_hash     text;
+  v_row           record;
+  v_conn          record;
+  v_challenge_b64 text;
+  v_expected_hash text;
+  v_refresh       text;
+  v_refresh_hash  text;
+  v_chain_id      uuid;
+BEGIN
+  IF p_code IS NULL OR p_code_verifier IS NULL OR p_client_id IS NULL OR p_redirect_uri IS NULL THEN
+    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  -- RFC 7636 §4.1: code_verifier tem entre 43 e 128 caracteres. Checagem barata ANTES de
+  -- hashear (mesmo raciocínio de "formato barato primeiro" de validate_api_token/613).
+  IF char_length(p_code_verifier) NOT BETWEEN 43 AND 128 THEN
+    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  v_code_hash := encode(sha256(convert_to(p_code, 'UTF8')), 'hex');
+
+  SELECT * INTO v_row
+    FROM public.mcp_oauth_authorization_codes
+   WHERE code_hash = v_code_hash
+   FOR UPDATE;
+
+  IF NOT FOUND OR v_row.expires_at <= now() THEN
+    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  -- Reuso (Review Focus #3): o código já foi trocado antes. OAuth 2.1 trata isso como sinal de
+  -- vazamento -- revoga a conexão que a 1a troca já havia liberado, antes de recusar.
+  IF v_row.used_at IS NOT NULL THEN
+    UPDATE public.api_tokens SET revoked_at = now()
+     WHERE id = v_row.connection_id AND revoked_at IS NULL;
+
+    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  -- client_id/redirect_uri/resource têm que bater EXATAMENTE com o que create_mcp_authorization_code
+  -- gravou (Review Focus #2 e #3b: um client/redirect diferente do usado no /authorize não pode
+  -- resgatar o código). resource pode ser NULL dos dois lados -- IS DISTINCT FROM trata NULL=NULL
+  -- como "não distinto" (bate).
+  IF v_row.client_id <> p_client_id
+     OR v_row.redirect_uri <> p_redirect_uri
+     OR v_row.resource IS DISTINCT FROM p_resource THEN
+    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  -- AMENDMENT 1 (revisão da Task 1, achado Minor #1): create_mcp_authorization_code só valida o
+  -- TAMANHO do code_challenge na gravação (43-128, teto do próprio RFC pro verifier, não
+  -- necessariamente 43 exatos de um S256 de verdade). Antes de comparar hash, exigimos aqui o
+  -- formato EXATO de um SHA-256 em base64url (43 chars, alfabeto [A-Za-z0-9_-]) -- um
+  -- code_challenge gravado fora desse formato nunca pode "coincidentemente" bater com um hash
+  -- real; tratamos isso EXPLICITAMENTE como falha de PKCE (mesma mensagem genérica), em vez de
+  -- deixar a comparação de string simplesmente não bater por um motivo diferente do PKCE em si.
+  IF v_row.code_challenge !~ '^[A-Za-z0-9_-]{43}$' THEN
+    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  -- PKCE S256 (RFC 7636): BASE64URL(SHA256(code_verifier)) == code_challenge armazenado.
+  -- sha256() é a função built-in do core do Postgres (sem qualificar extensions., mesmo padrão já
+  -- usado em todo o resto desta migration) -- devolve sempre 32 bytes, que em base64 (RFC 2045)
+  -- nunca passa de 44 chars (1 de padding '='), ou seja, SEMPRE abaixo do limiar de 76 colunas em
+  -- que o encode() do Postgres insere quebra de linha -- não há risco de newline embutido aqui.
+  v_challenge_b64 := rtrim(translate(encode(sha256(convert_to(p_code_verifier, 'UTF8')), 'base64'), '+/', '-_'), '=');
+
+  IF v_challenge_b64 <> v_row.code_challenge THEN
+    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  -- AMENDMENT 2 (revisão da Task 1, achado Minor #4): nunca confiar cegamente em pending_token --
+  -- confirma que ele é, de fato, o segredo por trás do token_hash gravado em api_tokens pro
+  -- connection_id guardado. Se não bater (sinal de que algo gravou um valor errado em
+  -- pending_token), trata como falha dura -- nunca devolve um token que não é o real da conexão.
+  SELECT id, org_id, created_by, name, scopes, token_hash INTO v_conn
+    FROM public.api_tokens
+   WHERE id = v_row.connection_id AND kind = 'mcp';
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  v_expected_hash := encode(sha256(convert_to(v_row.pending_token, 'UTF8')), 'hex');
+  IF v_expected_hash <> v_conn.token_hash THEN
+    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  -- Sucesso: marca used_at e apaga o texto plano -- nunca sobrevive à troca ("O token em texto
+  -- plano só existe UMA vez", Global Constraints do plano). v_row já é uma cópia em memória feita
+  -- ANTES deste UPDATE, então v_row.pending_token continua disponível pro jsonb de retorno abaixo.
+  UPDATE public.mcp_oauth_authorization_codes
+     SET used_at = now(), pending_token = NULL
+   WHERE code_hash = v_code_hash;
+
+  -- Refresh token novo (90 dias, rotativo -- Global Constraints do plano). chain_id novo: esta é
+  -- a RAIZ da árvore de rotações; um replay futuro desta linhagem (Review Focus #4) revoga tudo
+  -- que compartilhar este chain_id.
+  v_refresh      := 'dzp_mcp_rt_' || encode(extensions.gen_random_bytes(32), 'hex');
+  v_refresh_hash := encode(sha256(convert_to(v_refresh, 'UTF8')), 'hex');
+  v_chain_id     := gen_random_uuid();
+
+  INSERT INTO public.mcp_oauth_refresh_tokens (token_hash, client_id, connection_id, chain_id, expires_at)
+  VALUES (v_refresh_hash, p_client_id, v_row.connection_id, v_chain_id, now() + interval '90 days');
+
+  RETURN jsonb_build_object(
+    'access_token', v_row.pending_token,
+    'token_type', 'bearer',
+    'expires_in', 86400,
+    'refresh_token', v_refresh,
+    'scope', array_to_string(coalesce(v_conn.scopes, ARRAY[]::text[]), ' ')
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.redeem_mcp_authorization_code(text, text, text, text, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.redeem_mcp_authorization_code(text, text, text, text, text) TO service_role;
+
+-- ── 6) redeem_mcp_refresh_token: rotaciona o refresh_token (RFC 6749 §6) -- cada uso emite uma
+-- conexão MCP NOVA (mesmo nome/escopos, novo token/hash, novo prazo de 1 dia) e revoga a anterior,
+-- pro access_token nunca ultrapassar seu próprio prazo curto ────────────────────────────────────
+-- SERVICE_ROLE ONLY, mesmo raciocínio de redeem_mcp_authorization_code acima.
+--
+-- AMENDMENT 3 (OVERRIDE do plano original, travado no pre-flight scan): o plano original sugeria
+-- extrair a lógica de criação de token numa função auxiliar compartilhada com create_mcp_connection
+-- (613, já em produção e já revisada). Isso foi VETADO -- é exatamente a classe de incidente
+-- "CREATE OR REPLACE perde lógica ao reescrever" que o CLAUDE.md deste projeto documenta como
+-- causa-raiz histórica #1 de bugs reais, e mexer numa função já em produção só pra ganhar reuso
+-- aqui não vale o risco. Esta função monta o token novo INLINE, copiando name/scopes/org_id/
+-- created_by da conexão existente -- sem revalidar escopo-outorgável/tamanho-de-nome, porque isso
+-- já foi validado quando a conexão original foi criada (aqui só é carregado adiante, não escolhido
+-- de novo por um usuário final). NUNCA toca em create_mcp_connection/613.
+CREATE OR REPLACE FUNCTION public.redeem_mcp_refresh_token(
+  p_refresh_token text,
+  p_client_id text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_hash              text;
+  v_row               record;
+  v_conn              record;
+  v_new_token         text;
+  v_new_prefix        text;
+  v_new_hash          text;
+  v_new_id            uuid;
+  v_new_refresh       text;
+  v_new_refresh_hash  text;
+BEGIN
+  IF p_refresh_token IS NULL OR p_client_id IS NULL THEN
+    RAISE EXCEPTION 'Refresh token inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  v_hash := encode(sha256(convert_to(p_refresh_token, 'UTF8')), 'hex');
+
+  SELECT * INTO v_row
+    FROM public.mcp_oauth_refresh_tokens
+   WHERE token_hash = v_hash
+   FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Refresh token inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  -- Replay (Review Focus #4): este refresh token JÁ foi trocado por um novo antes (rotated_to
+  -- preenchido) -- sinal de vazamento, não dá pra saber até onde o atacante acompanhou a rotação.
+  -- Revoga TODA a cadeia (toda api_tokens.id derivada do mesmo chain_id, ativa ou não -- o WHERE
+  -- revoked_at IS NULL torna isso um no-op pras que já estavam revogadas), não só este nó.
+  IF v_row.rotated_to IS NOT NULL THEN
+    UPDATE public.api_tokens t
+       SET revoked_at = now()
+      FROM public.mcp_oauth_refresh_tokens rt
+     WHERE rt.chain_id = v_row.chain_id
+       AND t.id = rt.connection_id
+       AND t.revoked_at IS NULL;
+
+    RAISE EXCEPTION 'Refresh token inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  -- Revogado explicitamente via revoke_mcp_oauth_token (sem ter sido rotacionado) -- falha comum,
+  -- SEM o efeito colateral de revogar a cadeia inteira (não é sinal de roubo, é uma ação
+  -- deliberada de quem já tinha posse legítima do token).
+  IF v_row.revoked_at IS NOT NULL THEN
+    RAISE EXCEPTION 'Refresh token inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  -- Expiração normal NÃO é sinal de vazamento -- recusa sem revogar nada.
+  IF v_row.expires_at <= now() THEN
+    RAISE EXCEPTION 'Refresh token inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  IF v_row.client_id <> p_client_id THEN
+    RAISE EXCEPTION 'Refresh token inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  SELECT id, org_id, created_by, name, scopes INTO v_conn
+    FROM public.api_tokens
+   WHERE id = v_row.connection_id AND kind = 'mcp';
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Refresh token inválido ou expirado'
+      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+  END IF;
+
+  -- DECISÃO DE DESIGN (não especificada letra-por-letra no brief): revoga a conexão ANTERIOR
+  -- ANTES de inserir a nova, não depois. enforce_mcp_connections_limit (613) conta linhas ATIVAS
+  -- de kind='mcp' num trigger BEFORE INSERT -- se a ordem fosse "insere, depois revoga", uma org
+  -- exatamente no teto do plano teria o refresh de uma conexão existente recusado pelo próprio
+  -- limite (a antiga ainda contaria como ativa no instante do INSERT da nova). Como todo este
+  -- corpo roda numa única transação implícita por chamada de RPC, se o INSERT abaixo falhar por
+  -- QUALQUER motivo a exceção desfaz também este UPDATE -- não há risco de ficar sem conexão
+  -- nenhuma por causa da reordenação.
+  UPDATE public.api_tokens SET revoked_at = now()
+   WHERE id = v_row.connection_id AND revoked_at IS NULL;
+
+  v_new_token  := 'dzp_mcp_' || encode(extensions.gen_random_bytes(32), 'hex');
+  v_new_prefix := left(v_new_token, 16);
+  v_new_hash   := encode(sha256(convert_to(v_new_token, 'UTF8')), 'hex');
+
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, expires_at, kind)
+  VALUES (v_conn.org_id, v_conn.created_by, v_conn.name, v_new_prefix, v_new_hash, v_conn.scopes, now() + interval '1 day', 'mcp')
+  RETURNING id INTO v_new_id;
+
+  v_new_refresh      := 'dzp_mcp_rt_' || encode(extensions.gen_random_bytes(32), 'hex');
+  v_new_refresh_hash := encode(sha256(convert_to(v_new_refresh, 'UTF8')), 'hex');
+
+  -- chain_id HERDADO do nó anterior (nunca um novo) -- é o que permite achar a cadeia inteira
+  -- numa query só se este novo nó também vier a ser reusado depois de rotacionado.
+  INSERT INTO public.mcp_oauth_refresh_tokens (token_hash, client_id, connection_id, chain_id, expires_at)
+  VALUES (v_new_refresh_hash, p_client_id, v_new_id, v_row.chain_id, now() + interval '90 days');
+
+  UPDATE public.mcp_oauth_refresh_tokens
+     SET rotated_to = v_new_refresh_hash, revoked_at = now()
+   WHERE token_hash = v_hash;
+
+  RETURN jsonb_build_object(
+    'access_token', v_new_token,
+    'token_type', 'bearer',
+    'expires_in', 86400,
+    'refresh_token', v_new_refresh,
+    'scope', array_to_string(coalesce(v_conn.scopes, ARRAY[]::text[]), ' ')
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.redeem_mcp_refresh_token(text, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.redeem_mcp_refresh_token(text, text) TO service_role;
+
+-- ── 7) revoke_mcp_oauth_token: RFC 7009 (OAuth 2.0 Token Revocation) ─────────────────────────────
+-- SERVICE_ROLE ONLY. Aceita um access_token OU refresh_token em texto puro; revoga o que achar.
+-- RFC 7009 §2.2: "the authorization server responds with HTTP status code 200 [...] if the token
+-- has been revoked successfully or if the client submitted an invalid token" -- por isso NUNCA
+-- lança exceção por token desconhecido, mesmo formato inválido.
+-- p_token_type_hint é só uma dica de otimização (RFC 7009 §2.1) -- aqui, verificamos as DUAS
+-- tabelas sempre (o custo é um lookup por PK a mais, desprezível), então uma dica errada nunca
+-- impede a revogação de funcionar.
+CREATE OR REPLACE FUNCTION public.revoke_mcp_oauth_token(
+  p_token text,
+  p_token_type_hint text DEFAULT NULL
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_hash text;
+BEGIN
+  IF p_token IS NULL OR char_length(p_token) < 20 OR char_length(p_token) > 200 THEN
+    RETURN;
+  END IF;
+
+  v_hash := encode(sha256(convert_to(p_token, 'UTF8')), 'hex');
+
+  -- Revogar o refresh NÃO revoga o access token já emitido a partir dele (mesma semântica OAuth
+  -- padrão) -- por isso são dois UPDATEs independentes, nenhum efeito cascata entre eles aqui
+  -- (diferente da cascata de chain_id em redeem_mcp_refresh_token, que é especificamente sobre
+  -- REPLAY detectado, não sobre uma revogação explícita e deliberada como esta).
+  UPDATE public.api_tokens
+     SET revoked_at = now()
+   WHERE token_hash = v_hash AND kind = 'mcp' AND revoked_at IS NULL;
+
+  UPDATE public.mcp_oauth_refresh_tokens
+     SET revoked_at = now()
+   WHERE token_hash = v_hash AND revoked_at IS NULL;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.revoke_mcp_oauth_token(text, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.revoke_mcp_oauth_token(text, text) TO service_role;
 
 NOTIFY pgrst, 'reload schema';
