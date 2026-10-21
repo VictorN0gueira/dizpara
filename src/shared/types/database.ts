@@ -151,6 +151,11 @@ export type AdminAction =
   | 'set_official_whatsapp_blocked'
   // Bloco 7 (Fase 2): reconciliação de webhook Meta via painel admin
   | 'reconcile_meta_webhook'
+  // Fase 10 do plano mestre do servidor MCP (2026-10-21): controle de abuso
+  // sobre tokens de API/conexões MCP/webhooks de uma org
+  | 'admin_revoke_connection'
+  | 'admin_disable_webhook_endpoint'
+  | 'admin_set_org_mcp_enabled'
 
 export interface DbAdminAuditLog {
   id: string

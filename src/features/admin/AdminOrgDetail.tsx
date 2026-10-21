@@ -18,6 +18,7 @@ import { CustomSelect } from '@/shared/ui/custom-select'
 import { useAlertDialog } from '@/shared/ui/alert-dialog'
 import { TransferMemberDialog } from '@/features/admin/components/TransferMemberDialog'
 import { OrgResourceLimitsCard } from '@/features/admin/components/OrgResourceLimitsCard'
+import { OrgIntegrationsSection } from '@/features/admin/components/OrgIntegrationsSection'
 import type { Plan } from '@/shared/types/database'
 import { PLAN_DISPLAY_NAMES } from '@/shared/lib/planFeatures'
 import { getWarmupState } from '@/shared/lib/warmup'
@@ -1024,6 +1025,8 @@ export default function AdminOrgDetail() {
           onSaved={invalidate}
         />
       )}
+
+      <OrgIntegrationsSection orgId={orgId} />
 
       {/* Histórico de reembolsos */}
       <div className="bg-card border rounded-2xl overflow-hidden">

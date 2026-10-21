@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Pulse, Clock, WhatsappLogo, Bug, EnvelopeSimple, HardDrives, CircleNotch, Warning, CheckCircle, XCircle, MagnifyingGlass, PaperPlaneTilt, CurrencyDollar, Receipt, ShieldCheck } from '@phosphor-icons/react'
+import { Pulse, Clock, WhatsappLogo, Bug, EnvelopeSimple, HardDrives, CircleNotch, Warning, CheckCircle, XCircle, MagnifyingGlass, PaperPlaneTilt, CurrencyDollar, Receipt, ShieldCheck, Plugs } from '@phosphor-icons/react'
 import { supabase } from '@/shared/lib/supabase'
 import { CronHealthTable } from '@/features/admin/components/CronHealthTable'
 import { WhatsAppHealthGrid } from '@/features/admin/components/WhatsAppHealthGrid'
@@ -223,6 +223,80 @@ function WabaHealthSection() {
   )
 }
 
+// Contrato exato de admin_integrations_overview() (migration 623, Fase 10 do plano mestre
+// do servidor MCP). Painel nunca mostrou tokens de API nem webhooks antes desta fase.
+interface IntegrationsOverview {
+  api_tokens_active: number
+  api_tokens_revoked: number
+  mcp_connections_active: number
+  mcp_connections_revoked: number
+  webhook_endpoints_active: number
+  webhook_endpoints_paused: number
+  webhook_endpoints_disabled: number
+  webhook_backlog: number
+  webhook_failed_24h: number
+  orgs_with_mcp_enabled: number
+}
+
+function IntegrationsSection() {
+  const { data, isLoading, isError } = useQuery<IntegrationsOverview | null>({
+    queryKey: ['admin-integrations-overview'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('admin_integrations_overview' as never)
+      if (error) throw error
+      return (data ?? null) as IntegrationsOverview | null
+    },
+    refetchInterval: REFETCH_INTERVAL_MS,
+  })
+
+  if (isLoading) {
+    return <div className="py-6 flex justify-center"><CircleNotch size={18} className="animate-spin text-muted-foreground/50" /></div>
+  }
+  if (isError || !data) {
+    return (
+      <div className="py-6 flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
+        <Warning size={18} className="text-amber-500" />
+        Não foi possível carregar as integrações.
+      </div>
+    )
+  }
+
+  const hasBacklogOrFailures = data.webhook_backlog > 0 || data.webhook_failed_24h > 0
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="rounded-xl border p-3">
+          <p className="text-[11px] text-muted-foreground uppercase tracking-wide">Tokens de API</p>
+          <p className="text-xl font-bold">{data.api_tokens_active}</p>
+          <p className="text-xs text-muted-foreground">{data.api_tokens_revoked} revogados</p>
+        </div>
+        <div className="rounded-xl border p-3">
+          <p className="text-[11px] text-muted-foreground uppercase tracking-wide">Conexões MCP</p>
+          <p className="text-xl font-bold">{data.mcp_connections_active}</p>
+          <p className="text-xs text-muted-foreground">{data.mcp_connections_revoked} revogadas · {data.orgs_with_mcp_enabled} {data.orgs_with_mcp_enabled === 1 ? 'org habilitada' : 'orgs habilitadas'}</p>
+        </div>
+        <div className="rounded-xl border p-3">
+          <p className="text-[11px] text-muted-foreground uppercase tracking-wide">Webhooks</p>
+          <p className="text-xl font-bold">{data.webhook_endpoints_active}</p>
+          <p className="text-xs text-muted-foreground">{data.webhook_endpoints_paused} pausados · {data.webhook_endpoints_disabled} desativados</p>
+        </div>
+        <div className="rounded-xl border p-3">
+          <p className="text-[11px] text-muted-foreground uppercase tracking-wide">Entregas de webhook</p>
+          <p className="text-xl font-bold">{data.webhook_backlog}</p>
+          <p className="text-xs text-muted-foreground">na fila · {data.webhook_failed_24h} esgotadas (24h)</p>
+        </div>
+      </div>
+      {hasBacklogOrFailures && (
+        <div className="flex items-center gap-2 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+          <Warning size={14} className="flex-shrink-0" />
+          Há entregas de webhook na fila ou esgotadas nas últimas 24h — veja a organização afetada em Organizações.
+        </div>
+      )}
+    </div>
+  )
+}
+
 function BackupSection() {
   const { data, isLoading, isError } = useQuery<SystemStats | null>({
     queryKey: ['admin-system-stats'],
@@ -338,6 +412,10 @@ export default function AdminSystem() {
 
       <SectionCard icon={<ShieldCheck size={16} className="text-emerald-500" />} title="Saúde das WABAs (Tech Provider)">
         <WabaHealthSection />
+      </SectionCard>
+
+      <SectionCard icon={<Plugs size={16} className="text-sky-500" />} title="Integrações (API, Webhooks, MCP)">
+        <IntegrationsSection />
       </SectionCard>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

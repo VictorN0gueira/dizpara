@@ -131,6 +131,12 @@ Deno.serve(async (req) => {
       case 'get_org_audit_log':         return withCors(await getOrgAuditLog(ctx, payload))
       case 'get_org_ai_quota':          return withCors(await getOrgAiQuota(ctx, payload))
       case 'get_org_refund_history':    return withCors(await getOrgRefundHistory(ctx, payload))
+      // Fase 10 do plano mestre do servidor MCP (2026-10-21): visao do superadmin sobre
+      // tokens de API/webhooks/conexoes MCP, nunca mostrada antes no painel.
+      case 'get_org_api_integrations':    return withCors(await getOrgApiIntegrations(ctx, payload))
+      case 'admin_revoke_connection':      return withCors(await adminRevokeConnection(ctx, payload))
+      case 'admin_disable_webhook_endpoint': return withCors(await adminDisableWebhookEndpoint(ctx, payload))
+      case 'admin_set_org_mcp_enabled':    return withCors(await adminSetOrgMcpEnabled(ctx, payload))
       default:
         return withCors(jsonResponse({ error: `Action desconhecida: ${action}` }, 400))
     }
@@ -2391,4 +2397,159 @@ async function transferMember(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: 
     favorites_deleted: impact?.favorites_deleted ?? 0,
     campaigns_paused: impact?.campaigns_paused ?? 0,
   })
+}
+
+// ─── Fase 10 do plano mestre do servidor MCP (2026-10-21): visão do superadmin sobre ──────────
+// tokens de API, endpoints de webhook e conexões MCP de uma org, + ações de controle de abuso.
+// Mesmo padrão de getOrgWaInstances/getOrgEmailConfigs (leitura cross-org com audit log, porque
+// expõe infraestrutura/escopos do cliente) e de suspendOrg/disconnectWaInstances (mutação com
+// audit log em admin_audit_log -- nunca em org_activity_log, igual toda outra ação admin desta
+// Edge Function). api_tokens/api_webhook_endpoints nunca têm GRANT pra authenticated (migrations
+// 567/568) -- só dá pra ler/escrever via service_role (ctx.adminClient) ou RPC SECURITY DEFINER.
+//
+// DECISÃO (revisão de segurança + dono, 2026-10-21): as 3 mutações abaixo NÃO notificam a org
+// afetada (sem insert em `notifications`, diferente do padrão de auto-desativação por falhas da
+// migration 585). Avaliado e confirmado deliberadamente -- consistente com TODA outra ação admin
+// já existente nesta Edge Function (suspend_org, disconnect_wa_instances,
+// set_official_whatsapp_blocked também não notificam), e em controle de abuso notificar na hora
+// pode tipar quem está sendo investigado. O cliente ainda vê o novo status passivamente na
+// própria tela de /api. Não confundir com migration 585, que trata de uma DESATIVAÇÃO AUTOMÁTICA
+// (sem ação humana por trás) -- cenário diferente, onde o aviso evita a integração "morrer em
+// silêncio" sem que ninguém saiba.
+
+async function getOrgApiIntegrations(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  const orgId = p.org_id
+
+  const { data: tokens, error: tokErr } = await ctx.adminClient
+    .from('api_tokens')
+    .select('id, name, token_prefix, scopes, kind, created_at, expires_at, revoked_at, last_used_at')
+    .eq('org_id', orgId)
+    .order('created_at', { ascending: false })
+  if (tokErr) throw tokErr
+
+  const { data: webhooks, error: whErr } = await ctx.adminClient
+    .from('api_webhook_endpoints')
+    .select('id, name, url, status, consecutive_failures, last_success_at, last_failure_at, disabled_reason, created_at')
+    .eq('org_id', orgId)
+    .order('created_at', { ascending: false })
+  if (whErr) throw whErr
+
+  // get_mcp_status()/mcp_enabled_for() são escopados a auth.uid() -- aqui o admin quer o status
+  // de QUALQUER org, então lê direto (mcp_disabled_at já é a parte que a própria org controla).
+  const { data: org, error: orgErr } = await ctx.adminClient
+    .from('organizations')
+    .select('mcp_disabled_at, plan')
+    .eq('id', orgId)
+    .maybeSingle()
+  if (orgErr) throw orgErr
+  if (!org) return jsonResponse({ error: 'Org não encontrada' }, 404)
+
+  const { data: mcpEnabledCombined, error: mcpErr } = await ctx.adminClient.rpc('mcp_enabled_for', { p_org_id: orgId })
+  if (mcpErr) throw mcpErr
+
+  // Exposição de infraestrutura/escopos do cliente a um admin -- auditável, mesmo padrão de
+  // getOrgWaInstances/getOrgEmailConfigs (Ultimate Code Review 5.7).
+  await auditLog(ctx, { action: 'get_org_api_integrations', target_org_id: orgId })
+
+  return jsonResponse({
+    api_tokens: (tokens ?? []).filter(t => t.kind === 'api'),
+    mcp_connections: (tokens ?? []).filter(t => t.kind === 'mcp'),
+    webhook_endpoints: webhooks ?? [],
+    mcp_org_enabled: org.mcp_disabled_at === null,
+    mcp_enabled_combined: mcpEnabledCombined === true,
+  })
+}
+
+async function adminRevokeConnection(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.connection_id)) return jsonResponse({ error: 'connection_id inválido' }, 400)
+  const connectionId = p.connection_id
+
+  const { data: before } = await ctx.adminClient
+    .from('api_tokens')
+    .select('id, org_id, name, token_prefix, kind, revoked_at')
+    .eq('id', connectionId)
+    .maybeSingle()
+  if (!before) return jsonResponse({ error: 'Conexão/token não encontrado' }, 404)
+  if (before.revoked_at) return jsonResponse({ ok: true, already_revoked: true })
+
+  // .is('revoked_at', null) torna o UPDATE condicional (não só a checagem acima): dois cliques
+  // quase simultâneos (ou um retry de rede) não geram 2 UPDATEs + 2 entradas de audit log pra
+  // mesma revogação -- achado LOW da revisão de segurança da Fase 10 (2026-10-21).
+  const { data: updated, error } = await ctx.adminClient
+    .from('api_tokens')
+    .update({ revoked_at: new Date().toISOString(), revoked_by: ctx.adminId })
+    .eq('id', connectionId)
+    .is('revoked_at', null)
+    .select('id')
+  if (error) throw error
+  if (!updated || updated.length === 0) return jsonResponse({ ok: true, already_revoked: true })
+
+  const auditId = await auditLog(ctx, {
+    action: 'admin_revoke_connection',
+    target_org_id: before.org_id,
+    before: { name: before.name, token_prefix: before.token_prefix, kind: before.kind },
+  })
+  return jsonResponse({ ok: true, audit_id: auditId })
+}
+
+async function adminDisableWebhookEndpoint(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.endpoint_id)) return jsonResponse({ error: 'endpoint_id inválido' }, 400)
+  const endpointId = p.endpoint_id
+  const reason = typeof p.reason === 'string' && p.reason.trim() ? p.reason.trim().slice(0, 500) : 'Desativado pelo administrador da plataforma'
+
+  const { data: before } = await ctx.adminClient
+    .from('api_webhook_endpoints')
+    .select('id, org_id, name, url, status')
+    .eq('id', endpointId)
+    .maybeSingle()
+  if (!before) return jsonResponse({ error: 'Endpoint não encontrado' }, 404)
+  if (before.status === 'disabled') return jsonResponse({ ok: true, already_disabled: true })
+
+  // .neq('status', 'disabled') torna o UPDATE condicional, mesmo raciocínio de
+  // adminRevokeConnection acima (achado LOW da revisão de segurança da Fase 10).
+  const { data: updated, error } = await ctx.adminClient
+    .from('api_webhook_endpoints')
+    .update({ status: 'disabled', disabled_at: new Date().toISOString(), disabled_reason: reason })
+    .eq('id', endpointId)
+    .neq('status', 'disabled')
+    .select('id')
+  if (error) throw error
+  if (!updated || updated.length === 0) return jsonResponse({ ok: true, already_disabled: true })
+
+  const auditId = await auditLog(ctx, {
+    action: 'admin_disable_webhook_endpoint',
+    target_org_id: before.org_id,
+    before: { name: before.name, url: before.url, status: before.status },
+    metadata: { reason },
+  })
+  return jsonResponse({ ok: true, audit_id: auditId })
+}
+
+async function adminSetOrgMcpEnabled(ctx: Awaited<ReturnType<typeof requireAdmin>>, p: Record<string, unknown>) {
+  if (!isValidUuid(p.org_id)) return jsonResponse({ error: 'org_id inválido' }, 400)
+  const orgId = p.org_id
+  if (typeof p.enabled !== 'boolean') return jsonResponse({ error: '"enabled" (boolean) é obrigatório' }, 400)
+  const enabled = p.enabled
+
+  const { data: before } = await ctx.adminClient
+    .from('organizations')
+    .select('id, mcp_disabled_at')
+    .eq('id', orgId)
+    .maybeSingle()
+  if (!before) return jsonResponse({ error: 'Org não encontrada' }, 404)
+
+  const { error } = await ctx.adminClient
+    .from('organizations')
+    .update({ mcp_disabled_at: enabled ? null : new Date().toISOString() })
+    .eq('id', orgId)
+  if (error) throw error
+
+  const auditId = await auditLog(ctx, {
+    action: 'admin_set_org_mcp_enabled',
+    target_org_id: orgId,
+    before: { mcp_disabled_at: before.mcp_disabled_at },
+    after: { enabled },
+  })
+  return jsonResponse({ ok: true, audit_id: auditId })
 }

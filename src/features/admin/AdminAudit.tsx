@@ -62,6 +62,11 @@ const ACTION_LABELS: Record<AdminAction, { label: string; color: string }> = {
   // ACTION_LABELS é Record<AdminAction, ...> exaustivo, então essa entrada é obrigatória pro build
   // (achado ao rodar `pnpm build` durante a Task 2, não estava previsto no plano).
   update_org_resource_limits: { label: 'Ajustou limites customizados', color: 'bg-cyan-500/10 text-cyan-500 border-cyan-500/30' },
+  // Fase 10 do plano mestre do servidor MCP (2026-10-21): controle de abuso sobre
+  // tokens de API/conexões MCP/webhooks de uma org.
+  admin_revoke_connection:        { label: 'Revogou token/conexão',   color: 'bg-red-500/10 text-red-500 border-red-500/30' },
+  admin_disable_webhook_endpoint: { label: 'Desativou webhook',       color: 'bg-red-500/10 text-red-500 border-red-500/30' },
+  admin_set_org_mcp_enabled:      { label: 'Alterou interruptor MCP da org', color: 'bg-amber-500/10 text-amber-600 border-amber-500/30' },
 }
 
 const PAGE_SIZE = 50
