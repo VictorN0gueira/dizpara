@@ -5,11 +5,12 @@
 //   - erro de protocolo JSON-RPC -> envelope `error` dentro de HTTP 200;
 //   - erro de uma tool já identificada -> `result.isError: true` dentro de HTTP 200.
 
-import { assert, assertEquals, assertStringIncludes } from 'https://deno.land/std@0.224.0/assert/mod.ts'
+import { assert, assertEquals, assertStringIncludes, assertThrows } from 'https://deno.land/std@0.224.0/assert/mod.ts'
 import { created, encodeCursor, list, ok } from '../api/http.ts'
 import { compileRoutes } from '../api/router.ts'
 import { allRoutes } from '../api/routes/index.ts'
 import { defineRoute } from '../api/types.ts'
+import { DERIVED_IDEMPOTENCY_WINDOW_MS } from './dispatch.ts'
 import { createMcpGateway } from './gateway.ts'
 import { INVALID_PARAMS, INVALID_REQUEST, MCP_PROTOCOL_VERSION, METHOD_NOT_FOUND, PARSE_ERROR } from './jsonrpc.ts'
 import { MCP_TOOLS, type McpToolDef } from './tools.generated.ts'
@@ -20,6 +21,10 @@ const ORG = '11111111-1111-4111-8111-111111111111'
 const USER = '22222222-2222-4222-8222-222222222222'
 const TOKEN_ID = '33333333-3333-4333-8333-333333333333'
 const MCP_URL = 'https://api.dizpara.com/functions/v1/mcp-v1'
+// Relógio FIXO (início de uma janela da chave derivada) pra todo gateway de teste: com Date.now
+// real, dois tools/call idênticos que caíssem dos dois lados da virada de uma janela de 5 min
+// ganhariam chaves diferentes e o teste de dedupe ficaria intermitente.
+const FIXED_NOW = DERIVED_IDEMPOTENCY_WINDOW_MS * 5_866_000
 
 // ─── cliente supabase falso ──────────────────────────────────────────────────
 
@@ -217,7 +222,7 @@ function fakeSb(opts: FakeOpts = {}) {
       return tableBuilder(table)
     },
   }
-  return { sb, calls, dbCalls, errorLog, state, idem }
+  return { sb, calls, dbCalls, errorLog, state, idem, dispatchLocks }
 }
 
 // ─── rotas REST de teste + as tools MCP que apontam pra elas ────────────────
@@ -346,8 +351,8 @@ function toolText(body: RpcBody): Record<string, unknown> {
   return JSON.parse(content[0].text) as Record<string, unknown>
 }
 
-function gateway(sb: unknown, toolList: McpToolDef[] = tools) {
-  return createMcpGateway({ sb, routes, tools: toolList, appSecret: APP_KEY })
+function gateway(sb: unknown, toolList: McpToolDef[] = tools, now: () => number = () => FIXED_NOW) {
+  return createMcpGateway({ sb, routes, tools: toolList, appSecret: APP_KEY, now })
 }
 
 // ─── os 18 testes do brief (Task 5) ─────────────────────────────────────────
@@ -469,8 +474,10 @@ Deno.test('initialize -> result.protocolVersion, capabilities.tools, serverInfo'
 
 Deno.test('tools/list -> só tools visíveis pelo escopo do token (Review Focus #2)', async () => {
   // Catálogo REAL (MCP_TOOLS, gerado da referência da API) com uma conexão só de leitura de leads.
+  // Tabela de rotas REAL também: desde o achado I2, o gateway confere no boot que cada tool do
+  // catálogo tem a rota viva correspondente (a tabela de brinquedo acima recusaria o catálogo real).
   const { sb } = fakeSb({ validate: validMcp(['leads:read']) })
-  const res = await createMcpGateway({ sb, routes, tools: MCP_TOOLS, appSecret: APP_KEY })(post(rpc('tools/list')))
+  const res = await createMcpGateway({ sb, routes: compileRoutes(allRoutes), tools: MCP_TOOLS, appSecret: APP_KEY })(post(rpc('tools/list')))
   assertEquals(res.status, 200)
   const listed = (await rpcJson(res)).result?.tools as Array<Record<string, unknown>>
   const names = listed.map((t) => t.name as string)
@@ -604,7 +611,10 @@ Deno.test('tools/call idempotente: dois calls idênticos (args em ordem de chave
   const first = await rpcJson(await gw(post(callTool('dizpara_things_create', { name: 'Acme', tags: ['x', 'y'] }))))
   const second = await rpcJson(await gw(post(callTool('dizpara_things_create', { tags: ['x', 'y'], name: 'Acme' }))))
   assertEquals(handlerRuns, 1)
-  assertEquals(second.result, first.result)
+  // O MESMO data da 1ª chamada, marcado como replay (achado I1): a execução nova não tem a marca.
+  assertEquals(toolText(first), { id: 'thing-1', name: 'Acme', tags: ['x', 'y'] })
+  assertEquals(toolText(second), { data: toolText(first), meta: { idempotent_replay: true } })
+  assertEquals(second.result?.isError, undefined)
   assertEquals(calls.filter((c) => c.name === 'api_idempotency_complete').length, 1)
   // Replay não reexecuta a auditoria.
   assertEquals(calls.filter((c) => c.name === 'log_org_event').length, 1)
@@ -860,8 +870,36 @@ Deno.test('arguments aninhados demais ou com Unicode inválido -> INVALID_PARAMS
 // chama o MESMO handler REST" (cabeçalho do gateway.ts) só está provado de verdade testando contra as
 // rotas reais, não um duplo fictício.
 
-function realGateway(sb: unknown) {
-  return createMcpGateway({ sb, routes: compileRoutes(allRoutes), tools: MCP_TOOLS, appSecret: APP_KEY })
+function realGateway(sb: unknown, now: () => number = () => FIXED_NOW) {
+  return createMcpGateway({ sb, routes: compileRoutes(allRoutes), tools: MCP_TOOLS, appSecret: APP_KEY, now })
+}
+
+/**
+ * Troca fetch + SUPABASE_URL/SERVICE_ROLE_KEY pela duração de `run` (invokeSendFunction de
+ * campaigns.ts chama send-* via fetch cru, como em campaigns.test.ts/withEdge). Devolve as URLs chamadas.
+ */
+async function withSendFunctionStub(run: (fetchUrls: string[]) => Promise<void>): Promise<void> {
+  const originalFetch = globalThis.fetch
+  const originalUrl = Deno.env.get('SUPABASE_URL')
+  const originalKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  Deno.env.set('SUPABASE_URL', 'https://edge.test')
+  Deno.env.set('SUPABASE_SERVICE_ROLE_KEY', 'service-key-de-teste')
+  const fetchUrls: string[] = []
+  globalThis.fetch = ((input: RequestInfo | URL) => {
+    fetchUrls.push(String(input))
+    return Promise.resolve(
+      new Response(JSON.stringify({ sent: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    )
+  }) as typeof fetch
+  try {
+    await run(fetchUrls)
+  } finally {
+    globalThis.fetch = originalFetch
+    if (originalUrl === undefined) Deno.env.delete('SUPABASE_URL')
+    else Deno.env.set('SUPABASE_URL', originalUrl)
+    if (originalKey === undefined) Deno.env.delete('SUPABASE_SERVICE_ROLE_KEY')
+    else Deno.env.set('SUPABASE_SERVICE_ROLE_KEY', originalKey)
+  }
 }
 
 Deno.test('(Task 7) tools/call dizpara_campaigns_dispatch duas vezes em sequência rápida -> a 2ª cai no mesmo 409 conflict que a API REST (takeDispatchLock herdado), como isError=true', async () => {
@@ -970,4 +1008,93 @@ Deno.test('(Task 7) rajada de 10 tools/call de dizpara_leads_get (classe read) a
   // passando -- o orçamento esgotado é só o da classe 'read' deste token.
   const other = await rpcJson(await gw(post(callTool('dizpara_leads_set_score', { id: LEAD_ID, operation: 'set', delta: 42 }))))
   assertEquals(other.result?.isError, undefined, JSON.stringify(other))
+})
+
+// ─── revisão final da branch: I1 (janela da chave derivada) e I2 (catálogo x rota viva) ───
+
+Deno.test('(I1) tool "required" sem chave explícita: mesma janela -> replay marcado meta.idempotent_replay; depois da janela de 5 min -> o handler RODA DE NOVO (chave nova)', async () => {
+  handlerRuns = 0
+  const { sb, calls } = fakeSb()
+  let clock = FIXED_NOW
+  const gw = gateway(sb, tools, () => clock)
+  const args = { name: 'Acme', tags: ['x'] }
+
+  const first = await rpcJson(await gw(post(callTool('dizpara_things_create', args))))
+  assertEquals(handlerRuns, 1)
+  assertEquals(toolText(first), { id: 'thing-1', name: 'Acme', tags: ['x'] })
+
+  // Retry da MESMA tentativa, segundos depois: replay (não reexecuta), e o agente vê que é replay.
+  clock = FIXED_NOW + 20_000
+  const retry = await rpcJson(await gw(post(callTool('dizpara_things_create', { tags: ['x'], name: 'Acme' }))))
+  assertEquals(handlerRuns, 1)
+  assertEquals(toolText(retry), { data: toolText(first), meta: { idempotent_replay: true } })
+
+  // A MESMA chamada depois da janela: execução nova de verdade, sem a marca de replay.
+  clock = FIXED_NOW + DERIVED_IDEMPOTENCY_WINDOW_MS
+  const later = await rpcJson(await gw(post(callTool('dizpara_things_create', args))))
+  assertEquals(handlerRuns, 2)
+  assertEquals(toolText(later), { id: 'thing-1', name: 'Acme', tags: ['x'] })
+  assertEquals(later.result?.isError, undefined)
+  // Duas reservas de chave distintas no banco de idempotência (uma por janela), ambas concluídas.
+  const begins = calls.filter((c) => c.name === 'api_idempotency_begin').map((c) => c.args.p_key)
+  assertEquals(begins.length, 3)
+  assertEquals(begins[0], begins[1])
+  assert(begins[2] !== begins[0])
+  assertEquals(calls.filter((c) => c.name === 'api_idempotency_complete').length, 2)
+})
+
+Deno.test('(I1) cenário real da revisão: dizpara_campaigns_dispatch -> (restart devolve a campanha a rascunho) -> dispatch de novo, mesmos args, 6 min depois -> executa o handler REAL de novo, nunca o 202 guardado como "sucesso"', async () => {
+  const CAMPAIGN_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  const campaignRow = {
+    id: CAMPAIGN_ID, name: 'Campanha Real', channel: 'email', campaign_type: 'prospecting', status: 'rascunho',
+    total_recipients: 10, whatsapp_instance_id: null, email_config_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+    pause_reason: null, sent_count: 0, failed_count: 0,
+  }
+  const { sb, dispatchLocks } = fakeSb({
+    validate: validMcp(['campaigns:send']),
+    tables: { profiles: { data: { role: 'owner' } }, campaigns: { data: campaignRow } },
+  })
+  let clock = FIXED_NOW
+  const gw = realGateway(sb, () => clock)
+
+  await withSendFunctionStub(async (fetchUrls) => {
+    // Sem `_idempotency_key`: a chave é DERIVADA (dispatch é 'required') -- exatamente o caso do achado.
+    const first = await rpcJson(await gw(post(callTool('dizpara_campaigns_dispatch', { id: CAMPAIGN_ID }))))
+    assertEquals(first.result?.isError, undefined, JSON.stringify(first))
+    assertEquals(fetchUrls.length, 1)
+    assertEquals('idempotent_replay' in ((toolText(first).meta as Record<string, unknown> | undefined) ?? {}), false)
+
+    // Retry imediato (mesma janela): replay explícito -- nenhum envio novo, e o agente SABE que é replay.
+    const retry = await rpcJson(await gw(post(callTool('dizpara_campaigns_dispatch', { id: CAMPAIGN_ID }))))
+    assertEquals(fetchUrls.length, 1)
+    assertEquals((toolText(retry).meta as Record<string, unknown>).idempotent_replay, true)
+
+    // A campanha pausou/falhou, o agente chamou dizpara_campaigns_restart (volta a rascunho, simulado
+    // pela linha da tabela que segue 'rascunho') e a trava de 30s da rota já expirou (6 min depois).
+    dispatchLocks.clear()
+    clock = FIXED_NOW + 6 * 60 * 1000
+    const again = await rpcJson(await gw(post(callTool('dizpara_campaigns_dispatch', { id: CAMPAIGN_ID }))))
+    assertEquals(again.result?.isError, undefined, JSON.stringify(again))
+    // O handler REAL rodou de novo: um segundo disparo de verdade para send-email.
+    assertEquals(fetchUrls.length, 2)
+    assertStringIncludes(fetchUrls[1], '/functions/v1/send-email')
+    assertEquals('idempotent_replay' in ((toolText(again).meta as Record<string, unknown> | undefined) ?? {}), false)
+  })
+})
+
+Deno.test('(I2) createMcpGateway com tool cujo escopo diverge da rota viva -> lança NA CONSTRUÇÃO (síncrono), com mensagem nomeando a tool e o campo', () => {
+  const { sb } = fakeSb()
+  // A rota de brinquedo POST /things exige leads:write; o "catálogo velho" diz leads:read.
+  const stale = tool({
+    name: 'dizpara_things_create', method: 'POST', path: '/things', category: 'write', scope: 'leads:read',
+    rateClass: 'write', idempotency: 'required', bodyParams: ['name', 'tags'],
+  })
+  const err = assertThrows(() => createMcpGateway({ sb, routes, tools: [stale], appSecret: APP_KEY }), Error)
+  assertStringIncludes(err.message, 'dizpara_things_create (POST /things): scope do catálogo = "leads:read", da rota = "leads:write"')
+})
+
+Deno.test('(I2) o catálogo REAL (MCP_TOOLS) com a tabela REAL (allRoutes) -- o que mcp-v1/index.ts liga no boot -- constrói sem divergência e atende', async () => {
+  const { sb } = fakeSb({ validate: validMcp(['leads:read']) })
+  const res = await realGateway(sb)(post(rpc('ping')))
+  assertEquals(res.status, 200)
 })

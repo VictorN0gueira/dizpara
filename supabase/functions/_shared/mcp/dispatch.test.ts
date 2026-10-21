@@ -2,13 +2,22 @@
 // ApiContext sintético que o handler REST espera -- sem rede, sem banco (sb é só um valor
 // opaco guardado em ctx.sb, nunca chamado por este módulo).
 
-import { assert, assertEquals, assertThrows } from 'https://deno.land/std@0.224.0/assert/mod.ts'
+import { assert, assertEquals, assertStringIncludes, assertThrows } from 'https://deno.land/std@0.224.0/assert/mod.ts'
 import type { AuthenticatedToken } from '../api/auth.ts'
 import { hashRequest } from '../api/idempotency.ts'
 import { compileRoutes } from '../api/router.ts'
+import { allRoutes } from '../api/routes/index.ts'
 import { ApiError, defineRoute, type ApiResult, type RouteDef } from '../api/types.ts'
-import { buildSyntheticContext, deriveIdempotencyKey, findTool, visibleTools } from './dispatch.ts'
-import type { McpToolDef } from './tools.generated.ts'
+import {
+  buildSyntheticContext,
+  canonicalJson,
+  DERIVED_IDEMPOTENCY_WINDOW_MS,
+  deriveIdempotencyKey,
+  findTool,
+  resolveToolRoutes,
+  visibleTools,
+} from './dispatch.ts'
+import { MCP_TOOLS, type McpToolDef } from './tools.generated.ts'
 
 const ORG = '11111111-1111-4111-8111-111111111111'
 const USER = '22222222-2222-4222-8222-222222222222'
@@ -93,6 +102,11 @@ Deno.test('visibleTools: conexão sem escopo nenhum ainda vê as tools scope=nul
 
 const OTHER_TOKEN_ID = '44444444-4444-4444-8444-444444444444'
 
+// Relógio fixo no INÍCIO de uma janela de 5 min (múltiplo exato de DERIVED_IDEMPOTENCY_WINDOW_MS):
+// T0 e T0 + janela - 1 ms caem na MESMA janela; T0 + janela já é a seguinte.
+const T0 = DERIVED_IDEMPOTENCY_WINDOW_MS * 5_866_000
+const at = (ms: number) => () => ms
+
 Deno.test(
   'deriveIdempotencyKey: "none" -> null; "required" sem _idempotency_key -> hash determinístico; mesmos args em ordem diferente -> MESMO hash; args diferentes -> hash diferente',
   async () => {
@@ -102,22 +116,69 @@ Deno.test(
     assertEquals(await deriveIdempotencyKey(toolNone, { _idempotency_key: 'ignorada' }, TOKEN_ID), null)
 
     const toolRequired = makeTool({ idempotency: 'required' })
-    const h1 = await deriveIdempotencyKey(toolRequired, { a: 1, b: 2 }, TOKEN_ID)
-    const h2 = await deriveIdempotencyKey(toolRequired, { b: 2, a: 1 }, TOKEN_ID)
+    const h1 = await deriveIdempotencyKey(toolRequired, { a: 1, b: 2 }, TOKEN_ID, at(T0))
+    const h2 = await deriveIdempotencyKey(toolRequired, { b: 2, a: 1 }, TOKEN_ID, at(T0))
     assertEquals(h1, h2)
     assert(typeof h1 === 'string')
     assertEquals(h1!.length, 64) // SHA-256 em hex
     assert(/^[0-9a-f]+$/.test(h1!))
 
-    const h3 = await deriveIdempotencyKey(toolRequired, { a: 1, b: 3 }, TOKEN_ID)
+    const h3 = await deriveIdempotencyKey(toolRequired, { a: 1, b: 3 }, TOKEN_ID, at(T0))
     assert(h3 !== h1)
 
     // Reaproveita LITERALMENTE o mesmo hashRequest/SHA-256 que a API REST usa pro header
-    // Idempotency-Key -- nenhum mecanismo paralelo foi inventado aqui. O token entra no "caminho".
-    const expected = await hashRequest('MCP', `${TOKEN_ID}:${toolRequired.name}`, JSON.stringify({ a: 1, b: 2 }, ['a', 'b']))
+    // Idempotency-Key -- nenhum mecanismo paralelo foi inventado aqui. O token e a janela de 5 min
+    // entram no "caminho"; o corpo é a serialização canônica (todos os níveis ordenados).
+    const window = T0 / DERIVED_IDEMPOTENCY_WINDOW_MS
+    const expected = await hashRequest('MCP', `${TOKEN_ID}:${toolRequired.name}:${window}`, canonicalJson({ a: 1, b: 2 }))
     assertEquals(h1, expected)
   },
 )
+
+Deno.test('deriveIdempotencyKey (achado I1): mesma tool+args+token -> MESMA chave dentro da janela de 5 min, chave DIFERENTE na janela seguinte', async () => {
+  const toolRequired = makeTool({ idempotency: 'required' })
+  const args = { id: 'campanha-1' }
+
+  const inicio = await deriveIdempotencyKey(toolRequired, args, TOKEN_ID, at(T0))
+  // Retry de rede da MESMA tentativa (segundos depois, até o último ms da janela): continua deduplicando.
+  assertEquals(await deriveIdempotencyKey(toolRequired, args, TOKEN_ID, at(T0 + 30_000)), inicio)
+  assertEquals(await deriveIdempotencyKey(toolRequired, args, TOKEN_ID, at(T0 + DERIVED_IDEMPOTENCY_WINDOW_MS - 1)), inicio)
+  // A "mesma" chamada numa janela posterior (ex. dispatch -> restart -> dispatch de novo, horas
+  // depois): chave NOVA -- executa de verdade em vez de devolver o 202 guardado da 1ª vez.
+  const proxima = await deriveIdempotencyKey(toolRequired, args, TOKEN_ID, at(T0 + DERIVED_IDEMPOTENCY_WINDOW_MS))
+  assert(proxima !== null && proxima !== inicio)
+  const horasDepois = await deriveIdempotencyKey(toolRequired, args, TOKEN_ID, at(T0 + 3 * 60 * 60 * 1000))
+  assert(horasDepois !== inicio && horasDepois !== proxima)
+
+  // A chave EXPLÍCITA não tem janela nenhuma: é o valor do chamador, igual o header REST (24h no banco).
+  const explicit = { ...args, _idempotency_key: 'disp-campanha-1' }
+  assertEquals(await deriveIdempotencyKey(toolRequired, explicit, TOKEN_ID, at(T0)), 'disp-campanha-1')
+  assertEquals(await deriveIdempotencyKey(toolRequired, explicit, TOKEN_ID, at(T0 + 3 * 60 * 60 * 1000)), 'disp-campanha-1')
+})
+
+Deno.test('deriveIdempotencyKey (achado M2): argumentos ANINHADOS diferentes -> chaves diferentes; mesmos aninhados em outra ordem -> mesma chave', async () => {
+  const toolRequired = makeTool({ idempotency: 'required' })
+  const derive = (args: Record<string, unknown>) => deriveIdempotencyKey(toolRequired, args, TOKEN_ID, at(T0))
+
+  // Antes: JSON.stringify(args, ['filtro']) filtrava as chaves aninhadas pela lista do topo e
+  // serializava os dois como {"filtro":{}} -- mesma chave, e a 2ª chamada voltava 422 mismatch.
+  const cidade = await derive({ filtro: { cidade: 'Recife' } })
+  const estado = await derive({ filtro: { estado: 'PE' } })
+  assert(cidade !== estado)
+  assert((await derive({ filtro: { cidade: 'Olinda' } })) !== cidade)
+  assertEquals(
+    await derive({ filtro: { cidade: 'Recife', estado: 'PE' }, lista: [{ b: 2, a: 1 }] }),
+    await derive({ lista: [{ a: 1, b: 2 }], filtro: { estado: 'PE', cidade: 'Recife' } }),
+  )
+  // Ordem dentro de ARRAY é conteúdo (não é reordenada): [1,2] e [2,1] são chamadas diferentes.
+  assert((await derive({ ids: [1, 2] })) !== (await derive({ ids: [2, 1] })))
+})
+
+Deno.test('canonicalJson: ordena chaves em todos os níveis e preserva a ordem dos arrays', () => {
+  assertEquals(canonicalJson({ b: { d: 1, c: [{ z: 1, y: 2 }] }, a: null }), '{"a":null,"b":{"c":[{"y":2,"z":1}],"d":1}}')
+  assertEquals(canonicalJson([3, 'x', true]), '[3,"x",true]')
+  assertEquals(canonicalJson('texto'), '"texto"')
+})
 
 Deno.test('deriveIdempotencyKey: chave derivada é POR CONEXÃO -- mesmo token+args -> mesma chave; outro token, mesmos args -> chave DIFERENTE', async () => {
   const toolRequired = makeTool({ idempotency: 'required' })
@@ -250,4 +311,60 @@ Deno.test('buildSyntheticContext: parâmetro de path ausente -> ApiError 400 (nu
     ApiError,
   )
   assertEquals(err.status, 400)
+})
+
+// ─── resolveToolRoutes (achado I2: catálogo gerado x rota viva) ────────────
+
+Deno.test('resolveToolRoutes (achado I2): o catálogo REAL (MCP_TOOLS) contra a tabela REAL (allRoutes) resolve sem nenhuma divergência', () => {
+  const routes = compileRoutes(allRoutes)
+  const resolved = resolveToolRoutes(MCP_TOOLS, routes)
+  assertEquals(resolved.size, MCP_TOOLS.length)
+  for (const tool of MCP_TOOLS) {
+    const def = resolved.get(tool.name)!
+    assertEquals(`${def.method} ${def.path}`, `${tool.method} ${tool.path}`, tool.name)
+    assertEquals(def.scope, tool.scope, tool.name)
+    assertEquals(def.rateClass, tool.rateClass, tool.name)
+    assertEquals(def.idempotency, tool.idempotency, tool.name)
+    // A MESMA instância de RouteDef da tabela compilada (o gateway compara por identidade em runtime).
+    assert(routes.some((route) => route.def === def), tool.name)
+  }
+})
+
+Deno.test('resolveToolRoutes (achado I2): tool cujo escopo diverge da rota viva -> lança no ato, nomeando a tool e o campo', () => {
+  const routes = compileRoutes([mkRoute({ method: 'POST', path: '/leads', scope: 'leads:write', rateClass: 'write', idempotency: 'optional' })])
+  const stale = makeTool({ name: 'dizpara_leads_create', method: 'POST', path: '/leads', scope: 'leads:read', rateClass: 'write', idempotency: 'optional' })
+
+  const err = assertThrows(() => resolveToolRoutes([stale], routes), Error)
+  assertStringIncludes(err.message, 'dizpara_leads_create')
+  assertStringIncludes(err.message, 'scope do catálogo = "leads:read", da rota = "leads:write"')
+  assertStringIncludes(err.message, 'UPDATE_MCP_TOOLS=1')
+})
+
+Deno.test('resolveToolRoutes (achado I2): classe de rate limit, idempotência ou rota inexistente divergentes também lançam; várias divergências saem todas na mesma mensagem', () => {
+  const routes = compileRoutes([
+    mkRoute({ method: 'POST', path: '/campaigns/:id/dispatch', scope: 'campaigns:send', rateClass: 'send', idempotency: 'required' }),
+  ])
+  const base = { method: 'POST', path: '/campaigns/:id/dispatch', scope: 'campaigns:send', pathParams: ['id'] }
+
+  const rate = assertThrows(() => resolveToolRoutes([makeTool({ ...base, name: 'dizpara_a', rateClass: 'write', idempotency: 'required' })], routes), Error)
+  assertStringIncludes(rate.message, 'dizpara_a (POST /campaigns/:id/dispatch): rateClass do catálogo = "write", da rota = "send"')
+
+  const idem = assertThrows(() => resolveToolRoutes([makeTool({ ...base, name: 'dizpara_b', rateClass: 'send', idempotency: 'optional' })], routes), Error)
+  assertStringIncludes(idem.message, 'dizpara_b (POST /campaigns/:id/dispatch): idempotency do catálogo = "optional", da rota = "required"')
+
+  // Método diferente do da rota = rota inexistente (identidade é MÉTODO + caminho, como em compileRoutes).
+  const missing = assertThrows(() => resolveToolRoutes([makeTool({ ...base, name: 'dizpara_c', method: 'PUT', rateClass: 'send', idempotency: 'required' })], routes), Error)
+  assertStringIncludes(missing.message, 'dizpara_c: nenhuma rota PUT /campaigns/:id/dispatch')
+
+  const several = assertThrows(
+    () =>
+      resolveToolRoutes([
+        makeTool({ ...base, name: 'dizpara_ok', rateClass: 'send', idempotency: 'required' }),
+        makeTool({ ...base, name: 'dizpara_x', rateClass: 'read', idempotency: 'none' }),
+      ], routes),
+    Error,
+  )
+  assertStringIncludes(several.message, 'dizpara_x (POST /campaigns/:id/dispatch): rateClass')
+  assertStringIncludes(several.message, 'dizpara_x (POST /campaigns/:id/dispatch): idempotency')
+  assert(!several.message.includes('dizpara_ok'))
 })

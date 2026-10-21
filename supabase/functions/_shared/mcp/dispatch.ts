@@ -15,10 +15,34 @@
 import type { AuthenticatedToken } from '../api/auth.ts'
 import { hashRequest } from '../api/idempotency.ts'
 import { type CompiledRoute, matchRoute } from '../api/router.ts'
-import { ApiError, type ApiContext, type AuditEntry, type SupabaseLike } from '../api/types.ts'
+import { ApiError, type ApiContext, type AuditEntry, type RouteDef, type SupabaseLike } from '../api/types.ts'
 import type { McpToolDef } from './tools.generated.ts'
 
 const EXPLICIT_IDEMPOTENCY_KEY = '_idempotency_key'
+
+/**
+ * Janela da chave DERIVADA: 5 min. O registro de idempotência vive 24h no banco (migration 571,
+ * fora deste módulo); sem uma janela no hash, a "mesma" chamada repetida HORAS depois -- ex.
+ * dispatch -> pausa -> restart (o caminho de recuperação documentado da API) -> dispatch de novo --
+ * derivava a MESMA chave e recebia o 202 guardado da 1ª vez: o agente ouvia "sucesso" e nada era
+ * enviado (achado da revisão final do Plano 2, reproduzido contra a tabela de rotas real). 5 min
+ * cobre o retry de rede da MESMA tentativa (segundos) sem prender uma ação legítima por 24h.
+ * Limite aceito: um retry que cruza a virada da janela ganha chave nova e executa de novo -- quem
+ * precisa de dedupe garantido manda `_idempotency_key` explícita (mesma semântica do header REST).
+ */
+export const DERIVED_IDEMPOTENCY_WINDOW_MS = 5 * 60 * 1000
+
+/**
+ * Cópia da regra de KEY_RE de _shared/api/idempotency.ts (privado lá; o arquivo fica inalterado --
+ * a paridade é travada por teste contra parseIdempotencyKey, que aplica o KEY_RE original). A chave
+ * explícita `_idempotency_key` segue a MESMA regra do header Idempotency-Key: sem isso, uma chave
+ * longa estoura o CHECK do banco e volta como um 503 enganoso ("tente novamente") pra sempre.
+ */
+const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_\-:.]{1,255}$/
+
+export function isValidIdempotencyKey(key: string): boolean {
+  return IDEMPOTENCY_KEY_RE.test(key)
+}
 
 export function findTool(tools: McpToolDef[], name: string): McpToolDef | undefined {
   return tools.find((tool) => tool.name === name)
@@ -29,30 +53,96 @@ export function visibleTools(tools: McpToolDef[], scopes: ReadonlySet<string>): 
   return tools.filter((tool) => tool.scope === null || scopes.has(tool.scope))
 }
 
+// Campos que o gateway MCP aplica a partir do CATÁLOGO gerado (escopo, classe de rate limit,
+// idempotência) e que por isso têm que ser idênticos aos da rota REST viva.
+const AUTHORIZATION_FIELDS = ['scope', 'rateClass', 'idempotency'] as const
+
+/**
+ * Resolve, UMA vez no boot, a RouteDef viva de cada tool (mesma identidade `MÉTODO caminho` que
+ * compileRoutes usa pra recusar rota duplicada) e confere que escopo, classe de rate limit e
+ * idempotência do catálogo batem com a rota. tools.generated.ts é regenerado à mão e a CI deste
+ * repo está desligada: se uma rota mudar de escopo e ninguém regenerar o catálogo, o MCP seguiria
+ * autorizando pelo escopo VELHO enquanto a API REST cobra o novo. Lança (derruba o boot do worker,
+ * que o boot-health-check do deploy pega), igual compileRoutes -- nunca descobre isso numa
+ * requisição. Fail-closed: qualquer divergência, em qualquer tool, e nada sobe.
+ */
+export function resolveToolRoutes(tools: McpToolDef[], routes: CompiledRoute[]): ReadonlyMap<string, RouteDef> {
+  const byId = new Map(routes.map((route) => [`${route.def.method} ${route.def.path}`, route.def]))
+  const resolved = new Map<string, RouteDef>()
+  const problems: string[] = []
+  for (const tool of tools) {
+    const id = `${tool.method} ${tool.path}`
+    const def = byId.get(id)
+    if (!def) {
+      problems.push(`${tool.name}: nenhuma rota ${id} na tabela da API REST`)
+      continue
+    }
+    for (const field of AUTHORIZATION_FIELDS) {
+      if (def[field] !== tool[field]) {
+        problems.push(
+          `${tool.name} (${id}): ${field} do catálogo = ${JSON.stringify(tool[field])}, da rota = ${JSON.stringify(def[field])}`,
+        )
+      }
+    }
+    resolved.set(tool.name, def)
+  }
+  if (problems.length > 0) {
+    throw new Error(
+      `[mcp-gateway] catálogo de tools divergente da tabela de rotas -- regenere tools.generated.ts ` +
+        `(UPDATE_MCP_TOOLS=1 pnpm exec vitest run src/features/api/lib/__tests__/mcpTools.test.ts):\n  - ` +
+        problems.join('\n  - '),
+    )
+  }
+  return resolved
+}
+
+/**
+ * JSON com as chaves ordenadas em TODOS os níveis: os mesmos argumentos em qualquer ordem dão a
+ * mesma serialização. Usado TANTO pra derivar a chave quanto pro hash de requisição do gateway --
+ * um replacer em array (`JSON.stringify(args, chaves_do_topo)`) filtraria as chaves aninhadas pela
+ * lista do nível de cima e daria a MESMA chave a argumentos aninhados diferentes. Profundidade já
+ * limitada por parseJsonObject (gateway.ts, resolveToolCall) antes de chegar aqui.
+ */
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (isPlainObject(value)) {
+    const entries = Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
+    return `{${entries.join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 /**
  * 'none' nunca usa idempotência, mesmo que o chamador mande `_idempotency_key` por engano --
  * a tool simplesmente ignora. 'optional'/'required' honram `_idempotency_key` quando é uma
- * STRING; sem ela, só 'required' deriva uma chave determinística (os MESMOS argumentos, em
- * QUALQUER ordem de chave, produzem o MESMO hash -- `JSON.stringify(args, chaves_ordenadas)`
- * serializa sempre na ordem do array de chaves, não na ordem de inserção do objeto original).
+ * STRING (o valor literal, sem token nem janela: mesma semântica do header Idempotency-Key, o
+ * chamador controla); sem ela, só 'required' deriva uma chave determinística: os MESMOS
+ * argumentos, em QUALQUER ordem de chave e em qualquer nível (canonicalJson), na MESMA janela de
+ * DERIVED_IDEMPOTENCY_WINDOW_MS, produzem a MESMA chave.
  *
  * A chave DERIVADA inclui o `tokenId` da conexão: api_idempotency_keys é escopada por org, e sem o
- * token duas conexões MCP diferentes da MESMA org fazendo a "mesma" chamada em 24h gerariam a mesma
+ * token duas conexões MCP diferentes da MESMA org fazendo a "mesma" chamada gerariam a mesma
  * chave -- a segunda receberia o replay da primeira sem executar a própria chamada. (Na API REST a
- * chave é escolhida pelo cliente, um UUID, então isso não acontece.) A chave EXPLÍCITA continua
- * exatamente o valor do chamador, sem o token: mesma semântica do header Idempotency-Key.
+ * chave é escolhida pelo cliente, um UUID, então isso não acontece.)
+ *
+ * `now` é injetável só pra teste (provar a troca de janela sem esperar 5 min de verdade).
  */
 export async function deriveIdempotencyKey(
   tool: McpToolDef,
   args: Record<string, unknown>,
   tokenId: string,
+  now: () => number = Date.now,
 ): Promise<string | null> {
   if (tool.idempotency === 'none') return null
   const explicit = args[EXPLICIT_IDEMPOTENCY_KEY]
   if (typeof explicit === 'string') return explicit
   if (tool.idempotency === 'optional') return null
-  const orderedBody = JSON.stringify(args, Object.keys(args).sort())
-  return await hashRequest('MCP', `${tokenId}:${tool.name}`, orderedBody)
+  const window = Math.floor(now() / DERIVED_IDEMPOTENCY_WINDOW_MS)
+  return await hashRequest('MCP', `${tokenId}:${tool.name}:${window}`, canonicalJson(args))
 }
 
 /**

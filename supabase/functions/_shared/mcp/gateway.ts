@@ -42,7 +42,15 @@ import { beginIdempotency, completeIdempotency, hashRequest, releaseIdempotency 
 import { enforceRateLimit } from '../api/rate-limit.ts'
 import { type CompiledRoute, matchRoute } from '../api/router.ts'
 import { ApiError, type ApiResult, type AuditEntry, errors, type RouteDef, type SupabaseLike } from '../api/types.ts'
-import { buildSyntheticContext, deriveIdempotencyKey, findTool, visibleTools } from './dispatch.ts'
+import {
+  buildSyntheticContext,
+  canonicalJson,
+  deriveIdempotencyKey,
+  findTool,
+  isValidIdempotencyKey,
+  resolveToolRoutes,
+  visibleTools,
+} from './dispatch.ts'
 import {
   type CallToolResult,
   INVALID_PARAMS,
@@ -68,10 +76,6 @@ const MAX_LABEL_LENGTH = 64
 // "Método" com que a idempotência do MCP é gravada em api_idempotency_keys (o mesmo rótulo de
 // deriveIdempotencyKey): uma chave reaproveitada entre REST e MCP cai em 'mismatch' (422).
 const IDEMPOTENCY_METHOD = 'MCP'
-// Cópia de KEY_RE de _shared/api/idempotency.ts (privado lá; o arquivo fica inalterado): a chave
-// explícita `_idempotency_key` segue a MESMA regra do header Idempotency-Key -- sem isso, uma chave
-// longa estoura o CHECK do banco e volta como um 503 enganoso ("tente novamente") pra sempre.
-const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_\-:.]{1,255}$/
 
 // Cópia de BASE_HEADERS de _shared/api/http.ts (privado lá; o arquivo fica inalterado). Não dá
 // pra usar buildResponse: ele monta o envelope {data,error,meta} da API REST, não o JSON-RPC.
@@ -89,6 +93,15 @@ export interface McpGatewayDeps {
   tools: McpToolDef[]
   /** Valor esperado em `x-app-key` (MCP_EDGE_SECRET, próprio do MCP). Vazio = nega tudo. */
   appSecret: string
+  /** Relógio da janela da chave de idempotência derivada (deriveIdempotencyKey). Só teste injeta. */
+  now?: () => number
+}
+
+/** Deps + o que é resolvido UMA vez na construção (boot do worker), nunca por requisição. */
+interface McpRuntime extends McpGatewayDeps {
+  /** tool.name -> RouteDef viva, já conferida contra o catálogo (resolveToolRoutes). */
+  toolRoutes: ReadonlyMap<string, RouteDef>
+  now: () => number
 }
 
 type JsonRpcBody = Record<string, unknown>
@@ -108,8 +121,17 @@ interface Trace {
   label: string
 }
 
+/**
+ * Lança na CONSTRUÇÃO (mcp-v1/index.ts chama no boot, junto de compileRoutes) se o catálogo de
+ * tools divergir da tabela de rotas viva -- ver resolveToolRoutes. Nunca em runtime de request.
+ */
 export function createMcpGateway(deps: McpGatewayDeps): (req: Request) => Promise<Response> {
-  const { sb, appSecret } = deps
+  const runtime: McpRuntime = {
+    ...deps,
+    toolRoutes: resolveToolRoutes(deps.tools, deps.routes),
+    now: deps.now ?? Date.now,
+  }
+  const { sb, appSecret } = runtime
 
   return async function handle(req: Request): Promise<Response> {
     const requestId = newRequestId()
@@ -134,7 +156,7 @@ export function createMcpGateway(deps: McpGatewayDeps): (req: Request) => Promis
       await requireMcpEnabled(sb, auth.orgId)
 
       const rawBody = await readBodyText(req)
-      response = await processJsonRpc(deps, auth, requestId, rawBody, trace)
+      response = await processJsonRpc(runtime, auth, requestId, rawBody, trace)
     } catch (e) {
       response = await httpErrorResponse(sb, e, requestId, trace)
     }
@@ -187,7 +209,7 @@ async function requireMcpEnabled(sb: SupabaseLike, orgId: string): Promise<void>
 }
 
 async function processJsonRpc(
-  deps: McpGatewayDeps,
+  deps: McpRuntime,
   auth: AuthenticatedToken,
   requestId: string,
   rawBody: string,
@@ -231,7 +253,7 @@ async function processJsonRpc(
 }
 
 async function dispatchMethod(
-  deps: McpGatewayDeps,
+  deps: McpRuntime,
   auth: AuthenticatedToken,
   requestId: string,
   rpc: JsonRpcRequest,
@@ -271,7 +293,7 @@ async function dispatchMethod(
 }
 
 async function executeTool(
-  deps: McpGatewayDeps,
+  deps: McpRuntime,
   auth: AuthenticatedToken,
   requestId: string,
   target: ToolTarget,
@@ -286,14 +308,18 @@ async function executeTool(
   let heldKey: string | null = null
   let run: { result: ApiResult; auditEntries: AuditEntry[] }
   try {
-    const idem = await beginToolIdempotency(sb, auth, tool, args)
-    // Replay devolve exatamente o que a 1ª chamada devolveu (completeIdempotency guarda data E meta).
-    if (idem.replay !== null) return toolSuccess(idem.replay.data, idem.replay.meta)
+    const idem = await beginToolIdempotency(deps, auth, tool, args)
+    // Replay devolve o que a 1ª chamada devolveu (completeIdempotency guarda data E meta), marcado
+    // `meta.idempotent_replay: true` (o equivalente do header Idempotent-Replay da API REST): sem a
+    // marca, o agente não distingue "executei agora" de "isto é o resultado guardado de antes".
+    if (idem.replay !== null) {
+      return toolSuccess(idem.replay.data, { ...(idem.replay.meta ?? {}), idempotent_replay: true })
+    }
     heldKey = idem.key
     // Daqui em diante a chave (se houver) está reservada: QUALQUER erro -- inclusive o ApiError 400
     // que buildSyntheticContext lança pra um :param ausente/inválido, ANTES do handler -- a libera.
     const { ctx, auditEntries } = buildSyntheticContext({ tool, routes, toolArgs: args, auth, sb, requestId })
-    const def = declaredRoute(routes, tool, ctx.url.pathname)
+    const def = declaredRoute(deps, tool, ctx.url.pathname)
     run = { result: await def.handler(ctx), auditEntries }
   } catch (e) {
     if (heldKey !== null) await releaseIdempotency(sb, auth.orgId, heldKey)
@@ -308,15 +334,16 @@ async function executeTool(
  * pode liberá-la.
  */
 async function beginToolIdempotency(
-  sb: SupabaseLike,
+  deps: McpRuntime,
   auth: AuthenticatedToken,
   tool: McpToolDef,
   args: Record<string, unknown>,
 ): Promise<{ key: string | null; replay: ApiResult | null }> {
+  const { sb } = deps
   const { orgId } = auth
-  const key = await deriveIdempotencyKey(tool, args, auth.tokenId)
+  const key = await deriveIdempotencyKey(tool, args, auth.tokenId, deps.now)
   if (key === null) return { key: null, replay: null }
-  if (!IDEMPOTENCY_KEY_RE.test(key)) {
+  if (!isValidIdempotencyKey(key)) {
     throw new ApiError(
       400,
       'invalid_request',
@@ -329,17 +356,19 @@ async function beginToolIdempotency(
 }
 
 /**
- * O handler a executar é o da rota DECLARADA pela tool (método + template), confirmado contra o
+ * O handler a executar é o da rota DECLARADA pela tool -- a MESMA RouteDef que resolveToolRoutes
+ * conferiu no boot (escopo/classe/idempotência iguais aos do catálogo) --, confirmada contra o
  * caminho que o handler vai enxergar em ctx.url: um valor de :param que, depois da normalização de
  * URL (ex. "." ou ".."), fizesse o caminho casar com OUTRA rota executaria outro handler sob o
  * escopo checado pra ESTA tool -- recusa em vez de seguir.
  */
-function declaredRoute(routes: CompiledRoute[], tool: McpToolDef, pathname: string): RouteDef {
-  const match = matchRoute(routes, tool.method, pathname)
-  if (match.kind !== 'match' || match.route.def.path !== tool.path) {
+function declaredRoute(deps: McpRuntime, tool: McpToolDef, pathname: string): RouteDef {
+  const expected = deps.toolRoutes.get(tool.name)
+  const match = matchRoute(deps.routes, tool.method, pathname)
+  if (expected === undefined || match.kind !== 'match' || match.route.def !== expected) {
     throw new ApiError(400, 'invalid_request', 'Parâmetro inválido para esta tool.')
   }
-  return match.route.def
+  return expected
 }
 
 async function settleToolRun(
@@ -467,22 +496,6 @@ function toolToMcpSchema(tool: McpToolDef): Record<string, unknown> {
       idempotentHint: tool.idempotency === 'required',
     },
   }
-}
-
-/**
- * JSON com as chaves ordenadas em TODOS os níveis: os mesmos argumentos em qualquer ordem dão o
- * mesmo hash de requisição. (O replacer em array de deriveIdempotencyKey filtra as chaves aninhadas
- * pela lista do nível de cima; o hash da requisição precisa do conteúdo inteiro, senão a mesma
- * chave com objetos aninhados diferentes viraria replay em vez de 422.) Profundidade já limitada
- * por parseJsonObject em resolveToolCall.
- */
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
-  if (isPlainObject(value)) {
-    const entries = Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
-    return `{${entries.join(',')}}`
-  }
-  return JSON.stringify(value)
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
