@@ -349,6 +349,8 @@ DECLARE
   v_refresh       text;
   v_refresh_hash  text;
   v_chain_id      uuid;
+  v_log_org       uuid;
+  v_log_actor     uuid;
 BEGIN
   IF p_code IS NULL OR p_code_verifier IS NULL OR p_client_id IS NULL OR p_redirect_uri IS NULL THEN
     RETURN jsonb_build_object('error', 'invalid_grant');
@@ -378,6 +380,19 @@ BEGIN
   IF v_row.used_at IS NOT NULL THEN
     UPDATE public.api_tokens SET revoked_at = now()
      WHERE id = v_row.connection_id AND revoked_at IS NULL;
+
+    -- IMPORTANT (revisão de segurança): registra a revogação por suspeita de vazamento no log de
+    -- atividade da org -- sem isso, o dono veria revoked_at preenchido sem nenhuma explicação do
+    -- motivo. log_org_event (170) captura qualquer exceção interna e nunca propaga (RAISE WARNING
+    -- + segue em frente), então é seguro chamar mesmo já tendo decidido o RETURN de erro abaixo --
+    -- não reintroduz o bug de atomicidade corrigido acima. org_id/created_by lidos de novo aqui
+    -- porque v_conn (que teria esses campos) só é populado MAIS ADIANTE, depois deste branch.
+    SELECT org_id, created_by INTO v_log_org, v_log_actor
+      FROM public.api_tokens WHERE id = v_row.connection_id;
+    PERFORM public.log_org_event(
+      v_log_org, v_log_actor, 'mcp_connection_revoked_code_reuse', NULL,
+      jsonb_build_object('connection_id', v_row.connection_id)
+    );
 
     RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
@@ -418,9 +433,17 @@ BEGIN
   -- confirma que ele é, de fato, o segredo por trás do token_hash gravado em api_tokens pro
   -- connection_id guardado. Se não bater (sinal de que algo gravou um valor errado em
   -- pending_token), trata como falha dura -- nunca devolve um token que não é o real da conexão.
+  --
+  -- CRITICAL (revisão de segurança): AND revoked_at IS NULL aqui é obrigatório -- sem ele, revogar
+  -- a conexão pelo caminho normal (tela "API e Integrações" -> revoke_api_token, migration 567,
+  -- que não sabe nada sobre authorization codes) não impedia a troca: o código ainda não tinha sido
+  -- usado, então passava por todas as checagens acima e devolvia o access_token de uma conexão que
+  -- o dono JÁ tinha revogado minutos antes -- ressuscitando silenciosamente algo que ele queria
+  -- desligado. NOT FOUND (abaixo) cobre os dois motivos (conexão inexistente OU já revogada) com a
+  -- MESMA mensagem genérica, nunca revela qual dos dois foi.
   SELECT id, org_id, created_by, name, scopes, token_hash INTO v_conn
     FROM public.api_tokens
-   WHERE id = v_row.connection_id AND kind = 'mcp';
+   WHERE id = v_row.connection_id AND kind = 'mcp' AND revoked_at IS NULL;
 
   IF NOT FOUND THEN
     RETURN jsonb_build_object('error', 'invalid_grant');
@@ -504,6 +527,9 @@ DECLARE
   v_new_id            uuid;
   v_new_refresh       text;
   v_new_refresh_hash  text;
+  v_log_org           uuid;
+  v_log_actor         uuid;
+  v_revoked_count     integer;
 BEGIN
   IF p_refresh_token IS NULL OR p_client_id IS NULL THEN
     RETURN jsonb_build_object('error', 'invalid_grant');
@@ -533,6 +559,19 @@ BEGIN
      WHERE rt.chain_id = v_row.chain_id
        AND t.id = rt.connection_id
        AND t.revoked_at IS NULL;
+    GET DIAGNOSTICS v_revoked_count = ROW_COUNT;
+
+    -- IMPORTANT (revisão de segurança): registra a revogação em cadeia por suspeita de vazamento --
+    -- sem isso, o dono veria N conexões reviradas pro revoked_at sem nenhuma explicação. Uma linha
+    -- só por chain_id (não uma por conexão): connections_revoked guarda quantas foram atingidas
+    -- (0 quando toda a cadeia já estava revogada por outro motivo -- ainda assim vale registrar a
+    -- tentativa de replay). org_id/created_by lidos aqui porque v_conn só é populado mais adiante.
+    SELECT org_id, created_by INTO v_log_org, v_log_actor
+      FROM public.api_tokens WHERE id = v_row.connection_id;
+    PERFORM public.log_org_event(
+      v_log_org, v_log_actor, 'mcp_connection_revoked_refresh_replay', NULL,
+      jsonb_build_object('chain_id', v_row.chain_id, 'connections_revoked', v_revoked_count)
+    );
 
     RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
@@ -553,9 +592,22 @@ BEGIN
     RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
+  -- CRITICAL (revisão de segurança): AND revoked_at IS NULL aqui é obrigatório -- sem ele, revogar
+  -- a conexão pelo caminho normal (tela "API e Integrações" -> revoke_api_token, migration 567, que
+  -- não sabe nada sobre refresh tokens) não impedia um refresh ainda válido de ressuscitá-la: o
+  -- refresh token em si continua com rotated_to/revoked_at NULL (campo PRÓPRIO do refresh, não da
+  -- conexão) e dentro do prazo, passava por todas as checagens acima e criava uma conexão NOVA e
+  -- ativa -- desfazendo silenciosamente a revogação que o dono acabou de fazer. NOT FOUND (abaixo)
+  -- cobre "conexão inexistente" OU "já revogada" com a MESMA mensagem genérica.
+  -- FOR UPDATE: diferente de redeem_mcp_authorization_code (onde o código de uso único já serializa
+  -- tentativas concorrentes via o FOR UPDATE na própria tabela de códigos, e o caminho de sucesso
+  -- nunca revoga/recria com base em v_conn), aqui v_conn é a base direta do revoke-e-recria logo
+  -- abaixo -- travar a linha fecha a janela entre ler e revogar/inserir contra uma segunda chamada
+  -- concorrente (ex.: outro refresh do mesmo client, ou um revoke_api_token na mesma janela).
   SELECT id, org_id, created_by, name, scopes INTO v_conn
     FROM public.api_tokens
-   WHERE id = v_row.connection_id AND kind = 'mcp';
+   WHERE id = v_row.connection_id AND kind = 'mcp' AND revoked_at IS NULL
+   FOR UPDATE;
 
   IF NOT FOUND THEN
     RETURN jsonb_build_object('error', 'invalid_grant');
@@ -594,6 +646,14 @@ BEGIN
   UPDATE public.mcp_oauth_refresh_tokens
      SET rotated_to = v_new_refresh_hash, revoked_at = now()
    WHERE token_hash = v_hash;
+
+  -- IMPORTANT (revisão de segurança): registra a rotação bem-sucedida -- create_mcp_connection
+  -- (613) grava mcp_connection_created, revoke_api_token (567) grava api_token_revoked, mas até
+  -- aqui nenhuma rotação por refresh deixava rastro nenhum no log de atividade da org.
+  PERFORM public.log_org_event(
+    v_conn.org_id, v_conn.created_by, 'mcp_connection_rotated', v_conn.name,
+    jsonb_build_object('old_connection_id', v_row.connection_id, 'new_connection_id', v_new_id)
+  );
 
   RETURN jsonb_build_object(
     'access_token', v_new_token,

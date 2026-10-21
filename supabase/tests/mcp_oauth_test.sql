@@ -37,15 +37,22 @@
 -- RETURN jsonb_build_object('error', 'invalid_grant'). RAISE EXCEPTION desfaria, junto com a
 -- transação inteira, qualquer UPDATE de revoke que tivesse rodado ANTES na mesma função (uma
 -- função plpgsql chamada via RPC é a transação inteira do request). Por isso os testes X2/X3/
--- X3b/X4/X5/X6/X8 e Y2/Y3/Y4 abaixo checam `resultado ? 'error'`, nunca um BEGIN/EXCEPTION.
+-- X3b/X4/X5/X6/X8/X9 e Y2/Y3/Y4/Y5/Y6 abaixo checam `resultado ? 'error'`, nunca um BEGIN/EXCEPTION.
 --
---   X1-X8       redeem_mcp_authorization_code: sucesso (PKCE real, vetor RFC 7636 Apêndice B),
---               verifier errado, redirect_uri/client_id/resource divergente, código expirado,
---               reuso (revoga a conexão), pending_token zerado após sucesso, code_challenge
---               malformado (Amendment 1)
---   Y1-Y4       redeem_mcp_refresh_token: sucesso (rotaciona, revoga a conexão anterior), replay
---               de refresh já rotacionado (revoga a CADEIA inteira via chain_id -- Review Focus
---               #4), refresh expirado (não revoga nada), client_id divergente
+--   X1-X9       redeem_mcp_authorization_code: sucesso (PKCE real, vetor RFC 7636 Apêndice B,
+--               nunca tem a chave error), verifier errado, redirect_uri/client_id/resource
+--               divergente, código expirado, reuso (revoga a conexão + registra
+--               mcp_connection_revoked_code_reuse em org_activity_log), pending_token zerado após
+--               sucesso, code_challenge malformado (Amendment 1), conexão JÁ revogada pelo caminho
+--               normal (revoke_api_token) ANTES da troca impede o redeem (X9, CRITICAL da revisão
+--               de segurança)
+--   Y1-Y6       redeem_mcp_refresh_token: sucesso (rotaciona, revoga a conexão anterior, registra
+--               mcp_connection_rotated), replay de refresh já rotacionado (revoga a CADEIA inteira
+--               via chain_id + registra mcp_connection_revoked_refresh_replay -- Review Focus #4),
+--               refresh expirado (não revoga nada), client_id divergente, cadeia de 3 gerações
+--               (replay do refresh mais antigo revoga a ponta corrente -- Y5, MINOR da revisão de
+--               segurança), conexão JÁ revogada pelo caminho normal ANTES do refresh impede a
+--               rotação (Y6, CRITICAL da revisão de segurança -- cenário completo do fix)
 --   Z1-Z3       revoke_mcp_oauth_token (RFC 7009): revoga access_token, revoga refresh_token (sem
 --               tocar na conexão associada), token desconhecido -> void sem erro
 --   G1-G6       grants das 3 tabelas e das 3 funções da Task 1 (REVOKE/GRANT corretos nas 4 roles)
@@ -494,6 +501,10 @@ BEGIN
   INSERT INTO _r VALUES ('X6a reuso do código já trocado é recusado', v_blocked);
   INSERT INTO _r VALUES ('X6b reuso revoga a conexão MCP (sinal de vazamento)',
     (SELECT revoked_at IS NOT NULL FROM public.api_tokens WHERE id = v_conn_id));
+  INSERT INTO _r VALUES ('X6c reuso registra mcp_connection_revoked_code_reuse em org_activity_log',
+    EXISTS (SELECT 1 FROM public.org_activity_log
+             WHERE org_id = v_org AND event_type = 'mcp_connection_revoked_code_reuse'
+               AND (metadata->>'connection_id')::uuid = v_conn_id));
 END $$;
 
 -- X2: code_verifier ERRADO -> {error:'invalid_grant'}, used_at continua NULL, conexão NÃO revogada.
@@ -679,6 +690,51 @@ BEGIN
   INSERT INTO _r VALUES ('X8 code_challenge malformado (não 43 chars) é tratado como falha de PKCE', v_result ? 'error');
 END $$;
 
+-- X9 (CRITICAL, achado da revisão de segurança): a conexão é revogada pelo caminho NORMAL (tela
+-- "API e Integrações" -> revoke_api_token, migration 567 -- aqui simulado por UPDATE direto, já
+-- que revoke_api_token exige auth.uid() e o que importa pro teste é o ESTADO que ela produziria)
+-- ANTES do código (ainda não usado, ainda dentro do prazo, com verifier CORRETO) ser trocado -> a
+-- troca tem que falhar. Sem o `AND revoked_at IS NULL` na Fase 2, isso passava e devolvia o
+-- access_token de uma conexão que o dono já tinha acabado de desligar.
+DO $$
+DECLARE
+  v_org       uuid;
+  v_owner     uuid := gen_random_uuid();
+  v_conn_id   uuid;
+  v_client_id text;
+  v_plaintext text := 'dzp_mcp_x9_plaintext_000000000000001';
+  v_verifier  text := 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+  v_challenge text := 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
+  v_redirect  text := 'https://x9.example.com/cb';
+  v_code      text;
+  v_result    jsonb;
+BEGIN
+  INSERT INTO auth.users (id, raw_user_meta_data) VALUES (v_owner, '{"_direct_creation": true}'::jsonb);
+  INSERT INTO public.organizations (name, slug, plan)
+  VALUES ('__test_mcp_oauth_x9__', '__test-mcp-oauth-x9-' || gen_random_uuid()::text, 'pro')
+  RETURNING id INTO v_org;
+  INSERT INTO public.profiles (id, org_id, role) VALUES (v_owner, v_org, 'owner');
+
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind)
+    VALUES (v_org, v_owner, 'x9-conn', 'pfx_x9_conn',
+            encode(sha256(convert_to(v_plaintext, 'UTF8')), 'hex'), ARRAY['leads:read'], 'mcp')
+    RETURNING id INTO v_conn_id;
+
+  v_client_id := (public.register_mcp_oauth_client('x9-client', ARRAY[v_redirect]))->>'client_id';
+
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+  v_code := public.create_mcp_authorization_code(v_conn_id, v_plaintext, v_client_id, v_redirect, v_challenge, NULL);
+  RESET ROLE;
+
+  -- Revoga a conexão pelo caminho normal (estado que revoke_api_token produziria) ANTES da troca.
+  UPDATE public.api_tokens SET revoked_at = now() WHERE id = v_conn_id;
+
+  v_result := public.redeem_mcp_authorization_code(v_code, v_verifier, v_client_id, v_redirect, NULL);
+
+  INSERT INTO _r VALUES ('X9 conexão revogada antes da troca impede o redeem (CRITICAL)', v_result ? 'error');
+END $$;
+
 -- -- Y1-Y4: redeem_mcp_refresh_token ---------------------------------------------------------------------------------------------------
 DO $$
 DECLARE
@@ -742,6 +798,11 @@ BEGIN
   INSERT INTO _r VALUES ('Y1d refresh usado: revoked_at preenchido', v_row_old.revoked_at IS NOT NULL);
   INSERT INTO _r VALUES ('Y1e refresh usado: rotated_to aponta pro hash do novo',
     v_row_old.rotated_to = encode(sha256(convert_to(v_refresh2, 'UTF8')), 'hex'));
+  INSERT INTO _r VALUES ('Y1g rotação registra mcp_connection_rotated em org_activity_log',
+    EXISTS (SELECT 1 FROM public.org_activity_log
+             WHERE org_id = v_org AND event_type = 'mcp_connection_rotated'
+               AND (metadata->>'old_connection_id')::uuid = v_conn_id
+               AND (metadata->>'new_connection_id')::uuid = v_new_conn_id));
 
   -- Y2 (Review Focus #4): reusar o refresh JÁ ROTACIONADO (v_refresh1) -> falha, E TODA a cadeia
   -- (conexão original v_conn_id JÁ revogada pelo Y1 + a conexão NOVA v_new_conn_id, ainda ativa)
@@ -753,6 +814,9 @@ BEGIN
   INSERT INTO _r VALUES ('Y2a replay de refresh já rotacionado é recusado', v_blocked);
   INSERT INTO _r VALUES ('Y2b replay revoga a conexão MAIS RECENTE da cadeia (não só a original)',
     (SELECT revoked_at IS NOT NULL FROM public.api_tokens WHERE id = v_new_conn_id));
+  INSERT INTO _r VALUES ('Y2c replay registra mcp_connection_revoked_refresh_replay em org_activity_log',
+    EXISTS (SELECT 1 FROM public.org_activity_log
+             WHERE org_id = v_org AND event_type = 'mcp_connection_revoked_refresh_replay'));
 END $$;
 
 -- Y3: refresh token EXPIRADO -> falha, sem revogar nada.
@@ -845,6 +909,122 @@ BEGIN
   v_result := public.redeem_mcp_refresh_token(v_refresh, v_other_client_id);
 
   INSERT INTO _r VALUES ('Y4 client_id divergente no refresh é recusado', v_result ? 'error');
+END $$;
+
+-- Y5 (MINOR, achado da revisão de segurança): a lógica de revoke em cadeia (join por chain_id, sem
+-- recursão) tem que generalizar além de 2 gerações. Cadeia de 3: code -> refresh1 -> refresh2 ->
+-- refresh3 (conexão c3, ATIVA). Reusar o refresh MAIS ANTIGO da cadeia (refresh1, já rotacionado há
+-- 2 gerações) tem que revogar c3 também, não só c1/c2 (que já estariam revogados pelas rotações
+-- normais) -- prova que o join por chain_id realmente cobre a cadeia INTEIRA, não só o nó seguinte.
+DO $$
+DECLARE
+  v_org          uuid;
+  v_owner        uuid := gen_random_uuid();
+  v_conn_id      uuid;
+  v_client_id    text;
+  v_plaintext    text := 'dzp_mcp_y5_plaintext_000000000000001';
+  v_verifier     text := 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+  v_challenge    text := 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
+  v_redirect     text := 'https://y5.example.com/cb';
+  v_code         text;
+  v_auth_result  jsonb;
+  v_refresh1     text;
+  v_result1      jsonb;
+  v_refresh2     text;
+  v_result2      jsonb;
+  v_refresh3     text;
+  v_conn3_id     uuid;
+  v_result       jsonb;
+BEGIN
+  INSERT INTO auth.users (id, raw_user_meta_data) VALUES (v_owner, '{"_direct_creation": true}'::jsonb);
+  INSERT INTO public.organizations (name, slug, plan)
+  VALUES ('__test_mcp_oauth_y5__', '__test-mcp-oauth-y5-' || gen_random_uuid()::text, 'pro')
+  RETURNING id INTO v_org;
+  INSERT INTO public.profiles (id, org_id, role) VALUES (v_owner, v_org, 'owner');
+
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind)
+    VALUES (v_org, v_owner, 'y5-conn', 'pfx_y5_conn',
+            encode(sha256(convert_to(v_plaintext, 'UTF8')), 'hex'), ARRAY['leads:read'], 'mcp')
+    RETURNING id INTO v_conn_id;
+
+  v_client_id := (public.register_mcp_oauth_client('y5-client', ARRAY[v_redirect]))->>'client_id';
+
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+  v_code := public.create_mcp_authorization_code(v_conn_id, v_plaintext, v_client_id, v_redirect, v_challenge, NULL);
+  RESET ROLE;
+
+  -- Geração 1: code -> refresh1 (conexão v_conn_id).
+  v_auth_result := public.redeem_mcp_authorization_code(v_code, v_verifier, v_client_id, v_redirect, NULL);
+  v_refresh1 := v_auth_result->>'refresh_token';
+
+  -- Geração 2: refresh1 -> refresh2 (conexão nova, v_conn_id revogada).
+  v_result1 := public.redeem_mcp_refresh_token(v_refresh1, v_client_id);
+  v_refresh2 := v_result1->>'refresh_token';
+
+  -- Geração 3: refresh2 -> refresh3 (conexão v_conn3_id, ATIVA -- a ponta corrente da cadeia).
+  v_result2 := public.redeem_mcp_refresh_token(v_refresh2, v_client_id);
+  v_refresh3 := v_result2->>'refresh_token';
+  SELECT id INTO v_conn3_id FROM public.api_tokens
+   WHERE token_hash = encode(sha256(convert_to(v_result2->>'access_token', 'UTF8')), 'hex');
+
+  -- Replay do refresh MAIS ANTIGO (2 gerações atrás) -> falha, e a conexão da 3a geração (a única
+  -- ainda ativa da cadeia inteira) também é revogada.
+  v_result := public.redeem_mcp_refresh_token(v_refresh1, v_client_id);
+
+  INSERT INTO _r VALUES ('Y5a replay de refresh de 2 gerações atrás é recusado', v_result ? 'error');
+  INSERT INTO _r VALUES ('Y5b replay revoga a conexão da 3a geração (ponta corrente da cadeia)',
+    (SELECT revoked_at IS NOT NULL FROM public.api_tokens WHERE id = v_conn3_id));
+END $$;
+
+-- Y6 (CRITICAL, achado da revisão de segurança -- cenário completo do fix): revogar a conexão pelo
+-- caminho NORMAL (tela "API e Integrações" -> revoke_api_token, aqui simulado por UPDATE direto)
+-- NÃO pode ser "desfeito" por um refresh token ainda válido e não expirado -- é exatamente o
+-- cenário real que motivou o CRITICAL (usuário suspeita de vazamento, clica "Revogar", mas quem já
+-- tinha o refresh token conseguia recriar a conexão mesmo assim, antes do fix).
+DO $$
+DECLARE
+  v_org         uuid;
+  v_owner       uuid := gen_random_uuid();
+  v_conn_id     uuid;
+  v_client_id   text;
+  v_plaintext   text := 'dzp_mcp_y6_plaintext_000000000000001';
+  v_verifier    text := 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+  v_challenge   text := 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
+  v_redirect    text := 'https://y6.example.com/cb';
+  v_code        text;
+  v_auth_result jsonb;
+  v_refresh     text;
+  v_result      jsonb;
+BEGIN
+  INSERT INTO auth.users (id, raw_user_meta_data) VALUES (v_owner, '{"_direct_creation": true}'::jsonb);
+  INSERT INTO public.organizations (name, slug, plan)
+  VALUES ('__test_mcp_oauth_y6__', '__test-mcp-oauth-y6-' || gen_random_uuid()::text, 'pro')
+  RETURNING id INTO v_org;
+  INSERT INTO public.profiles (id, org_id, role) VALUES (v_owner, v_org, 'owner');
+
+  INSERT INTO public.api_tokens (org_id, created_by, name, token_prefix, token_hash, scopes, kind)
+    VALUES (v_org, v_owner, 'y6-conn', 'pfx_y6_conn',
+            encode(sha256(convert_to(v_plaintext, 'UTF8')), 'hex'), ARRAY['leads:read'], 'mcp')
+    RETURNING id INTO v_conn_id;
+
+  v_client_id := (public.register_mcp_oauth_client('y6-client', ARRAY[v_redirect]))->>'client_id';
+
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+  v_code := public.create_mcp_authorization_code(v_conn_id, v_plaintext, v_client_id, v_redirect, v_challenge, NULL);
+  RESET ROLE;
+
+  v_auth_result := public.redeem_mcp_authorization_code(v_code, v_verifier, v_client_id, v_redirect, NULL);
+  v_refresh := v_auth_result->>'refresh_token';
+
+  -- Revoga a conexão pelo caminho normal (estado que revoke_api_token produziria) -- o refresh
+  -- token em si continua válido (rotated_to/revoked_at NULL, dentro do prazo de 90 dias).
+  UPDATE public.api_tokens SET revoked_at = now() WHERE id = v_conn_id;
+
+  v_result := public.redeem_mcp_refresh_token(v_refresh, v_client_id);
+
+  INSERT INTO _r VALUES ('Y6 conexão revogada pelo caminho normal impede o refresh (CRITICAL)', v_result ? 'error');
 END $$;
 
 -- -- Z1-Z3: revoke_mcp_oauth_token (RFC 7009) -------------------------------------------------------------------------------------------
