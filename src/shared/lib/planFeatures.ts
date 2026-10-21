@@ -81,6 +81,11 @@ export const PLAN_FEATURE_MATRIX: PlanFeatureRow[] = [
   // migration 566) -- cada ação via API consome a mesma cota da tela equivalente.
   { label: 'Tokens de API (integrações)', basico: '1', inicial: '2', pro: '5', business: '20' },
   { label: 'Webhooks de saída (endpoints)', basico: '1', inicial: '3', pro: '10', business: '25' },
+  // Conexões MCP (Plano 3/N, migration 613): servidor MCP reaproveita os mesmos escopos da API
+  // pública, por isso o limite vive junto das outras linhas de API/integrações. plan_resource_limit
+  // ('mcp_connections') devolve 0 pro Básico -- '—' segue a mesma convenção das demais linhas
+  // numéricas sem suporte no plano (ex. "Conexões WhatsApp").
+  { label: 'Conexões MCP (assistentes de IA)', basico: '—', inicial: '1', pro: '3', business: '10' },
   { label: 'Onboarding dedicado', basico: false, inicial: false, pro: false, business: true },
   { label: 'Suporte (e-mail e WhatsApp, resposta em até 24h úteis)', basico: true, inicial: true, pro: true, business: true },
   { label: 'WhatsApp API Oficial (Meta Cloud API)', basico: false, inicial: true, pro: true, business: true },

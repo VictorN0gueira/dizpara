@@ -40,6 +40,7 @@ import {
   Database,
   CursorClick,
   Globe,
+  Plugs,
 } from '@phosphor-icons/react'
 import { SITE_ENRICH_OPENS_AT, siteEnrichDowngradeNote, siteEnrichQuotaText, stripSiteEnrichDate } from '@/shared/lib/siteEnrichment'
 import { useSiteEnrichStatus } from '@/shared/hooks/useSiteEnrichStatus'
@@ -141,6 +142,7 @@ const plans: Plan[] = [
       { icon: Sparkle, text: 'Qualificação automática por IA', disabled: true },
       { icon: ChatsCircle, text: 'Campanhas para grupos de WhatsApp', disabled: true },
       { icon: FunnelSimple, text: 'Smart Lists (segmentos dinâmicos)', disabled: true },
+      { icon: Plugs, text: 'Conexão MCP (assistentes de IA)', disabled: true },
     ],
   },
   {
@@ -182,6 +184,7 @@ const plans: Plan[] = [
       { icon: DownloadSimple, text: 'Export CSV de leads' },
       { icon: ShieldCheck, text: 'Dedup inteligente por Place ID' },
       { icon: Lightning, text: '5 Fluxos PLUS (automações visuais)' },
+      { icon: Plugs, text: '1 conexão MCP (assistentes de IA)' },
       { icon: Headset, text: 'Suporte por e-mail e WhatsApp (até 24h úteis)' },
     ],
   },
@@ -221,6 +224,7 @@ const plans: Plan[] = [
       { icon: UsersThree, text: 'Até 10 membros da equipe' },
       { icon: Kanban, text: 'Pipeline Kanban + automações' },
       { icon: Lightning, text: '10 Fluxos PLUS (automações visuais)' },
+      { icon: Plugs, text: '3 conexões MCP (assistentes de IA)' },
       { icon: Headset, text: 'Suporte por e-mail e WhatsApp (até 24h úteis)' },
     ],
   },
@@ -255,6 +259,7 @@ const plans: Plan[] = [
       { icon: Sparkle, text: 'Gerar mensagens com IA' },
       { icon: Sparkle, text: 'Qualificação automática de leads por IA' },
       { icon: Lightning, text: 'Fluxos PLUS (automações visuais) sob medida' },
+      { icon: Plugs, text: '10 conexões MCP (assistentes de IA)' },
       { icon: UsersThree, text: 'Onboarding dedicado' },
       { icon: Headset, text: 'Canal direto com a equipe' },
       { icon: ShieldCheck, text: 'Contrato comercial sob medida' },

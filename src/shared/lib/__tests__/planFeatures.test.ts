@@ -25,8 +25,9 @@ describe('diffPlanFeatures', () => {
     expect(emailCampaigns).toBeUndefined()
   })
 
-  it('detecta TODAS as diferenças ao pular vários tiers (business -> basico = 24 linhas mudam)', () => {
-    // 24, não mais 23: o enriquecimento de leads pelo site (2026-10-08, migration 605)
+  it('detecta TODAS as diferenças ao pular vários tiers (business -> basico = 25 linhas mudam)', () => {
+    // 25, não mais 24: conexões MCP (2026-10-21, Plano 3/N/Fase 6, migration 613) entrou na
+    // matriz ('—'/1/3/10), que diverge entre business e basico. Antes: 24, não mais 23: o enriquecimento de leads pelo site (2026-10-08, migration 605)
     // entrou na matriz com cota por plano (400/900/2.600/30.000), que diverge
     // entre business e basico. Antes: 23, não mais 21: a API pública (2026-10-02) adicionou 2 linhas de limite
     // ("Tokens de API" 1/2/5/20 e "Webhooks de saída" 1/3/10/25), ambas
@@ -42,7 +43,7 @@ describe('diffPlanFeatures', () => {
     // Cloud API)" à matriz, que também divergia entre business (true) e
     // basico (false).
     const diffs = diffPlanFeatures('business', 'basico')
-    expect(diffs).toHaveLength(24)
+    expect(diffs).toHaveLength(25)
   })
 
   it('enriquecimento pelo site: linha na matriz com a cota real de cada plano (alimenta Landing, Billing e os diffs de upgrade/downgrade)', () => {
