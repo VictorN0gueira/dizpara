@@ -5,14 +5,21 @@
 // ORDEM (cada etapa só roda se a anterior passou; as baratas vêm antes das que tocam o banco):
 //   0. (boot, createMcpGateway) catálogo de tools x rotas vivas: escopo/classe/idempotência têm que
 //      bater (resolveToolRoutes) -- divergência derruba o worker, nunca autoriza pelo catálogo velho
-//   1. OPTIONS                          -> 204 (sem CORS: cliente MCP não é navegador)
-//   2. chave de borda (x-app-key)       -> 401
-//   3. Origin, SÓ se presente           -> 403 fora das origens do app (sem o header passa: é o normal
-//                                           de um cliente MCP servidor-a-servidor)
-//   3.5. path OAuth/.well-known (_shared/mcp/oauth.ts, Plano 3/N) -> desvia AQUI do pipeline
-//                                           JSON-RPC inteiro (nunca Bearer/validate_api_token) --
-//                                           DCR, authorize, token, revoke e os dois documentos
-//                                           .well-known fazem a própria validação de método/corpo
+//   1. OPTIONS                          -> 204 (path OAuth/.well-known: CORS de verdade, ver
+//                                           handleOAuthPreflight; resto do gateway: só Allow, sem
+//                                           CORS -- cliente MCP normal não é navegador)
+//   2. chave de borda (x-app-key)       -> 401 (inclusive pra OAuth: é proteção de ORIGEM, não
+//                                           específica de Bearer)
+//   2.5. path OAuth/.well-known (_shared/mcp/oauth.ts, Plano 3/N) -> desvia AQUI do pipeline
+//                                           JSON-RPC inteiro, ANTES do Origin check (achado
+//                                           Important #1 da revisão final de segurança do Plano
+//                                           3/N: estes 6 paths são, por desenho, alvo de clientes
+//                                           de TERCEIROS via navegador -- NUNCA passam por
+//                                           assertAllowedOrigin) -- DCR, authorize, token, revoke
+//                                           e os dois documentos .well-known fazem a própria
+//                                           validação de método/corpo
+//   3. Origin, SÓ se presente, SÓ fora de OAuth -> 403 fora das origens do app (sem o header passa:
+//                                           é o normal de um cliente MCP servidor-a-servidor)
 //   4. método HTTP != POST              -> 405, sem tocar o banco (GET é a sonda de stream SSE do
 //                                           transporte Streamable HTTP; este servidor não oferece stream)
 //   5. Bearer dzp_mcp_ + validate_api_token(kind='mcp') -> 401/402 (token de API REST nega igual a inválido)
@@ -61,7 +68,7 @@ import {
   toolAnnotations,
   visibleTools,
 } from './dispatch.ts'
-import { handleOAuthRoute, isOAuthPath } from './oauth.ts'
+import { handleOAuthPreflight, handleOAuthRoute, isOAuthPath } from './oauth.ts'
 import {
   type CallToolResult,
   INVALID_PARAMS,
@@ -181,14 +188,27 @@ export function createMcpGateway(deps: McpGatewayDeps): (req: Request) => Promis
     let response: Response
 
     try {
+      const url = new URL(req.url)
+      const oauthRoute = isOAuthPath(url.pathname)
+
       if (req.method === 'OPTIONS') {
-        return new Response(null, { status: 204, headers: { Allow: ALLOW_HEADER, 'X-Request-Id': trace.requestId } })
+        // Preflight de um path OAuth precisa dos headers Access-Control-Allow-* de verdade (achado
+        // Important #1 da revisão final de segurança do Plano 3/N): o preflight genérico do resto
+        // do gateway (só `Allow`, sem CORS) continua intacto -- cliente MCP normal não é navegador.
+        return oauthRoute
+          ? handleOAuthPreflight()
+          : new Response(null, { status: 204, headers: { Allow: ALLOW_HEADER, 'X-Request-Id': trace.requestId } })
       }
       verifyEdgeKey(req, appSecret)
-      assertAllowedOrigin(req)
+      // Endpoints OAuth 2.1 NUNCA passam por assertAllowedOrigin (achado Important #1 da revisão
+      // final de segurança): por DESENHO, estes 6 paths são alvo de clientes de TERCEIROS
+      // (Claude.ai, ChatGPT, Cursor, n8n) via DCR aberto -- a segurança deles nunca dependeu de
+      // restrição de Origin (vem de PKCE + validação de client/redirect_uri + posse de code/token,
+      // ver cabeçalho de oauth.ts). A chave de borda acima continua obrigatória pra OAuth; só a
+      // restrição de Origin não se aplica a estas 6 rotas.
+      if (!oauthRoute) assertAllowedOrigin(req)
 
-      const url = new URL(req.url)
-      if (isOAuthPath(url.pathname)) {
+      if (oauthRoute) {
         // Endpoints OAuth 2.1 (DCR, authorize, token, revoke, well-known -- _shared/mcp/oauth.ts):
         // desvio por path ANTES do pipeline JSON-RPC (method!==POST->405, Bearer,
         // requireActiveSubscription, mcp_enabled_for). A chave de borda acima continua

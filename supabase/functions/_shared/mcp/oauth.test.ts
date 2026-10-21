@@ -126,12 +126,14 @@ interface CallInit {
   method?: string
   body?: unknown
   contentType?: string
+  /** Headers extras (ex. `cf-connecting-ip`, pro rate limit por IP de /oauth/register). */
+  headers?: Record<string, string>
 }
 
 function call(sb: unknown, path: string, init: CallInit = {}): Promise<Response> {
   const full = `${APP_BASE}${path}`
   const url = new URL(full)
-  const headers = new Headers()
+  const headers = new Headers(init.headers)
   if (init.body !== undefined) headers.set('content-type', init.contentType ?? 'application/json')
   const req = new Request(full, {
     method: init.method ?? 'GET',
@@ -232,7 +234,12 @@ Deno.test('POST /oauth/register com redirect_uris validos -> 201 JSON {client_id
   assertEquals(body.redirect_uris, [REDIRECT_URI])
   assertEquals(body.token_endpoint_auth_method, 'none')
   assert(typeof body.client_id === 'string')
-  assertEquals(calls, [{ name: 'register_mcp_oauth_client', args: { p_client_name: 'Claude', p_redirect_uris: [REDIRECT_URI] } }])
+  // Desde a rodada de rate limit por IP (Minor, revisão final de segurança), o rate limit por IP
+  // (check_rate_limit) roda ANTES da RPC de registro -- a ordem importa, nunca o inverso.
+  assertEquals(calls, [
+    { name: 'check_rate_limit', args: { p_key: 'mcp_oauth_register_ip:unknown', p_max: 5, p_window_seconds: 3600 } },
+    { name: 'register_mcp_oauth_client', args: { p_client_name: 'Claude', p_redirect_uris: [REDIRECT_URI] } },
+  ])
 })
 
 Deno.test('POST /oauth/register com redirect_uri invalido (recusado pela RPC) -> 400 {error:"invalid_client_metadata"}', async () => {
@@ -657,6 +664,128 @@ Deno.test('POST /oauth/revoke sem o parametro token -> 400 invalid_request (erro
   assertEquals(res.status, 400)
   assertEquals((await res.json() as Record<string, unknown>).error, 'invalid_request')
   assertEquals(calls.length, 0)
+})
+
+// ─── Achado Important #1 (revisão final de segurança do Plano 3/N): CORS -- toda resposta OAuth
+// (sucesso, erro E redirect) inclui Access-Control-Allow-Origin, pro caso de um cliente OAuth
+// público trocar o code/token via fetch() do navegador do usuário (a fiação de gateway.ts, que
+// garante que estes paths nunca passam por assertAllowedOrigin, está em gateway.test.ts).
+
+Deno.test('(CORS, Important #1) toda resposta das 6 rotas OAuth/.well-known inclui Access-Control-Allow-Origin: * -- sucesso, erro de protocolo e redirect', async () => {
+  const { sb } = fakeSb({ clients: { [CLIENT_ID]: [REDIRECT_URI] }, redeemCodeResult: TOKEN_SUCCESS })
+
+  const protectedResource = await call(sb, '/.well-known/oauth-protected-resource')
+  assertEquals(protectedResource.status, 200)
+  assertEquals(protectedResource.headers.get('access-control-allow-origin'), '*')
+
+  const authServer = await call(sb, '/.well-known/oauth-authorization-server')
+  assertEquals(authServer.headers.get('access-control-allow-origin'), '*')
+
+  const registerOk = await call(sb, '/oauth/register', { method: 'POST', body: { client_name: 'X', redirect_uris: [REDIRECT_URI] } })
+  assertEquals(registerOk.status, 201)
+  assertEquals(registerOk.headers.get('access-control-allow-origin'), '*')
+
+  const registerErr = await call(sb, '/oauth/register', { method: 'POST', body: {} })
+  assertEquals(registerErr.status, 400)
+  assertEquals(registerErr.headers.get('access-control-allow-origin'), '*')
+
+  const authorizeOk = await call(sb, `/oauth/authorize?${authorizeQuery()}`)
+  assertEquals(authorizeOk.status, 302)
+  assertEquals(authorizeOk.headers.get('access-control-allow-origin'), '*')
+
+  const authorizeErr = await call(sb, `/oauth/authorize?${authorizeQuery({ client_id: null })}`)
+  assertEquals(authorizeErr.status, 400)
+  assertEquals(authorizeErr.headers.get('access-control-allow-origin'), '*')
+
+  const tokenOk = await call(sb, '/oauth/token', {
+    method: 'POST',
+    body: { grant_type: 'authorization_code', code: 'c', code_verifier: 'v'.repeat(45), client_id: CLIENT_ID, redirect_uri: REDIRECT_URI, resource: 'r' },
+  })
+  assertEquals(tokenOk.status, 200)
+  assertEquals(tokenOk.headers.get('access-control-allow-origin'), '*')
+
+  const tokenErr = await call(sb, '/oauth/token', { method: 'POST', body: {} })
+  assertEquals(tokenErr.status, 400)
+  assertEquals(tokenErr.headers.get('access-control-allow-origin'), '*')
+
+  const revokeOk = await call(sb, '/oauth/revoke', { method: 'POST', body: { token: 't'.repeat(30) } })
+  assertEquals(revokeOk.status, 200)
+  assertEquals(revokeOk.headers.get('access-control-allow-origin'), '*')
+
+  const revokeErr = await call(sb, '/oauth/revoke', { method: 'POST', body: {} })
+  assertEquals(revokeErr.status, 400)
+  assertEquals(revokeErr.headers.get('access-control-allow-origin'), '*')
+
+  const methodErr = await call(sb, '/oauth/token', { method: 'GET' })
+  assertEquals(methodErr.status, 405)
+  assertEquals(methodErr.headers.get('access-control-allow-origin'), '*')
+})
+
+Deno.test('(CORS, Important #1) resposta OAuth NUNCA inclui Access-Control-Allow-Credentials (incompativel com "*")', async () => {
+  const { sb } = fakeSb()
+  const res = await call(sb, '/.well-known/oauth-protected-resource')
+  assertEquals(res.headers.get('access-control-allow-credentials'), null)
+})
+
+// ─── Achado Minor #2 (revisão final de segurança do Plano 3/N, decisão do dono): rate limit por IP
+// de /oauth/register -- camada ADICIONAL ao balde GLOBAL (20/h) que register_mcp_oauth_client já
+// aplica internamente (migration 620, NÃO tocada). Chave `cf-connecting-ip`, nunca client_id (DCR
+// ainda não tem um -- é o que esta chamada está criando).
+
+Deno.test('(Rate limit por IP, Minor #2) 6 chamadas de /oauth/register com o MESMO cf-connecting-ip -> a 6a falha com 429 slow_down, mesmo com o balde GLOBAL da RPC ainda com espaço sobrando', async () => {
+  const ip = '203.0.113.7'
+  const key = `mcp_oauth_register_ip:${ip}`
+  const { sb, calls } = fakeSb({ rateLimitBudget: { [key]: 5 } })
+  const body = { client_name: 'Cliente repetido', redirect_uris: [REDIRECT_URI] }
+  for (let i = 0; i < 5; i++) {
+    const res = await call(sb, '/oauth/register', { method: 'POST', body, headers: { 'cf-connecting-ip': ip } })
+    assertEquals(res.status, 201, `tentativa ${i + 1}`)
+  }
+  const sixth = await call(sb, '/oauth/register', { method: 'POST', body, headers: { 'cf-connecting-ip': ip } })
+  assertEquals(sixth.status, 429)
+  const sixthBody = await sixth.json() as Record<string, unknown>
+  assertEquals(sixthBody.error, 'slow_down')
+  assertEquals(sixth.headers.get('retry-after'), String(3600))
+  // A 6a tentativa nunca chega a chamar a RPC de registro de verdade (que teria o balde GLOBAL,
+  // 20/h -- não modelado neste fake, provado em SQL na migration 620): bloqueada ANTES, só pela
+  // camada de IP deste arquivo.
+  assertEquals(calls.filter((c) => c.name === 'register_mcp_oauth_client').length, 5)
+})
+
+Deno.test('(Rate limit por IP, Minor #2) sem cf-connecting-ip (header ausente) AINDA e rate-limitado -- cai num balde compartilhado "unknown", nunca pula a checagem', async () => {
+  const key = 'mcp_oauth_register_ip:unknown'
+  const { sb } = fakeSb({ rateLimitBudget: { [key]: 1 } })
+  const body = { client_name: 'Sem IP', redirect_uris: [REDIRECT_URI] }
+  const first = await call(sb, '/oauth/register', { method: 'POST', body })
+  assertEquals(first.status, 201)
+  const second = await call(sb, '/oauth/register', { method: 'POST', body })
+  assertEquals(second.status, 429)
+})
+
+Deno.test('(Rate limit por IP, Minor #2) cf-connecting-ip DIFERENTES -> contadores INDEPENDENTES, nunca compartilham balde', async () => {
+  const keyA = 'mcp_oauth_register_ip:203.0.113.1'
+  const { sb } = fakeSb({ rateLimitBudget: { [keyA]: 1 } })
+  const body = { client_name: 'X', redirect_uris: [REDIRECT_URI] }
+  assertEquals((await call(sb, '/oauth/register', { method: 'POST', body, headers: { 'cf-connecting-ip': '203.0.113.1' } })).status, 201)
+  assertEquals((await call(sb, '/oauth/register', { method: 'POST', body, headers: { 'cf-connecting-ip': '203.0.113.1' } })).status, 429)
+  // Outro IP sem orçamento configurado nesta tabela -> comportamento padrão (sempre permitido),
+  // não contaminado pelo estouro do primeiro IP.
+  assertEquals((await call(sb, '/oauth/register', { method: 'POST', body, headers: { 'cf-connecting-ip': '198.51.100.2' } })).status, 201)
+})
+
+Deno.test('(Rate limit por IP, Minor #2) corpo malformado (sem client_name/redirect_uris) NUNCA chama check_rate_limit -- so uma tentativa de DCR com formato valido gasta a chave de IP', async () => {
+  const { sb, calls } = fakeSb()
+  const res = await call(sb, '/oauth/register', { method: 'POST', body: { redirect_uris: [REDIRECT_URI] } })
+  assertEquals(res.status, 400)
+  assert(!calls.some((c) => c.name === 'check_rate_limit'))
+})
+
+Deno.test('(Rate limit por IP, Minor #2) erro de INFRA no check_rate_limit por IP -> 503 server_error, ANTES de qualquer RPC de registro (fail-closed)', async () => {
+  const { sb, calls } = fakeSb({ rpcInfraError: { message: 'contador fora do ar' } })
+  const res = await call(sb, '/oauth/register', { method: 'POST', body: { client_name: 'X', redirect_uris: [REDIRECT_URI] } })
+  assertEquals(res.status, 503)
+  assertEquals((await res.json() as Record<string, unknown>).error, 'server_error')
+  assert(!calls.some((c) => c.name === 'register_mcp_oauth_client'))
 })
 
 // ─── invariantes de fiação (confirmadas aqui pelo lado de oauth.ts; o lado de gateway.ts -- a

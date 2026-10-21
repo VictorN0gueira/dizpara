@@ -67,10 +67,50 @@ const OAUTH_PATHS: ReadonlySet<string> = new Set([
   '/oauth/revoke',
 ])
 
+// CORS (Important #1, revisão final de segurança do Plano 3/N): diferente do resto do gateway MCP
+// (cliente servidor-a-servidor, nunca navegador -- gateway.ts/assertAllowedOrigin), estes 6
+// endpoints são, por DESENHO, alvo de DCR aberto pra clientes de TERCEIROS (Claude.ai, ChatGPT,
+// Cursor, n8n) -- um cliente OAuth público (PKCE) pode legitimamente trocar o code por token via
+// fetch() do navegador do usuário, e sem este header o preflight/fetch falharia mesmo com a chave
+// de borda e o PKCE corretos (risco real: Claude.ai fazendo a troca code->token client-side).
+// "*" (em vez de refletir o Origin da requisição) é seguro aqui porque nenhuma destas rotas usa
+// cookie de sessão/credencial implícita -- a autenticação é por posse de code/token no corpo/
+// query -- e mais simples que refletir (sem precisar passar `req` por cada helper deste arquivo).
+// NUNCA acompanhar de `Access-Control-Allow-Credentials: true` (incompatível com "*", e
+// desnecessário aqui). A segurança de cada endpoint nunca dependeu de Origin (PKCE + validação de
+// client/redirect_uri + posse de code/token, ver cabeçalho do arquivo) -- isto só destrava o
+// navegador de um cliente de terceiro, não abre superfície nova.
+const OAUTH_CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+}
+
 const OAUTH_HEADERS: Record<string, string> = {
   'Content-Type': 'application/json; charset=utf-8',
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
+  ...OAUTH_CORS_HEADERS,
+}
+
+/**
+ * Preflight (OPTIONS) de um path OAuth -- gateway.ts despacha pra cá quando isOAuthPath(pathname)
+ * (achado Important #1). Diferente do preflight genérico do resto do gateway (só `Allow`, sem
+ * CORS: cliente MCP normal não é navegador), aqui o browser de um cliente OAuth PRECISA dos 3
+ * headers de preflight pra liberar a requisição real. `GET, POST` cobre os 6 paths (GET pros
+ * .well-known/authorize, POST pros demais) -- listar os 2 pra TODOS é mais simples que diferenciar
+ * por rota, e não é um risco: um método a mais no preflight não libera nada que a requisição real
+ * não recusasse de qualquer forma (405 de methodNotAllowed). `Content-Type` cobre o POST de
+ * /oauth/token e /oauth/register; `Authorization`, requisições futuras de um cliente OAuth web
+ * (nenhuma destas 6 rotas exige Bearer hoje, mas não custa liberar o header).
+ */
+export function handleOAuthPreflight(): Response {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      ...OAUTH_CORS_HEADERS,
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    },
+  })
 }
 
 /**
@@ -132,6 +172,24 @@ const TOKEN_RATE_LIMIT_MAX = 90
 const TOKEN_RATE_LIMIT_WINDOW_SECONDS = 300
 const AUTHORIZE_RATE_LIMIT_MAX = 90
 const AUTHORIZE_RATE_LIMIT_WINDOW_SECONDS = 300
+
+// ── rate limit por IP de /oauth/register (Minor, revisão final de segurança -- decisão do dono:
+// implementar AGORA, camada ADICIONAL ao balde GLOBAL que register_mcp_oauth_client já aplica
+// internamente (check_rate_limit('mcp_oauth_register:global', 20, 3600), migration 620, NÃO
+// tocada aqui -- já revisada/aprovada/dry-run 82/82). Reusa o MESMO checkOAuthRateLimit acima
+// (check_rate_limit, migration 116) -- nunca uma implementação nova.
+//
+// Por IP, não por client_id (diferente de /oauth/token e /oauth/authorize acima): DCR não tem um
+// client_id ainda -- é exatamente o que esta chamada está CRIANDO. `cf-connecting-ip` é o header
+// padrão do Cloudflare, sempre presente na frente deste gateway em produção (mesma convenção já
+// estabelecida em todo o projeto pra "IP real do visitante atrás do Cloudflare" -- ver
+// auth-login/auth-signup/auth-forgot/accept-invite/record-terms-acceptance/track, etc.).
+//
+// Teto bem mais apertado que o global (20/h): um client real só precisa se registrar 1 vez; 5/h dá
+// folga generosa pra desenvolvimento/retry sem permitir que um único IP esgote o balde global
+// sozinho ou gere lixo de clients sem uso real.
+const REGISTER_IP_RATE_LIMIT_MAX = 5
+const REGISTER_IP_RATE_LIMIT_WINDOW_SECONDS = 3600
 
 /**
  * `null` quando a chamada pode seguir; a Response pronta (429 ou 503) quando deve parar aqui.
@@ -243,6 +301,22 @@ async function handleRegister(sb: SupabaseLike, req: Request): Promise<Response>
     return oauthError(400, 'invalid_client_metadata', 'client_name (string) e redirect_uris (array de strings, ao menos um) são obrigatórios.')
   }
 
+  // Rate limit por IP (Minor, revisão final de segurança do Plano 3/N -- ver comentário de
+  // REGISTER_IP_RATE_LIMIT_MAX acima), DEPOIS da checagem de formato (sem custo nenhum: puramente
+  // sync, nunca toca o banco) e ANTES da RPC de verdade -- um corpo malformado nunca gasta a chave
+  // de rate limit de ninguém, só uma tentativa de DCR com formato válido conta. Header ausente cai
+  // num balde COMPARTILHADO ('unknown'), nunca pula a checagem -- mesmo raciocínio do fallback
+  // coalesce(auth.uid()::text, 'anon') em mcp_oauth_client_allows_redirect/621: um balde só
+  // compartilhado por quem não manda o header, nunca "sem IP, sem limite".
+  const clientIp = req.headers.get('cf-connecting-ip') ?? 'unknown'
+  const limited = await checkOAuthRateLimit(
+    sb,
+    `mcp_oauth_register_ip:${clientIp}`,
+    REGISTER_IP_RATE_LIMIT_MAX,
+    REGISTER_IP_RATE_LIMIT_WINDOW_SECONDS,
+  )
+  if (limited) return limited
+
   const { data, error } = await sb.rpc('register_mcp_oauth_client', {
     p_client_name: clientName,
     p_redirect_uris: redirectUris,
@@ -312,7 +386,7 @@ async function handleAuthorize(sb: SupabaseLike, url: URL): Promise<Response> {
   // TOKEN_RATE_LIMIT_MAX acima), SÓ depois de confirmar que o client existe de verdade: checar
   // ANTES daria a qualquer um uma chave de rate limit livre inventando client_id à vontade.
   // Estourou -> erro JSON, NUNCA redireciona (mesmo princípio já estabelecido abaixo: só o único
-  // caminho de sucesso totalmente validado chama Response.redirect).
+  // caminho de sucesso totalmente validado monta o Response de redirect).
   const limited = await checkOAuthRateLimit(sb, `mcp_oauth_authorize:${clientId}`, AUTHORIZE_RATE_LIMIT_MAX, AUTHORIZE_RATE_LIMIT_WINDOW_SECONDS)
   if (limited) return limited
 
@@ -341,7 +415,11 @@ async function handleAuthorize(sb: SupabaseLike, url: URL): Promise<Response> {
   if (scope) target.searchParams.set('scope', scope)
   if (state) target.searchParams.set('state', state)
 
-  return Response.redirect(target.toString(), 302)
+  // Redirect de navegação de página inteira: não PRECISA de CORS (não é lido por fetch() do
+  // cliente), mas incluir o header é barato e mantém consistência com o resto deste arquivo
+  // (achado Important #1, revisão final de segurança). `Response.redirect` não aceita headers
+  // extras -- por isso a construção manual, preservando status 302 e Location.
+  return new Response(null, { status: 302, headers: { ...OAUTH_CORS_HEADERS, Location: target.toString() } })
 }
 
 // ── /oauth/token: troca authorization_code OU refresh_token por um access_token ─────────────────

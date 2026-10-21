@@ -1348,3 +1348,55 @@ Deno.test('(OAuth) ainda exige x-app-key em /oauth/register e /oauth/authorize (
   assertEquals(semChaveAuthorize.status, 401)
   assertEquals(calls.length, 0)
 })
+
+// ─── Achado Important #1 (revisão final de segurança do Plano 3/N): CORS nos endpoints OAuth --
+// assertAllowedOrigin NUNCA roda pros 6 paths OAuth/.well-known, e o preflight (OPTIONS) deles
+// devolve os headers Access-Control-Allow-* de verdade (não só `Allow`, como o resto do gateway).
+
+Deno.test('(OAuth, Important #1) Origin de um cliente de TERCEIRO (ex. https://claude.ai) NUNCA e bloqueado num path OAuth -- chega ao despacho normalmente, mesmo sendo a MESMA origem que o resto do gateway rejeitaria (sem regressao do achado M6)', async () => {
+  const { sb, calls } = fakeSb()
+  const gw = gateway(sb)
+  const thirdPartyOrigin = 'https://claude.ai'
+  const withOrigin = (req: Request) => {
+    req.headers.set('origin', thirdPartyOrigin)
+    return req
+  }
+
+  // .well-known: GET, sem auth nenhuma -- Origin de terceiro passa direto, sem 403.
+  const wellKnown = await gw(withOrigin(oauthReq('/.well-known/oauth-protected-resource')))
+  assertEquals(wellKnown.status, 200)
+  assert(!calls.some((c) => c.name === 'validate_api_token'))
+
+  // /oauth/register (POST, DCR aberto) com a MESMA origem de terceiro -- 201, nunca 403.
+  const registerRes = await gw(withOrigin(oauthReq('/oauth/register', {
+    method: 'POST',
+    body: { client_name: 'Claude', redirect_uris: ['https://claude.ai/cb'] },
+  })))
+  assertEquals(registerRes.status, 201)
+
+  // Confirma que o RESTO do pipeline (JSON-RPC normal, fora de OAuth) continua recusando essa
+  // MESMA origem exatamente como antes (M6) -- a mudança é só pros 6 paths OAuth.
+  const pingRejeitado = await gw(withOrigin(post(rpc('ping'))))
+  assertEquals(pingRejeitado.status, 403)
+  const body = await pingRejeitado.json() as Record<string, unknown>
+  assertEquals((body.error as { code: string }).code, 'forbidden')
+})
+
+Deno.test('(OAuth, Important #1) OPTIONS num path OAuth devolve CORS de preflight de verdade (Access-Control-Allow-Origin/Methods/Headers), sem tocar o banco nem exigir x-app-key; preflight do resto do gateway continua so com Allow', async () => {
+  const { sb, calls } = fakeSb()
+  const gw = gateway(sb)
+
+  const oauthPreflight = await gw(oauthReq('/oauth/token', { method: 'OPTIONS', key: null }))
+  assertEquals(oauthPreflight.status, 204)
+  assertEquals(oauthPreflight.headers.get('access-control-allow-origin'), '*')
+  assertStringIncludes(oauthPreflight.headers.get('access-control-allow-methods') ?? '', 'POST')
+  assertStringIncludes(oauthPreflight.headers.get('access-control-allow-headers') ?? '', 'Content-Type')
+  assertStringIncludes(oauthPreflight.headers.get('access-control-allow-headers') ?? '', 'Authorization')
+  assertEquals(calls.length, 0) // preflight nunca toca o banco, nem exige a chave de borda
+
+  // Preflight do resto do gateway (JSON-RPC) continua intocado: só Allow, sem CORS nenhum.
+  const jsonRpcPreflight = await gw(post(null, { method: 'OPTIONS', key: null, auth: null }))
+  assertEquals(jsonRpcPreflight.status, 204)
+  assertEquals(jsonRpcPreflight.headers.get('access-control-allow-origin'), null)
+  assertStringIncludes(jsonRpcPreflight.headers.get('allow') ?? '', 'POST')
+})
