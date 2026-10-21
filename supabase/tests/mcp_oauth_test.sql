@@ -31,6 +31,14 @@
 --               claro), pending_token = texto plano passado, expires_at <= now()+5min, used_at NULL
 --   C5          owner/admin da org pode gerar o código para uma conexão criada por OUTRO membro
 --               (created_by não é checado -- mesma regra de create_mcp_connection)
+--
+-- NOTA (achado do dry-run real contra produção): redeem_mcp_authorization_code e
+-- redeem_mcp_refresh_token NUNCA lançam exceção pra falha de validação de negócio -- sempre
+-- RETURN jsonb_build_object('error', 'invalid_grant'). RAISE EXCEPTION desfaria, junto com a
+-- transação inteira, qualquer UPDATE de revoke que tivesse rodado ANTES na mesma função (uma
+-- função plpgsql chamada via RPC é a transação inteira do request). Por isso os testes X2/X3/
+-- X3b/X4/X5/X6/X8 e Y2/Y3/Y4 abaixo checam `resultado ? 'error'`, nunca um BEGIN/EXCEPTION.
+--
 --   X1-X8       redeem_mcp_authorization_code: sucesso (PKCE real, vetor RFC 7636 Apêndice B),
 --               verifier errado, redirect_uri/client_id/resource divergente, código expirado,
 --               reuso (revoga a conexão), pending_token zerado após sucesso, code_challenge
@@ -471,22 +479,24 @@ BEGIN
   INSERT INTO _r VALUES ('X1b token_type=bearer, expires_in=86400', v_result->>'token_type' = 'bearer' AND (v_result->>'expires_in')::int = 86400);
   INSERT INTO _r VALUES ('X1c refresh_token devolvido é string não vazia',
     v_result ? 'refresh_token' AND char_length(v_result->>'refresh_token') > 0);
+  -- Contrato de retorno (achado do dry-run): sucesso NUNCA tem a chave 'error' -- é assim que
+  -- Task 3 vai distinguir sucesso/falha, nunca capturando exceção do Postgres.
+  INSERT INTO _r VALUES ('X1f sucesso não tem a chave error', NOT (v_result ? 'error'));
   INSERT INTO _r VALUES ('X1d used_at preenchido após sucesso', v_row.used_at IS NOT NULL);
   INSERT INTO _r VALUES ('X7 pending_token NULL após sucesso', v_row.pending_token IS NULL);
 
   -- X6 (Review Focus #3): reuso do MESMO código -> falha, E a conexão fica revogada.
-  v_blocked := false;
-  BEGIN
-    PERFORM public.redeem_mcp_authorization_code(v_code, v_verifier, v_client_id, v_redirect, v_resource);
-  EXCEPTION WHEN OTHERS THEN
-    v_blocked := true;
-  END;
+  -- redeem_mcp_authorization_code NUNCA lança exceção pra falha de negócio (ver comentário de
+  -- cabeçalho da função, achado no dry-run real: RAISE EXCEPTION desfaria o UPDATE de revoke
+  -- junto com a transação inteira) -- a falha é detectada pela chave 'error' no jsonb devolvido.
+  v_result := public.redeem_mcp_authorization_code(v_code, v_verifier, v_client_id, v_redirect, v_resource);
+  v_blocked := (v_result ? 'error');
   INSERT INTO _r VALUES ('X6a reuso do código já trocado é recusado', v_blocked);
   INSERT INTO _r VALUES ('X6b reuso revoga a conexão MCP (sinal de vazamento)',
     (SELECT revoked_at IS NOT NULL FROM public.api_tokens WHERE id = v_conn_id));
 END $$;
 
--- X2: code_verifier ERRADO -> RAISE EXCEPTION, used_at continua NULL, conexão NÃO revogada.
+-- X2: code_verifier ERRADO -> {error:'invalid_grant'}, used_at continua NULL, conexão NÃO revogada.
 DO $$
 DECLARE
   v_org       uuid;
@@ -497,6 +507,7 @@ DECLARE
   v_challenge text := 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
   v_redirect  text := 'https://x2.example.com/cb';
   v_code      text;
+  v_result    jsonb;
   v_row       record;
   v_blocked   boolean := false;
 BEGIN
@@ -518,11 +529,8 @@ BEGIN
   v_code := public.create_mcp_authorization_code(v_conn_id, v_plaintext, v_client_id, v_redirect, v_challenge, NULL);
   RESET ROLE;
 
-  BEGIN
-    PERFORM public.redeem_mcp_authorization_code(v_code, repeat('z', 43), v_client_id, v_redirect, NULL);
-  EXCEPTION WHEN OTHERS THEN
-    v_blocked := true;
-  END;
+  v_result := public.redeem_mcp_authorization_code(v_code, repeat('z', 43), v_client_id, v_redirect, NULL);
+  v_blocked := (v_result ? 'error');
 
   SELECT * INTO v_row FROM public.mcp_oauth_authorization_codes
    WHERE code_hash = encode(sha256(convert_to(v_code, 'UTF8')), 'hex');
@@ -547,6 +555,7 @@ DECLARE
   v_redirect   text := 'https://x34.example.com/cb';
   v_resource   text := 'https://mcp.dizpara.com';
   v_code       text;
+  v_result     jsonb;
   v_blocked3   boolean := false;
   v_blocked3b  boolean := false;
   v_blocked4   boolean := false;
@@ -571,25 +580,16 @@ BEGIN
   RESET ROLE;
 
   -- X3: redirect_uri diferente do usado no authorize.
-  BEGIN
-    PERFORM public.redeem_mcp_authorization_code(v_code, v_verifier, v_client_id, 'https://outro-destino.example.com/cb', v_resource);
-  EXCEPTION WHEN OTHERS THEN
-    v_blocked3 := true;
-  END;
+  v_result := public.redeem_mcp_authorization_code(v_code, v_verifier, v_client_id, 'https://outro-destino.example.com/cb', v_resource);
+  v_blocked3 := (v_result ? 'error');
 
   -- X3b: client_id diferente do que gerou o código.
-  BEGIN
-    PERFORM public.redeem_mcp_authorization_code(v_code, v_verifier, v_other_client_id, v_redirect, v_resource);
-  EXCEPTION WHEN OTHERS THEN
-    v_blocked3b := true;
-  END;
+  v_result := public.redeem_mcp_authorization_code(v_code, v_verifier, v_other_client_id, v_redirect, v_resource);
+  v_blocked3b := (v_result ? 'error');
 
   -- X4: resource diferente do usado no authorize.
-  BEGIN
-    PERFORM public.redeem_mcp_authorization_code(v_code, v_verifier, v_client_id, v_redirect, 'https://outro-resource.example.com');
-  EXCEPTION WHEN OTHERS THEN
-    v_blocked4 := true;
-  END;
+  v_result := public.redeem_mcp_authorization_code(v_code, v_verifier, v_client_id, v_redirect, 'https://outro-resource.example.com');
+  v_blocked4 := (v_result ? 'error');
 
   INSERT INTO _r VALUES ('X3 redirect_uri divergente é recusado', v_blocked3);
   INSERT INTO _r VALUES ('X3b client_id divergente é recusado', v_blocked3b);
@@ -600,7 +600,7 @@ BEGIN
       WHERE code_hash = encode(sha256(convert_to(v_code, 'UTF8')), 'hex')));
 END $$;
 
--- X5: código já expirado -> RAISE EXCEPTION.
+-- X5: código já expirado -> {error:'invalid_grant'}.
 DO $$
 DECLARE
   v_org       uuid;
@@ -612,7 +612,7 @@ DECLARE
   v_challenge text := 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
   v_redirect  text := 'https://x5.example.com/cb';
   v_code      text;
-  v_blocked   boolean := false;
+  v_result    jsonb;
 BEGIN
   INSERT INTO auth.users (id, raw_user_meta_data) VALUES (v_owner, '{"_direct_creation": true}'::jsonb);
   INSERT INTO public.organizations (name, slug, plan)
@@ -636,13 +636,9 @@ BEGIN
      SET expires_at = now() - interval '1 minute'
    WHERE code_hash = encode(sha256(convert_to(v_code, 'UTF8')), 'hex');
 
-  BEGIN
-    PERFORM public.redeem_mcp_authorization_code(v_code, v_verifier, v_client_id, v_redirect, NULL);
-  EXCEPTION WHEN OTHERS THEN
-    v_blocked := true;
-  END;
+  v_result := public.redeem_mcp_authorization_code(v_code, v_verifier, v_client_id, v_redirect, NULL);
 
-  INSERT INTO _r VALUES ('X5 código expirado é recusado', v_blocked);
+  INSERT INTO _r VALUES ('X5 código expirado é recusado', v_result ? 'error');
 END $$;
 
 -- X8 (Amendment 1): code_challenge gravado com tamanho válido (43-128) mas que NÃO tem exatamente
@@ -656,7 +652,7 @@ DECLARE
   v_plaintext text := 'dzp_mcp_x8_plaintext_000000000000001';
   v_redirect  text := 'https://x8.example.com/cb';
   v_code      text;
-  v_blocked   boolean := false;
+  v_result    jsonb;
 BEGIN
   INSERT INTO auth.users (id, raw_user_meta_data) VALUES (v_owner, '{"_direct_creation": true}'::jsonb);
   INSERT INTO public.organizations (name, slug, plan)
@@ -678,13 +674,9 @@ BEGIN
   v_code := public.create_mcp_authorization_code(v_conn_id, v_plaintext, v_client_id, v_redirect, repeat('a', 50), NULL);
   RESET ROLE;
 
-  BEGIN
-    PERFORM public.redeem_mcp_authorization_code(v_code, repeat('a', 50), v_client_id, v_redirect, NULL);
-  EXCEPTION WHEN OTHERS THEN
-    v_blocked := true;
-  END;
+  v_result := public.redeem_mcp_authorization_code(v_code, repeat('a', 50), v_client_id, v_redirect, NULL);
 
-  INSERT INTO _r VALUES ('X8 code_challenge malformado (não 43 chars) é tratado como falha de PKCE', v_blocked);
+  INSERT INTO _r VALUES ('X8 code_challenge malformado (não 43 chars) é tratado como falha de PKCE', v_result ? 'error');
 END $$;
 
 -- -- Y1-Y4: redeem_mcp_refresh_token ---------------------------------------------------------------------------------------------------
@@ -741,6 +733,7 @@ BEGIN
 
   INSERT INTO _r VALUES ('Y1a access_token novo devolvido (string não vazia, != original)',
     v_result1 ? 'access_token' AND v_result1->>'access_token' <> v_plaintext);
+  INSERT INTO _r VALUES ('Y1f sucesso não tem a chave error', NOT (v_result1 ? 'error'));
   INSERT INTO _r VALUES ('Y1b nova linha em api_tokens existe, kind=mcp, mesmo nome/escopos',
     (SELECT kind = 'mcp' AND name = 'y1-conn-name' AND scopes = ARRAY['leads:read', 'campaigns:read']
        FROM public.api_tokens WHERE id = v_new_conn_id));
@@ -752,13 +745,10 @@ BEGIN
 
   -- Y2 (Review Focus #4): reusar o refresh JÁ ROTACIONADO (v_refresh1) -> falha, E TODA a cadeia
   -- (conexão original v_conn_id JÁ revogada pelo Y1 + a conexão NOVA v_new_conn_id, ainda ativa)
-  -- fica revogada.
-  v_blocked := false;
-  BEGIN
-    PERFORM public.redeem_mcp_refresh_token(v_refresh1, v_client_id);
-  EXCEPTION WHEN OTHERS THEN
-    v_blocked := true;
-  END;
+  -- fica revogada. redeem_mcp_refresh_token NUNCA lança exceção pra falha de negócio (mesmo gotcha
+  -- do Postgres documentado no cabeçalho da função) -- a falha é a chave 'error' no retorno.
+  v_result1 := public.redeem_mcp_refresh_token(v_refresh1, v_client_id);
+  v_blocked := (v_result1 ? 'error');
 
   INSERT INTO _r VALUES ('Y2a replay de refresh já rotacionado é recusado', v_blocked);
   INSERT INTO _r VALUES ('Y2b replay revoga a conexão MAIS RECENTE da cadeia (não só a original)',
@@ -779,7 +769,7 @@ DECLARE
   v_code        text;
   v_auth_result jsonb;
   v_refresh     text;
-  v_blocked     boolean := false;
+  v_result      jsonb;
 BEGIN
   INSERT INTO auth.users (id, raw_user_meta_data) VALUES (v_owner, '{"_direct_creation": true}'::jsonb);
   INSERT INTO public.organizations (name, slug, plan)
@@ -806,13 +796,9 @@ BEGIN
      SET expires_at = now() - interval '1 day'
    WHERE token_hash = encode(sha256(convert_to(v_refresh, 'UTF8')), 'hex');
 
-  BEGIN
-    PERFORM public.redeem_mcp_refresh_token(v_refresh, v_client_id);
-  EXCEPTION WHEN OTHERS THEN
-    v_blocked := true;
-  END;
+  v_result := public.redeem_mcp_refresh_token(v_refresh, v_client_id);
 
-  INSERT INTO _r VALUES ('Y3a refresh token expirado é recusado', v_blocked);
+  INSERT INTO _r VALUES ('Y3a refresh token expirado é recusado', v_result ? 'error');
   INSERT INTO _r VALUES ('Y3b conexão NÃO revogada (expiração normal não é sinal de vazamento)',
     (SELECT revoked_at IS NULL FROM public.api_tokens WHERE id = v_conn_id));
 END $$;
@@ -832,7 +818,7 @@ DECLARE
   v_code             text;
   v_auth_result      jsonb;
   v_refresh          text;
-  v_blocked          boolean := false;
+  v_result           jsonb;
 BEGIN
   INSERT INTO auth.users (id, raw_user_meta_data) VALUES (v_owner, '{"_direct_creation": true}'::jsonb);
   INSERT INTO public.organizations (name, slug, plan)
@@ -856,13 +842,9 @@ BEGIN
   v_auth_result := public.redeem_mcp_authorization_code(v_code, v_verifier, v_client_id, v_redirect, NULL);
   v_refresh := v_auth_result->>'refresh_token';
 
-  BEGIN
-    PERFORM public.redeem_mcp_refresh_token(v_refresh, v_other_client_id);
-  EXCEPTION WHEN OTHERS THEN
-    v_blocked := true;
-  END;
+  v_result := public.redeem_mcp_refresh_token(v_refresh, v_other_client_id);
 
-  INSERT INTO _r VALUES ('Y4 client_id divergente no refresh é recusado', v_blocked);
+  INSERT INTO _r VALUES ('Y4 client_id divergente no refresh é recusado', v_result ? 'error');
 END $$;
 
 -- -- Z1-Z3: revoke_mcp_oauth_token (RFC 7009) -------------------------------------------------------------------------------------------

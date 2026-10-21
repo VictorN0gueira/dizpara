@@ -303,13 +303,31 @@ GRANT EXECUTE ON FUNCTION public.create_mcp_authorization_code(uuid, text, text,
 -- SERVICE_ROLE ONLY -- chamada pelo backend (Edge Function mcp-v1, Task 3) com a service role key,
 -- nunca por uma sessão de usuário. A prova de posse é o par (code, code_verifier), não auth.uid().
 --
--- Toda falha de validação (código inexistente/expirado, client_id/redirect_uri/resource que não
--- batem com o que create_mcp_authorization_code gravou, PKCE que não bate) usa a MESMA mensagem
--- genérica + o MESMO par ERRCODE/HINT ('check_violation' + 'mcp_oauth:invalid_grant', o mesmo
--- padrão de HINT estruturado já usado em enforce_api_tokens_limit/613 pra sinalizar uma condição
--- de negócio específica pra quem chama via RPC) -- nunca revela qual campo especificamente bateu
--- errado (Review Focus #1/#2/#3b do plano). Task 3 (fora desta migration) mapeia esse par pro
--- {error:"invalid_grant"} do RFC 6749 §5.2.
+-- NUNCA usa RAISE EXCEPTION pra falha de validação de negócio -- GOTCHA REAL DO POSTGRES, achado
+-- no dry-run real contra produção desta task (não era artefato do script de teste): uma função
+-- plpgsql chamada via RPC É a transação inteira daquele request (PostgREST/Supabase client abrem
+-- uma transação por chamada de RPC). Se a função levanta uma exceção que se propaga sem ser
+-- capturada DENTRO dela mesma, o Postgres desfaz TUDO que aquela chamada fez -- inclusive um UPDATE
+-- que rodou ANTES do RAISE, na MESMA função. Isso quebrava exatamente o Review Focus #3 (revogar a
+-- conexão no reuso do código): o UPDATE de revoke rodava, mas o RAISE EXCEPTION logo depois desfazia
+-- o UPDATE junto com a transação inteira -- o revoke nunca chegava a ser commitado, não importa quem
+-- chamasse a função (não era peculiaridade do BEGIN/EXCEPTION do script de teste). Por isso: TODA
+-- falha (código inexistente/expirado, client_id/redirect_uri/resource divergente, PKCE que não
+-- bate, challenge malformado, reuso) faz a função COMPLETAR NORMALMENTE, retornando SEMPRE o MESMO
+-- literal jsonb_build_object('error', 'invalid_grant') -- nunca revela qual campo bateu errado
+-- (Review Focus #1/#2/#3b), e qualquer efeito colateral que já tenha rodado no mesmo caminho (o
+-- UPDATE de revoke no reuso) É COMMITADO junto, porque pro Postgres "função terminou sem lançar
+-- exceção" = sucesso, independente do CONTEÚDO do jsonb devolvido. Sucesso devolve {access_token,
+-- token_type, expires_in, refresh_token, scope} -- NUNCA tem a chave 'error'. Task 3 (fora desta
+-- migration) decide sucesso/falha checando `result ? 'error'` (ou `result ? 'access_token'`), nunca
+-- capturando uma exceção do Postgres.
+--
+-- DECISÃO: os parâmetros obrigatórios ausentes (p_code/p_code_verifier/p_client_id/p_redirect_uri
+-- NULL) TAMBÉM retornam o mesmo jsonb de erro, em vez de RAISE EXCEPTION -- por consistência de
+-- contrato (Task 3 só precisa checar UM shape de retorno pra QUALQUER chamada, nunca precisa saber
+-- de antemão se aquela chamada específica pode ou não lançar exceção) e por robustez (se um bug
+-- futuro no Edge Function passar NULL, o chamador recebe um jsonb previsível em vez de uma exceção
+-- do Postgres não tratada).
 CREATE OR REPLACE FUNCTION public.redeem_mcp_authorization_code(
   p_code text,
   p_code_verifier text,
@@ -333,15 +351,13 @@ DECLARE
   v_chain_id      uuid;
 BEGIN
   IF p_code IS NULL OR p_code_verifier IS NULL OR p_client_id IS NULL OR p_redirect_uri IS NULL THEN
-    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   -- RFC 7636 §4.1: code_verifier tem entre 43 e 128 caracteres. Checagem barata ANTES de
   -- hashear (mesmo raciocínio de "formato barato primeiro" de validate_api_token/613).
   IF char_length(p_code_verifier) NOT BETWEEN 43 AND 128 THEN
-    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   v_code_hash := encode(sha256(convert_to(p_code, 'UTF8')), 'hex');
@@ -352,18 +368,18 @@ BEGIN
    FOR UPDATE;
 
   IF NOT FOUND OR v_row.expires_at <= now() THEN
-    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   -- Reuso (Review Focus #3): o código já foi trocado antes. OAuth 2.1 trata isso como sinal de
-  -- vazamento -- revoga a conexão que a 1a troca já havia liberado, antes de recusar.
+  -- vazamento -- revoga a conexão que a 1a troca já havia liberado. O RETURN logo abaixo completa a
+  -- função normalmente (sem exceção), então este UPDATE É COMMITADO junto com a resposta de erro --
+  -- ver o comentário de cabeçalho acima sobre por que isso tem que ser RETURN, nunca RAISE.
   IF v_row.used_at IS NOT NULL THEN
     UPDATE public.api_tokens SET revoked_at = now()
      WHERE id = v_row.connection_id AND revoked_at IS NULL;
 
-    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   -- client_id/redirect_uri/resource têm que bater EXATAMENTE com o que create_mcp_authorization_code
@@ -373,8 +389,7 @@ BEGIN
   IF v_row.client_id <> p_client_id
      OR v_row.redirect_uri <> p_redirect_uri
      OR v_row.resource IS DISTINCT FROM p_resource THEN
-    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   -- AMENDMENT 1 (revisão da Task 1, achado Minor #1): create_mcp_authorization_code só valida o
@@ -382,11 +397,10 @@ BEGIN
   -- necessariamente 43 exatos de um S256 de verdade). Antes de comparar hash, exigimos aqui o
   -- formato EXATO de um SHA-256 em base64url (43 chars, alfabeto [A-Za-z0-9_-]) -- um
   -- code_challenge gravado fora desse formato nunca pode "coincidentemente" bater com um hash
-  -- real; tratamos isso EXPLICITAMENTE como falha de PKCE (mesma mensagem genérica), em vez de
-  -- deixar a comparação de string simplesmente não bater por um motivo diferente do PKCE em si.
+  -- real; tratamos isso EXPLICITAMENTE como falha de PKCE (mesmo erro genérico), em vez de deixar
+  -- a comparação de string simplesmente não bater por um motivo diferente do PKCE em si.
   IF v_row.code_challenge !~ '^[A-Za-z0-9_-]{43}$' THEN
-    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   -- PKCE S256 (RFC 7636): BASE64URL(SHA256(code_verifier)) == code_challenge armazenado.
@@ -397,8 +411,7 @@ BEGIN
   v_challenge_b64 := rtrim(translate(encode(sha256(convert_to(p_code_verifier, 'UTF8')), 'base64'), '+/', '-_'), '=');
 
   IF v_challenge_b64 <> v_row.code_challenge THEN
-    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   -- AMENDMENT 2 (revisão da Task 1, achado Minor #4): nunca confiar cegamente em pending_token --
@@ -410,14 +423,12 @@ BEGIN
    WHERE id = v_row.connection_id AND kind = 'mcp';
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   v_expected_hash := encode(sha256(convert_to(v_row.pending_token, 'UTF8')), 'hex');
   IF v_expected_hash <> v_conn.token_hash THEN
-    RAISE EXCEPTION 'Código de autorização inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   -- Sucesso: marca used_at e apaga o texto plano -- nunca sobrevive à troca ("O token em texto
@@ -453,7 +464,17 @@ GRANT EXECUTE ON FUNCTION public.redeem_mcp_authorization_code(text, text, text,
 -- ── 6) redeem_mcp_refresh_token: rotaciona o refresh_token (RFC 6749 §6) -- cada uso emite uma
 -- conexão MCP NOVA (mesmo nome/escopos, novo token/hash, novo prazo de 1 dia) e revoga a anterior,
 -- pro access_token nunca ultrapassar seu próprio prazo curto ────────────────────────────────────
--- SERVICE_ROLE ONLY, mesmo raciocínio de redeem_mcp_authorization_code acima.
+-- SERVICE_ROLE ONLY, mesmo raciocínio de redeem_mcp_authorization_code acima -- INCLUSIVE o
+-- contrato de retorno: NUNCA usa RAISE EXCEPTION pra falha de validação de negócio, pelo MESMO
+-- gotcha real do Postgres documentado no cabeçalho de redeem_mcp_authorization_code (uma função
+-- plpgsql chamada via RPC é a transação inteira do request -- RAISE EXCEPTION desfaz TUDO que a
+-- própria chamada fez, inclusive um UPDATE que rodou antes do RAISE na mesma função; isso quebrava
+-- justamente o revoke em cadeia do Review Focus #4 no replay de refresh já rotacionado, achado no
+-- dry-run real contra produção desta task). Toda falha de validação RETORNA o MESMO literal
+-- jsonb_build_object('error', 'invalid_grant'); sucesso devolve {access_token, token_type,
+-- expires_in, refresh_token, scope} (nunca tem a chave 'error'). Os parâmetros obrigatórios
+-- ausentes (p_refresh_token/p_client_id NULL) também retornam esse mesmo jsonb, pelo mesmo
+-- raciocínio de consistência de contrato já explicado acima.
 --
 -- AMENDMENT 3 (OVERRIDE do plano original, travado no pre-flight scan): o plano original sugeria
 -- extrair a lógica de criação de token numa função auxiliar compartilhada com create_mcp_connection
@@ -485,8 +506,7 @@ DECLARE
   v_new_refresh_hash  text;
 BEGIN
   IF p_refresh_token IS NULL OR p_client_id IS NULL THEN
-    RAISE EXCEPTION 'Refresh token inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   v_hash := encode(sha256(convert_to(p_refresh_token, 'UTF8')), 'hex');
@@ -497,14 +517,15 @@ BEGIN
    FOR UPDATE;
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'Refresh token inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   -- Replay (Review Focus #4): este refresh token JÁ foi trocado por um novo antes (rotated_to
   -- preenchido) -- sinal de vazamento, não dá pra saber até onde o atacante acompanhou a rotação.
   -- Revoga TODA a cadeia (toda api_tokens.id derivada do mesmo chain_id, ativa ou não -- o WHERE
-  -- revoked_at IS NULL torna isso um no-op pras que já estavam revogadas), não só este nó.
+  -- revoked_at IS NULL torna isso um no-op pras que já estavam revogadas), não só este nó. O
+  -- RETURN logo abaixo completa a função normalmente, então este UPDATE É COMMITADO junto -- ver
+  -- o comentário de cabeçalho acima sobre por que isso tem que ser RETURN, nunca RAISE EXCEPTION.
   IF v_row.rotated_to IS NOT NULL THEN
     UPDATE public.api_tokens t
        SET revoked_at = now()
@@ -513,27 +534,23 @@ BEGIN
        AND t.id = rt.connection_id
        AND t.revoked_at IS NULL;
 
-    RAISE EXCEPTION 'Refresh token inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   -- Revogado explicitamente via revoke_mcp_oauth_token (sem ter sido rotacionado) -- falha comum,
   -- SEM o efeito colateral de revogar a cadeia inteira (não é sinal de roubo, é uma ação
   -- deliberada de quem já tinha posse legítima do token).
   IF v_row.revoked_at IS NOT NULL THEN
-    RAISE EXCEPTION 'Refresh token inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   -- Expiração normal NÃO é sinal de vazamento -- recusa sem revogar nada.
   IF v_row.expires_at <= now() THEN
-    RAISE EXCEPTION 'Refresh token inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   IF v_row.client_id <> p_client_id THEN
-    RAISE EXCEPTION 'Refresh token inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   SELECT id, org_id, created_by, name, scopes INTO v_conn
@@ -541,18 +558,20 @@ BEGIN
    WHERE id = v_row.connection_id AND kind = 'mcp';
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'Refresh token inválido ou expirado'
-      USING ERRCODE = 'check_violation', HINT = 'mcp_oauth:invalid_grant';
+    RETURN jsonb_build_object('error', 'invalid_grant');
   END IF;
 
   -- DECISÃO DE DESIGN (não especificada letra-por-letra no brief): revoga a conexão ANTERIOR
   -- ANTES de inserir a nova, não depois. enforce_mcp_connections_limit (613) conta linhas ATIVAS
   -- de kind='mcp' num trigger BEFORE INSERT -- se a ordem fosse "insere, depois revoga", uma org
   -- exatamente no teto do plano teria o refresh de uma conexão existente recusado pelo próprio
-  -- limite (a antiga ainda contaria como ativa no instante do INSERT da nova). Como todo este
-  -- corpo roda numa única transação implícita por chamada de RPC, se o INSERT abaixo falhar por
-  -- QUALQUER motivo a exceção desfaz também este UPDATE -- não há risco de ficar sem conexão
-  -- nenhuma por causa da reordenação.
+  -- limite (a antiga ainda contaria como ativa no instante do INSERT da nova). Essa reordenação
+  -- continua segura depois de trocar os RAISE EXCEPTION de validação por RETURN acima: a única
+  -- forma do INSERT abaixo levantar uma exceção de verdade agora é um erro genuíno (infra, ou o
+  -- próprio trigger enforce_mcp_connections_limit/613 recusando por limite de plano) -- nunca mais
+  -- uma falha de credencial OAuth, que já teria retornado mais cedo. Nesses casos É CORRETO que a
+  -- exceção propague e desfaça a transação inteira (revoke incluído): não faz sentido deixar a org
+  -- sem a conexão antiga só porque a substituta não coube no limite do plano.
   UPDATE public.api_tokens SET revoked_at = now()
    WHERE id = v_row.connection_id AND revoked_at IS NULL;
 
