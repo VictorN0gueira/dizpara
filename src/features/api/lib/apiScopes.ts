@@ -76,6 +76,10 @@ export const API_SCOPE_DEFS: readonly ApiScopeDef[] = [
   },
   { id: 'campaigns:read', group: 'campaigns', kind: 'read', label: 'Ler campanhas', description: 'Consultar campanhas, status e destinatários (a lista de destinatários exige poder exportar leads e também o escopo Ler leads).' },
   {
+    id: 'campaigns:write', group: 'campaigns', kind: 'write', label: 'Criar e editar campanhas',
+    description: 'Criar campanhas de WhatsApp e e-mail como rascunho ou agendadas. Disparar continua exigindo o escopo Disparar e controlar campanhas.',
+  },
+  {
     id: 'campaigns:send', group: 'campaigns', kind: 'action', label: 'Disparar e controlar campanhas',
     description: 'Disparar, pausar, retomar e reiniciar campanhas.',
     consumesQuota: 'Cada campanha de WhatsApp disparada debita a cota de campanhas do plano (e-mail é ilimitado).',

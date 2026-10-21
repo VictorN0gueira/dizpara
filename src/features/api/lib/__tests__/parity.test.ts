@@ -45,8 +45,8 @@ function planValues(block: string): number[] {
 }
 
 describe('paridade com o banco', () => {
-  it('escopos: apiScopes.ts == api_token_allowed_scopes() (migration 571)', () => {
-    const sql = readMigration('571_api_gateway_support.sql')
+  it('escopos: apiScopes.ts == api_token_allowed_scopes() (migration 624)', () => {
+    const sql = readMigration('624_api_create_campaign.sql')
     expect([...API_SCOPE_IDS].sort()).toEqual(arrayLiteralItems(sql, 'api_token_allowed_scopes()').sort())
   })
 

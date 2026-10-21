@@ -15,7 +15,7 @@
 // `api_token_allowed_scopes()` no banco (migration 571) -- há teste de paridade.
 export const API_SCOPES = [
   'leads:read', 'leads:write', 'leads:delete', 'leads:capture',
-  'campaigns:read', 'campaigns:send',
+  'campaigns:read', 'campaigns:write', 'campaigns:send',
   'forms:read', 'forms:write', 'forms:submit',
   'pipeline:read', 'pipeline:write',
   'groups:read', 'groups:write',
