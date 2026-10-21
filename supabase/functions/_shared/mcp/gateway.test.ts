@@ -8,6 +8,7 @@
 import { assert, assertEquals, assertStringIncludes } from 'https://deno.land/std@0.224.0/assert/mod.ts'
 import { created, encodeCursor, list, ok } from '../api/http.ts'
 import { compileRoutes } from '../api/router.ts'
+import { allRoutes } from '../api/routes/index.ts'
 import { defineRoute } from '../api/types.ts'
 import { createMcpGateway } from './gateway.ts'
 import { INVALID_PARAMS, INVALID_REQUEST, MCP_PROTOCOL_VERSION, METHOD_NOT_FOUND, PARSE_ERROR } from './jsonrpc.ts'
@@ -35,6 +36,35 @@ interface FakeOpts {
   subscription?: string
   mcpEnabled?: boolean | 'rpc_error'
   rate?: RateRow
+  /**
+   * Respostas das rotas REAIS (campaigns.ts/leads.ts, Task 7) que tocam `ctx.sb.from(...)` além
+   * das RPCs do próprio gateway: um valor único repete pra TODA chamada naquela tabela (as
+   * cadeias de `.eq()/.select()/.maybeSingle()` não são inspecionadas, só o nome da tabela); um
+   * array consome em ordem e trava no último item quando esgota.
+   */
+  tables?: Record<string, TableResponse | TableResponse[]>
+  /**
+   * Teto de chamadas permitidas por chave de rate limit (`api:t:<token>:<classe>`) ANTES de
+   * recusar -- simula o backpressure real de uma rajada (Task 7), sem mexer no comportamento de
+   * chamada única que `rate` já cobre. Chave ausente aqui cai no comportamento de `rate`
+   * (ALLOWED por padrão), exatamente como antes desta task.
+   */
+  rateBudget?: Record<string, number>
+}
+
+interface TableResponse {
+  data?: unknown
+  error?: { message: string } | null
+}
+
+interface RecordedOp {
+  op: string
+  args: unknown[]
+}
+
+interface RecordedDbCall {
+  table: string
+  ops: RecordedOp[]
 }
 
 interface IdemRow {
@@ -67,12 +97,64 @@ function idemBegin(store: Map<string, IdemRow>, args: Record<string, unknown>) {
   return { state: 'in_progress' }
 }
 
+/** Consome entradas em ordem (array) ou repete a MESMA resposta pra sempre (valor único). */
+function tableQueue(script?: TableResponse | TableResponse[]) {
+  const entries = script === undefined ? [] : Array.isArray(script) ? script : [script]
+  let i = 0
+  return (): TableResponse => {
+    if (entries.length === 0) return { data: null, error: null }
+    const row = entries[Math.min(i, entries.length - 1)]
+    i++
+    return row
+  }
+}
+
 function fakeSb(opts: FakeOpts = {}) {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = []
+  const dbCalls: RecordedDbCall[] = []
   const errorLog: unknown[] = []
   const idem = new Map<string, IdemRow>()
+  // Trava de dispatch (check_rate_limit, _shared/api/routes/campaigns.ts) e orçamento de rate
+  // limit por chave (Task 7): estado isolado por fakeSb(), nunca vaza entre testes.
+  const dispatchLocks = new Set<string>()
+  const rateCounts = new Map<string, number>()
+  const tableReaders = new Map<string, () => TableResponse>()
   const state = { mcpEnabled: opts.mcpEnabled ?? true, validate: opts.validate ?? validMcp(['leads:read', 'leads:write']) }
   const reply = (data: unknown) => Promise.resolve({ data, error: null })
+
+  function readerFor(table: string): () => TableResponse {
+    let reader = tableReaders.get(table)
+    if (!reader) {
+      reader = tableQueue(opts.tables?.[table])
+      tableReaders.set(table, reader)
+    }
+    return reader
+  }
+
+  /** Builder genérico: qualquer encadeamento (`.select().eq().maybeSingle()`, `.update().eq()`,
+   *  `.delete().eq().select()`...) resolve pra resposta roteirizada da TABELA via `.then()`
+   *  (thenable, como o builder real do supabase-js) -- sem inspecionar os filtros aplicados. */
+  function tableBuilder(table: string) {
+    const record: RecordedDbCall = { table, ops: [] }
+    dbCalls.push(record)
+    // deno-lint-ignore no-explicit-any
+    const proxy: any = new Proxy({}, {
+      get(_t, prop: string) {
+        if (prop === 'then') {
+          return (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => {
+            const next = readerFor(table)()
+            return Promise.resolve({ data: next.data ?? null, error: next.error ?? null }).then(resolve, reject)
+          }
+        }
+        return (...args: unknown[]) => {
+          record.ops.push({ op: prop, args })
+          return proxy
+        }
+      },
+    })
+    return proxy
+  }
+
   const sb = {
     rpc(name: string, args: Record<string, unknown> = {}) {
       calls.push({ name, args })
@@ -87,8 +169,26 @@ function fakeSb(opts: FakeOpts = {}) {
             : reply(state.mcpEnabled)
         case 'api_rate_limit_per_minute':
           return reply(100)
-        case 'api_check_rate_limits':
-          return reply([opts.rate ?? ALLOWED])
+        case 'api_check_rate_limits': {
+          const key = String(args.p_token_key)
+          const budget = opts.rateBudget?.[key]
+          // Sem orçamento configurado pra esta chave: comportamento de chamada única de sempre.
+          if (budget === undefined) return reply([opts.rate ?? ALLOWED])
+          const count = (rateCounts.get(key) ?? 0) + 1
+          rateCounts.set(key, count)
+          if (count > budget) {
+            return reply([{ allowed: false, limited_by: 'token', limit_value: budget, remaining: 0, reset_in_seconds: 42 }])
+          }
+          return reply([{ allowed: true, limited_by: null, limit_value: budget, remaining: budget - count, reset_in_seconds: 60 }])
+        }
+        // Trava de dispatch de campanha (DISPATCH_LOCK_WINDOW_SECONDS, campaigns.ts): a MESMA
+        // chave só devolve true uma vez por teste (a janela de 30s nunca expira num teste síncrono).
+        case 'check_rate_limit': {
+          const key = String(args.p_key)
+          const already = dispatchLocks.has(key)
+          dispatchLocks.add(key)
+          return reply(!already)
+        }
         case 'api_idempotency_begin':
           return reply(idemBegin(idem, args))
         case 'api_idempotency_complete': {
@@ -105,15 +205,19 @@ function fakeSb(opts: FakeOpts = {}) {
       }
     },
     from(table: string) {
-      return {
-        insert: (row: unknown) => {
-          if (table === 'platform_error_log') errorLog.push(row)
-          return Promise.resolve({ error: null })
-        },
+      // Preservado tal qual antes da Task 7 (nenhum teste existente encadeia mais que .insert()).
+      if (table === 'platform_error_log') {
+        return {
+          insert: (row: unknown) => {
+            errorLog.push(row)
+            return Promise.resolve({ error: null })
+          },
+        }
       }
+      return tableBuilder(table)
     },
   }
-  return { sb, calls, errorLog, state, idem }
+  return { sb, calls, dbCalls, errorLog, state, idem }
 }
 
 // ─── rotas REST de teste + as tools MCP que apontam pra elas ────────────────
@@ -747,4 +851,123 @@ Deno.test('arguments aninhados demais ou com Unicode inválido -> INVALID_PARAMS
   const surrogate = await rpcJson(await gw(post(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"dizpara_things_create","arguments":{"name":"\\ud800"}}}`, { raw: true })))
   assertEquals(surrogate.error?.code, INVALID_PARAMS)
   assertEquals(handlerRuns, 0)
+})
+
+// ─── Task 7: concorrência/idempotência/backpressure numa tool real (allRoutes de verdade) ───
+//
+// As 3 provas abaixo NÃO usam a tabela de rotas de brinquedo acima: `routes: compileRoutes(allRoutes)`
+// e `tools: MCP_TOOLS` são EXATAMENTE o que `mcp-v1/index.ts` liga em produção -- o princípio "tools/call
+// chama o MESMO handler REST" (cabeçalho do gateway.ts) só está provado de verdade testando contra as
+// rotas reais, não um duplo fictício.
+
+function realGateway(sb: unknown) {
+  return createMcpGateway({ sb, routes: compileRoutes(allRoutes), tools: MCP_TOOLS, appSecret: APP_KEY })
+}
+
+Deno.test('(Task 7) tools/call dizpara_campaigns_dispatch duas vezes em sequência rápida -> a 2ª cai no mesmo 409 conflict que a API REST (takeDispatchLock herdado), como isError=true', async () => {
+  const CAMPAIGN_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  const EMAIL_CONFIG_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+  // ActionRow (campaigns.ts) + os campos extras que readCurrentState também lê -- um objeto
+  // único serve às 3 consultas em `campaigns` da rota (carga, update de started_by, releitura).
+  const campaignRow = {
+    id: CAMPAIGN_ID, name: 'Campanha Real', channel: 'email', campaign_type: 'prospecting', status: 'rascunho',
+    total_recipients: 10, whatsapp_instance_id: null, email_config_id: EMAIL_CONFIG_ID,
+    pause_reason: null, sent_count: 0, failed_count: 0,
+  }
+  const { sb } = fakeSb({
+    validate: validMcp(['campaigns:send']),
+    tables: { profiles: { data: { role: 'owner' } }, campaigns: { data: campaignRow } },
+  })
+  const gw = realGateway(sb)
+
+  // invokeSendFunction (campaigns.ts) chama send-whatsapp/send-email com a service key via fetch
+  // cru: igual a campaigns.test.ts (withEdge), troca-se fetch + as env vars pela duração do teste.
+  const originalFetch = globalThis.fetch
+  const originalUrl = Deno.env.get('SUPABASE_URL')
+  const originalKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  Deno.env.set('SUPABASE_URL', 'https://edge.test')
+  Deno.env.set('SUPABASE_SERVICE_ROLE_KEY', 'service-key-de-teste')
+  const fetchUrls: string[] = []
+  globalThis.fetch = ((input: RequestInfo | URL) => {
+    fetchUrls.push(String(input))
+    return Promise.resolve(
+      new Response(JSON.stringify({ sent: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    )
+  }) as typeof fetch
+
+  try {
+    // Chaves de idempotência EXPLÍCITAS e DIFERENTES: o ponto do teste é a trava de concorrência
+    // da PRÓPRIA rota REST (check_rate_limit por campanha), não a dedupe de idempotência do MCP --
+    // com a mesma chave a 2ª chamada seria um replay e nem chegaria a invocar o handler de novo.
+    const first = await rpcJson(await gw(post(callTool('dizpara_campaigns_dispatch', { id: CAMPAIGN_ID, _idempotency_key: 'disp-1' }))))
+    assertEquals(first.result?.isError, undefined, JSON.stringify(first))
+    assertEquals(fetchUrls.length, 1)
+    assertStringIncludes(fetchUrls[0], '/functions/v1/send-email')
+
+    const second = await rpcJson(await gw(post(callTool('dizpara_campaigns_dispatch', { id: CAMPAIGN_ID, _idempotency_key: 'disp-2' }))))
+    assertEquals(second.result?.isError, true)
+    const error = toolText(second).error as { code: string; message: string }
+    assertEquals(error.code, 'conflict')
+    assertStringIncludes(error.message, 'disparada')
+    // A 2ª chamada nem chega a invocar a Edge Function de novo -- a trava de 30s da ROTA (não do
+    // MCP) barrou antes: exatamente o que evita nascer 2 cadeias de lotes (comentário de campaigns.ts).
+    assertEquals(fetchUrls.length, 1)
+  } finally {
+    globalThis.fetch = originalFetch
+    if (originalUrl === undefined) Deno.env.delete('SUPABASE_URL')
+    else Deno.env.set('SUPABASE_URL', originalUrl)
+    if (originalKey === undefined) Deno.env.delete('SUPABASE_SERVICE_ROLE_KEY')
+    else Deno.env.set('SUPABASE_SERVICE_ROLE_KEY', originalKey)
+  }
+})
+
+Deno.test('(Task 7) tools/call dizpara_leads_delete sem o escopo leads:delete -> isError=true, NUNCA chega a tocar a tabela leads (fakeSb sem handler de delete gravado, calls não registra DELETE)', async () => {
+  const LEAD_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+  const { sb, dbCalls } = fakeSb({ validate: validMcp(['leads:read']) })
+  const res = await rpcJson(await realGateway(sb)(post(callTool('dizpara_leads_delete', { id: LEAD_ID }))))
+  assertEquals(res.result?.isError, true)
+  const error = toolText(res).error as { code: string; details: { required_scope: string } }
+  assertEquals(error.code, 'insufficient_scope')
+  assertEquals(error.details.required_scope, 'leads:delete')
+  // O gate de escopo (visibleTools, executeTool) roda ANTES de qualquer handler.handler(ctx):
+  // nenhuma chamada a .from('leads') -- muito menos um .delete() -- pode ter acontecido.
+  assertEquals(dbCalls.filter((c) => c.table === 'leads').length, 0)
+})
+
+Deno.test('(Task 7) rajada de 10 tools/call de dizpara_leads_get (classe read) além do limite por minuto do plano -> as excedentes voltam isError=true com rate_limited, a conexão nunca é bloqueada globalmente (as de outras tools continuam passando)', async () => {
+  const LEAD_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
+  // lead_score presente pra ser realista com dizpara_leads_set_score (POST /leads/:id/score):
+  // a mesma linha persistente serve loadVisibleLead E readPublicLead das duas tools reais.
+  const leadRow = { id: LEAD_ID, name: 'Lead Teste', status: 'novo', lead_score: 20 }
+  const readKey = `api:t:${TOKEN_ID}:read`
+  const { sb } = fakeSb({
+    validate: validMcp(['leads:read', 'leads:write']),
+    tables: { leads: { data: leadRow }, lead_favorites: { data: [] } },
+    // Orçamento de 5 chamadas de leitura por minuto pro token: os 10 tools/call da rajada
+    // excedem o dobro do plano -- exatamente o cenário de backpressure real.
+    rateBudget: { [readKey]: 5 },
+  })
+  const gw = realGateway(sb)
+
+  const results: RpcBody[] = []
+  for (let i = 0; i < 10; i++) {
+    results.push(await rpcJson(await gw(post(callTool('dizpara_leads_get', { id: LEAD_ID })))))
+  }
+  const allowed = results.filter((r) => r.result?.isError !== true)
+  const blocked = results.filter((r) => r.result?.isError === true)
+  assertEquals(allowed.length, 5)
+  assertEquals(blocked.length, 5)
+  // As permitidas de fato rodaram o handler REAL (GET /leads/:id), não só "não foram barradas".
+  assertEquals((toolText(allowed[0]) as Record<string, unknown>).id, LEAD_ID)
+  for (const r of blocked) {
+    const error = toolText(r).error as { code: string; message: string; details: { retry_after_seconds: number } }
+    assertEquals(error.code, 'rate_limited')
+    assertStringIncludes(error.message, 'leitura')
+    assertEquals(error.details.retry_after_seconds, 42)
+  }
+
+  // A conexão NÃO fica travada globalmente: outra tool, de OUTRA classe (write), continua
+  // passando -- o orçamento esgotado é só o da classe 'read' deste token.
+  const other = await rpcJson(await gw(post(callTool('dizpara_leads_set_score', { id: LEAD_ID, operation: 'set', delta: 42 }))))
+  assertEquals(other.result?.isError, undefined, JSON.stringify(other))
 })
