@@ -102,13 +102,14 @@ const OAUTH_HEADERS: Record<string, string> = {
  * /oauth/token e /oauth/register; `Authorization`, requisições futuras de um cliente OAuth web
  * (nenhuma destas 6 rotas exige Bearer hoje, mas não custa liberar o header).
  */
-export function handleOAuthPreflight(): Response {
+export function handleOAuthPreflight(requestId: string): Response {
   return new Response(null, {
     status: 204,
     headers: {
       ...OAUTH_CORS_HEADERS,
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'X-Request-Id': requestId,
     },
   })
 }
@@ -188,6 +189,18 @@ const AUTHORIZE_RATE_LIMIT_WINDOW_SECONDS = 300
 // Teto bem mais apertado que o global (20/h): um client real só precisa se registrar 1 vez; 5/h dá
 // folga generosa pra desenvolvimento/retry sem permitir que um único IP esgote o balde global
 // sozinho ou gere lixo de clients sem uso real.
+//
+// LIMITAÇÃO CONHECIDA (confirmada na confirmação escopada final de segurança, 2026-10-21): este
+// limite só produz proteção real DEPOIS que a Fase 8 (mcp.dizpara.com atrás do Cloudflare, ainda
+// pendente do dono) existir. Enquanto o gateway for acessado direto-à-origem (topologia atual),
+// `cf-connecting-ip` é só um header HTTP comum chegando SEM normalização -- nada reescreve esse
+// valor antes do Deno runtime, então um atacante batendo na origem pode mandar um `cf-connecting-ip`
+// diferente a cada chamada e cair sempre num balde novo, tornando este limite um no-op completo.
+// Isso NÃO piora nada (o balde GLOBAL de 20/h da RPC, migration 620, continua sendo o único piso
+// real de proteção hoje) e começa a funcionar sozinho assim que o Cloudflare passar a reescrever
+// este header de verdade (mesmo comportamento já usado com segurança por auth-login/auth-signup/
+// etc. no resto do projeto, que JÁ está atrás do Cloudflare). Não remover este limite achando que é
+// inútil -- ele é defesa em profundidade adiada, não quebrada; só fica efetivo com a Fase 8.
 const REGISTER_IP_RATE_LIMIT_MAX = 5
 const REGISTER_IP_RATE_LIMIT_WINDOW_SECONDS = 3600
 

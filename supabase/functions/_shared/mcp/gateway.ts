@@ -196,7 +196,7 @@ export function createMcpGateway(deps: McpGatewayDeps): (req: Request) => Promis
         // Important #1 da revisão final de segurança do Plano 3/N): o preflight genérico do resto
         // do gateway (só `Allow`, sem CORS) continua intacto -- cliente MCP normal não é navegador.
         return oauthRoute
-          ? handleOAuthPreflight()
+          ? handleOAuthPreflight(trace.requestId)
           : new Response(null, { status: 204, headers: { Allow: ALLOW_HEADER, 'X-Request-Id': trace.requestId } })
       }
       verifyEdgeKey(req, appSecret)
