@@ -119,7 +119,13 @@ BEGIN
     (p_campaign->>'email_config_id')::uuid,
     (p_campaign->>'whatsapp_template_id')::uuid,
     p_campaign->>'message_mode',
-    p_campaign->'template_bindings',
+    -- `->` preserva o jsonb 'null' literal (diferente de `->>`, que já devolve SQL NULL pra
+    -- json null): o TS sempre manda `template_bindings: null` pra e-mail, texto livre e
+    -- WhatsApp sem bindings (campaigns-create.ts), e o jsonb 'null' NÃO satisfaz o CHECK
+    -- `template_bindings IS NULL OR jsonb_typeof(template_bindings) = 'object'` (migration 531)
+    -- -- vira 23514 em TODA campanha nesses casos. Mesma armadilha e mesmo fix já usados nas
+    -- migrations 451/542 (NULLIF(..., 'null'::jsonb) normaliza o jsonb 'null' pra SQL NULL de verdade).
+    NULLIF(p_campaign->'template_bindings', 'null'::jsonb),
     array_length(p_lead_ids, 1),
     (p_campaign->>'daily_limit')::integer,
     COALESCE(p_campaign->>'send_speed', 'medio'),

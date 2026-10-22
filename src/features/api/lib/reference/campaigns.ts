@@ -292,14 +292,14 @@ export const campaignsDoc: ApiResourceDoc = {
         bodyParam(
           'lead_ids',
           'uuid[]',
-          'IDs dos leads destinatários (1 a 20.000 no corpo; IDs duplicados, inclusive variando maiúsculas/minúsculas, são unificados). Informe `lead_ids` OU `group_id`, nunca os dois nem nenhum. Um lead inexistente, de outra organização, apagado por LGPD ou uma oportunidade do Radar ainda não aceita é descartado da lista sem erro individual; se sobrar zero destinatários, a resposta é 422.',
+          'IDs dos leads destinatários (1 a 20.000 no corpo; IDs duplicados, inclusive variando maiúsculas/minúsculas, são unificados). Informe `lead_ids` OU `group_id`, nunca os dois nem nenhum. Um lead inexistente, de outra organização, apagado por LGPD, com status `descartado`, uma oportunidade do Radar ainda não aceita, ou sem o contato do canal escolhido (telefone para WhatsApp, e-mail para e-mail) é descartado da lista sem erro individual; se sobrar zero destinatários, a resposta é 422.',
         ),
         bodyParam(
           'group_id',
           'uuid',
-          'ID de um grupo de leads (`GET /groups`) a usar como público: todos os membros do grupo viram destinatários. Alternativa a `lead_ids` — informe só um dos dois.',
+          'ID de um grupo de leads (`GET /groups`) a usar como público: os membros do grupo viram destinatários, com o MESMO filtro de `lead_ids` (descarta `descartado`, sem contato do canal etc. — nem todo membro do grupo necessariamente entra). Alternativa a `lead_ids` — informe só um dos dois.',
         ),
-        bodyParam('campaign_type', 'string', '`prospecting` ou `marketing` (padrão `marketing`). `sequence` (sequência multicanal) não é aceito nesta rota.'),
+        bodyParam('campaign_type', 'string', '`prospecting` ou `marketing` (padrão `prospecting`, igual ao wizard do app). `sequence` (sequência multicanal) não é aceito nesta rota.'),
         bodyParam(
           'whatsapp_instance_id',
           'uuid',
@@ -357,12 +357,12 @@ export const campaignsDoc: ApiResourceDoc = {
         bodyParam(
           'scheduled_at',
           'datetime | null',
-          'Agenda o disparo para esta data e hora (ISO 8601), em vez de criar como rascunho. Exige o escopo `campaigns:send` (como `dispatch:true`), mas não exige papel owner/admin. Não pode ser combinado com `dispatch:true`.',
+          'Agenda o disparo para esta data e hora (ISO 8601), em vez de criar como rascunho. Precisa ser uma data no FUTURO (uma data passada ou "agora" seria, na prática, um disparo imediato que contornaria a checagem de papel owner/admin e a exigência de Idempotency-Key de `dispatch:true` — o cron que dispara campanhas agendadas pega qualquer `agendada` com `scheduled_at` já vencido na próxima varredura, a cada ~5 minutos). Exige o escopo `campaigns:send` (como `dispatch:true`), mas não exige papel owner/admin. Não pode ser combinado com `dispatch:true`.',
         ),
         bodyParam(
           'dispatch',
           'boolean',
-          'Se `true`, dispara a campanha nesta mesma chamada (reaproveita exatamente as checagens e a ação de `POST /campaigns/:id/dispatch`). Exige o escopo `campaigns:send`, papel owner ou admin do dono do token, e o header `Idempotency-Key` (veja a ressalva sobre a tool MCP na descrição e no erro `idempotency_key_required` desta rota). Padrão `false` (cria como rascunho, ou agendada se `scheduled_at` for enviado).',
+          'Se `true`, dispara a campanha nesta mesma chamada (reaproveita exatamente as checagens e a ação de `POST /campaigns/:id/dispatch`). Exige o escopo `campaigns:send`, papel owner ou admin do dono do token, e o header `Idempotency-Key` (veja a ressalva sobre a tool MCP na descrição e no erro `idempotency_key_required` desta rota). Consome também o orçamento de limite de requisições da classe `send` (não só `write`, a classe desta rota) — para e-mail, que não tem cota de campanhas, esse é o único freio de ritmo de envio que existe. Padrão `false` (cria como rascunho, ou agendada se `scheduled_at` for enviado).',
         ),
       ],
       requestExample: {
@@ -393,6 +393,11 @@ export const campaignsDoc: ApiResourceDoc = {
           status: 400,
           code: 'invalid_request',
           when: '`work_hours_start` e `work_hours_end` não foram informados os dois juntos (só um dos dois veio preenchido/nulo), ou `work_hours_end` não é depois de `work_hours_start`.',
+        },
+        {
+          status: 400,
+          code: 'invalid_request',
+          when: '`scheduled_at` não é uma data no futuro (data passada ou igual a "agora").',
         },
         {
           status: 400,
@@ -507,7 +512,7 @@ export const campaignsDoc: ApiResourceDoc = {
       summary: 'Dispara uma campanha em rascunho (consome a cota de campanhas do plano, como no app)',
       description:
         'Dispara uma campanha que está em `rascunho`, igual ao botão Enviar do app. Só o dono do token com papel owner ou admin pode usar; a campanha precisa ter destinatários e a conexão de WhatsApp (ou o remetente de e-mail) precisa estar pronta e conectada. Em caso de sucesso a resposta é 202: a API espera cerca de 12 segundos pelo primeiro lote e `dispatch.state` diz o que aconteceu. Com `first_batch_finished` o primeiro lote terminou, e `outcome` explica como: `null` (lote comum, veja `sent`, `failed`, `deduped` e `remaining`), `outside_work_hours` (fora do horário de funcionamento; o envio começa sozinho em `next_batch_at`), `daily_limit` (limite diário ou de aquecimento atingido; a campanha fica pausada e retoma sozinha no dia seguinte), `paused` (o motor pausou a campanha; veja `pause_reason`), `sequence_started` (sequência iniciada; os passos saem nos intervalos configurados) ou `expired` (passou da data de término e foi concluída). Com `in_progress` o lote ainda está rodando e continua mesmo assim: acompanhe com `GET /campaigns/:id` e não dispare de novo. Se o lote for interrompido no meio (por exemplo, o WhatsApp limitou o ritmo ou a conexão caiu), `outcome` pode vir `null`: confira `status` e `pause_reason` na própria resposta. Ao terminar, a campanha dispara o evento de webhook `campaign.completed`. ' +
-        'O disparo usa a conexão que a campanha já tem e respeita as regras de cada tipo, como no app. Conexão não oficial (Evolution): valem o aquecimento, o limite diário, o horário de funcionamento e as pausas anti-ban. Conexão oficial (API da Meta): a mensagem é o template aprovado. Se o template ainda está em análise, a campanha pausa com `pause_reason: template_pending` e retoma sozinha quando a Meta aprovar; se foi rejeitado, pausado ou desativado, pausa com `template_unavailable` (corrija o template no app e use `/resume`). Nos dois casos nenhuma vaga de campanha é cobrada. No modo `combined`, quem está dentro da janela de 24 horas recebe a mensagem livre e quem está fora recebe o template; no modo `template` a janela não importa; mensagem livre fora da janela nunca é enviada (o destinatário fica com `error_kind: outside_24h_window`). Qualidade da conexão, plano e cobrança da Meta também podem barrar o envio (`pause_reason: meta_billing`, `error_kind: meta_quality_red`, `meta_org_blocked` ou `meta_plan_ineligible`). O motivo de cada destinatário está em `GET /campaigns/:id/recipients`. A API não cria campanhas nem templates: isso é feito no app.',
+        'O disparo usa a conexão que a campanha já tem e respeita as regras de cada tipo, como no app. Conexão não oficial (Evolution): valem o aquecimento, o limite diário, o horário de funcionamento e as pausas anti-ban. Conexão oficial (API da Meta): a mensagem é o template aprovado. Se o template ainda está em análise, a campanha pausa com `pause_reason: template_pending` e retoma sozinha quando a Meta aprovar; se foi rejeitado, pausado ou desativado, pausa com `template_unavailable` (corrija o template no app e use `/resume`). Nos dois casos nenhuma vaga de campanha é cobrada. No modo `combined`, quem está dentro da janela de 24 horas recebe a mensagem livre e quem está fora recebe o template; no modo `template` a janela não importa; mensagem livre fora da janela nunca é enviada (o destinatário fica com `error_kind: outside_24h_window`). Qualidade da conexão, plano e cobrança da Meta também podem barrar o envio (`pause_reason: meta_billing`, `error_kind: meta_quality_red`, `meta_org_blocked` ou `meta_plan_ineligible`). O motivo de cada destinatário está em `GET /campaigns/:id/recipients`. Criar a campanha em si é `POST /campaigns`; templates continuam só pelo app.',
       successStatus: 202,
       params: [idParam, requiredIdempotencyKey],
       responseExample: {

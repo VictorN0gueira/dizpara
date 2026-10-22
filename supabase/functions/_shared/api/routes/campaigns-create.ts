@@ -24,6 +24,7 @@
 import { created } from '../http.ts'
 import { unwrap } from '../db-errors.ts'
 import { s } from '../validate.ts'
+import { enforceRateLimit } from '../rate-limit.ts'
 import { ApiError, defineRoute, errors, type ApiContext, type ApiResult, type RouteDef } from '../types.ts'
 import { GROUPABLE_RADAR_STATUS } from './groups.ts'
 import {
@@ -54,55 +55,96 @@ function chunkIds(ids: readonly string[], size: number): string[][] {
   return parts
 }
 
-/**
- * `lead_ids` explícitos: existência NA ORG + não apagado por LGPD + "agrupável"
- * (GROUPABLE_RADAR_STATUS). Diferente de assertLeadsGroupable (groups.ts), NADA lança
- * por id individual aqui -- um id inexistente/de outra org/apagado/Radar-não-aceito só
- * é filtrado da lista; é resolveRecipientLeadIds quem decide o que fazer se a lista
- * final ficar vazia.
- */
-async function resolveLeadIdsSource(ctx: ApiContext, rawIds: readonly string[]): Promise<string[]> {
-  const ids = Array.from(new Set(rawIds.map((id) => id.toLowerCase())))
-  const radarById = new Map<string, string | null>()
-  for (const part of chunkIds(ids, RECIPIENT_LEAD_ID_CHUNK)) {
-    const rows = unwrap(
-      await ctx.sb.from('leads').select('id,radar_status').in('id', part).eq('org_id', ctx.orgId).is('lgpd_erased_at', null),
-    ) as Array<{ id: string; radar_status: string | null }> | null
-    for (const row of rows ?? []) radarById.set(row.id, row.radar_status ?? null)
-  }
-  return ids.filter((id) => radarById.has(id) && GROUPABLE_RADAR_STATUS.has(radarById.get(id) ?? null))
+/** Lead tem o contato necessário pro canal da campanha (telefone pra WhatsApp, e-mail pra
+ *  e-mail) -- mesmo filtro que a tela aplica em TODA via de seleção de destinatário
+ *  (CampaignCreateModal.tsx:1335 e :1401-1404). Sem isso, um grupo/lista sem telefone passa
+ *  pela checagem de "não vazio" e, com dispatch:true, gasta 1 vaga de cota de WhatsApp sem
+ *  entregar nada (cada destinatário falha com `missing_phone`) -- a "campanha fantasma" que o
+ *  Review Focus do plano original queria evitar (achado I-A da revisão de segurança). */
+function hasChannelContact(lead: { phone: string | null; email: string | null }, channel: 'whatsapp' | 'email'): boolean {
+  const value = channel === 'email' ? lead.email : lead.phone
+  return typeof value === 'string' && value.trim().length > 0
 }
 
 /**
- * `group_id`: o grupo precisa existir NESTA org (404 igual a inexistente). Os membros
- * vêm com o MESMO filtro de GET /groups/:id/members (groups.ts), sem paginação -- todos
- * os membros de uma vez. Não reaplica GROUPABLE_RADAR_STATUS aqui: um lead só entra num
- * grupo via POST /groups/:id/members, que já exige essa mesma condição (assertLeadsGroupable)
- * -- reaplicar seria checar a mesma coisa duas vezes.
+ * `lead_ids` explícitos: existência NA ORG + não apagado por LGPD + "agrupável"
+ * (GROUPABLE_RADAR_STATUS) + `status <> 'descartado'` + contato do canal escolhido
+ * (achado I-A). Diferente de assertLeadsGroupable (groups.ts), NADA lança por id
+ * individual aqui -- um id inexistente/de outra org/apagado/Radar-não-aceito/descartado/
+ * sem contato só é filtrado da lista; é resolveRecipientLeadIds quem decide o que fazer
+ * se a lista final ficar vazia.
  */
-async function resolveGroupSource(ctx: ApiContext, groupId: string): Promise<string[]> {
+async function resolveLeadIdsSource(ctx: ApiContext, rawIds: readonly string[], channel: 'whatsapp' | 'email'): Promise<string[]> {
+  const ids = Array.from(new Set(rawIds.map((id) => id.toLowerCase())))
+  const byId = new Map<string, { radar_status: string | null; status: string; phone: string | null; email: string | null }>()
+  for (const part of chunkIds(ids, RECIPIENT_LEAD_ID_CHUNK)) {
+    const rows = unwrap(
+      await ctx.sb.from('leads').select('id,radar_status,status,phone,email').in('id', part).eq('org_id', ctx.orgId).is('lgpd_erased_at', null),
+    ) as Array<{ id: string; radar_status: string | null; status: string; phone: string | null; email: string | null }> | null
+    for (const row of rows ?? []) byId.set(row.id, row)
+  }
+  return ids.filter((id) => {
+    const lead = byId.get(id)
+    if (!lead) return false
+    if (!GROUPABLE_RADAR_STATUS.has(lead.radar_status ?? null)) return false
+    if (lead.status === 'descartado') return false
+    return hasChannelContact(lead, channel)
+  })
+}
+
+/** PostgREST recusa mais de GROUP_MEMBER_PAGE_SIZE linhas por chamada (PGRST_DB_MAX_ROWS,
+ *  1000 por padrão neste projeto -- supabase/config.toml) -- sem paginar, um grupo com mais
+ *  membros que isso perderia o resto em silêncio, numa ordem nem sequer previsível (sem
+ *  ORDER BY). A tela não sofre disso porque lê os membros via um join embedado (sem o cap).
+ *  Mesmo padrão de paginação de billing-snapshot/index.ts:106-124 (achado I-B). */
+const GROUP_MEMBER_PAGE_SIZE = 1000
+
+/**
+ * `group_id`: o grupo precisa existir NESTA org (404 igual a inexistente). Os membros vêm
+ * com o MESMO filtro de GET /groups/:id/members (groups.ts), PAGINADOS (achado I-B) e
+ * filtrados por `status <> 'descartado'` + contato do canal escolhido (achado I-A, igual à
+ * fonte lead_ids). Não reaplica GROUPABLE_RADAR_STATUS aqui: um lead só entra num grupo via
+ * POST /groups/:id/members, que já exige essa mesma condição (assertLeadsGroupable) --
+ * reaplicar seria checar a mesma coisa duas vezes.
+ */
+async function resolveGroupSource(ctx: ApiContext, groupId: string, channel: 'whatsapp' | 'email'): Promise<string[]> {
   const group = unwrap(
     await ctx.sb.from('lead_groups').select('id').eq('id', groupId).eq('org_id', ctx.orgId).maybeSingle(),
   ) as { id: string } | null
   if (!group) throw errors.notFound('Grupo')
 
-  const rows = unwrap(
-    await ctx.sb.from('lead_group_members')
-      .select('lead_id,leads!inner(id)')
-      .eq('org_id', ctx.orgId).eq('group_id', groupId)
-      .eq('leads.org_id', ctx.orgId)
-      .is('leads.lgpd_erased_at', null),
-  ) as Array<{ lead_id: string }> | null
-  return (rows ?? []).map((row) => row.lead_id)
+  const leadIds: string[] = []
+  let from = 0
+  while (true) {
+    const rows = unwrap(
+      await ctx.sb.from('lead_group_members')
+        .select('lead_id,leads!inner(id,status,phone,email)')
+        .eq('org_id', ctx.orgId).eq('group_id', groupId)
+        .eq('leads.org_id', ctx.orgId)
+        .is('leads.lgpd_erased_at', null)
+        .order('lead_id', { ascending: true })
+        .range(from, from + GROUP_MEMBER_PAGE_SIZE - 1),
+    ) as Array<{ lead_id: string; leads: { id: string; status: string; phone: string | null; email: string | null } }> | null
+    const page = rows ?? []
+    for (const row of page) {
+      if (row.leads && row.leads.status !== 'descartado' && hasChannelContact(row.leads, channel)) {
+        leadIds.push(row.lead_id)
+      }
+    }
+    if (page.length < GROUP_MEMBER_PAGE_SIZE) break
+    from += GROUP_MEMBER_PAGE_SIZE
+  }
+  return leadIds
 }
 
 /**
  * Resolve os destinatários de uma campanha a partir de EXATAMENTE uma fonte: `lead_ids`
- * (seleção explícita) OU `group_id` (grupo de leads). Usada por POST /campaigns.
+ * (seleção explícita) OU `group_id` (grupo de leads). Usada por POST /campaigns. `channel`
+ * decide qual contato (telefone/e-mail) é exigido de cada candidato (achado I-A).
  */
 export async function resolveRecipientLeadIds(
   ctx: ApiContext,
-  body: { lead_ids?: string[]; group_id?: string },
+  body: { lead_ids?: string[]; group_id?: string; channel: 'whatsapp' | 'email' },
 ): Promise<string[]> {
   const hasLeadIds = Array.isArray(body.lead_ids) && body.lead_ids.length > 0
   const hasGroupId = typeof body.group_id === 'string' && body.group_id.length > 0
@@ -110,8 +152,8 @@ export async function resolveRecipientLeadIds(
     throw errors.invalid('Informe exatamente um destinatário: lead_ids ou group_id.')
   }
   const leadIds = hasLeadIds
-    ? await resolveLeadIdsSource(ctx, body.lead_ids as string[])
-    : await resolveGroupSource(ctx, body.group_id as string)
+    ? await resolveLeadIdsSource(ctx, body.lead_ids as string[], body.channel)
+    : await resolveGroupSource(ctx, body.group_id as string, body.channel)
   if (leadIds.length === 0) throw errors.unprocessable('Nenhum destinatário elegível foi encontrado.')
   return leadIds
 }
@@ -158,6 +200,11 @@ const WORK_HOURS_RE = /^([01]\d|2[0-3]):[0-5]\d$/
  *  continua consultando o banco em lotes de RECIPIENT_LEAD_ID_CHUNK. */
 const MAX_CREATE_LEAD_IDS = 20_000
 const DEFAULT_DAILY_LIMIT = 100
+// I-C (ruling do revisor): o default é 'prospecting', igual ao da tela (CampaignCreateModal.tsx:343),
+// NUNCA 'marketing' -- campanhas 'marketing' desligam toda automação e processamento de IA na
+// resposta (whatsapp-webhook/index.ts, meta-whatsapp-webhook); um agente que omite o campo (o caso
+// comum) não pode criar sem querer uma campanha cujas respostas nunca disparam nada.
+const DEFAULT_CAMPAIGN_TYPE = 'prospecting'
 // Mesma janela 08:00-18:00 que o wizard pré-popula (toggle ligado por padrão numa
 // campanha nova) -- ver resolveWorkHours.
 const DEFAULT_WORK_HOURS_START = '08:00'
@@ -353,6 +400,14 @@ async function createCampaign(ctx: ApiContext): Promise<ApiResult> {
   assertMessageContentReady(body)
   const workHours = resolveWorkHours(body)
   const schedulesLater = body.scheduled_at !== undefined && body.scheduled_at !== null
+  // I-D: auto-resume-campaigns (cron de ~5 min) reivindica qualquer 'agendada' com
+  // scheduled_at <= now() na próxima varredura -- um scheduled_at passado ou "agora" É, na
+  // prática, um disparo imediato que contorna TANTO a checagem de papel owner/admin QUANTO a
+  // exigência de Idempotency-Key que dispatch:true tem (um retry de timeout criaria duas
+  // campanhas agendadas, ambas disparando). Mesma regra da tela (CampaignCreateModal.tsx:1709-1714).
+  if (schedulesLater && Date.parse(body.scheduled_at as string) <= Date.now()) {
+    throw errors.invalid('scheduled_at deve ser uma data no futuro.')
+  }
   if (body.dispatch && schedulesLater) {
     throw errors.invalid('Não é possível disparar imediatamente (dispatch=true) e agendar (scheduled_at) ao mesmo tempo.')
   }
@@ -372,6 +427,14 @@ async function createCampaign(ctx: ApiContext): Promise<ApiResult> {
       'Esta rota exige o header Idempotency-Key quando dispatch=true (evita criar e disparar a campanha em dobro se a requisição for repetida).',
     )
   }
+  // I-E: a classe da ROTA é 'write' (a maior parte do tráfego -- criar rascunho/agendar --
+  // não envia nada), mas dispatch:true manda de verdade NESTA chamada. 'write' permite ~3x
+  // mais req/min que 'send', e e-mail não tem cota de campanhas nenhuma -- pra e-mail, o
+  // orçamento de 'send' é o ÚNICO freio de throughput de envio que existe. Sem isto,
+  // dispatch:true contornava esse freio por inteiro.
+  if (body.dispatch) {
+    await enforceRateLimit(ctx.sb, { tokenId: ctx.tokenId, orgId: ctx.orgId, plan: ctx.plan, routeClass: 'send' })
+  }
 
   const { whatsappInstanceId, emailConfigId } = await resolveChannelSender(ctx, body)
 
@@ -381,7 +444,7 @@ async function createCampaign(ctx: ApiContext): Promise<ApiResult> {
   if (body.dispatch) {
     await requireOwnerOrAdmin(ctx, 'disparar')
     const syntheticRow: ActionRow = {
-      id: '', name: body.name, channel: body.channel, campaign_type: body.campaign_type ?? 'marketing',
+      id: '', name: body.name, channel: body.channel, campaign_type: body.campaign_type ?? DEFAULT_CAMPAIGN_TYPE,
       status: 'rascunho', total_recipients: 0, whatsapp_instance_id: whatsappInstanceId, email_config_id: emailConfigId,
     }
     await assertSendReady(ctx, syntheticRow)
@@ -394,7 +457,7 @@ async function createCampaign(ctx: ApiContext): Promise<ApiResult> {
   const campaignPayload = {
     name: body.name,
     channel: body.channel,
-    campaign_type: body.campaign_type ?? 'marketing',
+    campaign_type: body.campaign_type ?? DEFAULT_CAMPAIGN_TYPE,
     subject: body.subject ?? null,
     body_text: body.body_text ?? null,
     scheduled_at: body.scheduled_at ?? null,

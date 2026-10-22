@@ -285,8 +285,15 @@ export function buildSyntheticContext(args: {
     params: match.params,
     query: url.searchParams,
     // A idempotência do MCP é resolvida por deriveIdempotencyKey + o gateway (Task 5), nunca
-    // por este campo: nenhum handler de rota hoje lê ctx.idempotencyKey (só o gateway REST o
-    // preenche, puramente informativo, a partir do header Idempotency-Key).
+    // por este campo -- que fica SEMPRE null aqui, pro MCP, não importa o `tool.idempotency`
+    // nem se `_idempotency_key` foi enviado (ver deriveIdempotencyKey acima). Isso deixou de
+    // ser puramente informativo: createCampaign (POST /campaigns, campaigns-create.ts) passou
+    // a EXIGIR ctx.idempotencyKey quando dispatch:true é pedido, e como aqui ele é sempre
+    // null, a tool dizpara_campaigns_create com dispatch:true SEMPRE falha com
+    // idempotency_key_required -- limitação conhecida e documentada na própria referência do
+    // endpoint (src/features/api/lib/reference/campaigns.ts): crie sem dispatch e chame
+    // dizpara_campaigns_dispatch em seguida (idempotency 'required', que ESTE arquivo já
+    // deriva sozinho e funciona normalmente).
     idempotencyKey: null,
     body: () => Promise.resolve(body),
     audit: (entry) => {

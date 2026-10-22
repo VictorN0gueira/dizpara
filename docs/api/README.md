@@ -149,7 +149,7 @@ Os limites do **plano** valem para a API como valem para o app. O que cada açã
 
 ### Campanhas: conexão oficial (Meta) e não oficial (Evolution)
 
-`POST /v1/campaigns/:id/dispatch` (e `resume`) usa a conexão que a campanha já tem e segue as mesmas regras do app para cada tipo. A API não cria campanhas nem templates: isso é feito no app.
+`POST /v1/campaigns/:id/dispatch` (e `resume`) usa a conexão que a campanha já tem e segue as mesmas regras do app para cada tipo. Criar a campanha em si é `POST /v1/campaigns`; templates continuam só pelo app.
 
 | | Não oficial (Evolution) | Oficial (API da Meta) |
 |---|---|---|

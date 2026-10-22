@@ -779,16 +779,16 @@ export const MCP_TOOLS: McpToolDef[] = [
             "type": "string",
             "format": "uuid"
           },
-          "description": "IDs dos leads destinatários (1 a 20.000 no corpo; IDs duplicados, inclusive variando maiúsculas/minúsculas, são unificados). Informe `lead_ids` OU `group_id`, nunca os dois nem nenhum. Um lead inexistente, de outra organização, apagado por LGPD ou uma oportunidade do Radar ainda não aceita é descartado da lista sem erro individual; se sobrar zero destinatários, a resposta é 422."
+          "description": "IDs dos leads destinatários (1 a 20.000 no corpo; IDs duplicados, inclusive variando maiúsculas/minúsculas, são unificados). Informe `lead_ids` OU `group_id`, nunca os dois nem nenhum. Um lead inexistente, de outra organização, apagado por LGPD, com status `descartado`, uma oportunidade do Radar ainda não aceita, ou sem o contato do canal escolhido (telefone para WhatsApp, e-mail para e-mail) é descartado da lista sem erro individual; se sobrar zero destinatários, a resposta é 422."
         },
         "group_id": {
           "type": "string",
           "format": "uuid",
-          "description": "ID de um grupo de leads (`GET /groups`) a usar como público: todos os membros do grupo viram destinatários. Alternativa a `lead_ids` — informe só um dos dois."
+          "description": "ID de um grupo de leads (`GET /groups`) a usar como público: os membros do grupo viram destinatários, com o MESMO filtro de `lead_ids` (descarta `descartado`, sem contato do canal etc. — nem todo membro do grupo necessariamente entra). Alternativa a `lead_ids` — informe só um dos dois."
         },
         "campaign_type": {
           "type": "string",
-          "description": "`prospecting` ou `marketing` (padrão `marketing`). `sequence` (sequência multicanal) não é aceito nesta rota."
+          "description": "`prospecting` ou `marketing` (padrão `prospecting`, igual ao wizard do app). `sequence` (sequência multicanal) não é aceito nesta rota."
         },
         "whatsapp_instance_id": {
           "type": "string",
@@ -866,11 +866,11 @@ export const MCP_TOOLS: McpToolDef[] = [
             "string",
             "null"
           ],
-          "description": "Agenda o disparo para esta data e hora (ISO 8601), em vez de criar como rascunho. Exige o escopo `campaigns:send` (como `dispatch:true`), mas não exige papel owner/admin. Não pode ser combinado com `dispatch:true`."
+          "description": "Agenda o disparo para esta data e hora (ISO 8601), em vez de criar como rascunho. Precisa ser uma data no FUTURO (uma data passada ou \"agora\" seria, na prática, um disparo imediato que contornaria a checagem de papel owner/admin e a exigência de Idempotency-Key de `dispatch:true` — o cron que dispara campanhas agendadas pega qualquer `agendada` com `scheduled_at` já vencido na próxima varredura, a cada ~5 minutos). Exige o escopo `campaigns:send` (como `dispatch:true`), mas não exige papel owner/admin. Não pode ser combinado com `dispatch:true`."
         },
         "dispatch": {
           "type": "boolean",
-          "description": "Se `true`, dispara a campanha nesta mesma chamada (reaproveita exatamente as checagens e a ação de `POST /campaigns/:id/dispatch`). Exige o escopo `campaigns:send`, papel owner ou admin do dono do token, e o header `Idempotency-Key` (veja a ressalva sobre a tool MCP na descrição e no erro `idempotency_key_required` desta rota). Padrão `false` (cria como rascunho, ou agendada se `scheduled_at` for enviado)."
+          "description": "Se `true`, dispara a campanha nesta mesma chamada (reaproveita exatamente as checagens e a ação de `POST /campaigns/:id/dispatch`). Exige o escopo `campaigns:send`, papel owner ou admin do dono do token, e o header `Idempotency-Key` (veja a ressalva sobre a tool MCP na descrição e no erro `idempotency_key_required` desta rota). Consome também o orçamento de limite de requisições da classe `send` (não só `write`, a classe desta rota) — para e-mail, que não tem cota de campanhas, esse é o único freio de ritmo de envio que existe. Padrão `false` (cria como rascunho, ou agendada se `scheduled_at` for enviado)."
         }
       },
       "required": [
