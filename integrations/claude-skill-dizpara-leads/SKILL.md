@@ -40,9 +40,10 @@ curl -s https://api.dizpara.com/v1/me -H "Authorization: Bearer $DIZPARA_TOKEN"
 | Adicionar tags | `POST /leads/{id}/tags` `{"tags":[…]}` | `leads:write` |
 | Excluir lead (definitivo) | `DELETE /leads/{id}` | `leads:delete` |
 | Listar campanhas | `GET /campaigns` | `campaigns:read` |
+| Criar campanha | `POST /campaigns` `{"name","channel", + uma fonte de destinatário}` **+ Idempotency-Key se `dispatch:true`** | `campaigns:write` (+ `campaigns:send` se agendar ou disparar) |
 | Disparar / pausar / retomar | `POST /campaigns/{id}/dispatch` **+ Idempotency-Key** · `/pause` · `/resume` | `campaigns:send` |
 
-A API **não cria campanhas nem templates**: isso é feito no app. Atenção: a tabela de `references/routes.md` mostra só o PRIMEIRO escopo de cada rota; as rotas que devolvem leads em massa (`GET /leads`, `/groups/{id}/members`, `/smart-lists/{id}/leads`, `/forms/{id}/submissions`, `/campaigns/{id}/recipients`) exigem TAMBÉM `leads:read` no token e a permissão "Exportar leads" do dono, e disparar/pausar/retomar campanha exige que o dono seja owner ou admin. A lista completa de rotas, parâmetros e corpos está em [`references/routes.md`](references/routes.md) (gerada de `docs/api/openapi.json`); o contrato completo, em `docs/api/README.md` do repositório do DizPara.
+A API **ainda não cria templates** (isso é feito no app), mas já cria campanha completa (`POST /campaigns`: nome, canal, destinatários por `lead_ids`/`group_id`, anti-ban, agendamento, e `dispatch:true` opcional para já disparar). Só `name`, `channel` e uma fonte de destinatário são obrigatórios — o resto tem default igual ao da tela. Atenção: a tabela de `references/routes.md` mostra só o PRIMEIRO escopo de cada rota; as rotas que devolvem leads em massa (`GET /leads`, `/groups/{id}/members`, `/smart-lists/{id}/leads`, `/forms/{id}/submissions`, `/campaigns/{id}/recipients`) exigem TAMBÉM `leads:read` no token e a permissão "Exportar leads" do dono, e disparar/pausar/retomar campanha exige que o dono seja owner ou admin. A lista completa de rotas, parâmetros e corpos está em [`references/routes.md`](references/routes.md) (gerada de `docs/api/openapi.json`); o contrato completo, em `docs/api/README.md` do repositório do DizPara.
 
 ### Exemplo: buscar e conferir
 
