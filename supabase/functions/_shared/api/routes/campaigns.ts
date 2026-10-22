@@ -482,6 +482,14 @@ export async function resolveRecipientLeadIds(
  * que o wizard da tela usa pros modos Grupo/Smart List). NUNCA lança -- é só
  * informativo, a criação da campanha não pode travar por causa da prévia.
  * `lead_ids` capado em AT_RISK_PREVIEW_LEAD_IDS_LIMIT (a contagem total não é capada).
+ *
+ * ARMADILHA: `get_at_risk_recipient_ids` é SECURITY INVOKER e filtra só por
+ * `id = ANY(p_lead_ids)` -- a isolação por org vem da RLS de `leads` quando chamada
+ * como `authenticated` (caso de uso original, a tela). Este gateway roda como
+ * `service_role`, que IGNORA RLS inteiramente: a RPC em si não confere org nenhuma.
+ * `leadIds` aqui SEMPRE tem que já ter sido confirmado como desta org ANTES de chegar
+ * nesta função -- na prática, só passe o retorno de `resolveRecipientLeadIds` (que já
+ * filtrou por `ctx.orgId`). Nunca repasse um `lead_ids` cru vindo do corpo da requisição.
  */
 export async function previewAtRiskRecipients(
   ctx: ApiContext,
