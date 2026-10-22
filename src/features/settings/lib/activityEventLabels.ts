@@ -31,6 +31,7 @@ export const API_EVENT_LABELS: Readonly<Record<string, string>> = {
   api_form_deleted: 'Formulário excluído pela API',
   api_form_submitted: 'Formulário preenchido pela API',
   // campanhas
+  api_campaign_created: 'Campanha criada pela API',
   api_campaign_dispatched: 'Campanha disparada pela API',
   api_campaign_paused: 'Campanha pausada pela API',
   api_campaign_resumed: 'Campanha retomada pela API',
