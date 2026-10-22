@@ -89,6 +89,7 @@ Cada token recebe só os escopos que você marcar (menor privilégio). Um escopo
 | `leads:delete` | Excluir leads | permissão "Excluir leads" |
 | `leads:capture` | Buscar leads no Google Maps (**gasta cota de captura**) | — |
 | `campaigns:read` | Listar campanhas e destinatários | permissão "Campanhas" (listar destinatários também exige "Exportar leads") |
+| `campaigns:write` | Criar campanhas de WhatsApp e e-mail como rascunho ou agendadas | permissão "Campanhas" (agendar ou usar `dispatch:true` exige também `campaigns:send`) |
 | `campaigns:send` | Disparar, pausar, retomar, reiniciar campanhas (**gasta cota**) | permissão "Campanhas" + owner/admin |
 | `forms:read` / `forms:write` | Ler / criar, editar e excluir formulários | permissão "Formulários" (listar as respostas também exige "Exportar leads") |
 | `forms:submit` | Enviar uma resposta a um formulário | — |
@@ -139,6 +140,7 @@ Os limites do **plano** valem para a API como valem para o app. O que cada açã
 | Rota | O que consome | Se estourar |
 |---|---|---|
 | `POST /leads/search` | Cota mensal de **captura de leads** (`leads_used` + pacotes extras). Resultados duplicados também contam. **A partir de 12/11/2026** os leads novos que têm site também entram na fila do enriquecimento pelo site e gastam, depois da captura, a cota mensal de **enriquecimento** (`lead_enrichment_monthly`; não depende da permissão "Enriquecer pelo site"). | `402 quota_exceeded` (cota) ou `402 plan_limit_reached` (base cheia) |
+| `POST /campaigns` (criar) | De graça como rascunho/agendada. Com `dispatch: true`, dispara na hora e gasta a **mesma cota** de `POST /campaigns/:id/dispatch` abaixo (exige `campaigns:send` e `Idempotency-Key`) | `402 quota_exceeded` (só quando `dispatch: true`) |
 | `POST /campaigns/:id/dispatch` | **1 vaga** da cota mensal de **campanhas WhatsApp** (por campanha, não por mensagem; repetir o disparo da mesma campanha não cobra de novo) + limites diários e aquecimento do número | `402 quota_exceeded` |
 | `POST /campaigns/:id/restart` | Zera a campanha e a volta a rascunho: **uma nova vaga** é cobrada no próximo disparo. `resume` só retoma a campanha já cobrada | `402 quota_exceeded` (no disparo seguinte) |
 | `POST /leads`, `POST /forms/:slug/submissions` | Espaço na **base de leads** do plano (`leads_storage_cap`) | `402 plan_limit_reached` |
@@ -167,7 +169,7 @@ O motivo de cada destinatário está em `GET /v1/campaigns/:id/recipients` (`sta
 
 ## Idempotência
 
-Rotas que gastam cota ou enviam mensagens **exigem** o header `Idempotency-Key` (`POST /leads/search`, `POST /campaigns/:id/dispatch`); as demais criações aceitam de forma opcional. Use um valor único por operação (ex.: um UUID).
+Rotas que gastam cota ou enviam mensagens **exigem** o header `Idempotency-Key` (`POST /leads/search`, `POST /campaigns/:id/dispatch`, e `POST /campaigns` **só quando** `dispatch: true`); as demais criações aceitam de forma opcional. Use um valor único por operação (ex.: um UUID).
 
 - Repetir a **mesma** requisição (mesma chave, mesma rota e corpo) devolve **a resposta original** com o header `Idempotent-Replay: true` — **sem executar nada de novo e sem cobrar cota de novo**. É a proteção contra o "timeout + retry automático" do N8N/Make.
 - Mesma chave com corpo/rota diferente → `422 idempotency_key_reused`.
@@ -244,7 +246,7 @@ A lista completa, com parâmetros, exemplos e erros de cada rota, está em **API
 | Conta | `GET /me` |
 | Leads | `GET/POST /leads`, `GET/PATCH/DELETE /leads/:id`, `POST /leads/:id/notes`, `POST /leads/:id/score`, `POST/PUT /leads/:id/tags`, `DELETE /leads/:id/tags/:tag`, `PUT /leads/:id/stage` |
 | Busca (Google Maps) | `POST /leads/search` |
-| Campanhas | `GET /campaigns`, `GET /campaigns/:id`, `GET /campaigns/:id/recipients`, `POST /campaigns/:id/dispatch\|pause\|resume\|restart` |
+| Campanhas | `GET /campaigns`, `POST /campaigns`, `GET /campaigns/:id`, `GET /campaigns/:id/recipients`, `POST /campaigns/:id/dispatch\|pause\|resume\|restart` |
 | Formulários | `GET/POST /forms`, `GET/PATCH/DELETE /forms/:id`, `GET /forms/:id/submissions`, `POST /forms/:slug/submissions` |
 | Funil | `GET /pipeline/stages`, `GET /pipeline/summary` |
 | Grupos de leads | `GET/POST /groups`, `GET/PATCH/DELETE /groups/:id`, `GET/POST /groups/:id/members`, `DELETE /groups/:id/members/:lead_id` |

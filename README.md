@@ -96,7 +96,7 @@ O canal oficial segue o modelo de cobrança por mensagem da Meta: categoria `MAR
 
 ## API pública
 
-API REST para integrar o DizPara a Postman, N8N, Make, Zapier ou scripts próprios: ler e criar leads, buscar no Google Maps, disparar campanhas, gerir formulários, grupos e tags, consultar o funil e mover leads de etapa, e receber **webhooks**.
+API REST para integrar o DizPara a Postman, N8N, Make, Zapier ou scripts próprios: ler e criar leads, buscar no Google Maps, criar e disparar campanhas, gerir formulários, grupos e tags, consultar o funil e mover leads de etapa, e receber **webhooks**.
 
 - **Base URL:** `https://api.dizpara.com/v1` · JSON (UTF-8). A base não é uma página: abri-la no navegador não mostra nada. Teste com o `curl` abaixo, que envia o token
 - **Autenticação:** token Bearer por usuário (`dzp_live_…`), criado em **API e Integrações → Tokens** e mostrado uma única vez. No banco ficam só o prefixo e o hash SHA-256
@@ -109,9 +109,9 @@ curl https://api.dizpara.com/v1/me \
   -H "Authorization: Bearer dzp_live_SEU_TOKEN"
 ```
 
-**Escopos** (menor privilégio, reavaliados a cada requisição contra as permissões atuais do dono do token): `leads:read` · `leads:write` · `leads:delete` · `leads:capture` · `campaigns:read` · `campaigns:send` · `forms:read` · `forms:write` · `forms:submit` · `pipeline:read` · `pipeline:write` · `groups:read` · `groups:write` · `smartlists:read` · `tags:read` · `tags:write` · `whatsapp:read` · `templates:read` · `org:read` · `webhooks:manage`.
+**Escopos** (menor privilégio, reavaliados a cada requisição contra as permissões atuais do dono do token): `leads:read` · `leads:write` · `leads:delete` · `leads:capture` · `campaigns:read` · `campaigns:write` · `campaigns:send` · `forms:read` · `forms:write` · `forms:submit` · `pipeline:read` · `pipeline:write` · `groups:read` · `groups:write` · `smartlists:read` · `tags:read` · `tags:write` · `whatsapp:read` · `templates:read` · `org:read` · `webhooks:manage`.
 
-**Recursos:** leads (CRUD, notas, score, tags, etapa), busca no Google Maps, campanhas (listar, disparar, pausar, retomar, reiniciar), formulários e respostas, funil, grupos, Smart Lists, tags, conexões WhatsApp e templates, webhooks.
+**Recursos:** leads (CRUD, notas, score, tags, etapa), busca no Google Maps, campanhas (listar, criar, disparar, pausar, retomar, reiniciar), formulários e respostas, funil, grupos, Smart Lists, tags, conexões WhatsApp e templates, webhooks.
 
 **Limites de uso** (janela de 1 minuto, por token e com teto agregado por organização):
 
@@ -124,7 +124,7 @@ curl https://api.dizpara.com/v1/me \
 | Tokens ativos | 1 | 2 | 5 | 20 |
 | Endpoints de webhook | 1 | 3 | 10 | 25 |
 
-Respostas seguem o envelope `{ "data", "error", "meta": { "request_id" } }`. As listagens de volume (leads, campanhas, destinatários, formulários, respostas, grupos, membros, Smart Lists, templates WhatsApp e entregas de webhook) usam paginação por cursor (`limit` de 1 a 200, `meta.has_more` e `meta.next_cursor`); listas pequenas (tags, etapas e resumo do funil, conexões WhatsApp e endpoints de webhook) voltam inteiras, sem cursor. O header `Idempotency-Key` é obrigatório em `POST /leads/search` e `POST /campaigns/:id/dispatch`, e opcional nas demais criações.
+Respostas seguem o envelope `{ "data", "error", "meta": { "request_id" } }`. As listagens de volume (leads, campanhas, destinatários, formulários, respostas, grupos, membros, Smart Lists, templates WhatsApp e entregas de webhook) usam paginação por cursor (`limit` de 1 a 200, `meta.has_more` e `meta.next_cursor`); listas pequenas (tags, etapas e resumo do funil, conexões WhatsApp e endpoints de webhook) voltam inteiras, sem cursor. O header `Idempotency-Key` é obrigatório em `POST /leads/search`, `POST /campaigns/:id/dispatch` e em `POST /campaigns` quando usa `dispatch: true`, e opcional nas demais criações.
 
 **Webhooks de saída:** `lead.created`, `lead.updated`, `lead.status_changed`, `message.received` (Evolution e Meta), `campaign.completed` e `form.submitted`. Entregues por HTTPS, assinados com HMAC-SHA256 (`X-DizPara-Signature`), com reenvio automático e backoff.
 
