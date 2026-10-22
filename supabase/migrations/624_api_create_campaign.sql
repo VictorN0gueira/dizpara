@@ -69,4 +69,83 @@ GRANT EXECUTE ON FUNCTION public.api_token_allowed_scopes() TO service_role;
 REVOKE ALL ON FUNCTION public.api_profile_can_scope(text, jsonb, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.api_profile_can_scope(text, jsonb, text) TO service_role;
 
+-- Task 2 (mesma migration): RPC `api_create_campaign`, consumida pelo
+-- endpoint `POST /v1/campaigns` (Task 6, ainda não implementada) pra criar
+-- campanha como rascunho ou agendada, inserindo atomicamente em
+-- `campaigns` e `campaign_recipients`. SECURITY DEFINER porque o chamador
+-- roda como `service_role` sem contexto de org (igual às outras RPCs
+-- `api_*` já existentes nas migrations 565-581). Todo campo opcional é lido
+-- de `p_campaign` com COALESCE pro MESMO default da coluna (nunca um
+-- default novo decidido aqui) -- a decisão de negócio de qual default
+-- aplicar já é feita no TS (Task 4) antes de montar `p_campaign`; o
+-- COALESCE aqui é só rede de segurança caso a chave não venha.
+CREATE OR REPLACE FUNCTION public.api_create_campaign(
+  p_org_id uuid, p_actor_id uuid, p_campaign jsonb, p_lead_ids uuid[]
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_campaign_id uuid;
+  v_status text;
+BEGIN
+  IF array_length(p_lead_ids, 1) IS NULL OR array_length(p_lead_ids, 1) = 0 THEN
+    RAISE EXCEPTION 'A campanha precisa de ao menos um destinatário' USING ERRCODE = 'check_violation';
+  END IF;
+
+  -- status é sempre derivado (nunca aceito de p_campaign), igual à tela:
+  -- com scheduled_at vira 'agendada', sem vira 'rascunho'.
+  v_status := CASE WHEN p_campaign->>'scheduled_at' IS NOT NULL THEN 'agendada' ELSE 'rascunho' END;
+
+  INSERT INTO public.campaigns (
+    org_id, name, channel, campaign_type, subject, body_text, status,
+    scheduled_at, whatsapp_instance_id, email_config_id, whatsapp_template_id,
+    message_mode, template_bindings, total_recipients, daily_limit,
+    send_speed, random_interval, send_optout_footer, work_hours_start,
+    work_hours_end, end_at, created_by
+  )
+  SELECT
+    p_org_id,
+    p_campaign->>'name',
+    p_campaign->>'channel',
+    COALESCE(p_campaign->>'campaign_type', 'prospecting'),
+    p_campaign->>'subject',
+    p_campaign->>'body_text',
+    v_status,
+    (p_campaign->>'scheduled_at')::timestamptz,
+    (p_campaign->>'whatsapp_instance_id')::uuid,
+    (p_campaign->>'email_config_id')::uuid,
+    (p_campaign->>'whatsapp_template_id')::uuid,
+    p_campaign->>'message_mode',
+    p_campaign->'template_bindings',
+    array_length(p_lead_ids, 1),
+    (p_campaign->>'daily_limit')::integer,
+    COALESCE(p_campaign->>'send_speed', 'medio'),
+    COALESCE((p_campaign->>'random_interval')::boolean, true),
+    COALESCE((p_campaign->>'send_optout_footer')::boolean, true),
+    p_campaign->>'work_hours_start',
+    p_campaign->>'work_hours_end',
+    (p_campaign->>'end_at')::timestamptz,
+    p_actor_id
+  RETURNING id INTO v_campaign_id;
+
+  -- Mesmo shape mínimo que a tela usa pra inserir destinatário: org_id é
+  -- preenchido por trg_set_campaign_recipient_org_id (BEFORE INSERT),
+  -- nunca incluído aqui explicitamente.
+  INSERT INTO public.campaign_recipients (campaign_id, lead_id, status)
+  SELECT v_campaign_id, unnest(p_lead_ids), 'pendente';
+
+  RETURN jsonb_build_object(
+    'id', v_campaign_id,
+    'status', v_status,
+    'total_recipients', array_length(p_lead_ids, 1)
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.api_create_campaign(uuid, uuid, jsonb, uuid[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.api_create_campaign(uuid, uuid, jsonb, uuid[]) TO service_role;
+
 NOTIFY pgrst, 'reload schema';
