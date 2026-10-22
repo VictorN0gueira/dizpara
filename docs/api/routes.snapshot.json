@@ -8,6 +8,14 @@
     "summary": "Lista as campanhas da organização (filtros: status, channel, campaign_type)"
   },
   {
+    "method": "POST",
+    "path": "/campaigns",
+    "scope": "campaigns:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "summary": "Cria uma campanha de WhatsApp ou e-mail como rascunho ou agendada"
+  },
+  {
     "method": "GET",
     "path": "/campaigns/:id",
     "scope": "campaigns:read",

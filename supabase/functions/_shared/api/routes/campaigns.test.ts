@@ -164,6 +164,12 @@ Deno.test('rotas: compilam sem duplicata, escopos válidos e classes/idempotênc
     const r = route('GET', path)
     assertEquals([r.scope, r.rateClass, r.idempotency], ['campaigns:read', 'read', 'none'])
   }
+  const create = route('POST', '/campaigns')
+  assertEquals([create.scope, create.rateClass, create.idempotency], ['campaigns:write', 'write', 'optional'])
+  // POST /campaigns aparece logo depois de GET /campaigns, antes de GET /campaigns/:id (ordem list->create->get->...).
+  const order = campaignRoutes.map((r) => `${r.method} ${r.path}`)
+  assertEquals(order.indexOf('POST /campaigns'), order.indexOf('GET /campaigns') + 1)
+  assert(order.indexOf('POST /campaigns') < order.indexOf('GET /campaigns/:id'))
 })
 
 // ─── GET /campaigns ──────────────────────────────────────────────────────────
@@ -767,6 +773,329 @@ Deno.test('previewAtRiskRecipients: RPC sem dados -> count 0; erro da RPC -> nun
   const failing = makeFakeSb({ rpc: { get_at_risk_recipient_ids: { error: { message: 'db down' } } } })
   const { ctx: ctxFailing } = makeTestContext({ fake: failing })
   assertEquals(await previewAtRiskRecipients(ctxFailing, [LEAD_A], 'email'), { count: 0, lead_ids: [] })
+})
+
+// ─── POST /campaigns (criação) ────────────────────────────────────────────────
+
+/** Corpo mínimo válido de uma campanha de WhatsApp sem template (lead_ids + body_text). */
+function waBody(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return { name: 'Campanha Teste', channel: 'whatsapp', lead_ids: [LEAD_A], body_text: 'Oi {{nome}}', ...over }
+}
+
+function createCtx(fake: ReturnType<typeof makeFakeSb>, over: Parameters<typeof makeTestContext>[0] = {}) {
+  return makeTestContext({ fake, method: 'POST', path: '/campaigns', scopes: ['campaigns:write'], ...over })
+}
+
+Deno.test('POST /campaigns: cria rascunho de WhatsApp com defaults (auto-seleciona instância única conectada)', async () => {
+  const fake = makeFakeSb({
+    tables: {
+      leads: [{ data: [{ id: LEAD_A, radar_status: null }] }],
+      whatsapp_instances: [{ data: [{ id: IID }] }],
+    },
+    rpc: {
+      get_at_risk_recipient_ids: { data: [] },
+      api_create_campaign: { data: { id: CID, status: 'rascunho', total_recipients: 1 } },
+    },
+  })
+  const { ctx, audits } = createCtx(fake, { body: waBody() })
+  const res = await route('POST', '/campaigns').handler(ctx)
+  assertEquals(res.status, 201)
+  const data = res.data as Record<string, unknown>
+  assertEquals(data.id, CID)
+  assertEquals(data.status, 'rascunho')
+  assertEquals(data.skipped_at_risk, { count: 0, lead_ids: [] })
+
+  const createCall = fake.rpcCalls.find((c) => c.name === 'api_create_campaign')!
+  assertEquals(createCall.args, {
+    p_org_id: TEST_ORG,
+    p_actor_id: TEST_USER,
+    p_campaign: {
+      name: 'Campanha Teste',
+      channel: 'whatsapp',
+      campaign_type: 'marketing',
+      subject: null,
+      body_text: 'Oi {{nome}}',
+      scheduled_at: null,
+      whatsapp_instance_id: IID,
+      email_config_id: null,
+      whatsapp_template_id: null,
+      message_mode: 'free',
+      template_bindings: null,
+      daily_limit: 100,
+      send_speed: 'medio',
+      random_interval: true,
+      send_optout_footer: true,
+      work_hours_start: null,
+      work_hours_end: null,
+      end_at: null,
+    },
+    p_lead_ids: [LEAD_A],
+  })
+  assertEquals(audits.length, 1)
+  assertEquals(audits[0].action, 'campaign_created')
+  assertEquals(audits[0].metadata?.recipient_count, 1)
+  assert(everyCallScopedToOrg(fake, TEST_ORG))
+  assert(insertsCarryOrg(fake, TEST_ORG))
+})
+
+Deno.test('POST /campaigns: whatsapp sem template e sem body_text -> 400 invalid_request', async () => {
+  const { ctx } = createCtx(makeFakeSb(), { body: { name: 'X', channel: 'whatsapp', lead_ids: [LEAD_A] } })
+  const err = await apiError(() => route('POST', '/campaigns').handler(ctx))
+  assertEquals([err.status, err.code], [400, 'invalid_request'])
+})
+
+Deno.test('POST /campaigns: e-mail exige subject e body_text -> 400 invalid_request', async () => {
+  const { ctx: semSubject } = createCtx(makeFakeSb(), {
+    body: { name: 'X', channel: 'email', lead_ids: [LEAD_A], body_text: 'Oi' },
+  })
+  assertEquals((await apiError(() => route('POST', '/campaigns').handler(semSubject))).status, 400)
+
+  const { ctx: semBody } = createCtx(makeFakeSb(), {
+    body: { name: 'X', channel: 'email', lead_ids: [LEAD_A], subject: 'Assunto' },
+  })
+  assertEquals((await apiError(() => route('POST', '/campaigns').handler(semBody))).status, 400)
+})
+
+Deno.test('POST /campaigns: whatsapp COM template dispensa body_text', async () => {
+  const fake = makeFakeSb({
+    tables: { leads: [{ data: [{ id: LEAD_A, radar_status: null }] }] },
+    rpc: {
+      get_at_risk_recipient_ids: { data: [] },
+      api_create_campaign: { data: { id: CID, status: 'rascunho', total_recipients: 1 } },
+    },
+  })
+  const { ctx } = createCtx(fake, {
+    body: waBody({ body_text: undefined, whatsapp_instance_id: IID, whatsapp_template_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' }),
+  })
+  const res = await route('POST', '/campaigns').handler(ctx)
+  assertEquals(res.status, 201)
+  const createCall = fake.rpcCalls.find((c) => c.name === 'api_create_campaign')!
+  const payload = createCall.args.p_campaign as Record<string, unknown>
+  assertEquals(payload.message_mode, 'template')
+  assertEquals(payload.whatsapp_template_id, 'dddddddd-dddd-4ddd-8ddd-dddddddddddd')
+})
+
+Deno.test('POST /campaigns: work_hours_start sem work_hours_end -> 400 invalid_request (e vice-versa)', async () => {
+  const { ctx: semEnd } = createCtx(makeFakeSb(), {
+    body: waBody({ whatsapp_instance_id: IID, work_hours_start: '08:00' }),
+  })
+  assertEquals((await apiError(() => route('POST', '/campaigns').handler(semEnd))).status, 400)
+
+  const { ctx: semStart } = createCtx(makeFakeSb(), {
+    body: waBody({ whatsapp_instance_id: IID, work_hours_end: '18:00' }),
+  })
+  assertEquals((await apiError(() => route('POST', '/campaigns').handler(semStart))).status, 400)
+})
+
+Deno.test('POST /campaigns: work_hours_start e work_hours_end juntos -> gravados como enviados; ambos omitidos -> NULL (sem janela)', async () => {
+  const fake = makeFakeSb({
+    tables: { leads: [{ data: [{ id: LEAD_A, radar_status: null }] }] },
+    rpc: {
+      get_at_risk_recipient_ids: { data: [] },
+      api_create_campaign: { data: { id: CID, status: 'rascunho', total_recipients: 1 } },
+    },
+  })
+  const { ctx } = createCtx(fake, {
+    body: waBody({ whatsapp_instance_id: IID, work_hours_start: '09:00', work_hours_end: '17:00' }),
+  })
+  await route('POST', '/campaigns').handler(ctx)
+  const payload = fake.rpcCalls.find((c) => c.name === 'api_create_campaign')!.args.p_campaign as Record<string, unknown>
+  assertEquals([payload.work_hours_start, payload.work_hours_end], ['09:00', '17:00'])
+
+  // omitidos (os dois): por desenho (nota *** do schema), vira NULL/NULL -- sem janela --
+  // e NÃO o '08:00'/'18:00' que a coluna "Default se omitido" da tabela do brief sugere
+  // isoladamente por campo. Ver discussão no relatório da tarefa.
+  const fake2 = makeFakeSb({
+    tables: { leads: [{ data: [{ id: LEAD_A, radar_status: null }] }] },
+    rpc: {
+      get_at_risk_recipient_ids: { data: [] },
+      api_create_campaign: { data: { id: CID, status: 'rascunho', total_recipients: 1 } },
+    },
+  })
+  const { ctx: ctx2 } = createCtx(fake2, { body: waBody({ whatsapp_instance_id: IID }) })
+  await route('POST', '/campaigns').handler(ctx2)
+  const payload2 = fake2.rpcCalls.find((c) => c.name === 'api_create_campaign')!.args.p_campaign as Record<string, unknown>
+  assertEquals([payload2.work_hours_start, payload2.work_hours_end], [null, null])
+})
+
+Deno.test('POST /campaigns: dispatch=true com scheduled_at preenchido -> 400 invalid_request', async () => {
+  const { ctx } = createCtx(makeFakeSb(), {
+    scopes: ['campaigns:write', 'campaigns:send'],
+    body: waBody({ whatsapp_instance_id: IID, dispatch: true, scheduled_at: '2026-12-01T10:00:00Z' }),
+  })
+  const err = await apiError(() => route('POST', '/campaigns').handler(ctx))
+  assertEquals([err.status, err.code], [400, 'invalid_request'])
+})
+
+Deno.test('POST /campaigns: dispatch=true sem escopo campaigns:send -> 403 insufficient_scope, NADA é criado', async () => {
+  const fake = makeFakeSb()
+  const { ctx } = createCtx(fake, {
+    scopes: ['campaigns:write'],
+    body: waBody({ whatsapp_instance_id: IID, dispatch: true }),
+  })
+  const err = await apiError(() => route('POST', '/campaigns').handler(ctx))
+  assertEquals([err.status, err.code], [403, 'insufficient_scope'])
+  assertEquals(fake.calls.length, 0)
+  assertEquals(fake.rpcCalls.length, 0)
+})
+
+Deno.test('POST /campaigns: group_id resolve para 0 leads -> 422 unprocessable, NADA é criado', async () => {
+  const fake = makeFakeSb({
+    tables: { lead_groups: [{ data: { id: GID } }], lead_group_members: [{ data: [] }] },
+  })
+  const { ctx } = createCtx(fake, {
+    body: { name: 'X', channel: 'whatsapp', group_id: GID, body_text: 'Oi', whatsapp_instance_id: IID },
+  })
+  const err = await apiError(() => route('POST', '/campaigns').handler(ctx))
+  assertEquals([err.status, err.code], [422, 'unprocessable'])
+  assertEquals(fake.rpcCalls.length, 0)
+})
+
+Deno.test('POST /campaigns: group_id com membros cria a campanha (fonte alternativa a lead_ids)', async () => {
+  const fake = makeFakeSb({
+    tables: {
+      lead_groups: [{ data: { id: GID } }],
+      lead_group_members: [{ data: [{ lead_id: LEAD_A, leads: { id: LEAD_A } }, { lead_id: LEAD_B, leads: { id: LEAD_B } }] }],
+    },
+    rpc: {
+      get_at_risk_recipient_ids: { data: [] },
+      api_create_campaign: { data: { id: CID, status: 'rascunho', total_recipients: 2 } },
+    },
+  })
+  const { ctx } = createCtx(fake, {
+    body: { name: 'X', channel: 'whatsapp', group_id: GID, body_text: 'Oi', whatsapp_instance_id: IID },
+  })
+  const res = await route('POST', '/campaigns').handler(ctx)
+  assertEquals(res.status, 201)
+  const createCall = fake.rpcCalls.find((c) => c.name === 'api_create_campaign')!
+  assertEquals((createCall.args.p_lead_ids as string[]).sort(), [LEAD_A, LEAD_B].sort())
+})
+
+Deno.test('POST /campaigns: scheduled_at preenchido -> status agendada', async () => {
+  const fake = makeFakeSb({
+    tables: { leads: [{ data: [{ id: LEAD_A, radar_status: null }] }] },
+    rpc: {
+      get_at_risk_recipient_ids: { data: [] },
+      api_create_campaign: { data: { id: CID, status: 'agendada', total_recipients: 1 } },
+    },
+  })
+  const { ctx } = createCtx(fake, {
+    body: waBody({ whatsapp_instance_id: IID, scheduled_at: '2026-12-01T10:00:00Z' }),
+  })
+  const res = await route('POST', '/campaigns').handler(ctx)
+  assertEquals(res.status, 201)
+  assertEquals((res.data as Record<string, unknown>).status, 'agendada')
+  const payload = fake.rpcCalls.find((c) => c.name === 'api_create_campaign')!.args.p_campaign as Record<string, unknown>
+  assertEquals(payload.scheduled_at, new Date('2026-12-01T10:00:00Z').toISOString())
+})
+
+Deno.test('POST /campaigns: campo desconhecido (ex. media_url) -> 400 invalid_request (whitelist)', async () => {
+  const { ctx } = createCtx(makeFakeSb(), {
+    body: waBody({ whatsapp_instance_id: IID, media_url: 'https://storage.interno/arquivo.png' }),
+  })
+  const err = await apiError(() => route('POST', '/campaigns').handler(ctx))
+  assertEquals([err.status, err.code], [400, 'invalid_request'])
+})
+
+Deno.test('POST /campaigns: campaign_type sequence -> 400 invalid_request (enum não aceita)', async () => {
+  const { ctx } = createCtx(makeFakeSb(), {
+    body: waBody({ whatsapp_instance_id: IID, campaign_type: 'sequence' }),
+  })
+  const err = await apiError(() => route('POST', '/campaigns').handler(ctx))
+  assertEquals([err.status, err.code], [400, 'invalid_request'])
+})
+
+Deno.test('POST /campaigns: whatsapp_instance_id omitido com 0 ou 2+ conexões -> 400 (sem auto-seleção)', async () => {
+  for (const instances of [[], [{ id: IID }, { id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' }]]) {
+    const fake = makeFakeSb({ tables: { whatsapp_instances: [{ data: instances }] } })
+    const { ctx } = createCtx(fake, { body: waBody() })
+    const err = await apiError(() => route('POST', '/campaigns').handler(ctx))
+    assertEquals([err.status, err.code], [400, 'invalid_request'], JSON.stringify(instances))
+  }
+})
+
+Deno.test('POST /campaigns: e-mail auto-seleciona email_config_id único; 0 ou 2+ -> 400', async () => {
+  const CFG = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+  const fake = makeFakeSb({
+    tables: { leads: [{ data: [{ id: LEAD_A, radar_status: null }] }], email_configs: [{ data: [{ id: CFG }] }] },
+    rpc: {
+      get_at_risk_recipient_ids: { data: [] },
+      api_create_campaign: { data: { id: CID, status: 'rascunho', total_recipients: 1 } },
+    },
+  })
+  const { ctx } = createCtx(fake, {
+    body: { name: 'X', channel: 'email', lead_ids: [LEAD_A], subject: 'Assunto', body_text: 'Oi' },
+  })
+  const res = await route('POST', '/campaigns').handler(ctx)
+  assertEquals(res.status, 201)
+  const payload = fake.rpcCalls.find((c) => c.name === 'api_create_campaign')!.args.p_campaign as Record<string, unknown>
+  assertEquals(payload.email_config_id, CFG)
+  assertEquals(payload.whatsapp_instance_id, null)
+
+  const fakeZero = makeFakeSb({ tables: { email_configs: [{ data: [] }] } })
+  const { ctx: ctxZero } = createCtx(fakeZero, {
+    body: { name: 'X', channel: 'email', lead_ids: [LEAD_A], subject: 'Assunto', body_text: 'Oi' },
+  })
+  assertEquals((await apiError(() => route('POST', '/campaigns').handler(ctxZero))).status, 400)
+})
+
+Deno.test('POST /campaigns: dispatch=true com escopo e papel certos -> chama performDispatch (fetch mockado), resposta 202', async () => {
+  const fake = makeFakeSb({
+    tables: {
+      leads: [{ data: [{ id: LEAD_A, radar_status: null }] }],
+      campaigns: [
+        { data: campaignRow({ total_recipients: 1 }) },
+        { data: null },
+        { data: { status: 'enviando', pause_reason: null, sent_count: 0, failed_count: 0, total_recipients: 1 } },
+      ],
+      profiles: [{ data: { role: 'owner' } }],
+      whatsapp_instances: [{ data: { id: IID, status: 'connected' } }],
+    },
+    rpc: {
+      get_at_risk_recipient_ids: { data: [] },
+      api_create_campaign: { data: { id: CID, status: 'rascunho', total_recipients: 1 } },
+      check_rate_limit: { data: true },
+    },
+  })
+  const { ctx, audits } = createCtx(fake, {
+    scopes: ['campaigns:write', 'campaigns:send'],
+    body: waBody({ whatsapp_instance_id: IID, dispatch: true }),
+  })
+  await withEdge(() => jsonResponse({ sent: 1 }), async (calls) => {
+    const res = await route('POST', '/campaigns').handler(ctx)
+    assertEquals(res.status, 202)
+    assertEquals(calls.length, 1)
+    assertEquals(calls[0].body, { campaign_id: CID })
+    const data = res.data as Record<string, unknown>
+    assertEquals(data.id, CID)
+    assertEquals((data.skipped_at_risk as Record<string, unknown>).count, 0)
+  })
+  assertEquals(audits.map((a) => a.action), ['campaign_created', 'campaign_dispatched'])
+  assert(everyCallScopedToOrg(fake, TEST_ORG))
+})
+
+Deno.test('POST /campaigns: dispatch=true mas membro comum (não owner/admin) -> 403, campanha já foi criada (não desfaz o rascunho)', async () => {
+  const fake = makeFakeSb({
+    tables: {
+      leads: [{ data: [{ id: LEAD_A, radar_status: null }] }],
+      profiles: [{ data: { role: 'member' } }],
+    },
+    rpc: {
+      get_at_risk_recipient_ids: { data: [] },
+      api_create_campaign: { data: { id: CID, status: 'rascunho', total_recipients: 1 } },
+    },
+  })
+  const { ctx, audits } = createCtx(fake, {
+    scopes: ['campaigns:write', 'campaigns:send'],
+    body: waBody({ whatsapp_instance_id: IID, dispatch: true }),
+  })
+  const err = await apiError(() => route('POST', '/campaigns').handler(ctx))
+  assertEquals(err.status, 403)
+  // A campanha foi criada (RPC já rodou) antes do gate de papel do disparo -- documentado no
+  // relatório: dispatch:true tenta disparar o rascunho recém-criado, mas um 403 aqui não desfaz
+  // a criação (mesmo comportamento de resume: o estado já mudou, só o disparo em si falhou).
+  assertEquals(fake.rpcCalls.some((c) => c.name === 'api_create_campaign'), true)
+  assertEquals(audits.map((a) => a.action), ['campaign_created'])
 })
 
 // ─── migration 573 (rascunho) ────────────────────────────────────────────────

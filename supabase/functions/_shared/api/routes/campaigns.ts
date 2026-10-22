@@ -1,7 +1,14 @@
-// Campanhas pela API pública: leitura (lista, detalhe, destinatários) e controle
-// (disparar, pausar, retomar, reiniciar) de campanhas JÁ CRIADAS no app. A API v1
-// NÃO cria campanhas: a criação é um wizard complexo (variantes A/B, split de
-// chips, templates Meta, recorrência) e vive só na UI.
+// Campanhas pela API pública: criação, leitura (lista, detalhe, destinatários) e
+// controle (disparar, pausar, retomar, reiniciar) de campanhas.
+//
+// POST /campaigns cria campanhas SIMPLES de WhatsApp ou e-mail, como rascunho ou
+// agendada. FORA DE ESCOPO nesta fase (não implementado -- o corpo com qualquer
+// um destes campos é recusado com 400 pelo validador, que é whitelist): sequência
+// multicanal (`campaign_type` fica restrito a prospecting/marketing nesta rota),
+// `smart_list_id` como fonte de destinatário (só `lead_ids` ou `group_id`), mídia
+// (`media_url`/`media_type`), mensagem interativa (`interactive`) e campanhas
+// recorrentes (`campaign_schedules`) -- o wizard da tela continua sendo o único
+// jeito de criar essas variantes mais complexas.
 //
 // PRINCÍPIO: nada aqui é caminho paralelo. Disparar/retomar reusam as MESMAS Edge
 // Functions que o botão da UI chama (send-whatsapp / send-email) -- é nelas que a
@@ -17,7 +24,7 @@
 // carrega a campanha com `.eq('org_id', ctx.orgId)` ANTES e devolve 404 se não for
 // da org -- sem isso um token poderia disparar a campanha de outra organização.
 
-import { accepted, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
+import { accepted, created, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
 import { unwrap } from '../db-errors.ts'
 import { s } from '../validate.ts'
 import {
@@ -397,10 +404,10 @@ async function listRecipients(ctx: ApiContext): Promise<ApiResult> {
 }
 
 // ─── resolução de destinatários (criação de campanha) ────────────────────────
-// Usado por POST /campaigns (próxima tarefa do plano -- o handler em si ainda não
-// existe neste arquivo). Mesmo critério de "quem pode ser destinatário" que grupos
-// já usam: lead "normal" (radar_status nulo) ou oportunidade do Radar já ACEITA
-// (GROUPABLE_RADAR_STATUS, importada de groups.ts -- nunca duplicar a constante).
+// Usado por POST /campaigns (handler createCampaign, mais abaixo). Mesmo critério
+// de "quem pode ser destinatário" que grupos já usam: lead "normal" (radar_status
+// nulo) ou oportunidade do Radar já ACEITA (GROUPABLE_RADAR_STATUS, importada de
+// groups.ts -- nunca duplicar a constante).
 
 /** `.in('id', [...])` vira URL: mesmo teto de groups.ts (LEAD_ID_CHUNK) pra não
  *  estourar o limite de request-line do Kong/PostgREST com lead_ids grande. */
@@ -503,6 +510,211 @@ export async function previewAtRiskRecipients(
   }
   const ids = (data ?? []) as string[]
   return { count: ids.length, lead_ids: ids.slice(0, AT_RISK_PREVIEW_LEAD_IDS_LIMIT) }
+}
+
+// ─── criação (POST /campaigns) ────────────────────────────────────────────────
+// `campaign_type` restrito a prospecting/marketing nesta rota (sequência fica de
+// fora -- ver comentário de cabeçalho do arquivo); `message_mode` restrito a
+// template/free (sem 'combined', que depende de mensagem interativa).
+const CAMPAIGN_CREATE_TYPES = ['prospecting', 'marketing'] as const
+const MESSAGE_MODES = ['template', 'free'] as const
+const SEND_SPEEDS = ['muito_lento', 'lento', 'medio', 'rapido'] as const
+const WORK_HOURS_RE = /^([01]\d|2[0-3]):[0-5]\d$/
+/** Mesmo teto usado como "grande o bastante pra qualquer campanha real, pequeno o
+ *  bastante pra não virar vetor de abuso" -- a resolução de verdade (resolveRecipientLeadIds)
+ *  continua consultando o banco em lotes de RECIPIENT_LEAD_ID_CHUNK. */
+const MAX_CREATE_LEAD_IDS = 20_000
+const DEFAULT_DAILY_LIMIT = 100
+
+const createCampaignSchema = s.object({
+  name: s.string({ min: 1, max: 200 }),
+  channel: s.enum(CAMPAIGN_CHANNELS),
+  lead_ids: s.array(s.uuid(), { min: 1, max: MAX_CREATE_LEAD_IDS, unique: true }).optional(),
+  group_id: s.uuid().optional(),
+  campaign_type: s.enum(CAMPAIGN_CREATE_TYPES).optional(),
+  whatsapp_instance_id: s.uuid().optional(),
+  email_config_id: s.uuid().optional(),
+  whatsapp_template_id: s.uuid().optional(),
+  message_mode: s.enum(MESSAGE_MODES).optional(),
+  template_bindings: s.json().optional(),
+  subject: s.string({ max: 200 }).optional(),
+  body_text: s.string({ max: 4096 }).optional(),
+  send_speed: s.enum(SEND_SPEEDS).optional(),
+  daily_limit: s.integer({ min: 1, max: 9999 }).nullable().optional(),
+  random_interval: s.boolean().optional(),
+  send_optout_footer: s.boolean().optional(),
+  work_hours_start: s.string({ pattern: WORK_HOURS_RE }).nullable().optional(),
+  work_hours_end: s.string({ pattern: WORK_HOURS_RE }).nullable().optional(),
+  end_at: s.datetime().nullable().optional(),
+  scheduled_at: s.datetime().nullable().optional(),
+  dispatch: s.boolean().optional(),
+})
+
+type CreateCampaignBody = ReturnType<typeof createCampaignSchema.parse>
+
+interface CreateCampaignResult {
+  id: string
+  status: string
+  total_recipients: number
+}
+
+/**
+ * `channel==='email'` exige subject+body_text (a tela nunca manda e-mail vazio); WhatsApp
+ * SEM template exige body_text (o conteúdo vem do template quando `whatsapp_template_id`
+ * está presente -- ver assertSendReady/message_mode da própria campanha).
+ */
+function assertMessageContentReady(body: CreateCampaignBody): void {
+  if (body.channel === 'email') {
+    if (!body.subject) throw errors.invalid('subject é obrigatório para campanhas de e-mail.')
+    if (!body.body_text) throw errors.invalid('body_text é obrigatório para campanhas de e-mail.')
+    return
+  }
+  if (!body.whatsapp_template_id && !body.body_text) {
+    throw errors.invalid('body_text é obrigatório quando a campanha de WhatsApp não usa um template (whatsapp_template_id).')
+  }
+}
+
+/**
+ * work_hours_start/end: omitido e `null` explícito são tratados da MESMA forma (nota ***
+ * do brief da tarefa) -- "ambos ausentes" vira NULL/NULL no banco (sem janela de horário,
+ * a campanha pode enviar a qualquer hora), nunca o '08:00'/'18:00' que o wizard pré-popula
+ * como valor inicial do toggle (esse é um default de UI pra um campo que começa HABILITADO
+ * na tela; a API, sem toggle, trata ausência como "não quero essa restrição" -- decisão
+ * documentada no relatório da Task 6, já que a tabela do brief lista '08:00'/'18:00' como
+ * "default se omitido" por campo isoladamente, mas a nota *** anexada aos dois campos
+ * descreve explicitamente o comportamento do PAR como NULL/NULL). Exatamente um dos dois
+ * presente (o outro null/omitido) é sempre 400 -- nunca uma janela pela metade.
+ */
+function resolveWorkHours(body: CreateCampaignBody): { start: string | null; end: string | null } {
+  const start = body.work_hours_start ?? null
+  const end = body.work_hours_end ?? null
+  if ((start === null) !== (end === null)) {
+    throw errors.invalid('Informe work_hours_start e work_hours_end juntos, ou nenhum dos dois.')
+  }
+  return { start, end }
+}
+
+/** Auto-seleção só quando a org tem EXATAMENTE 1 instância conectada -- 0 ou 2+ exige o id explícito. */
+async function resolveWhatsappInstanceId(ctx: ApiContext, provided?: string): Promise<string> {
+  if (provided) return provided
+  const rows = unwrap(
+    await ctx.sb.from('whatsapp_instances').select('id').eq('org_id', ctx.orgId).eq('status', 'connected'),
+  ) as Array<{ id: string }> | null
+  if (!rows || rows.length !== 1) {
+    throw errors.invalid('Informe whatsapp_instance_id: a organização tem mais de uma conexão de WhatsApp (ou nenhuma).')
+  }
+  return rows[0].id
+}
+
+/** Idem para e-mail -- sem filtro de "status" (email_configs não tem um conceito equivalente a 'connected'). */
+async function resolveEmailConfigId(ctx: ApiContext, provided?: string): Promise<string> {
+  if (provided) return provided
+  const rows = unwrap(
+    await ctx.sb.from('email_configs').select('id').eq('org_id', ctx.orgId),
+  ) as Array<{ id: string }> | null
+  if (!rows || rows.length !== 1) {
+    throw errors.invalid('Informe email_config_id: a organização tem mais de uma configuração de e-mail (ou nenhuma).')
+  }
+  return rows[0].id
+}
+
+/** Só resolve/exige o remetente do canal ESCOLHIDO -- o outro campo fica sempre null. */
+async function resolveChannelSender(
+  ctx: ApiContext,
+  body: CreateCampaignBody,
+): Promise<{ whatsappInstanceId: string | null; emailConfigId: string | null }> {
+  if (body.channel === 'whatsapp') {
+    return { whatsappInstanceId: await resolveWhatsappInstanceId(ctx, body.whatsapp_instance_id), emailConfigId: null }
+  }
+  return { whatsappInstanceId: null, emailConfigId: await resolveEmailConfigId(ctx, body.email_config_id) }
+}
+
+/**
+ * Sequência do handler (brief Task 6, Step 3):
+ *   1. parse (whitelist);
+ *   2. validações cruzadas (conteúdo por canal, janela de horário, dispatch+scheduled_at) -- 400, sem nenhuma
+ *      escrita/consulta ao banco ainda;
+ *   3. dispatch:true exige o escopo campaigns:send ANTES de qualquer resolução/escrita -- um token só com
+ *      campaigns:write nunca chega a criar o rascunho se pediu disparo imediato sem ter o escopo;
+ *   4. resolve o remetente do canal (auto-seleção se a org tem exatamente 1);
+ *   5-6. resolve destinatários + prévia de risco (Task 3, nunca lança);
+ *   7. RPC atômica api_create_campaign (Task 2) -- todo default já resolvido aqui no TS, o COALESCE da RPC é
+ *      só rede de segurança;
+ *   8. audita;
+ *   9-10. sem dispatch -> 201; com dispatch -> reusa EXATAMENTE as mesmas checagens/função de
+ *      POST /campaigns/:id/dispatch (requireOwnerOrAdmin, assertDispatchable, assertSendReady,
+ *      takeDispatchLock, performDispatch) -- nunca um atalho que pule alguma delas.
+ */
+async function createCampaign(ctx: ApiContext): Promise<ApiResult> {
+  const body = createCampaignSchema.parse(await ctx.body())
+
+  assertMessageContentReady(body)
+  const workHours = resolveWorkHours(body)
+  if (body.dispatch && body.scheduled_at) {
+    throw errors.invalid('Não é possível disparar imediatamente (dispatch=true) e agendar (scheduled_at) ao mesmo tempo.')
+  }
+  if (body.dispatch && !ctx.scopes.has('campaigns:send')) {
+    throw errors.insufficientScope('campaigns:send')
+  }
+
+  const { whatsappInstanceId, emailConfigId } = await resolveChannelSender(ctx, body)
+  const leadIds = await resolveRecipientLeadIds(ctx, body)
+  const atRisk = await previewAtRiskRecipients(ctx, leadIds, body.channel)
+
+  const campaignPayload = {
+    name: body.name,
+    channel: body.channel,
+    campaign_type: body.campaign_type ?? 'marketing',
+    subject: body.subject ?? null,
+    body_text: body.body_text ?? null,
+    scheduled_at: body.scheduled_at ?? null,
+    whatsapp_instance_id: whatsappInstanceId,
+    email_config_id: emailConfigId,
+    whatsapp_template_id: body.whatsapp_template_id ?? null,
+    message_mode: body.message_mode ?? (body.whatsapp_template_id ? 'template' : 'free'),
+    template_bindings: body.template_bindings ?? null,
+    // daily_limit é nullable+optional: omitido -> default 100 (como a tela); null EXPLÍCITO é
+    // preservado (sem teto diário) -- diferente de work_hours, aqui omitido e null NÃO são a
+    // mesma coisa, então o `??` (que colapsaria os dois) não serve.
+    daily_limit: body.daily_limit === undefined ? DEFAULT_DAILY_LIMIT : body.daily_limit,
+    send_speed: body.send_speed ?? 'medio',
+    random_interval: body.random_interval ?? true,
+    send_optout_footer: body.send_optout_footer ?? true,
+    work_hours_start: workHours.start,
+    work_hours_end: workHours.end,
+    end_at: body.end_at ?? null,
+  }
+
+  const result = unwrap(
+    await ctx.sb.rpc('api_create_campaign', {
+      p_org_id: ctx.orgId,
+      p_actor_id: ctx.userId,
+      p_campaign: campaignPayload,
+      p_lead_ids: leadIds,
+    }),
+  ) as CreateCampaignResult
+
+  ctx.audit({
+    action: 'campaign_created',
+    entityName: body.name,
+    metadata: { campaign_id: result.id, channel: body.channel, recipient_count: leadIds.length },
+  })
+
+  if (!body.dispatch) {
+    return created({ ...result, skipped_at_risk: atRisk })
+  }
+  // Defensivo: dispatch+scheduled_at juntos já foi recusado acima, então result.status é sempre
+  // 'rascunho' aqui na prática -- mas nunca assume isso sem checar (api_create_campaign é quem
+  // decide o status de verdade).
+  if (result.status === 'rascunho') {
+    const campaign = await loadActionRow(ctx, result.id)
+    await requireOwnerOrAdmin(ctx, 'disparar')
+    assertDispatchable(ctx, campaign)
+    await assertSendReady(ctx, campaign)
+    await takeDispatchLock(ctx, result.id)
+    return performDispatch(ctx, campaign, { skipped_at_risk: atRisk })
+  }
+  return created({ ...result, skipped_at_risk: atRisk })
 }
 
 // ─── controle ────────────────────────────────────────────────────────────────
@@ -672,6 +884,16 @@ export const campaignRoutes: RouteDef[] = [
     idempotency: 'none',
     summary: 'Lista as campanhas da organização (filtros: status, channel, campaign_type)',
     handler: listCampaigns,
+  }),
+
+  defineRoute({
+    method: 'POST',
+    path: '/campaigns',
+    scope: 'campaigns:write',
+    rateClass: 'write',
+    idempotency: 'optional',
+    summary: 'Cria uma campanha de WhatsApp ou e-mail como rascunho ou agendada',
+    handler: createCampaign,
   }),
 
   defineRoute({
