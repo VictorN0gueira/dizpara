@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useLayoutEffect } from 'react'
 import { Outlet, Navigate, Link, useLocation } from 'react-router-dom'
 import { WarningCircle, Shield } from '@phosphor-icons/react'
 import Sidebar from './Sidebar'
@@ -11,12 +11,14 @@ import { TermsGate } from '@/shared/components/TermsGate'
 import { TermsNoticeBanner } from '@/shared/components/TermsNoticeBanner'
 import { BrandLoader } from '@/shared/ui/BrandLoader'
 import { useOrg } from '@/app/providers/OrgContext'
+import { useTheme } from '@/app/providers/ThemeContext'
 import { resolveGate } from '@/app/providers/paymentGate'
 import { prefetchCommonRoutes } from '@/shared/lib/prefetchRoutes'
 import { TourProvider, TourGate } from '@/features/tour'
 
 export default function AppLayout() {
   const { org, needsPlan, isInGrace, isOverdue, graceDaysLeft, loading, hasPermission } = useOrg()
+  const { theme } = useTheme()
   const location = useLocation()
   const isAdminRoute = location.pathname.startsWith('/admin')
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -25,6 +27,22 @@ export default function AppLayout() {
   // Pré-carrega os chunks das telas mais usadas quando o navegador fica ocioso,
   // para que a primeira navegação a elas seja instantânea (sem spinner do Suspense).
   useEffect(() => { prefetchCommonRoutes() }, [])
+
+  // O modo escuro só existe DENTRO do sistema logado — esta é a única
+  // instância em todo o app que aplica `.dark` no `<html>` (ThemeContext só
+  // guarda o estado/preferência, de propósito). O cleanup remove a classe ao
+  // desmontar, então sair do app (qualquer navegação pra fora de AppLayout)
+  // sempre volta pro claro, mesmo com o tema salvo em "escuro".
+  // useLayoutEffect (não useEffect): achado real de revisão -- um efeito
+  // passivo roda DEPOIS do browser pintar o commit, então a troca de rota
+  // (unmount do AppLayout + mount da página pública, síncrono no commit)
+  // podia pintar 1 frame com `.dark` ainda no <html> antes do cleanup rodar.
+  // useLayoutEffect roda síncrono, antes da pintura -- mesma técnica usada
+  // pro script anti-flash do index.html, aqui pro lado client-side.
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+    return () => { document.documentElement.classList.remove('dark') }
+  }, [theme])
 
   // Durante carregamento: spinner fullscreen SEM sidebar/nav.
   // Sem isso o usuário conseguia clicar no Sidebar e navegar para /leads, /campaigns

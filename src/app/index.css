@@ -89,6 +89,17 @@
     --ring: 240 87% 31%;
   }
 
+  /* Escala de fonte do widget de acessibilidade (site público) — valor
+     default 1 é inofensivo em qualquer rota; só o AccessibilityWidget
+     escreve nesta var, e só enquanto a rota atual é pública. */
+  :root {
+    --a11y-font-scale: 1;
+  }
+
+  html {
+    font-size: calc(100% * var(--a11y-font-scale));
+  }
+
   .dark {
     --background: 240 87% 6%;
     --foreground: 220 20% 95%;
@@ -223,6 +234,26 @@ input:-webkit-autofill:active {
     background-size: 40px 40px;
   }
 
+  /* Grão sutil pras superfícies azul-escuras da landing (stats band, âncora
+     de preço, CTA final) — mata o aspecto "chapado" sem precisar de imagem,
+     via SVG de ruído inline. position: relative aqui, mas a seção precisa de
+     overflow-hidden (todas já têm) pro ::before não vazar das bordas
+     arredondadas. mix-blend-mode: overlay funciona bem sobre os gradientes
+     navy já usados nesses blocos. */
+  .grain {
+    position: relative;
+  }
+
+  .grain::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.05;
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
   .progress-bar-gradient {
     background: linear-gradient(90deg, #0A0A93, #008BFE, #09C0E0);
     background-size: 200% 100%;
@@ -355,4 +386,31 @@ input:-webkit-autofill:active {
     background: white;
     color: black;
   }
+}
+
+/* ── Acessibilidade (site público) — classes aplicadas ao <html> pelo
+   AccessibilityWidget (src/shared/components/a11y/AccessibilityWidget.tsx,
+   via AccessibilityContext). Só existem em rota pública — ver o efeito em
+   AccessibilityContext.tsx que remove tudo ao entrar no sistema logado. ──── */
+.a11y-high-contrast { filter: contrast(150%); }
+.a11y-grayscale { filter: grayscale(100%); }
+.a11y-high-contrast.a11y-grayscale { filter: contrast(150%) grayscale(100%); }
+
+.a11y-no-animations *,
+.a11y-no-animations *::before,
+.a11y-no-animations *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+.a11y-underline-links a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.a11y-readable-font,
+.a11y-readable-font * {
+  font-family: Arial, Helvetica, sans-serif !important;
+  letter-spacing: 0.01em !important;
 }

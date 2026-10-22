@@ -1,8 +1,10 @@
 import { Link } from 'react-router-dom'
 import { useEffect, useState, useRef, lazy, Suspense, Component } from 'react'
 import type { ReactNode } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
+import { useReducedMotionConfig, MotionConfig } from 'framer-motion'
 import { PriceAnchorCta } from '@/shared/components/landing/PriceAnchorCta'
+import { FloatOrb, ScrollReveal } from '@/shared/components/landing/motion'
+import { useAccessibility } from '@/features/a11y/AccessibilityContext'
 const Player = lazy(() => import('@lottiefiles/react-lottie-player').then(m => ({ default: m.Player })))
 
 // Error boundary silencioso para as animações Lottie (conteúdo decorativo).
@@ -81,7 +83,6 @@ import {
 import { isSiteEnrichOpen, siteEnrichOpensLabel, siteEnrichQuotaText } from '@/shared/lib/siteEnrichment'
 import { Button } from '@/shared/ui/button'
 import { Logo } from '@/shared/ui/Logo'
-import { ThemeToggle } from '@/shared/ui/theme-toggle'
 import { useMeta } from '@/shared/hooks/useMeta'
 import { MouseGlow } from '@/shared/components/fx/MouseGlow'
 import { PLAN_FEATURE_MATRIX } from '@/shared/lib/planFeatures'
@@ -98,6 +99,15 @@ const BUSINESS_CONTACT_WHATSAPP = '5581984451243' // comercial DizPara
 // ─── Lottie animation files (bundled locally — evita dependência de CDN + CSP)
 const LOTTIE_ROCKET = '/animations/rocket.json'
 const LOTTIE_PHONE_CHAT = '/animations/phone-chat.json'
+
+// Mesmo ruído SVG da utilitária .grain (index.css), mas como imagem de fundo
+// direta via `style` — usado onde um `::before` de pseudo-elemento seria
+// arriscado: o card Pro de preços (badge "Mais popular" vaza pra fora do
+// card via `-top-4`, então o card não pode ter overflow-hidden) e o header
+// da tabela comparativa (<tr>, suporte frágil a position/overflow em alguns
+// navegadores). backgroundBlendMode: 'soft-light' mistura com o gradiente
+// navy já definido em cada style, sem precisar de nó extra no DOM.
+const NOISE_BG = 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'120\' height=\'120\'%3E%3Cfilter id=\'n\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.9\' numOctaves=\'2\' stitchTiles=\'stitch\'/%3E%3C/filter%3E%3Crect width=\'100%25\' height=\'100%25\' filter=\'url(%23n)\'/%3E%3C/svg%3E")'
 
 // ─── Static data ──────────────────────────────────────────────────────────────
 const features = [
@@ -458,6 +468,7 @@ function Counter({ value }: { value: string }) {
   const [display, setDisplay] = useState('0')
   const ref = useRef<HTMLSpanElement>(null)
   const observed = useRef(false)
+  const prefersReduced = useReducedMotionConfig()
 
   useEffect(() => {
     const el = ref.current
@@ -470,7 +481,7 @@ function Counter({ value }: { value: string }) {
         observed.current = true
         observer.disconnect()
 
-        if (!parsed) {
+        if (!parsed || prefersReduced) {
           setTimeout(() => setDisplay(value), 300)
           return
         }
@@ -495,7 +506,7 @@ function Counter({ value }: { value: string }) {
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [value])
+  }, [value, prefersReduced])
 
   return <span ref={ref} aria-live="polite" aria-atomic="true">{display}</span>
 }
@@ -576,71 +587,23 @@ function WhatsAppButton({ whatsapp }: { whatsapp: string }) {
   )
 }
 
-// ─── Floating orb (respeita prefers-reduced-motion) ──────────────────────────
-function FloatOrb({ className, style, yRange = 20, duration = 8, delay = 0 }: {
-  className?: string
-  style?: React.CSSProperties
-  yRange?: number
-  duration?: number
-  delay?: number
-}) {
-  const prefersReduced = useReducedMotion()
-  if (prefersReduced) return <div className={className} style={style} />
-  return (
-    <motion.div
-      animate={{ y: [0, -yRange, 0] }}
-      transition={{ duration, repeat: Infinity, ease: 'easeInOut', delay }}
-      className={className}
-      style={style}
-    />
-  )
-}
-
-// ─── Scroll reveal ───────────────────────────────────────────────────────────
-const revealVariants = {
-  fadeUp:    { hidden: { opacity: 0, y: 48 },   visible: { opacity: 1, y: 0 } },
-  fadeDown:  { hidden: { opacity: 0, y: -48 },  visible: { opacity: 1, y: 0 } },
-  fadeLeft:  { hidden: { opacity: 0, x: -64 },  visible: { opacity: 1, x: 0 } },
-  fadeRight: { hidden: { opacity: 0, x: 64 },   visible: { opacity: 1, x: 0 } },
-  scaleIn:   { hidden: { opacity: 0, scale: 0.82 }, visible: { opacity: 1, scale: 1 } },
-  rotateIn:  { hidden: { opacity: 0, scale: 0.9, rotate: -6 }, visible: { opacity: 1, scale: 1, rotate: 0 } },
-}
-type RevealVariant = keyof typeof revealVariants
-
-function ScrollReveal({
-  children,
-  variant = 'fadeUp',
-  delay = 0,
-  className,
-}: {
-  children: ReactNode
-  variant?: RevealVariant
-  delay?: number
-  className?: string
-}) {
-  const prefersReduced = useReducedMotion()
-  const v = revealVariants[variant]
-  if (prefersReduced) return <div className={className}>{children}</div>
-  return (
-    <motion.div
-      initial={v.hidden}
-      whileInView={v.visible}
-      // once: true -- com false, a animação (fade + deslocar 48px) disparava
-      // de novo toda vez que o elemento cruzava a borda de visibilidade da
-      // tela durante o scroll (inclusive scroll lento/com bounce no mobile),
-      // fazendo o conteúdo "tremer" repetidamente perto dessa borda -- achado
-      // real reportado pelo usuário no toggle Mensal/Anual da seção de preços.
-      viewport={{ once: true, margin: '-40px' }}
-      transition={{ duration: 0.6, delay, ease: [0.16, 1, 0.3, 1] }}
-      className={className}
-    >
-      {children}
-    </motion.div>
-  )
-}
-
 // ─── Main Landing Page ────────────────────────────────────────────────────────
 export default function LandingPage() {
+  // "Pausar animações" do widget de acessibilidade (achado real de revisão,
+  // 2 rodadas): a classe .a11y-no-animations (index.css) só zera
+  // animation/transition CSS -- sem efeito sobre FloatOrb/ScrollReveal/
+  // Counter/KanbanDemo, movidos por framer-motion/rAF, não CSS. 1ª tentativa
+  // (envolver a árvore em <MotionConfig reducedMotion="always"> sozinho) NÃO
+  // funcionava -- confirmado ao vivo, os orbs continuavam se movendo --
+  // porque esses componentes chamavam useReducedMotion(), que só lê a media
+  // query do SO e NUNCA consulta o MotionConfigContext. O fix real foi nos
+  // PRÓPRIOS componentes (motion.tsx, Counter abaixo, KanbanDemo.tsx):
+  // trocar pra useReducedMotionConfig(), que aí sim respeita o "always" daqui
+  // -- este MotionConfig continua sendo o único lugar que liga o toggle
+  // manual a esses componentes, agora de verdade. KanbanDemo é lazy mas
+  // herda o contexto normalmente (Suspense não quebra Context); já a
+  // CampaignAnimation (pré-existente, fora desta rodada) ainda só olha o SO.
+  const { state: a11yState } = useAccessibility()
   useMeta({
     title: 'Captura de Leads do Google Maps + WhatsApp e E-mail',
     description: 'Capture leads de empresas direto do Google Maps, dispare campanhas por WhatsApp e e-mail e qualifique prospects com IA. Prospecção B2B automatizada para PMEs brasileiras. Comece hoje.',
@@ -688,6 +651,7 @@ export default function LandingPage() {
   }
 
   return (
+    <MotionConfig reducedMotion={a11yState.noAnimations ? 'always' : 'user'}>
     <div className="min-h-screen bg-background overflow-x-hidden relative">
       {/* Mouse-tracking glow global (desliga em mobile + reduced-motion) */}
       <MouseGlow color="rgba(0, 139, 254, 0.08)" size={720} intensity={1} />
@@ -724,9 +688,6 @@ export default function LandingPage() {
 
           {/* CTAs */}
           <div className="flex items-center gap-3">
-            <div className="hidden md:inline-flex">
-              <ThemeToggle />
-            </div>
             <Link to="/auth">
               <Button variant="ghost" size="sm" className="font-medium">Entrar</Button>
             </Link>
@@ -839,8 +800,28 @@ export default function LandingPage() {
       </section>
 
       {/* ─── STATS BAR ─── */}
-      <section className="py-16 border-y border-border/40" style={{ background: 'linear-gradient(90deg, #0A0A93 0%, #050550 100%)' }}>
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section
+        className="relative overflow-hidden py-16 grain mesh-grid"
+        style={{
+          background: 'linear-gradient(90deg, #0A0A93 0%, #050550 100%)',
+          borderTop: '1px solid rgba(188,227,79,0.15)',
+          borderBottom: '1px solid rgba(188,227,79,0.15)',
+        }}
+      >
+        <FloatOrb
+          className="absolute -top-20 left-[8%] w-56 h-56 rounded-full pointer-events-none"
+          style={{ background: 'radial-gradient(circle, rgba(9,192,224,0.18), transparent 70%)', filter: 'blur(40px)' }}
+          yRange={16}
+          duration={10}
+        />
+        <FloatOrb
+          className="absolute -bottom-24 right-[6%] w-64 h-64 rounded-full pointer-events-none"
+          style={{ background: 'radial-gradient(circle, rgba(188,227,79,0.12), transparent 70%)', filter: 'blur(48px)' }}
+          yRange={14}
+          duration={12}
+          delay={1.4}
+        />
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-8">
             {stats.map((s, i) => (
               <ScrollReveal key={s.label} variant="scaleIn" delay={i * 0.1} className="text-center">
@@ -1203,7 +1184,14 @@ export default function LandingPage() {
                     : 'border-border/60 bg-card hover:shadow-lg hover:scale-[1.01]'
                 }`}
                 style={plan.highlight ? {
-                  background: 'linear-gradient(160deg, #0A0A93 0%, #050550 100%)',
+                  backgroundImage: `${NOISE_BG}, linear-gradient(160deg, #0A0A93 0%, #050550 100%)`,
+                  // soft-light (não overlay): achado de revisão -- overlay
+                  // sem atenuação de opacidade (ao contrário da .grain::before,
+                  // que passa por opacity:0.05 antes de misturar) deixava o
+                  // ruído visível demais justamente no card mais importante
+                  // da seção. soft-light produz o mesmo efeito de textura com
+                  // contraste muito mais baixo, sem precisar de nó extra no DOM.
+                  backgroundBlendMode: 'soft-light',
                   border: 'none',
                   boxShadow: '0 25px 60px rgba(10,10,147,0.5), 0 0 0 1px rgba(9,192,224,0.3), inset 0 1px 0 rgba(255,255,255,0.1)',
                 } : undefined}
@@ -1336,7 +1324,7 @@ export default function LandingPage() {
             <div className="rounded-2xl border border-border/60 overflow-x-auto">
               <table className="w-full text-sm min-w-[640px]">
                 <thead>
-                  <tr style={{ background: 'linear-gradient(90deg, #0A0A93, #050550)' }}>
+                  <tr style={{ backgroundImage: `${NOISE_BG}, linear-gradient(90deg, #0A0A93, #050550)`, backgroundBlendMode: 'soft-light' }}>
                     <th className="text-left px-6 py-4 text-white/75 font-medium text-xs uppercase tracking-wide w-2/5">Funcionalidade</th>
                     <th className="text-center px-4 py-4 text-white font-bold text-xs uppercase tracking-wide">Básico</th>
                     <th className="text-center px-4 py-4 text-white font-bold text-xs uppercase tracking-wide">Starter</th>
@@ -1424,7 +1412,7 @@ export default function LandingPage() {
       </section>
 
       {/* ─── CTA FINAL ─── */}
-      <section className="py-28 relative overflow-hidden" style={{ background: 'linear-gradient(160deg, #0A0A93 0%, #050540 100%)' }}>
+      <section className="py-28 relative overflow-hidden grain" style={{ background: 'linear-gradient(160deg, #0A0A93 0%, #050540 100%)' }}>
         {/* Grid overlay */}
         <div
           className="absolute inset-0 opacity-10 pointer-events-none"
@@ -1438,33 +1426,48 @@ export default function LandingPage() {
           className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[400px] pointer-events-none"
           style={{ background: 'radial-gradient(ellipse, rgba(9,192,224,0.15) 0%, transparent 70%)' }}
         />
+        <FloatOrb
+          yRange={14} duration={11} delay={0.8}
+          className="absolute -bottom-10 -left-10 w-72 h-72 rounded-full pointer-events-none"
+          style={{ background: 'radial-gradient(circle, rgba(188,227,79,0.10), transparent 70%)', filter: 'blur(40px)' }}
+        />
 
-        <ScrollReveal className="max-w-3xl mx-auto px-4 sm:px-6 text-center relative z-10">
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 border border-white/20 text-white/70 text-sm mb-8">
-            <div className="w-2 h-2 rounded-full bg-brand-lime" />
-            Feito no Brasil · Suporte em português
-          </div>
-          <h2 className="text-3xl sm:text-5xl font-extrabold text-white mb-4 leading-tight">
-            Faça sua primeira busca hoje.
-          </h2>
-          <p className="text-white/60 mb-10 text-lg max-w-xl mx-auto">
-            Os leads vêm do Google Maps, os disparos saem por e-mail e WhatsApp, e você acompanha tudo em um só lugar.
-          </p>
-          <Link to="/auth?tab=signup">
-            <button
-              className="inline-flex items-center gap-3 px-8 py-4 rounded-2xl font-extrabold text-base transition-all duration-200 group"
-              style={{
-                background: 'linear-gradient(135deg, #BCE34F, #a8cc44)',
-                color: '#0A0A93',
-                boxShadow: '0 8px 40px rgba(188,227,79,0.35)',
-              }}
-            >
-              Criar conta
-              <ArrowRight size={18} weight="bold" className="group-hover:translate-x-1 transition-transform" />
-            </button>
-          </Link>
-          <p className="text-white/30 text-sm mt-6">Cancele quando quiser · Sem taxa de setup · Sem fidelidade</p>
-        </ScrollReveal>
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 text-center relative z-10">
+          <ScrollReveal>
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 border border-white/20 text-white/70 text-sm mb-8">
+              <div className="w-2 h-2 rounded-full bg-brand-lime" />
+              Feito no Brasil · Suporte em português
+            </div>
+          </ScrollReveal>
+          <ScrollReveal delay={0.08}>
+            <h2 className="text-3xl sm:text-5xl font-extrabold text-white mb-4 leading-tight">
+              Faça sua primeira busca hoje.
+            </h2>
+          </ScrollReveal>
+          <ScrollReveal delay={0.16}>
+            <p className="text-white/60 mb-10 text-lg max-w-xl mx-auto">
+              Os leads vêm do Google Maps, os disparos saem por e-mail e WhatsApp, e você acompanha tudo em um só lugar.
+            </p>
+          </ScrollReveal>
+          <ScrollReveal delay={0.24} variant="scaleIn">
+            <Link to="/auth?tab=signup">
+              <button
+                className="btn-shimmer inline-flex items-center gap-3 px-8 py-4 rounded-2xl font-extrabold text-base transition-all duration-200 group"
+                style={{
+                  background: 'linear-gradient(135deg, #BCE34F, #a8cc44)',
+                  color: '#0A0A93',
+                  boxShadow: '0 8px 40px rgba(188,227,79,0.35)',
+                }}
+              >
+                Criar conta
+                <ArrowRight size={18} weight="bold" className="group-hover:translate-x-1 transition-transform" />
+              </button>
+            </Link>
+          </ScrollReveal>
+          <ScrollReveal delay={0.3}>
+            <p className="text-white/30 text-sm mt-6">Cancele quando quiser · Sem taxa de setup · Sem fidelidade</p>
+          </ScrollReveal>
+        </div>
       </section>
 
       {/* ─── CONTATO / NEWSLETTER ─── */}
@@ -1650,5 +1653,6 @@ export default function LandingPage() {
       <ScrollTopButton />
 
     </div>
+    </MotionConfig>
   )
 }

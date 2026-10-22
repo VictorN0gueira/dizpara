@@ -121,6 +121,8 @@ import { useOrg } from '@/app/providers/OrgContext'
 import { BrandLoader } from '@/shared/ui/BrandLoader'
 import { CookieNotice } from '@/shared/components/CookieNotice'
 import { ScrollToTop } from '@/shared/components/ScrollToTop'
+import { AccessibilityProvider } from '@/features/a11y/AccessibilityContext'
+import { AccessibilityWidget } from '@/shared/components/a11y/AccessibilityWidget'
 
 // Auth é eager (caminho crítico de login, sem hop de chunk). Landing é lazy:
 // é um arquivo grande (~1400 linhas + dados estáticos) que NÃO é necessário ao
@@ -239,6 +241,20 @@ function PermissionRoute({ permissionKey, requiresWhatsApp, children }: { permis
 export default function App() {
   return (
     <BrowserRouter>
+    {/* AccessibilityProvider precisa de useLocation() pra saber se a rota
+        atual é pública — por isso vive aqui dentro do BrowserRouter, não em
+        main.tsx (onde ThemeProvider mora, mas não precisa de rota). Fica FORA
+        de RouteErrorBoundary de propósito (achado real de revisão): esse
+        boundary usa key={pathname} (ver RouteErrorBoundary acima), o que
+        força o React a desmontar/remontar TUDO que está dentro dele a cada
+        troca de rota -- incluindo, antes desta correção, o próprio
+        AccessibilityProvider/Widget. Resultado: o estado efêmero do widget
+        (open, isDark) resetava a cada navegação, fechando o painel sozinho
+        se o visitante clicasse em qualquer link com o painel aberto.
+        Mantendo o provider/widget FORA dessa fronteira, eles sobrevivem a
+        toda navegação -- só a config persistida (toggles) dependeria do
+        remount, e essa já sobrevive via localStorage de qualquer forma. */}
+    <AccessibilityProvider>
     <RouteErrorBoundary>
       <ScrollToTop />
       <Routes>
@@ -342,6 +358,8 @@ export default function App() {
       </Routes>
       <CookieNotice />
     </RouteErrorBoundary>
+      <AccessibilityWidget />
+    </AccessibilityProvider>
     </BrowserRouter>
   )
 }

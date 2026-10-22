@@ -6,13 +6,35 @@
 
     <!-- Aplica a classe `dark` ANTES do React montar, evita flash de tema
          errado. Espelha computeBootTheme() de src/shared/lib/theme.ts — precisa ser
-         JS puro porque roda antes do bundle carregar. -->
+         JS puro porque roda antes do bundle carregar.
+
+         O modo escuro só existe DENTRO do sistema logado (AppLayout é quem
+         liga/desliga `.dark` em runtime — ver AppLayout.tsx) — então o boot
+         só aplica a classe se o caminho inicial NÃO for uma rota pública,
+         senão uma página pública aberta direto com a preferência salva em
+         "escuro" piscaria escura antes do React montar e corrigir. Lista
+         espelhada em SYNC MANUAL com src/shared/lib/publicRoutes.ts (este
+         script roda antes do bundle carregar, não pode importá-lo). -->
     <script>
       (function () {
         try {
-          var stored = localStorage.getItem('dizpara-theme')
-          var isDark = stored === 'dark' || (stored !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-          if (isDark) document.documentElement.classList.add('dark')
+          var PUBLIC_EXACT = ['/', '/ajuda', '/termos', '/privacidade', '/lgpd', '/bot', '/sobre', '/blog', '/changelog', '/descadastro', '/meus-dados', '/accept-invite', '/auth', '/auth/reset-password']
+          var PUBLIC_PREFIXES = ['/blog/', '/f/']
+          var path = window.location.pathname
+          var isPublic = false
+          for (var i = 0; i < PUBLIC_EXACT.length; i++) {
+            if (PUBLIC_EXACT[i] === path) { isPublic = true; break }
+          }
+          if (!isPublic) {
+            for (var j = 0; j < PUBLIC_PREFIXES.length; j++) {
+              if (path.indexOf(PUBLIC_PREFIXES[j]) === 0) { isPublic = true; break }
+            }
+          }
+          if (!isPublic) {
+            var stored = localStorage.getItem('dizpara-theme')
+            var isDark = stored === 'dark' || (stored !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+            if (isDark) document.documentElement.classList.add('dark')
+          }
         } catch (e) {}
       })()
     </script>

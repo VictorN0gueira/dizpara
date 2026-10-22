@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight } from '@phosphor-icons/react'
+import { FloatOrb, ScrollReveal } from '@/shared/components/landing/motion'
 
 // DAS do MEI de SERVIÇOS em 2026: INSS R$81,05 (5% do salário mínimo de
 // R$1.621) + ISS R$5,00. Comércio paga R$82,05 e comércio+serviços R$87,05.
@@ -37,7 +38,7 @@ export function PriceAnchorCta({ monthly, leadsPerMonth }: PriceAnchorCtaProps) 
 
   return (
     <section
-      className="py-16 sm:py-20 relative overflow-hidden"
+      className="py-16 sm:py-20 relative overflow-hidden grain"
       style={{ background: 'linear-gradient(160deg, #0A0A93 0%, #050540 100%)' }}
     >
       <div
@@ -48,8 +49,13 @@ export function PriceAnchorCta({ monthly, leadsPerMonth }: PriceAnchorCtaProps) 
           backgroundSize: '50px 50px',
         }}
       />
+      <FloatOrb
+        yRange={16} duration={9}
+        className="absolute -top-16 right-[12%] w-72 h-72 rounded-full pointer-events-none"
+        style={{ background: 'radial-gradient(circle, rgba(9,192,224,0.14), transparent 70%)', filter: 'blur(44px)' }}
+      />
 
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 text-center relative z-10">
+      <ScrollReveal className="max-w-3xl mx-auto px-4 sm:px-6 text-center relative z-10">
         <span className="inline-block text-[11px] font-black uppercase tracking-widest text-brand-lime mb-5">
           Para MEI e pequenas empresas
         </span>
@@ -80,7 +86,7 @@ export function PriceAnchorCta({ monthly, leadsPerMonth }: PriceAnchorCtaProps) 
 
         <Link to="/auth?tab=signup" className="inline-block w-full sm:w-auto">
           <button
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-3 px-8 py-4 rounded-2xl font-extrabold text-base transition-all duration-200 group"
+            className="btn-shimmer w-full sm:w-auto inline-flex items-center justify-center gap-3 px-8 py-4 rounded-2xl font-extrabold text-base transition-all duration-200 group"
             style={{
               background: 'linear-gradient(135deg, #BCE34F, #a8cc44)',
               color: '#0A0A93',
@@ -96,7 +102,7 @@ export function PriceAnchorCta({ monthly, leadsPerMonth }: PriceAnchorCtaProps) 
           Quer disparar por WhatsApp também? A partir do Starter. · DAS do MEI de serviços em
           2026: R$ {brl(DAS_MEI_SERVICOS_2026)}.
         </p>
-      </div>
+      </ScrollReveal>
     </section>
   )
 }

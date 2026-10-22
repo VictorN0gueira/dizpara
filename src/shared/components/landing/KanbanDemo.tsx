@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion, AnimatePresence, useReducedMotionConfig } from 'framer-motion'
 import {
   DndContext,
   DragEndEvent,
@@ -138,9 +138,9 @@ function DraggableCard({ card }: { card: LeadCard }) {
 
 // ─── Droppable column ─────────────────────────────────────────────────────────
 function DroppableColumn({
-  column, cards, isOver, animating,
+  column, cards, isOver, animating, prefersReduced,
 }: {
-  column: Column; cards: LeadCard[]; isOver: boolean; animating: boolean
+  column: Column; cards: LeadCard[]; isOver: boolean; animating: boolean; prefersReduced: boolean
 }) {
   const { setNodeRef } = useDroppable({ id: column.id })
 
@@ -182,9 +182,9 @@ function DroppableColumn({
              */
             <motion.div
               key={card.id}
-              layoutId={animating ? undefined : `lead-card-${card.id}`}
-              layout
-              transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+              layoutId={(animating || prefersReduced) ? undefined : `lead-card-${card.id}`}
+              layout={!prefersReduced}
+              transition={prefersReduced ? { duration: 0 } : { type: 'spring', stiffness: 380, damping: 32 }}
             >
               <DraggableCard card={card} />
             </motion.div>
@@ -202,6 +202,7 @@ function DroppableColumn({
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 export function KanbanDemo() {
+  const prefersReduced = useReducedMotionConfig()
   const [cards, setCards]       = useState<LeadCard[]>(INITIAL_CARDS)
   const [activeCard, setActiveCard] = useState<LeadCard | null>(null)
   const [overId, setOverId]     = useState<string | null>(null)
@@ -337,10 +338,10 @@ export function KanbanDemo() {
             {toast && (
               <motion.div
                 key={toast}
-                initial={{ opacity: 0, y: -10, scale: 0.95 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -10, scale: 0.95 }}
-                transition={{ duration: 0.22 }}
+                initial={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -10, scale: 0.95 }}
+                animate={prefersReduced ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+                exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -10, scale: 0.95 }}
+                transition={{ duration: prefersReduced ? 0.01 : 0.22 }}
                 className="absolute top-2 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-4 py-2 rounded-full shadow-lg text-white text-xs font-bold pointer-events-none whitespace-nowrap"
                 style={{ background: 'linear-gradient(135deg, #0A0A93, #008BFE)', boxShadow: '0 8px 24px rgba(10,10,147,0.3)' }}
               >
@@ -368,6 +369,7 @@ export function KanbanDemo() {
                       cards={colCards}
                       isOver={isOver}
                       animating={resetting || !!activeCard}
+                      prefersReduced={!!prefersReduced}
                     />
                   </div>
                 )
