@@ -71,7 +71,10 @@ const GROUP_SELECT = `${GROUP_COLUMNS},lead_group_members(count)`
 
 // Só entra em grupo lead "normal" (radar_status nulo) ou oportunidade do Radar
 // já ACEITA -- o mesmo filtro do seletor de leads da UI (LeadGroupDetail.tsx).
-const GROUPABLE_RADAR_STATUS: ReadonlySet<string | null> = new Set([null, 'aceito'])
+// Exportada: campaigns.ts (POST /campaigns) reusa o MESMO critério pra decidir quem
+// pode ser destinatário de campanha a partir de `lead_ids` explícitos -- nunca duplicar
+// esta constante lá.
+export const GROUPABLE_RADAR_STATUS: ReadonlySet<string | null> = new Set([null, 'aceito'])
 
 const createSchema = s.object({
   name: s.string({ min: 2, max: 50 }),

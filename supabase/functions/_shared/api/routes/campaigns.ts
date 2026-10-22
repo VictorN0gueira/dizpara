@@ -29,6 +29,7 @@ import {
   type ApiResult,
   type RouteDef,
 } from '../types.ts'
+import { GROUPABLE_RADAR_STATUS } from './groups.ts'
 
 const CAMPAIGN_STATUSES = ['rascunho', 'agendada', 'enviando', 'concluida', 'pausada', 'erro'] as const
 const CAMPAIGN_CHANNELS = ['email', 'whatsapp'] as const
@@ -393,6 +394,107 @@ async function listRecipients(ctx: ApiContext): Promise<ApiResult> {
   const rows = unwrap(await query) as Array<{ id: string; created_at: string; error_msg?: unknown }>
   const { items, nextCursor } = pageResult(rows, page.limit)
   return list(items.map((r) => ({ ...r, error_msg: truncate(r.error_msg, MAX_ERROR_MSG_CHARS) })), { nextCursor })
+}
+
+// ─── resolução de destinatários (criação de campanha) ────────────────────────
+// Usado por POST /campaigns (próxima tarefa do plano -- o handler em si ainda não
+// existe neste arquivo). Mesmo critério de "quem pode ser destinatário" que grupos
+// já usam: lead "normal" (radar_status nulo) ou oportunidade do Radar já ACEITA
+// (GROUPABLE_RADAR_STATUS, importada de groups.ts -- nunca duplicar a constante).
+
+/** `.in('id', [...])` vira URL: mesmo teto de groups.ts (LEAD_ID_CHUNK) pra não
+ *  estourar o limite de request-line do Kong/PostgREST com lead_ids grande. */
+const RECIPIENT_LEAD_ID_CHUNK = 100
+/** Teto de `lead_ids` na prévia de risco (só é informativo -- não precisa listar tudo). */
+const AT_RISK_PREVIEW_LEAD_IDS_LIMIT = 50
+
+function chunkIds(ids: readonly string[], size: number): string[][] {
+  const parts: string[][] = []
+  for (let i = 0; i < ids.length; i += size) parts.push(ids.slice(i, i + size))
+  return parts
+}
+
+/**
+ * `lead_ids` explícitos: existência NA ORG + não apagado por LGPD + "agrupável"
+ * (GROUPABLE_RADAR_STATUS). Diferente de assertLeadsGroupable (groups.ts), NADA lança
+ * por id individual aqui -- um id inexistente/de outra org/apagado/Radar-não-aceito só
+ * é filtrado da lista; é resolveRecipientLeadIds quem decide o que fazer se a lista
+ * final ficar vazia.
+ */
+async function resolveLeadIdsSource(ctx: ApiContext, rawIds: readonly string[]): Promise<string[]> {
+  const ids = Array.from(new Set(rawIds.map((id) => id.toLowerCase())))
+  const radarById = new Map<string, string | null>()
+  for (const part of chunkIds(ids, RECIPIENT_LEAD_ID_CHUNK)) {
+    const rows = unwrap(
+      await ctx.sb.from('leads').select('id,radar_status').in('id', part).eq('org_id', ctx.orgId).is('lgpd_erased_at', null),
+    ) as Array<{ id: string; radar_status: string | null }> | null
+    for (const row of rows ?? []) radarById.set(row.id, row.radar_status ?? null)
+  }
+  return ids.filter((id) => radarById.has(id) && GROUPABLE_RADAR_STATUS.has(radarById.get(id) ?? null))
+}
+
+/**
+ * `group_id`: o grupo precisa existir NESTA org (404 igual a inexistente). Os membros
+ * vêm com o MESMO filtro de GET /groups/:id/members (groups.ts:402-409), sem paginação
+ * -- todos os membros de uma vez. Não reaplica GROUPABLE_RADAR_STATUS aqui: um lead só
+ * entra num grupo via POST /groups/:id/members, que já exige essa mesma condição
+ * (assertLeadsGroupable) -- reaplicar seria checar a mesma coisa duas vezes.
+ */
+async function resolveGroupSource(ctx: ApiContext, groupId: string): Promise<string[]> {
+  const group = unwrap(
+    await ctx.sb.from('lead_groups').select('id').eq('id', groupId).eq('org_id', ctx.orgId).maybeSingle(),
+  ) as { id: string } | null
+  if (!group) throw errors.notFound('Grupo')
+
+  const rows = unwrap(
+    await ctx.sb.from('lead_group_members')
+      .select('lead_id,leads!inner(id)')
+      .eq('org_id', ctx.orgId).eq('group_id', groupId)
+      .eq('leads.org_id', ctx.orgId)
+      .is('leads.lgpd_erased_at', null),
+  ) as Array<{ lead_id: string }> | null
+  return (rows ?? []).map((row) => row.lead_id)
+}
+
+/**
+ * Resolve os destinatários de uma campanha a partir de EXATAMENTE uma fonte: `lead_ids`
+ * (seleção explícita) OU `group_id` (grupo de leads). Usada por POST /campaigns.
+ */
+export async function resolveRecipientLeadIds(
+  ctx: ApiContext,
+  body: { lead_ids?: string[]; group_id?: string },
+): Promise<string[]> {
+  const hasLeadIds = Array.isArray(body.lead_ids) && body.lead_ids.length > 0
+  const hasGroupId = typeof body.group_id === 'string' && body.group_id.length > 0
+  if (hasLeadIds === hasGroupId) {
+    throw errors.invalid('Informe exatamente um destinatário: lead_ids ou group_id.')
+  }
+  const leadIds = hasLeadIds
+    ? await resolveLeadIdsSource(ctx, body.lead_ids as string[])
+    : await resolveGroupSource(ctx, body.group_id as string)
+  if (leadIds.length === 0) throw errors.unprocessable('Nenhum destinatário elegível foi encontrado.')
+  return leadIds
+}
+
+/**
+ * Prévia de quantos dos destinatários resolvidos estão "em risco" (opt-out, pausa de
+ * contato, WhatsApp inválido) via get_at_risk_recipient_ids (migration 337, mesma RPC
+ * que o wizard da tela usa pros modos Grupo/Smart List). NUNCA lança -- é só
+ * informativo, a criação da campanha não pode travar por causa da prévia.
+ * `lead_ids` capado em AT_RISK_PREVIEW_LEAD_IDS_LIMIT (a contagem total não é capada).
+ */
+export async function previewAtRiskRecipients(
+  ctx: ApiContext,
+  leadIds: readonly string[],
+  channel: 'whatsapp' | 'email',
+): Promise<{ count: number; lead_ids: string[] }> {
+  const { data, error } = await ctx.sb.rpc('get_at_risk_recipient_ids', { p_lead_ids: [...leadIds], p_channel: channel })
+  if (error) {
+    console.error('[api-v1] falha ao calcular prévia de destinatários em risco:', error.message)
+    return { count: 0, lead_ids: [] }
+  }
+  const ids = (data ?? []) as string[]
+  return { count: ids.length, lead_ids: ids.slice(0, AT_RISK_PREVIEW_LEAD_IDS_LIMIT) }
 }
 
 // ─── controle ────────────────────────────────────────────────────────────────

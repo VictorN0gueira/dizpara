@@ -6,7 +6,7 @@
 // Rodar: deno test --allow-env --allow-read _shared/api/routes/campaigns.test.ts
 
 import { assert, assertEquals, assertFalse } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { campaignRoutes } from './campaigns.ts'
+import { campaignRoutes, previewAtRiskRecipients, resolveRecipientLeadIds } from './campaigns.ts'
 import { compileRoutes } from '../router.ts'
 import { API_SCOPES, ApiError, type ApiContext, type ApiResult, type RouteDef } from '../types.ts'
 import {
@@ -42,6 +42,18 @@ async function apiError(run: () => Promise<ApiResult>): Promise<ApiError> {
     throw e
   }
   throw new Error('esperava ApiError, mas a rota respondeu com sucesso')
+}
+
+/** Mesma ideia de `apiError`, mas pra chamadas que não devolvem ApiResult (helpers privados
+ *  como resolveRecipientLeadIds, que devolvem string[] ou lançam). */
+async function thrownApiError(run: () => Promise<unknown>): Promise<ApiError> {
+  try {
+    await run()
+  } catch (e) {
+    if (e instanceof ApiError) return e
+    throw e
+  }
+  throw new Error('esperava ApiError, mas não houve erro')
 }
 
 interface FetchCall {
@@ -645,6 +657,116 @@ Deno.test('restart: só concluída/pausada/erro; devolve quantos destinatários 
     assert(err.message.includes(hint), err.message)
     assertEquals(f.rpcCalls.length, 0)
   }
+})
+
+// ─── resolveRecipientLeadIds / previewAtRiskRecipients (criação de campanha) ──
+
+const LEAD_A = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+const LEAD_B = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
+const GID = '10101010-1010-4101-8101-101010101010'
+
+Deno.test('resolveRecipientLeadIds: lead_ids direto, dedupe e minúsculas', async () => {
+  const fake = makeFakeSb({ tables: { leads: [{ data: [{ id: LEAD_A, radar_status: null }] }] } })
+  const { ctx } = makeTestContext({ fake })
+  const result = await resolveRecipientLeadIds(ctx, { lead_ids: [LEAD_A.toUpperCase(), LEAD_A] })
+  assertEquals(result, [LEAD_A])
+  const [call] = callsOn(fake, 'leads')
+  // hasFilter compara args por ===; array literal novo nunca bate com a referência passada à chamada
+  // real -- por isso o op 'in' é conferido por valor (assertEquals) em vez de hasFilter aqui.
+  assertEquals(call.ops.find((o) => o.op === 'in')?.args, ['id', [LEAD_A]])
+  assert(hasFilter(call, 'eq', 'org_id', TEST_ORG))
+  assert(hasFilter(call, 'is', 'lgpd_erased_at', null))
+})
+
+Deno.test('resolveRecipientLeadIds: lead inexistente/de outra org ou oportunidade de Radar não aceita é filtrado, sem lançar por id', async () => {
+  const fake = makeFakeSb({
+    tables: {
+      leads: [{ data: [
+        { id: LEAD_A, radar_status: null },
+        { id: LEAD_B, radar_status: 'pendente' },
+      ] }],
+    },
+  })
+  const { ctx } = makeTestContext({ fake })
+  // LEAD_B tem radar_status 'pendente' (não agrupável) e um 3º id nem aparece na resposta (outra org/inexistente).
+  const result = await resolveRecipientLeadIds(ctx, { lead_ids: [LEAD_A, LEAD_B, GID] })
+  assertEquals(result, [LEAD_A])
+})
+
+Deno.test('resolveRecipientLeadIds: nem lead_ids nem group_id -> errors.invalid', async () => {
+  const { ctx } = makeTestContext({ fake: makeFakeSb() })
+  const err = await thrownApiError(() => resolveRecipientLeadIds(ctx, {}))
+  assertEquals([err.status, err.code], [400, 'invalid_request'])
+})
+
+Deno.test('resolveRecipientLeadIds: lead_ids E group_id juntos -> errors.invalid', async () => {
+  const { ctx } = makeTestContext({ fake: makeFakeSb() })
+  const err = await thrownApiError(() => resolveRecipientLeadIds(ctx, { lead_ids: [LEAD_A], group_id: GID }))
+  assertEquals([err.status, err.code], [400, 'invalid_request'])
+})
+
+Deno.test('resolveRecipientLeadIds: group_id de outra org -> errors.notFound', async () => {
+  const fake = makeFakeSb({ tables: { lead_groups: [{ data: null }] } })
+  const { ctx } = makeTestContext({ fake })
+  const err = await thrownApiError(() => resolveRecipientLeadIds(ctx, { group_id: GID }))
+  assertEquals([err.status, err.code], [404, 'not_found'])
+  const [call] = callsOn(fake, 'lead_groups')
+  assert(hasFilter(call, 'eq', 'org_id', TEST_ORG))
+  assert(hasFilter(call, 'eq', 'id', GID))
+})
+
+Deno.test('resolveRecipientLeadIds: group_id existente mas sem membros -> errors.unprocessable', async () => {
+  const fake = makeFakeSb({
+    tables: { lead_groups: [{ data: { id: GID } }], lead_group_members: [{ data: [] }] },
+  })
+  const { ctx } = makeTestContext({ fake })
+  const err = await thrownApiError(() => resolveRecipientLeadIds(ctx, { group_id: GID }))
+  assertEquals([err.status, err.code], [422, 'unprocessable'])
+})
+
+Deno.test('resolveRecipientLeadIds: group_id resolve membros (mesmo filtro de GET /groups/:id/members, sem paginação)', async () => {
+  const fake = makeFakeSb({
+    tables: {
+      lead_groups: [{ data: { id: GID } }],
+      lead_group_members: [{ data: [
+        { lead_id: LEAD_A, leads: { id: LEAD_A } },
+        { lead_id: LEAD_B, leads: { id: LEAD_B } },
+      ] }],
+    },
+  })
+  const { ctx } = makeTestContext({ fake })
+  const result = await resolveRecipientLeadIds(ctx, { group_id: GID })
+  assertEquals([...result].sort(), [LEAD_A, LEAD_B].sort())
+  const [call] = callsOn(fake, 'lead_group_members')
+  assert(hasFilter(call, 'eq', 'org_id', TEST_ORG))
+  assert(hasFilter(call, 'eq', 'group_id', GID))
+  assert(hasFilter(call, 'eq', 'leads.org_id', TEST_ORG))
+  assert(hasFilter(call, 'is', 'leads.lgpd_erased_at', null))
+  assertFalse(call.ops.some((o) => o.op === 'limit'), 'sem paginação: todos os membros numa chamada só')
+})
+
+Deno.test('previewAtRiskRecipients: devolve contagem total e lead_ids capados em 50', async () => {
+  const many = Array.from({ length: 60 }, (_, i) => `lead-${i}`)
+  const fake = makeFakeSb({ rpc: { get_at_risk_recipient_ids: { data: many } } })
+  const { ctx } = makeTestContext({ fake })
+  const result = await previewAtRiskRecipients(ctx, many, 'whatsapp')
+  assertEquals(result.count, 60)
+  assertEquals(result.lead_ids.length, 50)
+  assertEquals(result.lead_ids, many.slice(0, 50))
+  assertEquals(fake.rpcCalls[0], {
+    name: 'get_at_risk_recipient_ids',
+    args: { p_lead_ids: many, p_channel: 'whatsapp' },
+  })
+})
+
+Deno.test('previewAtRiskRecipients: RPC sem dados -> count 0; erro da RPC -> nunca lança, devolve vazio', async () => {
+  const empty = makeFakeSb({ rpc: { get_at_risk_recipient_ids: { data: null } } })
+  const { ctx: ctxEmpty } = makeTestContext({ fake: empty })
+  assertEquals(await previewAtRiskRecipients(ctxEmpty, [LEAD_A], 'email'), { count: 0, lead_ids: [] })
+
+  const failing = makeFakeSb({ rpc: { get_at_risk_recipient_ids: { error: { message: 'db down' } } } })
+  const { ctx: ctxFailing } = makeTestContext({ fake: failing })
+  assertEquals(await previewAtRiskRecipients(ctxFailing, [LEAD_A], 'email'), { count: 0, lead_ids: [] })
 })
 
 // ─── migration 573 (rascunho) ────────────────────────────────────────────────
