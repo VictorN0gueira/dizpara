@@ -56,6 +56,9 @@ export const PERMANENT_ERROR_KINDS: Set<RecipientErrorKind> = new Set([
   // BSUID (131062): a Meta recusa este tipo de mensagem para contato sem
   // telefone visível -- reenviar nunca muda o motivo (espelha retry-policy.ts).
   'bsuid_unsupported',
+  // Achado real (2026-10-21): destinatário é o mesmo número da instância --
+  // condição permanente, reenviar nunca muda o motivo (espelha retry-policy.ts).
+  'self_send_blocked',
 ])
 
 // 'send_timeout' não é permanente (pode ter sido entregue) nem seguro pra

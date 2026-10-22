@@ -25,6 +25,16 @@ export function classifyMetaError(rawBody: string): WhatsAppErrorKind {
     return 'send_timeout'
   }
 
+  // Auto-envio: meta-dispatch.ts detecta ANTES de chamar a Meta (via
+  // phoneFingerprint, comparando `to` com o número da própria instância) e
+  // nunca chega a fazer o POST -- a Graph API, quando chamada mesmo assim,
+  // devolve só "(#100) Invalid parameter" (OAuthException) genérico, sem
+  // subcódigo, indistinguível de qualquer outra causa de 'unknown'. Acompanha
+  // o mesmo padrão de prefixo sintético do branch NETWORK_ERROR: acima.
+  if (rawBody.startsWith('SELF_SEND_BLOCKED:')) {
+    return 'self_send_blocked'
+  }
+
   let code: number | undefined
   try {
     code = (JSON.parse(rawBody) as MetaErrorBody).error?.code

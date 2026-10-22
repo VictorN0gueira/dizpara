@@ -583,6 +583,9 @@ export type RecipientErrorKind =
   | 'marketing_opted_out'
   // BSUID (abril/2026): 131062 -- ver supabase/functions/_shared/send-errors.ts.
   | 'bsuid_unsupported'
+  // Achado real (2026-10-21): destinatário é o mesmo número conectado à
+  // instância remetente -- ver supabase/functions/_shared/send-errors.ts.
+  | 'self_send_blocked'
 
 export interface DbCampaignRecipient {
   id: string

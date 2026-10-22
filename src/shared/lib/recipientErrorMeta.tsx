@@ -198,6 +198,17 @@ const META: Record<RecipientErrorKind, ErrorMeta> = {
     tone: ZINC,
     actionHint: 'Permanente para este tipo de mensagem — o contato ocultou o telefone no WhatsApp. Use um template de utilidade ou marketing, ou peça o telefone ao lead.',
   },
+  // Achado real (2026-10-21, campanha de teste): meta-dispatch.ts detecta
+  // isso ANTES de chamar a Meta -- sem essa entrada caía no "Erro
+  // desconhecido" genérico, já que a Graph API só devolve "(#100) Invalid
+  // parameter" sem nenhum detalhe nesse caso.
+  self_send_blocked: {
+    label: 'Mesmo número da instância',
+    fullLabel: 'Destinatário é o mesmo número conectado a esta instância do WhatsApp',
+    Icon: Prohibit,
+    tone: ZINC,
+    actionHint: 'Permanente — a Meta não permite enviar mensagem de uma instância para o próprio número dela. Remova este contato dos destinatários ou use outra instância.',
+  },
 
   // ─ Email ───────────────────────────────────────────────────────────────
   recipient_invalid: {

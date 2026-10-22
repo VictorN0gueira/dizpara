@@ -62,3 +62,18 @@ Deno.test('classifyMetaError - erro HTTP real da Meta (JSON válido) continua cl
   // prefixo, nunca por coincidência num JSON de erro real da Graph API.
   assertEquals(classifyMetaError(JSON.stringify({ error: { code: 131047 } })), 'outside_24h_window')
 })
+
+// Achado real (2026-10-21, campanha de teste "QA MCP Meta Oficial"): enviar
+// template pro mesmo número conectado à instância devolveu só "(#100) Invalid
+// parameter" (OAuthException), sem subcódigo -- indistinguível de 'unknown'.
+// meta-dispatch.ts detecta a condição ANTES de chamar a Meta e sintetiza este
+// prefixo (mesmo padrão de NETWORK_ERROR:/SELF_SEND_BLOCKED: acima).
+Deno.test('classifyMetaError - auto-envio (SELF_SEND_BLOCKED:) retorna self_send_blocked, não unknown', () => {
+  assertEquals(classifyMetaError('SELF_SEND_BLOCKED: destinatário é o mesmo número conectado à instância remetente'), 'self_send_blocked')
+})
+
+Deno.test('classifyMetaError - self_send_blocked fica fora de TRANSIENT_ERRORS e não é retentado automaticamente', () => {
+  const kind = classifyMetaError('SELF_SEND_BLOCKED: qualquer mensagem')
+  assertEquals(kind, 'self_send_blocked')
+  assertEquals(isTransientError(kind), false)
+})

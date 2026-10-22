@@ -19,6 +19,7 @@ import { classifyMetaError } from './meta-errors.ts'
 import { sendViaMetaOfficial, type MetaSendResult, type MetaTemplateParams } from './provider.ts'
 import { resolveSendTimeMedia } from './template-send-media.ts'
 import { isWithin24hWindow } from './window-check.ts'
+import { phoneFingerprint } from '../wa-duplicate-phone.ts'
 import type { MessageMode } from './message-mode.ts'
 import type { MessageVarsLead } from '../message-vars.ts'
 import type { InteractiveMessage } from '../interactive-types.ts'
@@ -42,6 +43,10 @@ export interface DispatchMetaMessageParams {
   // com os dois, o telefone vence (nunca mandar os dois).
   to?: string
   recipientBsuid?: string
+  // Número conectado à instância remetente (whatsapp_instances.display_phone_number)
+  // -- usado só pra detectar auto-envio (destinatário === a própria instância)
+  // antes de chamar a Meta. Opcional: sem ele, a guarda simplesmente não roda.
+  ownPhoneNumber?: string | null
   lead: MessageVarsLead
   leadId?: string
   officialTemplate?: OfficialTemplateRow
@@ -99,6 +104,28 @@ async function sendFree(p: DispatchMetaMessageParams): Promise<DispatchMetaMessa
 }
 
 export async function dispatchMetaMessage(p: DispatchMetaMessageParams, accessTokenForMedia: string): Promise<DispatchMetaMessageResult> {
+  // Auto-envio: achado real (2026-10-21) -- mandar template pro mesmo número
+  // conectado à instância devolve só "(#100) Invalid parameter" (OAuthException)
+  // genérico da Graph API, sem subcódigo, indistinguível de qualquer outra
+  // causa de 'unknown' (ver meta-errors.ts). Detectar ANTES de gastar a
+  // chamada de rede evita 4 tentativas idênticas fadadas a falhar (era
+  // tratado como 'unknown', que é transitório/retry-eligible) e dá uma
+  // mensagem que explica o motivo real. phoneFingerprint (wa-duplicate-phone.ts)
+  // já resolve a ambiguidade do 9º dígito do celular brasileiro -- comparação
+  // textual direta entre `to` (normalizado 55DDNNNNNNNNN) e `display_phone_number`
+  // (formatado "+55 81 8445-1243") daria falso negativo.
+  if (p.to && p.ownPhoneNumber) {
+    const toFp = phoneFingerprint(p.to)
+    const ownFp = phoneFingerprint(p.ownPhoneNumber)
+    if (toFp && ownFp && toFp === ownFp) {
+      const blocked: MetaSendResult = {
+        ok: false,
+        status: 0,
+        rawError: 'SELF_SEND_BLOCKED: destinatário é o mesmo número conectado à instância remetente',
+      }
+      return { result: blocked, variant: p.mode === 'free' ? 'free' : 'template', renderedText: p.freeText ?? '' }
+    }
+  }
   if (p.mode === 'template') return sendTemplate(p, accessTokenForMedia)
   if (p.mode === 'free') return sendFree(p)
 

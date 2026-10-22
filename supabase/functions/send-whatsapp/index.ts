@@ -707,7 +707,7 @@ Deno.serve(async (req) => {
   const isMultiInstanceMode = !!instanceConfigs && instanceConfigs.length > 0
 
   // Para steps de sequência, usa a instância do step (cada step pode ter sua própria instância)
-  const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null; interactive_consec_degradations: number | null; risk_profile: string | null; throttle_reason: string | null; provider: string | null; phone_number_id: string | null; quality_rating: string | null; messaging_limit_tier: string | null; waba_id: string | null; billing_status: string | null } | null
+  const instance = (sequenceStep?.whatsapp_instances ?? campaign.whatsapp_instances) as { id: string; instance_name: string; status: string; connected_at: string | null; interactive_consec_degradations: number | null; risk_profile: string | null; throttle_reason: string | null; provider: string | null; phone_number_id: string | null; display_phone_number: string | null; quality_rating: string | null; messaging_limit_tier: string | null; waba_id: string | null; billing_status: string | null } | null
   if (!isMultiInstanceMode && (!instance || instance.status !== 'connected')) {
     // Ultimate Code Review 5.6: try_count_whatsapp_campaign_dispatch (acima)
     // já debitou a cota mensal do ciclo antes deste check — sem isto, uma
@@ -1989,6 +1989,7 @@ Deno.serve(async (req) => {
               // Telefone (de sempre) OU BSUID -- nunca os dois (provider.ts: `to` vence).
               to: bsuidRecipientMulti ? undefined : phone,
               recipientBsuid: bsuidRecipientMulti?.recipientBsuid,
+              ownPhoneNumber: instData.display_phone_number,
               lead,
               leadId: recipient.lead_id ?? undefined,
               officialTemplate: effectiveTemplateMulti,
@@ -3047,6 +3048,7 @@ Deno.serve(async (req) => {
           // Telefone (de sempre) OU BSUID -- nunca os dois (provider.ts: `to` vence).
           to: bsuidRecipientLegacy ? undefined : phone,
           recipientBsuid: bsuidRecipientLegacy?.recipientBsuid,
+          ownPhoneNumber: instance!.display_phone_number,
           lead,
           leadId: recipient.lead_id ?? undefined,
           officialTemplate: effectiveTemplateLegacy,

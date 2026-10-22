@@ -1002,7 +1002,7 @@ async function actionSendWhatsApp(
 
   const { data: instance } = await supabase
     .from('whatsapp_instances')
-    .select('id, evolution_url, instance_name, status, connected_at, risk_profile, provider, phone_number_id, quality_rating, messaging_limit_tier, billing_status, waba_id')
+    .select('id, evolution_url, instance_name, status, connected_at, risk_profile, provider, phone_number_id, display_phone_number, quality_rating, messaging_limit_tier, billing_status, waba_id')
     .eq('id', payload.instance_id)
     .eq('org_id', trigger.org_id)
     .single()
@@ -1011,7 +1011,7 @@ async function actionSendWhatsApp(
   const inst = instance as {
     id: string; evolution_url: string | null; instance_name: string | null; status: string | null
     connected_at: string | null; risk_profile: string | null
-    provider: string | null; phone_number_id: string | null; quality_rating: string | null
+    provider: string | null; phone_number_id: string | null; display_phone_number: string | null; quality_rating: string | null
     messaging_limit_tier: string | null; billing_status: string | null
     // BSUID (Task 25): WABA da instância -- escolhe a identidade do portfólio certo.
     waba_id?: string | null
@@ -1112,6 +1112,7 @@ async function actionSendWhatsApp(
       // Telefone (de sempre) OU BSUID -- nunca os dois (provider.ts: `to` vence).
       to: number ?? undefined,
       recipientBsuid: bsuidRecipient?.recipientBsuid,
+      ownPhoneNumber: inst.display_phone_number,
       lead,
       leadId: lead.id,
       officialTemplate: officialTemplate ?? undefined,

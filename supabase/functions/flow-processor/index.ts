@@ -1006,7 +1006,7 @@ async function executeActionNode(
         // BUG-9 FIX: verificar org_id para evitar uso cross-org de instâncias WhatsApp
         const { data: instance } = await supabase
           .from('whatsapp_instances')
-          .select('instance_name, evolution_url, status, connected_at, risk_profile, provider, phone_number_id, quality_rating, messaging_limit_tier, billing_status, waba_id')
+          .select('instance_name, evolution_url, status, connected_at, risk_profile, provider, phone_number_id, display_phone_number, quality_rating, messaging_limit_tier, billing_status, waba_id')
           .eq('id', instanceId)
           .eq('org_id', orgId)
           .single()
@@ -1150,6 +1150,7 @@ async function executeActionNode(
                 // Telefone (de sempre) OU BSUID -- nunca os dois (provider.ts: `to` vence).
                 to: number ?? undefined,
                 recipientBsuid: bsuidRecipient?.recipientBsuid,
+                ownPhoneNumber: instance.display_phone_number,
                 lead,
                 leadId: lead.id,
                 officialTemplate: officialTemplate ?? undefined,

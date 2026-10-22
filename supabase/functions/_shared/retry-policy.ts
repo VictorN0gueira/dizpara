@@ -36,6 +36,10 @@ const PERMANENT_ERRORS = new Set([
   // BSUID (131062): a Meta recusa este tipo de mensagem para destinatário só com
   // BSUID -- retentar nunca muda o motivo.
   'bsuid_unsupported',
+  // Achado real (2026-10-21, campanha de teste): destinatário é o mesmo
+  // número conectado à instância -- condição permanente, a Meta nunca vai
+  // aceitar isso, retentar só reproduz o mesmo "(#100) Invalid parameter".
+  'self_send_blocked',
 ])
 
 // Erros transitórios: problema de infra/rede — vale tentar de novo até 3x

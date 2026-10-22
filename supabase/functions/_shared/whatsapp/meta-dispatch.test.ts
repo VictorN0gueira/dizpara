@@ -296,3 +296,61 @@ Deno.test('dispatchMetaMessage - 10) template carrossel com media_assets.cards p
     fetchStub.restore()
   }
 })
+
+// Achado real (2026-10-21, campanha de teste "QA MCP Meta Oficial"): enviar
+// template pro mesmo número conectado à instância nunca chegava a ser
+// detectado antes -- a Meta devolvia só "(#100) Invalid parameter" genérico
+// (OAuthException, sem subcódigo), 4 tentativas idênticas fadadas a falhar
+// (era classificado como 'unknown', transitório/retry-eligible). Os números
+// abaixo são o MESMO número real (DDD 81) em duas representações -- com e
+// sem o 9º dígito do celular brasileiro -- pra provar que a comparação usa
+// phoneFingerprint (wa-duplicate-phone.ts), não igualdade textual direta.
+Deno.test('dispatchMetaMessage - 11) auto-envio (to === ownPhoneNumber, mesmo número com/sem 9º dígito) bloqueia ANTES de chamar a Meta', async () => {
+  const supabase = throwingSupabase()
+  const fetchStub = stubFetch({})
+  try {
+    const result = await dispatchMetaMessage({
+      supabase, mode: 'template', instanceId: 'inst-1', phoneNumberId: '123',
+      to: '5581984451243', ownPhoneNumber: '+55 81 8445-1243',
+      lead: LEAD, officialTemplate: officialTemplate(SIMPLE_TEMPLATE_COMPONENTS), templateBindings: BINDINGS,
+    }, 'token-media')
+    assertEquals(result.result.ok, false)
+    assertEquals((result.result.rawError ?? '').startsWith('SELF_SEND_BLOCKED:'), true)
+    assertEquals(fetchStub.calls.length, 0)
+  } finally {
+    fetchStub.restore()
+  }
+})
+
+Deno.test('dispatchMetaMessage - 12) ownPhoneNumber diferente do destinatário NÃO bloqueia (sem falso positivo)', async () => {
+  const supabase = fakeSupabase({})
+  const fetchStub = stubFetch({})
+  try {
+    const result = await dispatchMetaMessage({
+      supabase, mode: 'template', instanceId: 'inst-1', phoneNumberId: '123',
+      to: '5581999999999', ownPhoneNumber: '+55 81 8445-1243',
+      lead: LEAD, officialTemplate: officialTemplate(SIMPLE_TEMPLATE_COMPONENTS), templateBindings: BINDINGS,
+    }, 'token-media')
+    assertEquals(result.result.ok, true)
+    assertEquals(fetchStub.calls.length, 1)
+  } finally {
+    fetchStub.restore()
+  }
+})
+
+Deno.test('dispatchMetaMessage - 13) auto-envio bloqueia também no modo free, sem tentar a janela de 24h', async () => {
+  const supabase = throwingSupabase()
+  const fetchStub = stubFetch({})
+  try {
+    const result = await dispatchMetaMessage({
+      supabase, mode: 'free', instanceId: 'inst-1', phoneNumberId: '123',
+      to: '5581984451243', ownPhoneNumber: '+55 81 8445-1243',
+      lead: LEAD, freeText: 'Oi',
+    }, 'token-media')
+    assertEquals(result.result.ok, false)
+    assertEquals((result.result.rawError ?? '').startsWith('SELF_SEND_BLOCKED:'), true)
+    assertEquals(fetchStub.calls.length, 0)
+  } finally {
+    fetchStub.restore()
+  }
+})
