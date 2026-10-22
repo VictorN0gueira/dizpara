@@ -16,8 +16,8 @@ const ALL = new Set(API_SCOPE_IDS)
 const MEMBER = new Set(['leads:read', 'leads:write', 'leads:capture', 'forms:submit', 'groups:read', 'groups:write', 'tags:read', 'org:read'])
 
 describe('catálogo de escopos', () => {
-  it('tem os 20 escopos, todos com rótulo, descrição e grupo conhecido', () => {
-    expect(API_SCOPE_DEFS).toHaveLength(20)
+  it('tem os 21 escopos, todos com rótulo, descrição e grupo conhecido', () => {
+    expect(API_SCOPE_DEFS).toHaveLength(21)
     const groups = new Set(API_SCOPE_GROUPS.map((g) => g.id))
     for (const def of API_SCOPE_DEFS) {
       expect(def.label.length).toBeGreaterThan(3)
