@@ -532,13 +532,19 @@ async function takeDispatchLock(ctx: ApiContext, campaignId: string): Promise<vo
   }
 }
 
-async function dispatchCampaign(ctx: ApiContext): Promise<ApiResult> {
-  const id = requireUuid(ctx.params.id, 'ID da campanha')
-  await requireOwnerOrAdmin(ctx, 'disparar')
-  const campaign = await loadActionRow(ctx, id)
-  assertDispatchable(ctx, campaign)
-  await assertSendReady(ctx, campaign)
-  await takeDispatchLock(ctx, id)
+/**
+ * Mecânica do disparo em si (grava started_by, invoca a Edge Function de envio, lê o
+ * estado atual e audita). Assume que TODAS as pré-condições (dono/admin, campanha
+ * 'rascunho', remetente pronto, trava anti-duplo-disparo) já foram checadas pelo CALLER
+ * -- dispatchCampaign (rota POST /campaigns/:id/dispatch) continua fazendo essas checagens
+ * antes de chamar esta função; a criação de campanha com dispatch:true (Task 6) roda as
+ * mesmas checagens ANTES de decidir se cria a campanha, não depois, então não pode
+ * duplicar esse trecho. `extra`, quando presente, é mesclado no objeto de resposta final
+ * (usado só pela Task 6 para incluir skipped_at_risk; dispatchCampaign não passa nada,
+ * comportamento idêntico ao de hoje).
+ */
+export async function performDispatch(ctx: ApiContext, campaign: ActionRow, extra?: Record<string, unknown>): Promise<ApiResult> {
+  const id = campaign.id
 
   // O JWT da UI faz o send-* gravar started_by (atribui a notificação de conclusão a quem
   // disparou); com a service key essa gravação não acontece, então é feita aqui.
@@ -563,7 +569,17 @@ async function dispatchCampaign(ctx: ApiContext): Promise<ApiResult> {
     entityName: campaign.name,
     metadata: { campaign_id: id, previous_status: campaign.status, channel: campaign.channel, campaign_type: campaign.campaign_type },
   })
-  return accepted({ id, ...current, dispatch })
+  return accepted({ id, ...current, dispatch, ...extra })
+}
+
+async function dispatchCampaign(ctx: ApiContext): Promise<ApiResult> {
+  const id = requireUuid(ctx.params.id, 'ID da campanha')
+  await requireOwnerOrAdmin(ctx, 'disparar')
+  const campaign = await loadActionRow(ctx, id)
+  assertDispatchable(ctx, campaign)
+  await assertSendReady(ctx, campaign)
+  await takeDispatchLock(ctx, id)
+  return performDispatch(ctx, campaign)
 }
 
 async function pauseCampaign(ctx: ApiContext): Promise<ApiResult> {
