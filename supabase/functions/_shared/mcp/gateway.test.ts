@@ -1128,7 +1128,7 @@ Deno.test('(I2) o catálogo REAL (MCP_TOOLS) com a tabela REAL (allRoutes) -- o 
 // ─── revisão final da branch: achados Minor (M1, M3, M4, M6) ───────────────
 
 const ALL_SCOPES = [
-  'leads:read', 'leads:write', 'leads:delete', 'leads:capture', 'campaigns:read', 'campaigns:send',
+  'leads:read', 'leads:write', 'leads:delete', 'leads:capture', 'campaigns:read', 'campaigns:write', 'campaigns:send',
   'forms:read', 'forms:write', 'forms:submit', 'pipeline:read', 'pipeline:write', 'groups:read', 'groups:write',
   'smartlists:read', 'tags:read', 'tags:write', 'whatsapp:read', 'templates:read', 'org:read', 'webhooks:manage',
 ]

@@ -738,6 +738,157 @@
     "bodyParams": []
   },
   {
+    "name": "dizpara_campaigns_create",
+    "description": "Cria uma campanha de WhatsApp ou e-mail como rascunho ou agendada. Só quando `dispatch:true` consegue de fato iniciar o envio (resposta 202): consome 1 vaga da cota mensal de campanhas de WhatsApp do plano, a MESMA vaga única de `POST /campaigns/:id/dispatch` (campanhas de e-mail, ou que ficam como rascunho ou agendada, não consomem nada na criação). Por isso `dispatch:true` também exige o header `Idempotency-Key` (400 `idempotency_key_required` sem ele) — e, pela tool MCP, isto hoje SEMPRE falha: o gateway MCP nunca preenche esse header para esta tool (idempotência \"optional\"), mesmo passando `_idempotency_key`. Para disparar via MCP, crie sem `dispatch` e chame em seguida a tool `dizpara_campaigns_dispatch`.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Nome da campanha (1 a 200 caracteres). Não aparece para os destinatários."
+        },
+        "channel": {
+          "type": "string",
+          "description": "Canal de envio: `whatsapp` ou `email`."
+        },
+        "lead_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "IDs dos leads destinatários (1 a 20.000 no corpo; IDs duplicados, inclusive variando maiúsculas/minúsculas, são unificados). Informe `lead_ids` OU `group_id`, nunca os dois nem nenhum. Um lead inexistente, de outra organização, apagado por LGPD ou uma oportunidade do Radar ainda não aceita é descartado da lista sem erro individual; se sobrar zero destinatários, a resposta é 422."
+        },
+        "group_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID de um grupo de leads (`GET /groups`) a usar como público: todos os membros do grupo viram destinatários. Alternativa a `lead_ids` — informe só um dos dois."
+        },
+        "campaign_type": {
+          "type": "string",
+          "description": "`prospecting` ou `marketing` (padrão `marketing`). `sequence` (sequência multicanal) não é aceito nesta rota."
+        },
+        "whatsapp_instance_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da conexão de WhatsApp (`GET /whatsapp/instances`), só para `channel:\"whatsapp\"`. Se a organização tiver exatamente uma conexão com `status:\"connected\"`, pode ser omitido (é auto-selecionada); com 0 ou 2+ conexões, é obrigatório."
+        },
+        "email_config_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da configuração de e-mail, só para `channel:\"email\"`. Não há rota para listar configurações de e-mail — descubra o `id` no app, em Conexões → E-mail. Se a organização tiver exatamente uma, pode ser omitido (é auto-selecionada); com 0 ou 2+, é obrigatório."
+        },
+        "whatsapp_template_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID de um template de WhatsApp (`GET /templates`), só para `channel:\"whatsapp\"`. Sem `message_mode` informado, define o modo efetivo como `\"template\"`."
+        },
+        "message_mode": {
+          "type": "string",
+          "description": "`template` ou `free`, só para `channel:\"whatsapp\"` (sem `combined`, que depende de mensagem interativa e não é aceito nesta rota). Sem informar, o modo efetivo é `template` quando `whatsapp_template_id` foi enviado, senão `free`."
+        },
+        "template_bindings": {
+          "type": "object",
+          "description": "Valores das variáveis do template (posicionais `{{1}}`, `{{2}}`... ou nomeadas, conforme `parameter_format` do template — veja `GET /templates/:id`). Só relevante quando o modo efetivo é `template`."
+        },
+        "subject": {
+          "type": "string",
+          "description": "Assunto do e-mail (até 200 caracteres). Obrigatório para `channel:\"email\"`."
+        },
+        "body_text": {
+          "type": "string",
+          "description": "Texto da mensagem (até 4.096 caracteres; aceita variáveis do lead, como `{nome}`). Obrigatório para `channel:\"email\"` e, para WhatsApp, quando o modo efetivo é `free`."
+        },
+        "send_speed": {
+          "type": "string",
+          "description": "Ritmo de envio: `muito_lento`, `lento`, `medio` (padrão) ou `rapido`. Só vale para WhatsApp."
+        },
+        "daily_limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Teto de mensagens por dia (1 a 9999). Padrão 100 quando omitido; `null` explícito remove o teto (omitir e enviar `null` não são a mesma coisa)."
+        },
+        "random_interval": {
+          "type": "boolean",
+          "description": "Varia aleatoriamente o intervalo entre envios (recomendado contra bloqueio). Padrão `true`."
+        },
+        "send_optout_footer": {
+          "type": "boolean",
+          "description": "Acrescenta o rodapé de descadastro (\"Responda PARAR para não receber mais\") ao fim da mensagem de WhatsApp. Padrão `true`."
+        },
+        "work_hours_start": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Início da janela de envio, formato `HH:MM` (ex.: `08:00`). Informe `work_hours_start` e `work_hours_end` juntos, ou nenhum dos dois (aplica o padrão `08:00`-`18:00`); `null` nos dois desliga a janela."
+        },
+        "work_hours_end": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Fim da janela de envio, formato `HH:MM` (ex.: `18:00`), sempre depois de `work_hours_start`. Veja as regras completas em `work_hours_start`."
+        },
+        "end_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Data e hora em que a campanha é encerrada automaticamente, mesmo com destinatários pendentes (ISO 8601). Sem teto por padrão."
+        },
+        "scheduled_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Agenda o disparo para esta data e hora (ISO 8601), em vez de criar como rascunho. Exige o escopo `campaigns:send` (como `dispatch:true`), mas não exige papel owner/admin. Não pode ser combinado com `dispatch:true`."
+        },
+        "dispatch": {
+          "type": "boolean",
+          "description": "Se `true`, dispara a campanha nesta mesma chamada (reaproveita exatamente as checagens e a ação de `POST /campaigns/:id/dispatch`). Exige o escopo `campaigns:send`, papel owner ou admin do dono do token, e o header `Idempotency-Key` (veja a ressalva sobre a tool MCP na descrição e no erro `idempotency_key_required` desta rota). Padrão `false` (cria como rascunho, ou agendada se `scheduled_at` for enviado)."
+        }
+      },
+      "required": [
+        "name",
+        "channel"
+      ]
+    },
+    "category": "write",
+    "scope": "campaigns:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "method": "POST",
+    "path": "/campaigns",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": [
+      "name",
+      "channel",
+      "lead_ids",
+      "group_id",
+      "campaign_type",
+      "whatsapp_instance_id",
+      "email_config_id",
+      "whatsapp_template_id",
+      "message_mode",
+      "template_bindings",
+      "subject",
+      "body_text",
+      "send_speed",
+      "daily_limit",
+      "random_interval",
+      "send_optout_footer",
+      "work_hours_start",
+      "work_hours_end",
+      "end_at",
+      "scheduled_at",
+      "dispatch"
+    ]
+  },
+  {
     "name": "dizpara_campaigns_get",
     "description": "Detalhe de uma campanha, com conteúdo da mensagem e estatísticas de destinatários",
     "inputSchema": {

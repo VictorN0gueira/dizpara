@@ -58,7 +58,8 @@ const OVERWRITING_METHODS: ReadonlySet<string> = new Set(['DELETE', 'PUT', 'PATC
 
 /**
  * POSTs (o método não denuncia) que também SOBRESCREVEM dado existente ou têm efeito que não se
- * desfaz sobre pessoas fora da org. Revisado contra as 18 tools POST do catálogo em 2026-10-20.
+ * desfaz sobre pessoas fora da org. Revisado contra as 18 tools POST do catálogo em 2026-10-20
+ * (19, após a Task 7 de 2026-10-21 adicionar `dizpara_campaigns_create`).
  * Teste em dispatch.test.ts: todo nome aqui existe no catálogo como POST (um rename que escapasse
  * daqui faria a tool voltar, em silêncio, a se anunciar "não destrutiva") e toda tool POST NOVA
  * quebra o teste até alguém classificá-la aqui ou na lista de revisadas do teste.
@@ -73,6 +74,12 @@ export const DESTRUCTIVE_POST_TOOLS: ReadonlySet<string> = new Set([
   'dizpara_campaigns_resume', // volta a enviar mensagens a leads reais: idem
   'dizpara_campaigns_restart', // "irreversível": zera o progresso e a marca de cota já contada
   'dizpara_webhooks_endpoints_rotate_secret', // o segredo anterior deixa de valer na hora
+  // Criação "pura" (dispatch omitido/false) é tão inofensiva quanto leads_create/forms_create --
+  // mas com dispatch:true esta MESMA chamada envia mensagens reais a leads reais na hora, exatamente
+  // o risco de dizpara_campaigns_dispatch (ver campaigns-create.ts). Um host que confiasse em
+  // destructiveHint:false pra pular a confirmação do usuário estaria escondendo esse risco -- a
+  // tool entra aqui, não na lista de "revisadas não destrutivas" do teste.
+  'dizpara_campaigns_create',
 ])
 
 export interface McpToolAnnotations {

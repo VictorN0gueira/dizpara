@@ -73,6 +73,21 @@ const notFoundError: ApiErrorDoc = {
   when: 'A campanha não existe ou pertence a outra organização.',
 }
 
+// ─── POST /campaigns (criação) ───────────────────────────────────────────────
+// Fonte da verdade: supabase/functions/_shared/api/routes/campaigns-create.ts
+// (schema + handler, nascido na rodada de revisão de segurança da Task 6) e
+// campaigns-actions.ts (performDispatch, reusado quando dispatch:true).
+
+function bodyParam(name: string, type: string, description: string, required = false): ApiParamDoc {
+  return { name, in: 'body', type, required, description }
+}
+
+const createSenderNotFoundError: ApiErrorDoc = {
+  status: 404,
+  code: 'not_found',
+  when: '`whatsapp_instance_id`, `email_config_id`, `whatsapp_template_id` ou `group_id` informados não existem ou pertencem a outra organização (a resposta não diz qual dos dois motivos é, igual a `GET /campaigns/:id` com uma campanha de outra organização).',
+}
+
 const campaignListExample = [
   {
     id: CAMPAIGN_ID,
@@ -207,7 +222,7 @@ export const campaignsDoc: ApiResourceDoc = {
   id: 'campaigns',
   title: 'Campanhas',
   description:
-    'Consulte e controle as campanhas da organização. A API v1 não cria campanhas: a criação (mensagem, variantes A/B, conexões, templates, recorrência) é feita no app. Pela API você lista, lê, dispara as campanhas que estão em rascunho, pausa, retoma e reinicia, com as mesmas regras e a mesma cota do botão equivalente no app. Status possíveis: `rascunho`, `agendada`, `enviando`, `concluida`, `pausada` e `erro`.',
+    'Consulte, crie e controle as campanhas da organização. Pela API você cria uma campanha SIMPLES de WhatsApp ou e-mail (como rascunho ou já agendada, com `lead_ids` ou um `group_id` como público), lista, lê, dispara as que estão em rascunho, pausa, retoma e reinicia, com as mesmas regras e a mesma cota do botão equivalente no app. Ficam de fora da criação pela API (o corpo com qualquer um destes campos é recusado com 400, pelo validador que é whitelist): sequência multicanal (`campaign_type` só aceita `prospecting`/`marketing` nesta rota), `smart_list_id` como público (só `lead_ids` ou `group_id`), mídia (`media_url`/`media_type`), mensagem interativa (`interactive`, nem o modo `combined` de `message_mode`) e campanhas recorrentes (`campaign_schedules`) — o wizard do app continua sendo o único jeito de criar essas variantes mais complexas. Status possíveis: `rascunho`, `agendada`, `enviando`, `concluida`, `pausada` e `erro`.',
   endpoints: [
     {
       id: 'campaigns-list',
@@ -253,6 +268,170 @@ export const campaignsDoc: ApiResourceDoc = {
           when: '`status`, `channel` ou `campaign_type` com um valor que não existe, `limit` fora de 1 a 200 ou `cursor` inválido.',
         },
       ],
+    },
+    {
+      id: 'campaigns-create',
+      method: 'POST',
+      path: '/campaigns',
+      scope: 'campaigns:write',
+      rateClass: 'write',
+      idempotency: 'optional',
+      summary: 'Cria uma campanha de WhatsApp ou e-mail como rascunho ou agendada',
+      description:
+        'Cria uma campanha SIMPLES (sem sequência) de WhatsApp ou e-mail, com `lead_ids` ou um `group_id` como público (informe exatamente um dos dois). Sem `dispatch` nem `scheduled_at`, a campanha nasce em `rascunho` (dispare depois com `POST /campaigns/:id/dispatch`); com `scheduled_at`, nasce `agendada` e dispara sozinha no horário marcado (cancele com `POST /campaigns/:id/pause`); com `dispatch:true`, dispara nesta MESMA chamada. ' +
+        'Remetente: para `channel:"whatsapp"`, informe `whatsapp_instance_id` ou deixe a API auto-selecionar quando a organização tiver exatamente uma conexão `connected` (um id explícito de outra organização dá 404; um id de uma conexão desconectada só falha mais tarde, ao tentar enviar de verdade — a menos que `dispatch:true`, caso em que falha na hora, antes de criar qualquer coisa). Para `channel:"email"`, o mesmo vale para `email_config_id`, exceto que não há rota para listar configurações de e-mail (descubra o `id` no app, em Conexões → E-mail). ' +
+        'Conteúdo: e-mail exige `subject` e `body_text`. WhatsApp usa o modo EFETIVO (`message_mode`, ou `"template"` quando só `whatsapp_template_id` foi informado): `"template"` exige `whatsapp_template_id` (de um template desta organização — a criação não confere o `status` dele; um template ainda não aprovado só falha ao tentar enviar, igual no app) e `"free"` exige `body_text`, mesmo que um `whatsapp_template_id` tenha sido informado. ' +
+        'Janela de envio (`work_hours_start`/`work_hours_end`): omitir os dois aplica o padrão `08:00`-`18:00` (janela ligada, igual ao wizard do app numa campanha nova); `null` explícito nos dois desliga a janela (envia a qualquer hora); com os dois preenchidos, `work_hours_end` precisa ser depois de `work_hours_start`. ' +
+        'Disparo imediato e agendamento exigem o MESMO poder: `dispatch:true` e `scheduled_at` preenchido (não podem ser combinados na mesma chamada) exigem o escopo `campaigns:send` no token. Só `dispatch:true` exige também que o dono do token seja owner ou admin da organização, e o header `Idempotency-Key` — sem ele, 400 `idempotency_key_required` (evita criar E disparar a campanha em dobro se a chamada for repetida). **Atenção ao integrar via MCP**: a tool `dizpara_campaigns_create` tem idempotência "optional", e o argumento `_idempotency_key` que o gateway MCP aceita para marcar a PRÓPRIA chamada como idempotente não é o mesmo header — esta rota lê o header HTTP `Idempotency-Key`, que o gateway MCP nunca preenche para uma tool "optional" (só preenche sozinho para tools "required"). Na prática, hoje `dispatch:true` pela tool MCP SEMPRE falha com 400, com ou sem `_idempotency_key`. Para disparar imediatamente via MCP, crie a campanha sem `dispatch` (ou com `dispatch:false`) e, em seguida, chame a tool `dizpara_campaigns_dispatch` (idempotência "required": o gateway MCP deriva a chave sozinho e funciona normalmente). ' +
+        'A resposta de sucesso é 201, exceto quando `dispatch:true` consegue de fato iniciar o envio: nesse caso é 202, com o MESMO campo `dispatch` de `POST /campaigns/:id/dispatch` (`state`, `outcome`, `sent`, `failed`...). Se `dispatch:true` falhar DEPOIS de a campanha já ter sido criada (a trava anti-corrida de 30 segundos, ou o motor de envio — cota esgotada, assinatura inativa, conexão caída), a resposta continua 201 (o `id` nunca fica escondido) com `dispatch: {state: "failed_to_start", error: {code, message}}` — os códigos possíveis em `error.code` são os mesmos de `POST /campaigns/:id/dispatch` (`quota_exceeded`, `subscription_inactive`, `conflict`, `upstream_error`...), só que aqui dentro de uma resposta de SUCESSO, nunca como o status HTTP desta chamada. `skipped_at_risk` (presente em toda resposta) é a mesma prévia informativa de risco (opt-out, pausa de contato, WhatsApp inválido) que o wizard do app mostra antes de confirmar — nunca bloqueia a criação.',
+      successStatus: 201,
+      params: [
+        optionalIdempotencyKey,
+        bodyParam('name', 'string', 'Nome da campanha (1 a 200 caracteres). Não aparece para os destinatários.', true),
+        bodyParam('channel', 'string', 'Canal de envio: `whatsapp` ou `email`.', true),
+        bodyParam(
+          'lead_ids',
+          'uuid[]',
+          'IDs dos leads destinatários (1 a 20.000 no corpo; IDs duplicados, inclusive variando maiúsculas/minúsculas, são unificados). Informe `lead_ids` OU `group_id`, nunca os dois nem nenhum. Um lead inexistente, de outra organização, apagado por LGPD ou uma oportunidade do Radar ainda não aceita é descartado da lista sem erro individual; se sobrar zero destinatários, a resposta é 422.',
+        ),
+        bodyParam(
+          'group_id',
+          'uuid',
+          'ID de um grupo de leads (`GET /groups`) a usar como público: todos os membros do grupo viram destinatários. Alternativa a `lead_ids` — informe só um dos dois.',
+        ),
+        bodyParam('campaign_type', 'string', '`prospecting` ou `marketing` (padrão `marketing`). `sequence` (sequência multicanal) não é aceito nesta rota.'),
+        bodyParam(
+          'whatsapp_instance_id',
+          'uuid',
+          'ID da conexão de WhatsApp (`GET /whatsapp/instances`), só para `channel:"whatsapp"`. Se a organização tiver exatamente uma conexão com `status:"connected"`, pode ser omitido (é auto-selecionada); com 0 ou 2+ conexões, é obrigatório.',
+        ),
+        bodyParam(
+          'email_config_id',
+          'uuid',
+          'ID da configuração de e-mail, só para `channel:"email"`. Não há rota para listar configurações de e-mail — descubra o `id` no app, em Conexões → E-mail. Se a organização tiver exatamente uma, pode ser omitido (é auto-selecionada); com 0 ou 2+, é obrigatório.',
+        ),
+        bodyParam(
+          'whatsapp_template_id',
+          'uuid',
+          'ID de um template de WhatsApp (`GET /templates`), só para `channel:"whatsapp"`. Sem `message_mode` informado, define o modo efetivo como `"template"`.',
+        ),
+        bodyParam(
+          'message_mode',
+          'string',
+          '`template` ou `free`, só para `channel:"whatsapp"` (sem `combined`, que depende de mensagem interativa e não é aceito nesta rota). Sem informar, o modo efetivo é `template` quando `whatsapp_template_id` foi enviado, senão `free`.',
+        ),
+        bodyParam(
+          'template_bindings',
+          'object',
+          'Valores das variáveis do template (posicionais `{{1}}`, `{{2}}`... ou nomeadas, conforme `parameter_format` do template — veja `GET /templates/:id`). Só relevante quando o modo efetivo é `template`.',
+        ),
+        bodyParam('subject', 'string', 'Assunto do e-mail (até 200 caracteres). Obrigatório para `channel:"email"`.'),
+        bodyParam(
+          'body_text',
+          'string',
+          'Texto da mensagem (até 4.096 caracteres; aceita variáveis do lead, como `{nome}`). Obrigatório para `channel:"email"` e, para WhatsApp, quando o modo efetivo é `free`.',
+        ),
+        bodyParam('send_speed', 'string', 'Ritmo de envio: `muito_lento`, `lento`, `medio` (padrão) ou `rapido`. Só vale para WhatsApp.'),
+        bodyParam(
+          'daily_limit',
+          'integer | null',
+          'Teto de mensagens por dia (1 a 9999). Padrão 100 quando omitido; `null` explícito remove o teto (omitir e enviar `null` não são a mesma coisa).',
+        ),
+        bodyParam('random_interval', 'boolean', 'Varia aleatoriamente o intervalo entre envios (recomendado contra bloqueio). Padrão `true`.'),
+        bodyParam(
+          'send_optout_footer',
+          'boolean',
+          'Acrescenta o rodapé de descadastro ("Responda PARAR para não receber mais") ao fim da mensagem de WhatsApp. Padrão `true`.',
+        ),
+        bodyParam(
+          'work_hours_start',
+          'string | null',
+          'Início da janela de envio, formato `HH:MM` (ex.: `08:00`). Informe `work_hours_start` e `work_hours_end` juntos, ou nenhum dos dois (aplica o padrão `08:00`-`18:00`); `null` nos dois desliga a janela.',
+        ),
+        bodyParam(
+          'work_hours_end',
+          'string | null',
+          'Fim da janela de envio, formato `HH:MM` (ex.: `18:00`), sempre depois de `work_hours_start`. Veja as regras completas em `work_hours_start`.',
+        ),
+        bodyParam('end_at', 'datetime | null', 'Data e hora em que a campanha é encerrada automaticamente, mesmo com destinatários pendentes (ISO 8601). Sem teto por padrão.'),
+        bodyParam(
+          'scheduled_at',
+          'datetime | null',
+          'Agenda o disparo para esta data e hora (ISO 8601), em vez de criar como rascunho. Exige o escopo `campaigns:send` (como `dispatch:true`), mas não exige papel owner/admin. Não pode ser combinado com `dispatch:true`.',
+        ),
+        bodyParam(
+          'dispatch',
+          'boolean',
+          'Se `true`, dispara a campanha nesta mesma chamada (reaproveita exatamente as checagens e a ação de `POST /campaigns/:id/dispatch`). Exige o escopo `campaigns:send`, papel owner ou admin do dono do token, e o header `Idempotency-Key` (veja a ressalva sobre a tool MCP na descrição e no erro `idempotency_key_required` desta rota). Padrão `false` (cria como rascunho, ou agendada se `scheduled_at` for enviado).',
+        ),
+      ],
+      requestExample: {
+        name: 'Lembrete de consulta - Outubro',
+        channel: 'whatsapp',
+        lead_ids: [LEAD_ID],
+        body_text: 'Olá {nome}! Passando para lembrar da sua consulta amanhã às 14h. Para confirmar, responda SIM.',
+        send_speed: 'medio',
+      },
+      responseExample: {
+        id: CAMPAIGN_ID,
+        status: 'rascunho',
+        total_recipients: 1,
+        skipped_at_risk: { count: 0, lead_ids: [] },
+      },
+      errors: [
+        {
+          status: 400,
+          code: 'invalid_request',
+          when: 'Corpo inválido: `name` ou `channel` ausente, `lead_ids` e `group_id` ausentes ou os dois juntos (é preciso informar exatamente um), algum campo fora do tipo/formato esperado (ex.: `lead_ids` com mais de 20.000 itens ou algum valor que não é UUID; `channel`, `campaign_type`, `message_mode` ou `send_speed` com um valor fora do conjunto aceito; `work_hours_start`/`work_hours_end` fora do formato `HH:MM`), ou campo desconhecido — `media_url`, `media_type`, `interactive`, `campaign_schedules` e `smart_list_id` não são aceitos nesta rota. `error.details` lista cada campo com o problema.',
+        },
+        {
+          status: 400,
+          code: 'invalid_request',
+          when: '`channel:"email"` sem `subject` ou sem `body_text`; para WhatsApp, pelo modo EFETIVO (veja `message_mode` na descrição): `"template"` sem `whatsapp_template_id`, ou `"free"` sem `body_text` (mesmo que `whatsapp_template_id` tenha sido informado).',
+        },
+        {
+          status: 400,
+          code: 'invalid_request',
+          when: '`work_hours_start` e `work_hours_end` não foram informados os dois juntos (só um dos dois veio preenchido/nulo), ou `work_hours_end` não é depois de `work_hours_start`.',
+        },
+        {
+          status: 400,
+          code: 'invalid_request',
+          when: '`dispatch:true` e `scheduled_at` preenchido ao mesmo tempo: escolha disparar agora ou agendar, não os dois.',
+        },
+        {
+          status: 400,
+          code: 'invalid_request',
+          when: '`whatsapp_instance_id` (para `channel:"whatsapp"`) ou `email_config_id` (para `channel:"email"`) foi omitido e a organização não tem exatamente uma conexão/configuração disponível (0 ou 2+): sem um remetente único para auto-selecionar, informe o `id` explicitamente.',
+        },
+        {
+          status: 400,
+          code: 'idempotency_key_required',
+          when: '`dispatch:true` foi enviado sem o header `Idempotency-Key`, que esta rota exige só nesse caso. Pela tool MCP `dizpara_campaigns_create`, isto SEMPRE acontece com `dispatch:true` — mesmo enviando `_idempotency_key` nos argumentos da tool, pois o gateway MCP não preenche o header HTTP que esta checagem lê para uma tool de idempotência "optional". Crie sem `dispatch` e use a tool `dizpara_campaigns_dispatch` (idempotência "required") para disparar via MCP.',
+        },
+        {
+          status: 403,
+          code: 'insufficient_scope',
+          when: '`dispatch:true` ou `scheduled_at` preenchido sem o escopo `campaigns:send` no token (agendar exige o MESMO escopo que disparar na hora, mesmo sem exigir papel owner/admin).',
+        },
+        {
+          ...adminOnlyError,
+          when: '`dispatch:true` e o dono do token não tem o papel owner nem admin na organização (esta checagem não se aplica a agendar sem `dispatch`).',
+        },
+        createSenderNotFoundError,
+        {
+          status: 409,
+          code: 'conflict',
+          when: '`dispatch:true` com `whatsapp_instance_id` explícito apontando para uma conexão que não está conectada (com o `id` omitido, só uma conexão já `connected` é auto-selecionada, então isto só acontece com `id` explícito). Nada é criado.',
+        },
+        {
+          status: 422,
+          code: 'unprocessable',
+          when: 'Nenhum destinatário elegível foi encontrado entre os `lead_ids` informados (ou nos membros do `group_id`) — nada é criado. Rarissimamente, com `dispatch:true`, também pode acontecer se a instância de WhatsApp selecionada for removida bem no instante entre a validação e o disparo.',
+        },
+      ],
+      quotaNote:
+        'Só quando `dispatch:true` consegue de fato iniciar o envio (resposta 202): consome 1 vaga da cota mensal de campanhas de WhatsApp do plano, a MESMA vaga única de `POST /campaigns/:id/dispatch` (campanhas de e-mail, ou que ficam como rascunho ou agendada, não consomem nada na criação). Por isso `dispatch:true` também exige o header `Idempotency-Key` (400 `idempotency_key_required` sem ele) — e, pela tool MCP, isto hoje SEMPRE falha: o gateway MCP nunca preenche esse header para esta tool (idempotência "optional"), mesmo passando `_idempotency_key`. Para disparar via MCP, crie sem `dispatch` e chame em seguida a tool `dizpara_campaigns_dispatch`.',
     },
     {
       id: 'campaigns-get',
