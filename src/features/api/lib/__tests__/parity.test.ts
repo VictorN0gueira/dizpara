@@ -59,8 +59,8 @@ function planValues(block: string): number[] {
 }
 
 describe('paridade com o banco', () => {
-  it('escopos: apiScopes.ts == api_token_allowed_scopes() (migration 627)', () => {
-    const sql = readMigration('627_api_email_configs_read_scope.sql')
+  it('escopos: apiScopes.ts == api_token_allowed_scopes() (migration 628)', () => {
+    const sql = readMigration('628_api_analytics_read_scope.sql')
     expect([...API_SCOPE_IDS].sort()).toEqual(arrayLiteralItems(sql, 'api_token_allowed_scopes()').sort())
   })
 
@@ -72,10 +72,23 @@ describe('paridade com o banco', () => {
     // Cada escopo NOVO precisa do PRÓPRIO teste provando a permissão exata que ele
     // exige -- um teste genérico de "nenhum escopo cai no ELSE/false" passaria igual
     // se `email:read` estivesse mapeado pra `true` incondicional ou pra outra permissão.
-    const sql = readMigration('627_api_email_configs_read_scope.sql')
+    const sql = readMigration('628_api_analytics_read_scope.sql')
     const fn = sql.slice(sql.lastIndexOf('CREATE OR REPLACE FUNCTION public.api_profile_can_scope'))
     expect(permissionForScope(fn, 'smartlists:write')).toBe('can_access_smart_lists')
     expect(permissionForScope(fn, 'email:read')).toBe('can_access_connections')
+  })
+
+  it('escopos: analytics:read é liberado incondicionalmente (true), não herda permissão de outro escopo (/dashboard não tem PermissionRoute)', () => {
+    // Mesma lógica do teste acima: sem este teste específico, `analytics:read` cair
+    // em `true` incondicional (correto, igual a org:read/leads:read) ou numa
+    // permissão qualquer passaria igual no teste genérico "nenhum escopo cai no
+    // ELSE/false". `permissionForScope` só descarta a hipótese "exige uma
+    // permissão `can_*`" -- o regex de `THEN\s+true` descarta a outra hipótese
+    // possível pro valor `null` (`p_role IN (...)`, usada por tags:write/webhooks:manage).
+    const sql = readMigration('628_api_analytics_read_scope.sql')
+    const fn = sql.slice(sql.lastIndexOf('CREATE OR REPLACE FUNCTION public.api_profile_can_scope'))
+    expect(permissionForScope(fn, 'analytics:read')).toBeNull()
+    expect(fn).toMatch(/WHEN 'analytics:read'\s+THEN\s+true/)
   })
 
   it('eventos: apiWebhookEvents.ts == api_webhook_event_types() (migration 568)', () => {

@@ -30,6 +30,7 @@ export const API_SCOPES = [
   'email:read',
   'templates:read',
   'org:read',
+  'analytics:read',
   'webhooks:manage',
 ] as const
 

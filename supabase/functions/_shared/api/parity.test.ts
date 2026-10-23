@@ -26,13 +26,13 @@ function arrayLiteralItems(sql: string, fnName: string): string[] {
   return Array.from(body.matchAll(/'([^']+)'/g), (m) => m[1])
 }
 
-Deno.test('escopos: API_SCOPES (TS) == api_token_allowed_scopes() (migration 627)', async () => {
-  const sql = await readMigration('627_api_email_configs_read_scope.sql')
+Deno.test('escopos: API_SCOPES (TS) == api_token_allowed_scopes() (migration 628)', async () => {
+  const sql = await readMigration('628_api_analytics_read_scope.sql')
   assertEquals([...API_SCOPES].sort(), arrayLiteralItems(sql, 'api_token_allowed_scopes()').sort())
 })
 
 Deno.test('escopos: todo escopo tem regra em api_profile_can_scope (nenhum cai no ELSE false)', async () => {
-  const sql = await readMigration('627_api_email_configs_read_scope.sql')
+  const sql = await readMigration('628_api_analytics_read_scope.sql')
   const fn = sql.slice(sql.lastIndexOf('CREATE OR REPLACE FUNCTION public.api_profile_can_scope'))
   for (const scope of API_SCOPES) {
     if (!fn.includes(`WHEN '${scope}'`)) throw new Error(`escopo ${scope} sem regra em api_profile_can_scope`)
@@ -57,10 +57,25 @@ function permissionForScope(fn: string, scope: string): string | null {
 // -- "nenhum escopo cai no ELSE/false" (teste acima) passaria igual se `email:read`
 // estivesse mapeado pra `true` incondicional ou pra uma permissão errada.
 Deno.test('escopos: smartlists:write exige can_access_smart_lists e email:read exige can_access_connections (não herdam por suposição)', async () => {
-  const sql = await readMigration('627_api_email_configs_read_scope.sql')
+  const sql = await readMigration('628_api_analytics_read_scope.sql')
   const fn = sql.slice(sql.lastIndexOf('CREATE OR REPLACE FUNCTION public.api_profile_can_scope'))
   assertEquals(permissionForScope(fn, 'smartlists:write'), 'can_access_smart_lists')
   assertEquals(permissionForScope(fn, 'email:read'), 'can_access_connections')
+})
+
+// Cada escopo NOVO precisa do PRÓPRIO teste provando a condição exata -- sem este,
+// `analytics:read` cair em `true` incondicional (correto, /dashboard não tem
+// PermissionRoute) ou numa permissão qualquer passaria igual no teste genérico
+// acima ("nenhum escopo cai no ELSE/false"). O regex descarta a outra hipótese
+// possível pro `null` de permissionForScope (`p_role IN (...)`, usada por
+// tags:write/webhooks:manage).
+Deno.test('escopos: analytics:read é liberado incondicionalmente (true), não herda permissão de outro escopo', async () => {
+  const sql = await readMigration('628_api_analytics_read_scope.sql')
+  const fn = sql.slice(sql.lastIndexOf('CREATE OR REPLACE FUNCTION public.api_profile_can_scope'))
+  assertEquals(permissionForScope(fn, 'analytics:read'), null)
+  if (!/WHEN 'analytics:read'\s+THEN\s+true/.test(fn)) {
+    throw new Error("analytics:read deveria ser 'WHEN 'analytics:read' THEN true'")
+  }
 })
 
 Deno.test('eventos de webhook: WEBHOOK_EVENTS (TS) == api_webhook_event_types() (migration 568)', async () => {
