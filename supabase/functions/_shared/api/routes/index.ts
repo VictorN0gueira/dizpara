@@ -11,6 +11,7 @@
 
 import type { RouteDef } from '../types.ts'
 import { campaignRoutes } from './campaigns.ts'
+import { emailConfigRoutes } from './email-configs.ts'
 import { formRoutes } from './forms.ts'
 import { groupRoutes } from './groups.ts'
 import { leadCaptureRoutes } from './lead-capture.ts'
@@ -33,5 +34,6 @@ export const allRoutes: RouteDef[] = [
   ...smartListRoutes,
   ...tagRoutes,
   ...whatsappRoutes,
+  ...emailConfigRoutes,
   ...webhookRoutes,
 ]
