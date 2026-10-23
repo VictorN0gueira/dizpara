@@ -2144,6 +2144,52 @@ export const MCP_TOOLS: McpToolDef[] = [
     "bodyParams": []
   },
   {
+    "name": "dizpara_email_configs_list",
+    "description": "Lista as conexões de e-mail (SMTP) da organização, sem credenciais",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "category": "read",
+    "scope": "email:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/email-configs",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": []
+  },
+  {
+    "name": "dizpara_email_configs_get",
+    "description": "Detalhe de uma conexão de e-mail (host, porta, remetente), sem credenciais",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da conexão de e-mail (o campo `id` devolvido por `GET /email-configs`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "read",
+    "scope": "email:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/email-configs/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
+  },
+  {
     "name": "dizpara_templates_list",
     "description": "Lista os templates de WhatsApp oficial (filtros: status, category, instance_id)",
     "inputSchema": {

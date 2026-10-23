@@ -21,6 +21,7 @@ const DISPLAY_ORDER = [
   'smart-lists',
   'tags',
   'whatsapp-instances',
+  'email-configs',
   'templates',
   'webhooks',
 ]

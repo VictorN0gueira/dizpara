@@ -12,6 +12,8 @@ Base: `https://api.dizpara.com/v1` · Auth: `Authorization: Bearer $DIZPARA_TOKE
 | `GET /campaigns/{id}/recipients` | Destinatários de uma campanha, paginados (filtros: status, step_id). | campaigns:read | `id`*, `status`, `step_id`, `limit`, `cursor` | — |
 | `POST /campaigns/{id}/restart` | Reinicia do zero uma campanha concluída, pausada ou com erro (volta a rascunho; irreversível) | campaigns:send | `id`* | — |
 | `POST /campaigns/{id}/resume` | Retoma uma campanha pausada de onde parou | campaigns:send | `id`* | — |
+| `GET /email-configs` | Lista as conexões de e-mail (SMTP) da organização, sem credenciais | email:read | — | — |
+| `GET /email-configs/{id}` | Detalhe de uma conexão de e-mail (host, porta, remetente), sem credenciais | email:read | `id`* | — |
 | `GET /forms` | Lista os formulários de captura da organização (filtro opcional active) | forms:read | `active`, `limit`, `cursor` | — |
 | `POST /forms` | Cria um formulário de captura (respeita o limite de formulários do plano) | forms:write | — | `title`*, `slug`, `fields`, `subtitle`, `description`, `theme_color`, `background_color`, `button_text`, `confirmation_message`, `redirect_url`, `layout`, `active` |
 | `GET /forms/{id}` | Detalhe de um formulário, com campos e contador de envios | forms:read | `id`* | — |
@@ -43,7 +45,10 @@ Base: `https://api.dizpara.com/v1` · Auth: `Authorization: Bearer $DIZPARA_TOKE
 | `GET /pipeline/stages` | Etapas do funil da organização (sistema + customizadas), na ordem do Kanban | pipeline:read | — | — |
 | `GET /pipeline/summary` | Quantidade de leads em cada etapa do funil (mesma contagem de GET /leads?status=; não conta leads anonimizados por LGPD) | pipeline:read | — | — |
 | `GET /smart-lists` | Lista as smart lists da organização (mais recentes primeiro) | smartlists:read | `limit`, `cursor` | — |
+| `POST /smart-lists` | Cria uma smart list (bloqueado no plano Básico) | smartlists:write | — | `name`*, `color`, `filters` |
 | `GET /smart-lists/{id}` | Detalhe de uma smart list: regras e quantidade de leads que casam hoje | smartlists:read | `id`* | — |
+| `PATCH /smart-lists/{id}` | Altera nome, cor ou filtros de uma smart list (bloqueado no plano Básico) | smartlists:write | `id`* | `name`, `color`, `filters` |
+| `DELETE /smart-lists/{id}` | Exclui uma smart list (apenas proprietários e administradores) | smartlists:write | `id`* | — |
 | `GET /smart-lists/{id}/leads` | Leads que casam com as regras da smart list (mais recentes primeiro, paginado). | smartlists:read | `id`*, `limit`, `cursor` | — |
 | `GET /tags` | Lista as tags da organização (registry + tags em uso nos leads) com a contagem de leads | tags:read | — | — |
 | `POST /tags` | Cadastra uma tag na organização (nome de 1 a 50 caracteres, sem duplicar maiúsculas/minúsculas) | tags:write | — | `name`* |

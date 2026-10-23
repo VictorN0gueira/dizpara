@@ -58,6 +58,10 @@
       "description": "Consulte as conexões de WhatsApp da organização, tanto as de WhatsApp Web (`evolution`) quanto as da API Oficial da Meta (`meta_official`). Somente leitura: criar, conectar e apagar conexões é feito no app. Credenciais nunca são expostas pela API (chaves, tokens, QR code, PIN, segredo de webhook e IDs internos da conta Meta ficam de fora). Use o `id` da conexão para filtrar templates ou para conferir se ela está pronta antes de disparar uma campanha."
     },
     {
+      "name": "Conexões de e-mail",
+      "description": "Consulte as conexões de e-mail (SMTP) da organização, usadas para disparar campanhas por e-mail. Somente leitura: criar, editar e apagar uma conexão é feito no app, porque exige testar a conexão SMTP ao vivo (sem isso o usuário salvaria uma credencial que nunca funciona). Nenhuma credencial é exposta pela API (a senha SMTP nunca sai, mesmo nas organizações que ainda têm o valor legado em texto puro no banco). Use o `id` da conexão para conferir se ela está verificada antes de disparar uma campanha por e-mail."
+    },
+    {
       "name": "Templates do WhatsApp Oficial",
       "description": "Consulte os templates de mensagem do WhatsApp Oficial (API da Meta) da organização: mensagens pré-aprovadas pela Meta, necessárias para iniciar uma conversa fora da janela de 24 horas. Somente leitura: criar, editar e enviar templates para aprovação é feito no app. O ID do template na Meta e os caminhos internos das mídias não são expostos pela API."
     },
@@ -8021,6 +8025,166 @@
           }
         },
         "x-required-scope": "whatsapp:read",
+        "x-rate-limit-class": "read",
+        "x-idempotency": "none"
+      }
+    },
+    "/email-configs": {
+      "get": {
+        "operationId": "email-configs-list",
+        "tags": [
+          "Conexões de e-mail"
+        ],
+        "summary": "Lista as conexões de e-mail (SMTP) da organização, sem credenciais",
+        "description": "Lista as conexões da organização, da mais antiga para a mais nova, em uma única resposta: não há cursor e `meta.has_more` é sempre `false` (o plano limita a poucas conexões; o teto de segurança é 100). Campos devolvidos: `id`, `name`, `provider`, `smtp_host`, `smtp_port`, `smtp_user`, `from_name`, `from_email`, `is_verified` e `created_at`. O significado de cada campo está em `GET /email-configs/:id`.\n\nEscopo necessário: `email:read`.",
+        "responses": {
+          "200": {
+            "description": "Sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "id": "7f2a9c0e-4b6d-4e81-9c3f-1d5a8b4e6c72",
+                      "name": "Comercial",
+                      "provider": "smtp",
+                      "smtp_host": "smtp.hostinger.com",
+                      "smtp_port": 465,
+                      "smtp_user": "comercial@clinicasorriso.com.br",
+                      "from_name": "Clínica Sorriso",
+                      "from_email": "comercial@clinicasorriso.com.br",
+                      "is_verified": true,
+                      "created_at": "2026-09-18T12:31:44.902+00:00"
+                    }
+                  ],
+                  "error": null,
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "has_more": false,
+                    "next_cursor": null
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-required-scope": "email:read",
+        "x-rate-limit-class": "read",
+        "x-idempotency": "none"
+      }
+    },
+    "/email-configs/{id}": {
+      "get": {
+        "operationId": "email-configs-get",
+        "tags": [
+          "Conexões de e-mail"
+        ],
+        "summary": "Detalhe de uma conexão de e-mail (host, porta, remetente), sem credenciais",
+        "description": "Devolve uma conexão com os mesmos campos da lista. `name` é o apelido dado no app; `provider` é `smtp`, `gmail` ou `outlook`; `smtp_host`/`smtp_port`/`smtp_user` são os dados de conexão (sem a senha); `from_name`/`from_email` são o remetente usado nas campanhas; `is_verified` é `true` só depois que o botão Testar do app confirmar a conexão com sucesso -- toda edição da conexão zera `is_verified` até um novo teste.\n\nEscopo necessário: `email:read`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID da conexão de e-mail (o campo `id` devolvido por `GET /email-configs`).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "example": {
+                  "data": {
+                    "id": "7f2a9c0e-4b6d-4e81-9c3f-1d5a8b4e6c72",
+                    "name": "Comercial",
+                    "provider": "smtp",
+                    "smtp_host": "smtp.hostinger.com",
+                    "smtp_port": 465,
+                    "smtp_user": "comercial@clinicasorriso.com.br",
+                    "from_name": "Clínica Sorriso",
+                    "from_email": "comercial@clinicasorriso.com.br",
+                    "is_verified": true,
+                    "created_at": "2026-09-18T12:31:44.902+00:00"
+                  },
+                  "error": null,
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` — O `id` da conexão não é um UUID válido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "`not_found` — A conexão não existe ou pertence a outra organização.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "not_found",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-required-scope": "email:read",
         "x-rate-limit-class": "read",
         "x-idempotency": "none"
       }

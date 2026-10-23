@@ -65,6 +65,22 @@
   },
   {
     "method": "GET",
+    "path": "/email-configs",
+    "scope": "email:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Lista as conexões de e-mail (SMTP) da organização, sem credenciais"
+  },
+  {
+    "method": "GET",
+    "path": "/email-configs/:id",
+    "scope": "email:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Detalhe de uma conexão de e-mail (host, porta, remetente), sem credenciais"
+  },
+  {
+    "method": "GET",
     "path": "/forms",
     "scope": "forms:read",
     "rateClass": "read",
