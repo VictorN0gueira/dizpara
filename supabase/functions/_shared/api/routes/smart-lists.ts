@@ -1,11 +1,20 @@
-// Rotas de SMART LISTS (listas inteligentes) da API pública. Só leitura.
+// Rotas de SMART LISTS (listas inteligentes) da API pública.
 //
-//   GET /v1/smart-lists              -- listas da organização (paginado)
-//   GET /v1/smart-lists/:id          -- uma lista, com a contagem de leads que casam hoje
-//   GET /v1/smart-lists/:id/leads    -- os leads que casam com as regras (paginado)
+//   GET  /v1/smart-lists              -- listas da organização (paginado)
+//   GET  /v1/smart-lists/:id          -- uma lista, com a contagem de leads que casam hoje
+//   GET  /v1/smart-lists/:id/leads    -- os leads que casam com as regras (paginado)
+//   POST /v1/smart-lists              -- cria uma smart list (escopo smartlists:write)
 //
-// Criar/editar/apagar smart list continua sendo da UI: o INSERT/UPDATE é barrado no
-// plano Básico por trigger e exige a permissão `can_access_smart_lists`.
+// Editar/apagar smart list continua sendo só da UI. Criar pela API espelha a UI
+// (SmartLists.tsx, `save()`): bloqueado no plano Básico (mesma trava do trigger
+// `enforce_smart_list_plan`, migrations 166/331 -- checada aqui ANTES do insert
+// pra devolver 402 com mensagem clara em vez de deixar o trigger derrubar o INSERT)
+// e exige a permissão `can_access_smart_lists` (via o escopo `smartlists:write`,
+// migration 626 -- mapeado pra essa permissão do lado do banco).
+//
+// `smart_lists` não tem índice único de nome por org (confirmado em
+// `046_smart_lists.sql` e nas migrations seguintes que tocam a tabela): nomes
+// duplicados são permitidos de propósito, mesmo comportamento da UI hoje.
 //
 // COMO A UI AVALIA AS REGRAS (src/features/smart-lists/SmartLists.tsx, `applyFilters`):
 // NÃO existe RPC -- o navegador traduz cada regra em filtros do PostgREST direto na
@@ -39,9 +48,10 @@
 // (id, name, color, filters, created_by, created_at, updated_at) não são sensíveis.
 // Leads: coluna a coluna via LEAD_SELECT (nunca `select('*')`).
 
-import { isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
+import { created, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
 import { mapRpcError, unwrap } from '../db-errors.ts'
 import { LEAD_SELECT } from '../lead-fields.ts'
+import { s } from '../validate.ts'
 import {
   ApiError,
   assertCanExportLeads,
@@ -55,6 +65,16 @@ import {
 const SMART_LIST_COLUMNS = 'id,name,color,filters,created_by,created_at,updated_at'
 const RADAR_GUARD = 'radar_status.is.null,radar_status.eq.aceito'
 const NIL_UUID = '00000000-0000-0000-0000-000000000000'
+
+// Mesmo valor de groups.ts -- redefinido aqui de propósito (convenção do projeto: cada
+// módulo de rota é autocontido, sem um util compartilhado só pra uma regex).
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/
+const HEX_COLOR_MESSAGE = 'deve ser uma cor hexadecimal no formato #RRGGBB.'
+
+// Mesmo default da UI (`COLORS[0]` em SmartLists.tsx) e mesma forma "vazia" do
+// DEFAULT da coluna `filters` no banco (046_smart_lists.sql).
+const DEFAULT_COLOR = '#3B82F6'
+const DEFAULT_FILTERS: Record<string, unknown> = { operator: 'AND', rules: [] }
 
 const MAX_RULES = 20
 const MAX_RULE_VALUE_LENGTH = 200
@@ -258,6 +278,17 @@ async function countMatchingLeads(ctx: ApiContext, filters: unknown): Promise<nu
   }
 }
 
+// ─── criação ─────────────────────────────────────────────────────────────────
+
+const createSchema = s.object({
+  name: s.string({ min: 2, max: 50 }),
+  color: s.string({ pattern: HEX_COLOR_RE, patternMessage: HEX_COLOR_MESSAGE }).optional(),
+  // Validação de FORMA (objeto, não array/null, sem NUL/chave de protótipo) só --
+  // `parseSmartListRules` faz a validação de NEGÓCIO (campo/operador conhecido,
+  // valor no formato certo) logo abaixo, antes do insert.
+  filters: s.json().optional(),
+})
+
 // ─── handlers ────────────────────────────────────────────────────────────────
 
 async function handleList(ctx: ApiContext) {
@@ -299,6 +330,36 @@ async function handleLeads(ctx: ApiContext) {
   return list(items, { nextCursor })
 }
 
+async function handleCreate(ctx: ApiContext) {
+  // Mesma trava do trigger `enforce_smart_list_plan` (migrations 166/331), checada
+  // AQUI, ANTES de ler o corpo ou tocar o banco: devolve 402 com mensagem clara em
+  // vez de deixar o INSERT falhar no trigger e cair num erro genérico de mapRpcError.
+  if (ctx.plan === 'basico') {
+    throw errors.planLimit('Smart Lists não estão disponíveis no plano Básico. Faça upgrade para o plano Starter ou superior.')
+  }
+  const body = createSchema.parse(await ctx.body())
+  const filters = body.filters ?? DEFAULT_FILTERS
+  // Mesma função que o GET usa pra avaliar as regras: garante que a API nunca cria
+  // uma smart list que ela mesma não saiba ler depois (422 -- campo/operador
+  // desconhecido, valor fora do formato etc. -- ANTES de qualquer insert).
+  parseSmartListRules(filters)
+
+  const row = unwrap(
+    await ctx.sb.from('smart_lists').insert({
+      org_id: ctx.orgId,
+      created_by: ctx.userId,
+      name: body.name,
+      color: body.color ?? DEFAULT_COLOR,
+      filters,
+    }).select(SMART_LIST_COLUMNS).single(),
+  ) as SmartListRow
+
+  ctx.audit({ action: 'smart_list_created', entityName: row.name, metadata: { smart_list_id: row.id } })
+  // Calculado como no GET /smart-lists/:id -- nunca um 0 fixo: o corpo de criação já
+  // pode vir com regras que casam leads existentes agora mesmo.
+  return created({ ...row, lead_count: await countMatchingLeads(ctx, row.filters) })
+}
+
 export const smartListRoutes: RouteDef[] = [
   defineRoute({
     method: 'GET',
@@ -328,5 +389,15 @@ export const smartListRoutes: RouteDef[] = [
     idempotency: 'none',
     summary: 'Leads que casam com as regras da smart list (mais recentes primeiro, paginado). Exige que o dono do token possa exportar leads',
     handler: handleLeads,
+  }),
+
+  defineRoute({
+    method: 'POST',
+    path: '/smart-lists',
+    scope: 'smartlists:write',
+    rateClass: 'write',
+    idempotency: 'optional',
+    summary: 'Cria uma smart list (bloqueado no plano Básico)',
+    handler: handleCreate,
   }),
 ]

@@ -2,7 +2,7 @@
 
 import { assert, assertEquals, assertRejects, assertThrows } from 'https://deno.land/std@0.224.0/assert/mod.ts'
 import { MAX_FAVORITE_IDS, parseSmartListRules, smartListRoutes } from './smart-lists.ts'
-import { ApiError } from '../types.ts'
+import { ApiError, type RouteDef } from '../types.ts'
 import { LEAD_SELECT } from '../lead-fields.ts'
 import { encodeCursor } from '../http.ts'
 import {
@@ -23,10 +23,17 @@ const LEAD_B = '77777777-7777-4777-8777-777777777772'
 const LEAD_C = '77777777-7777-4777-8777-777777777773'
 const NIL_UUID = '00000000-0000-0000-0000-000000000000'
 
-function findRoute(path: string) {
-  const route = smartListRoutes.find((r) => r.path === path)
-  if (!route) throw new Error(`rota ${path} não encontrada`)
+// `method` default GET: todas as rotas de leitura (as únicas até a Task 2) são GET,
+// então os ~24 testes já existentes continuam chamando `findRoute(path)` sem o 2º
+// argumento. A rota POST (mesmo path '/smart-lists' da listagem) precisa dele.
+function findRoute(path: string, method = 'GET'): RouteDef {
+  const route = smartListRoutes.find((r) => r.path === path && r.method === method)
+  if (!route) throw new Error(`rota ${method} ${path} não encontrada`)
   return route
+}
+
+async function errorOf(promise: Promise<unknown>): Promise<ApiError> {
+  return (await assertRejects(() => promise, ApiError)) as ApiError
 }
 
 const listRow = (filters: unknown, over: Record<string, unknown> = {}) => ({
@@ -89,16 +96,23 @@ function leadsFake(filters: unknown, leads: unknown[] = [], extraTables: Record<
 
 // ─── declaração ──────────────────────────────────────────────────────────────
 
-Deno.test('smart-lists: 3 rotas GET com escopo smartlists:read, classe read e sem idempotência', () => {
+Deno.test('smart-lists: 3 rotas GET (smartlists:read/read/none) + 1 POST (smartlists:write/write/optional)', () => {
   assertEquals(smartListRoutes.map((r) => `${r.method} ${r.path}`), [
     'GET /smart-lists',
     'GET /smart-lists/:id',
     'GET /smart-lists/:id/leads',
+    'POST /smart-lists',
   ])
   for (const route of smartListRoutes) {
-    assertEquals(route.scope, 'smartlists:read')
-    assertEquals(route.rateClass, 'read')
-    assertEquals(route.idempotency, 'none')
+    if (route.method === 'GET') {
+      assertEquals(route.scope, 'smartlists:read')
+      assertEquals(route.rateClass, 'read')
+      assertEquals(route.idempotency, 'none')
+    } else {
+      assertEquals(route.scope, 'smartlists:write')
+      assertEquals(route.rateClass, 'write')
+      assertEquals(route.idempotency, 'optional')
+    }
   }
 })
 
@@ -444,6 +458,120 @@ Deno.test('GET /smart-lists/:id/leads: erro de banco vira ApiError sem vazar det
   const err = await assertRejects(() => findRoute('/smart-lists/:id/leads').handler(ctx), ApiError)
   assertEquals((err as ApiError).status, 500)
   assertEquals((err as ApiError).message.includes('secret_col'), false)
+})
+
+// ─── POST /smart-lists ───────────────────────────────────────────────────────
+
+Deno.test('POST /smart-lists: org no plano básico -> 402 plan_limit_reached antes de tocar o banco', async () => {
+  const fake = makeFakeSb()
+  const { ctx } = makeTestContext({
+    fake,
+    method: 'POST',
+    path: '/smart-lists',
+    plan: 'basico',
+    body: { name: 'Teste', filters: rulesOf() },
+  })
+
+  const err = await errorOf(findRoute('/smart-lists', 'POST').handler(ctx))
+
+  assertEquals([err.status, err.code], [402, 'plan_limit_reached'])
+  assertEquals(fake.calls.length, 0)
+})
+
+Deno.test('POST /smart-lists: corpo mínimo -> defaults de cor/filtros, lead_count 0 sem consultar leads, audita', async () => {
+  const fake = makeFakeSb({
+    tables: { smart_lists: [{ data: listRow(rulesOf()) }] }, // name/color default já batem com os defaults do handler
+  })
+  const { ctx, audits } = makeTestContext({
+    fake,
+    method: 'POST',
+    path: '/smart-lists',
+    body: { name: 'Quentes de SP' },
+  })
+
+  const res = await findRoute('/smart-lists', 'POST').handler(ctx)
+
+  assertEquals(res.status, 201)
+  const data = res.data as Record<string, unknown>
+  assertEquals(data.id, LIST_ID)
+  assertEquals(data.lead_count, 0)
+  assertEquals('org_id' in data, false)
+  const [call] = callsOn(fake, 'smart_lists')
+  assertEquals(opsNamed(call, 'insert')[0][0], {
+    org_id: TEST_ORG,
+    created_by: TEST_USER,
+    name: 'Quentes de SP',
+    color: '#3B82F6',
+    filters: { operator: 'AND', rules: [] },
+  })
+  assertEquals(audits, [{ action: 'smart_list_created', entityName: 'Quentes de SP', metadata: { smart_list_id: LIST_ID } }])
+  // 0 regras -> nem a contagem de lead_count toca a tabela leads (mesma otimização do GET /smart-lists/:id).
+  assertEquals(callsOn(fake, 'leads').length, 0)
+})
+
+Deno.test('POST /smart-lists: cor e filtros informados vão para o insert tal como enviados; lead_count é calculado (não 0 fixo)', async () => {
+  const filters = rulesOf({ field: 'status', op: 'eq', value: 'novo' })
+  const base = makeFakeSb({
+    tables: { smart_lists: [{ data: listRow(filters, { name: 'Quentes', color: '#EF4444' }) }] },
+  })
+  const fake = withLeadCount(base, 3)
+  const { ctx, audits } = makeTestContext({
+    fake,
+    method: 'POST',
+    path: '/smart-lists',
+    body: { name: 'Quentes', color: '#EF4444', filters },
+  })
+
+  const res = await findRoute('/smart-lists', 'POST').handler(ctx)
+
+  assertEquals(res.status, 201)
+  const data = res.data as Record<string, unknown>
+  assertEquals(data.lead_count, 3)
+  assertEquals(data.filters, filters)
+  const [call] = callsOn(fake, 'smart_lists')
+  assertEquals(opsNamed(call, 'insert')[0][0], {
+    org_id: TEST_ORG,
+    created_by: TEST_USER,
+    name: 'Quentes',
+    color: '#EF4444',
+    filters,
+  })
+  assertEquals(audits, [{ action: 'smart_list_created', entityName: 'Quentes', metadata: { smart_list_id: LIST_ID } }])
+})
+
+Deno.test('POST /smart-lists: validação estrita -> 400 (campo desconhecido, nome, cor, filtros não-objeto) e nada é tocado', async () => {
+  const invalidBodies: Array<Record<string, unknown>> = [
+    { name: 'Lista', org_id: TEST_ORG },
+    { name: 'Lista', created_by: TEST_USER },
+    {},
+    { name: 'A' },
+    { name: 'x'.repeat(51) },
+    { name: 'Lista', color: 'azul' },
+    { name: 'Lista', color: '#fff' },
+    { name: 'Lista', filters: 'status=novo' },
+    { name: 'Lista', filters: null },
+  ]
+  for (const body of invalidBodies) {
+    const fake = makeFakeSb()
+    const { ctx } = makeTestContext({ fake, method: 'POST', path: '/smart-lists', body })
+    const err = await errorOf(findRoute('/smart-lists', 'POST').handler(ctx))
+    assertEquals(err.code, 'invalid_request', JSON.stringify(body))
+    assertEquals(fake.calls.length, 0, `não pode tocar o banco com corpo inválido: ${JSON.stringify(body)}`)
+  }
+})
+
+Deno.test('POST /smart-lists: filtros que a API não avalia -> 422 (mesmo erro de parseSmartListRules) e NADA é inserido', async () => {
+  const fake = makeFakeSb()
+  const { ctx, audits } = makeTestContext({
+    fake,
+    method: 'POST',
+    path: '/smart-lists',
+    body: { name: 'Quentes', filters: rulesOf({ field: 'campo_novo', op: 'eq', value: 'x' }) },
+  })
+
+  assertEquals(await statusOf(findRoute('/smart-lists', 'POST').handler(ctx)), 422)
+  assertEquals(fake.calls.length, 0)
+  assertEquals(audits.length, 0)
 })
 
 // ─── parseSmartListRules (unidade) ───────────────────────────────────────────
