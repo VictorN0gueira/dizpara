@@ -26,7 +26,11 @@ export default defineConfig({
     // principal -- vitest descobria os `*.test.tsx` de lá como se fossem
     // testes reais e falhava com "Invalid hook call" (dois React
     // coexistindo). Achado ao vivo em 2026-09-25 (Bloco 6b-1).
-    exclude: ['**/node_modules/**', '**/e2e/**', '**/supabase/functions/**', '**/.claude/worktrees/**'],
+    // .worktrees/** (raiz do projeto) são os worktrees isolados criados por
+    // `git worktree add` para execução paralela de planos via subagentes —
+    // mesma classe de problema que `.claude/worktrees/** já documentava acima:
+    // cada um tem seu próprio node_modules com instância própria de React.
+    exclude: ['**/node_modules/**', '**/e2e/**', '**/supabase/functions/**', '**/.claude/worktrees/**', '**/.worktrees/**'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json'],
