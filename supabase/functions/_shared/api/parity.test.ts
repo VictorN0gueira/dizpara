@@ -26,13 +26,13 @@ function arrayLiteralItems(sql: string, fnName: string): string[] {
   return Array.from(body.matchAll(/'([^']+)'/g), (m) => m[1])
 }
 
-Deno.test('escopos: API_SCOPES (TS) == api_token_allowed_scopes() (migration 624)', async () => {
-  const sql = await readMigration('624_api_create_campaign.sql')
+Deno.test('escopos: API_SCOPES (TS) == api_token_allowed_scopes() (migration 626)', async () => {
+  const sql = await readMigration('626_api_smartlists_write_scope.sql')
   assertEquals([...API_SCOPES].sort(), arrayLiteralItems(sql, 'api_token_allowed_scopes()').sort())
 })
 
 Deno.test('escopos: todo escopo tem regra em api_profile_can_scope (nenhum cai no ELSE false)', async () => {
-  const sql = await readMigration('624_api_create_campaign.sql')
+  const sql = await readMigration('626_api_smartlists_write_scope.sql')
   const fn = sql.slice(sql.lastIndexOf('CREATE OR REPLACE FUNCTION public.api_profile_can_scope'))
   for (const scope of API_SCOPES) {
     if (!fn.includes(`WHEN '${scope}'`)) throw new Error(`escopo ${scope} sem regra em api_profile_can_scope`)

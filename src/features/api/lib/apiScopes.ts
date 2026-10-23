@@ -96,6 +96,7 @@ export const API_SCOPE_DEFS: readonly ApiScopeDef[] = [
   { id: 'groups:read', group: 'groups', kind: 'read', label: 'Ler grupos', description: 'Consultar grupos de leads e seus membros (listar os membros exige poder exportar leads e também o escopo Ler leads).' },
   { id: 'groups:write', group: 'groups', kind: 'write', label: 'Gerenciar grupos', description: 'Criar, alterar e excluir grupos; adicionar e remover leads.' },
   { id: 'smartlists:read', group: 'smartlists', kind: 'read', label: 'Ler Smart Lists', description: 'Consultar segmentos e os leads que casam com eles (listar os leads exige poder exportar leads e também o escopo Ler leads).' },
+  { id: 'smartlists:write', group: 'smartlists', kind: 'write', label: 'Gerenciar Smart Lists', description: 'Criar, alterar e excluir smart lists.' },
   { id: 'tags:read', group: 'tags', kind: 'read', label: 'Ler tags', description: 'Listar as tags da organização.' },
   { id: 'tags:write', group: 'tags', kind: 'write', label: 'Gerenciar tags', description: 'Cadastrar e remover tags da organização (somente owner/admin).' },
   { id: 'whatsapp:read', group: 'whatsapp', kind: 'read', label: 'Ler conexões de WhatsApp', description: 'Consultar status e qualidade das conexões, sem credenciais.' },

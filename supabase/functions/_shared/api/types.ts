@@ -19,7 +19,7 @@ export const API_SCOPES = [
   'forms:read', 'forms:write', 'forms:submit',
   'pipeline:read', 'pipeline:write',
   'groups:read', 'groups:write',
-  'smartlists:read',
+  'smartlists:read', 'smartlists:write',
   'tags:read', 'tags:write',
   'whatsapp:read',
   'templates:read',
