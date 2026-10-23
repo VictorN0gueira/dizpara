@@ -387,6 +387,7 @@ const REVIEWED_NON_DESTRUCTIVE_POSTS = [
   'dizpara_forms_submissions_create',
   'dizpara_groups_create',
   'dizpara_groups_members_add',
+  'dizpara_smart_lists_create',
   'dizpara_tags_create',
   'dizpara_webhooks_endpoints_create',
   'dizpara_webhooks_endpoints_ping',

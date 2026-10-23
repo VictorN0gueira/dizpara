@@ -312,12 +312,36 @@
     "summary": "Lista as smart lists da organização (mais recentes primeiro)"
   },
   {
+    "method": "POST",
+    "path": "/smart-lists",
+    "scope": "smartlists:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "summary": "Cria uma smart list (bloqueado no plano Básico)"
+  },
+  {
+    "method": "DELETE",
+    "path": "/smart-lists/:id",
+    "scope": "smartlists:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Exclui uma smart list (apenas proprietários e administradores)"
+  },
+  {
     "method": "GET",
     "path": "/smart-lists/:id",
     "scope": "smartlists:read",
     "rateClass": "read",
     "idempotency": "none",
     "summary": "Detalhe de uma smart list: regras e quantidade de leads que casam hoje"
+  },
+  {
+    "method": "PATCH",
+    "path": "/smart-lists/:id",
+    "scope": "smartlists:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Altera nome, cor ou filtros de uma smart list (bloqueado no plano Básico)"
   },
   {
     "method": "GET",

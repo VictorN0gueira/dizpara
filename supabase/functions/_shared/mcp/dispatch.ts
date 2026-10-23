@@ -59,12 +59,13 @@ const OVERWRITING_METHODS: ReadonlySet<string> = new Set(['DELETE', 'PUT', 'PATC
 /**
  * POSTs (o método não denuncia) que também SOBRESCREVEM dado existente ou têm efeito que não se
  * desfaz sobre pessoas fora da org. Revisado contra as 18 tools POST do catálogo em 2026-10-20
- * (19, após a Task 7 de 2026-10-21 adicionar `dizpara_campaigns_create`).
+ * (19, após a Task 7 de 2026-10-21 adicionar `dizpara_campaigns_create`; 20, após a Task 5 de
+ * 2026-10-23 adicionar `dizpara_smart_lists_create`).
  * Teste em dispatch.test.ts: todo nome aqui existe no catálogo como POST (um rename que escapasse
  * daqui faria a tool voltar, em silêncio, a se anunciar "não destrutiva") e toda tool POST NOVA
  * quebra o teste até alguém classificá-la aqui ou na lista de revisadas do teste.
  * Ficam DE FORA, de propósito: criações e acréscimos (leads_create, add_note, add_tags,
- * lead_search_run, forms/groups/tags/webhooks_endpoints_create, groups_members_add,
+ * lead_search_run, forms/groups/tags/webhooks_endpoints/smart_lists_create, groups_members_add,
  * forms_submissions_create), pausar campanha (o lado seguro: para de enviar e se desfaz com resume)
  * e ping/redeliver de webhook (teste/reenvio pro endpoint da PRÓPRIA org).
  */

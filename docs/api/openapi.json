@@ -47,7 +47,7 @@
     },
     {
       "name": "Listas inteligentes",
-      "description": "Listas de leads montadas por regras (cidade, tag, score, status…) que se atualizam sozinhas conforme os leads mudam. A API é somente leitura: criar e editar listas é feito no app. O usuário dono do token precisa ter a permissão Listas Inteligentes."
+      "description": "Listas de leads montadas por regras (cidade, tag, score, status…) que se atualizam sozinhas conforme os leads mudam. Pela API você lista, lê, cria, edita e exclui listas inteligentes -- os mesmos botões Nova lista/Editar/Excluir do app. Criar e editar exigem o plano Starter ou superior (o plano Básico não tem Smart Lists); excluir não tem essa trava, mas só proprietários e administradores podem. O usuário dono do token precisa ter a permissão Listas Inteligentes."
     },
     {
       "name": "Tags",
@@ -6702,6 +6702,185 @@
         "x-required-scope": "smartlists:read",
         "x-rate-limit-class": "read",
         "x-idempotency": "none"
+      },
+      "post": {
+        "operationId": "smart-lists-create",
+        "tags": [
+          "Listas inteligentes"
+        ],
+        "summary": "Cria uma smart list (bloqueado no plano Básico)",
+        "description": "Cria uma smart list vazia ou já com regras, do mesmo jeito que o botão Nova lista do app. Só `name` é obrigatório; sem `filters`, a lista nasce sem nenhuma regra (`lead_count: 0` na resposta). As regras em `filters` passam pela MESMA validação que `GET /smart-lists/:id/leads` usa para avaliá-las depois -- veja os campos e operadores aceitos na descrição daquela rota -- e um filtro que a API não saiba avaliar devolve 422 em vez de ser salvo: a lista nunca é criada com uma regra que a própria API depois não consiga reler. Não existe trava de nome único nem limite de quantidade de listas: várias podem ter o mesmo nome. Disponível a partir do plano Starter; no plano Básico esta rota devolve 402, assim como editar e os botões equivalentes do app.\n\nEscopo necessário: `smartlists:write`.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Opcional: um valor único por operação (ex.: um UUID). Repetir a mesma requisição com a mesma chave devolve a resposta original sem executar nada de novo.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Nome da lista, de 2 a 50 caracteres."
+                  },
+                  "color": {
+                    "type": "string",
+                    "description": "Cor da lista no formato `#RRGGBB` (6 dígitos hexadecimais), como `#10B981`. Padrão `#3B82F6`."
+                  },
+                  "filters": {
+                    "type": "object",
+                    "description": "Regras da lista: `{ \"operator\": \"AND\", \"rules\": [{ \"field\": ..., \"op\": ..., \"value\": ... }] }`. O `operator` só aceita `AND` (ou pode ser omitido). Campos e operadores aceitos são os mesmos de `GET /smart-lists/:id/leads` -- veja a descrição daquela rota. Sem `filters`, a lista nasce sem nenhuma regra (`{ \"operator\": \"AND\", \"rules\": [] }`, `lead_count: 0`). Cada regra aceita no máximo 200 caracteres de valor; até 20 regras por lista."
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              },
+              "example": {
+                "name": "Leads de São Paulo com score alto",
+                "color": "#10B981",
+                "filters": {
+                  "operator": "AND",
+                  "rules": [
+                    {
+                      "field": "city",
+                      "op": "eq",
+                      "value": "São Paulo"
+                    },
+                    {
+                      "field": "lead_score",
+                      "op": "gte",
+                      "value": "60"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "example": {
+                  "data": {
+                    "id": "4e9b7a21-6d38-4f05-9c82-1b5e0a7d3c64",
+                    "name": "Leads de São Paulo com score alto",
+                    "color": "#10B981",
+                    "filters": {
+                      "operator": "AND",
+                      "rules": [
+                        {
+                          "field": "city",
+                          "op": "eq",
+                          "value": "São Paulo"
+                        },
+                        {
+                          "field": "lead_score",
+                          "op": "gte",
+                          "value": "60"
+                        }
+                      ]
+                    },
+                    "created_by": "9a4c2d10-6b1e-4f3a-8c57-2d9e0b7f1a44",
+                    "created_at": "2026-10-22T09:15:40.112Z",
+                    "updated_at": "2026-10-22T09:15:40.112Z",
+                    "lead_count": 18
+                  },
+                  "error": null,
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` — Corpo inválido: `name` ausente ou fora de 2 a 50 caracteres, `color` fora do formato `#RRGGBB`, `filters` que não é um objeto, ou campo desconhecido. `error.details` lista cada campo com o problema.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "description": "`plan_limit_reached` — A organização está no plano Básico. Smart Lists exigem o plano Starter ou superior -- a mesma trava do botão Nova lista do app.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "plan_limit_reached",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "description": "`unprocessable` — Os `filters` enviados têm uma regra que a API não consegue avaliar (campo, operador ou valor fora do esperado, mais de 20 regras, ou `operator` diferente de `AND`). `error.details.rule` traz o número da regra quando aplicável, a partir de 1. Nada é criado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "unprocessable",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-required-scope": "smartlists:write",
+        "x-rate-limit-class": "write",
+        "x-idempotency": "optional"
       }
     },
     "/smart-lists/{id}": {
@@ -6822,6 +7001,303 @@
         },
         "x-required-scope": "smartlists:read",
         "x-rate-limit-class": "read",
+        "x-idempotency": "none"
+      },
+      "patch": {
+        "operationId": "smart-lists-update",
+        "tags": [
+          "Listas inteligentes"
+        ],
+        "summary": "Altera nome, cor ou filtros de uma smart list (bloqueado no plano Básico)",
+        "description": "Altera só os campos enviados (envie ao menos um). As regras de `filters`, quando enviadas, substituem TODAS as regras atuais (não há mesclagem) e passam pela mesma validação da criação -- um filtro que a API não saiba avaliar é recusado com 422 e nada é alterado. A resposta não traz `lead_count` (diferente de `GET /smart-lists/:id` e da criação): consulte `GET /smart-lists/:id` depois de editar `filters` se precisar da contagem atualizada. Disponível a partir do plano Starter; no plano Básico esta rota devolve 402, mesmo para uma lista criada antes do downgrade.\n\nEscopo necessário: `smartlists:write`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID da lista inteligente (campo `id` de `GET /smart-lists`).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Novo nome, de 2 a 50 caracteres."
+                  },
+                  "color": {
+                    "type": "string",
+                    "description": "Cor da lista no formato `#RRGGBB` (6 dígitos hexadecimais), como `#10B981`. Padrão `#3B82F6`."
+                  },
+                  "filters": {
+                    "type": "object",
+                    "description": "Regras da lista: `{ \"operator\": \"AND\", \"rules\": [{ \"field\": ..., \"op\": ..., \"value\": ... }] }`. O `operator` só aceita `AND` (ou pode ser omitido). Campos e operadores aceitos são os mesmos de `GET /smart-lists/:id/leads` -- veja a descrição daquela rota. Sem `filters`, a lista nasce sem nenhuma regra (`{ \"operator\": \"AND\", \"rules\": [] }`, `lead_count: 0`). Cada regra aceita no máximo 200 caracteres de valor; até 20 regras por lista."
+                  }
+                }
+              },
+              "example": {
+                "name": "Clínicas do Recife com WhatsApp (ativas)",
+                "color": "#10B981"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "example": {
+                  "data": {
+                    "id": "6b0f3c1e-8a52-4d7b-9e41-2f5a7c90d3b8",
+                    "name": "Clínicas do Recife com WhatsApp (ativas)",
+                    "color": "#10B981",
+                    "filters": {
+                      "operator": "AND",
+                      "rules": [
+                        {
+                          "field": "city",
+                          "op": "contains",
+                          "value": "Recife"
+                        },
+                        {
+                          "field": "has_phone",
+                          "op": "eq",
+                          "value": "true"
+                        },
+                        {
+                          "field": "lead_score",
+                          "op": "gte",
+                          "value": "50"
+                        }
+                      ]
+                    },
+                    "created_by": "9a4c2d10-6b1e-4f3a-8c57-2d9e0b7f1a44",
+                    "created_at": "2026-09-21T14:05:12.331Z",
+                    "updated_at": "2026-10-22T10:02:15.447Z"
+                  },
+                  "error": null,
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` — O `id` não é um UUID válido, o corpo veio vazio (nenhum campo para alterar), tem campo desconhecido, ou `name`/`color`/`filters` fora do formato esperado (mesmas regras da criação).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "description": "`plan_limit_reached` — A organização está no plano Básico. Smart Lists exigem o plano Starter ou superior -- a mesma trava do botão Nova lista do app.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "plan_limit_reached",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "`not_found` — Não existe uma lista com esse `id` na sua organização.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "not_found",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`unprocessable` — `filters` foi enviado com uma regra que a API não consegue avaliar (mesmas regras da criação). `error.details.rule` traz o número da regra quando aplicável. Nada é alterado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "unprocessable",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-required-scope": "smartlists:write",
+        "x-rate-limit-class": "write",
+        "x-idempotency": "none"
+      },
+      "delete": {
+        "operationId": "smart-lists-delete",
+        "tags": [
+          "Listas inteligentes"
+        ],
+        "summary": "Exclui uma smart list (apenas proprietários e administradores)",
+        "description": "Exclui a smart list. Diferente de criar e editar, excluir NÃO é bloqueado no plano Básico -- só exige que o dono do token seja proprietário ou administrador da organização, mesma regra da tela (um member com token `smartlists:write` recebe 403, mesmo tendo a permissão Listas Inteligentes). Uma smart list usada como público de uma campanha recorrente pode ser excluída sem problema: a recorrência continua rodando com as regras que já tinha congelado no momento em que foi criada, sem depender da lista continuar existindo.\n\nEscopo necessário: `smartlists:write`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID da lista inteligente (campo `id` de `GET /smart-lists`).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "example": {
+                  "data": {
+                    "id": "6b0f3c1e-8a52-4d7b-9e41-2f5a7c90d3b8",
+                    "deleted": true
+                  },
+                  "error": null,
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` — O `id` não é um UUID válido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`forbidden` — O dono do token não é proprietário nem administrador da organização.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "forbidden",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` — Não existe uma lista com esse `id` na sua organização.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "not_found",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-required-scope": "smartlists:write",
+        "x-rate-limit-class": "write",
         "x-idempotency": "none"
       }
     },

@@ -88,11 +88,63 @@ const cursorParam: ApiParamDoc = {
   description: 'Valor de `meta.next_cursor` da página anterior, para buscar a próxima. Omita na primeira página.',
 }
 
+const idempotencyParam: ApiParamDoc = {
+  name: 'Idempotency-Key',
+  in: 'header',
+  type: 'string',
+  required: false,
+  description:
+    'Opcional: um valor único por operação (ex.: um UUID). Repetir a mesma requisição com a mesma chave devolve a resposta original sem executar nada de novo.',
+}
+
+const colorParam: ApiParamDoc = {
+  name: 'color',
+  in: 'body',
+  type: 'string',
+  required: false,
+  description: 'Cor da lista no formato `#RRGGBB` (6 dígitos hexadecimais), como `#10B981`. Padrão `#3B82F6`.',
+}
+
+const filtersParam: ApiParamDoc = {
+  name: 'filters',
+  in: 'body',
+  type: 'object',
+  required: false,
+  description:
+    'Regras da lista: `{ "operator": "AND", "rules": [{ "field": ..., "op": ..., "value": ... }] }`. O `operator` só aceita `AND` (ou pode ser omitido). Campos e operadores aceitos são os mesmos de `GET /smart-lists/:id/leads` -- veja a descrição daquela rota. Sem `filters`, a lista nasce sem nenhuma regra (`{ "operator": "AND", "rules": [] }`, `lead_count: 0`). Cada regra aceita no máximo 200 caracteres de valor; até 20 regras por lista.',
+}
+
+const smartListNotFoundError = {
+  status: 404,
+  code: 'not_found',
+  when: 'Não existe uma lista com esse `id` na sua organização.',
+}
+
+const smartListPlanLimitError = {
+  status: 402,
+  code: 'plan_limit_reached',
+  when: 'A organização está no plano Básico. Smart Lists exigem o plano Starter ou superior -- a mesma trava do botão Nova lista do app.',
+}
+
+const NEW_SMART_LIST_ID = '4e9b7a21-6d38-4f05-9c82-1b5e0a7d3c64'
+
+const createRequestExample = {
+  name: 'Leads de São Paulo com score alto',
+  color: '#10B981',
+  filters: {
+    operator: 'AND',
+    rules: [
+      { field: 'city', op: 'eq', value: 'São Paulo' },
+      { field: 'lead_score', op: 'gte', value: '60' },
+    ],
+  },
+}
+
 export const smartListsDoc: ApiResourceDoc = {
   id: 'smart-lists',
   title: 'Listas inteligentes',
   description:
-    'Listas de leads montadas por regras (cidade, tag, score, status…) que se atualizam sozinhas conforme os leads mudam. A API é somente leitura: criar e editar listas é feito no app. O usuário dono do token precisa ter a permissão Listas Inteligentes.',
+    'Listas de leads montadas por regras (cidade, tag, score, status…) que se atualizam sozinhas conforme os leads mudam. Pela API você lista, lê, cria, edita e exclui listas inteligentes -- os mesmos botões Nova lista/Editar/Excluir do app. Criar e editar exigem o plano Starter ou superior (o plano Básico não tem Smart Lists); excluir não tem essa trava, mas só proprietários e administradores podem. O usuário dono do token precisa ter a permissão Listas Inteligentes.',
   endpoints: [
     {
       id: 'smart-lists-list',
@@ -156,6 +208,110 @@ export const smartListsDoc: ApiResourceDoc = {
           code: 'unprocessable',
           when: 'A lista tem uma regra que a API não consegue avaliar (`error.details.rule` traz o número da regra, a partir de 1) ou usa o filtro `is_favorite` com mais de 150 favoritos.',
         },
+      ],
+    },
+    {
+      id: 'smart-lists-create',
+      method: 'POST',
+      path: '/smart-lists',
+      scope: 'smartlists:write',
+      rateClass: 'write',
+      idempotency: 'optional',
+      summary: 'Cria uma smart list (bloqueado no plano Básico)',
+      description:
+        'Cria uma smart list vazia ou já com regras, do mesmo jeito que o botão Nova lista do app. Só `name` é obrigatório; sem `filters`, a lista nasce sem nenhuma regra (`lead_count: 0` na resposta). As regras em `filters` passam pela MESMA validação que `GET /smart-lists/:id/leads` usa para avaliá-las depois -- veja os campos e operadores aceitos na descrição daquela rota -- e um filtro que a API não saiba avaliar devolve 422 em vez de ser salvo: a lista nunca é criada com uma regra que a própria API depois não consiga reler. Não existe trava de nome único nem limite de quantidade de listas: várias podem ter o mesmo nome. Disponível a partir do plano Starter; no plano Básico esta rota devolve 402, assim como editar e os botões equivalentes do app.',
+      successStatus: 201,
+      params: [
+        idempotencyParam,
+        { name: 'name', in: 'body', type: 'string', required: true, description: 'Nome da lista, de 2 a 50 caracteres.' },
+        colorParam,
+        filtersParam,
+      ],
+      requestExample: createRequestExample,
+      responseExample: {
+        id: NEW_SMART_LIST_ID,
+        name: createRequestExample.name,
+        color: createRequestExample.color,
+        filters: createRequestExample.filters,
+        created_by: '9a4c2d10-6b1e-4f3a-8c57-2d9e0b7f1a44',
+        created_at: '2026-10-22T09:15:40.112Z',
+        updated_at: '2026-10-22T09:15:40.112Z',
+        lead_count: 18,
+      },
+      errors: [
+        {
+          status: 400,
+          code: 'invalid_request',
+          when: 'Corpo inválido: `name` ausente ou fora de 2 a 50 caracteres, `color` fora do formato `#RRGGBB`, `filters` que não é um objeto, ou campo desconhecido. `error.details` lista cada campo com o problema.',
+        },
+        smartListPlanLimitError,
+        {
+          status: 422,
+          code: 'unprocessable',
+          when: 'Os `filters` enviados têm uma regra que a API não consegue avaliar (campo, operador ou valor fora do esperado, mais de 20 regras, ou `operator` diferente de `AND`). `error.details.rule` traz o número da regra quando aplicável, a partir de 1. Nada é criado.',
+        },
+      ],
+    },
+    {
+      id: 'smart-lists-update',
+      method: 'PATCH',
+      path: '/smart-lists/:id',
+      scope: 'smartlists:write',
+      rateClass: 'write',
+      idempotency: 'none',
+      summary: 'Altera nome, cor ou filtros de uma smart list (bloqueado no plano Básico)',
+      description:
+        'Altera só os campos enviados (envie ao menos um). As regras de `filters`, quando enviadas, substituem TODAS as regras atuais (não há mesclagem) e passam pela mesma validação da criação -- um filtro que a API não saiba avaliar é recusado com 422 e nada é alterado. A resposta não traz `lead_count` (diferente de `GET /smart-lists/:id` e da criação): consulte `GET /smart-lists/:id` depois de editar `filters` se precisar da contagem atualizada. Disponível a partir do plano Starter; no plano Básico esta rota devolve 402, mesmo para uma lista criada antes do downgrade.',
+      successStatus: 200,
+      params: [
+        idParam,
+        { name: 'name', in: 'body', type: 'string', required: false, description: 'Novo nome, de 2 a 50 caracteres.' },
+        colorParam,
+        filtersParam,
+      ],
+      requestExample: { name: 'Clínicas do Recife com WhatsApp (ativas)', color: '#10B981' },
+      responseExample: {
+        ...smartListExample,
+        name: 'Clínicas do Recife com WhatsApp (ativas)',
+        color: '#10B981',
+        updated_at: '2026-10-22T10:02:15.447Z',
+      },
+      errors: [
+        {
+          status: 400,
+          code: 'invalid_request',
+          when: 'O `id` não é um UUID válido, o corpo veio vazio (nenhum campo para alterar), tem campo desconhecido, ou `name`/`color`/`filters` fora do formato esperado (mesmas regras da criação).',
+        },
+        smartListPlanLimitError,
+        smartListNotFoundError,
+        {
+          status: 422,
+          code: 'unprocessable',
+          when: '`filters` foi enviado com uma regra que a API não consegue avaliar (mesmas regras da criação). `error.details.rule` traz o número da regra quando aplicável. Nada é alterado.',
+        },
+      ],
+    },
+    {
+      id: 'smart-lists-delete',
+      method: 'DELETE',
+      path: '/smart-lists/:id',
+      scope: 'smartlists:write',
+      rateClass: 'write',
+      idempotency: 'none',
+      summary: 'Exclui uma smart list (apenas proprietários e administradores)',
+      description:
+        'Exclui a smart list. Diferente de criar e editar, excluir NÃO é bloqueado no plano Básico -- só exige que o dono do token seja proprietário ou administrador da organização, mesma regra da tela (um member com token `smartlists:write` recebe 403, mesmo tendo a permissão Listas Inteligentes). Uma smart list usada como público de uma campanha recorrente pode ser excluída sem problema: a recorrência continua rodando com as regras que já tinha congelado no momento em que foi criada, sem depender da lista continuar existindo.',
+      successStatus: 200,
+      params: [idParam],
+      responseExample: { id: SMART_LIST_ID, deleted: true },
+      errors: [
+        { status: 400, code: 'invalid_request', when: 'O `id` não é um UUID válido.' },
+        {
+          status: 403,
+          code: 'forbidden',
+          when: 'O dono do token não é proprietário nem administrador da organização.',
+        },
+        smartListNotFoundError,
       ],
     },
   ],

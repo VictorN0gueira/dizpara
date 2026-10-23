@@ -95,7 +95,7 @@ Cada token recebe só os escopos que você marcar (menor privilégio). Um escopo
 | `forms:submit` | Enviar uma resposta a um formulário | — |
 | `pipeline:read` / `pipeline:write` | Ler etapas do funil / mover leads de etapa | permissão "Pipeline" |
 | `groups:read` / `groups:write` | Ler / gerir grupos de leads e seus membros | listar os leads de um grupo exige "Exportar leads" |
-| `smartlists:read` | Ler Listas Inteligentes e seus leads | permissão "Listas Inteligentes" (listar os leads também exige "Exportar leads") |
+| `smartlists:read` / `smartlists:write` | Ler / gerir Listas Inteligentes e seus leads | permissão "Listas Inteligentes" (listar os leads também exige "Exportar leads") |
 | `tags:read` / `tags:write` | Ler / criar e excluir tags da organização | `write`: owner/admin |
 | `whatsapp:read` | Ler conexões WhatsApp (sem credenciais) | permissão "Conexões" |
 | `templates:read` | Ler templates do WhatsApp Oficial | permissão "Campanhas" |
@@ -250,7 +250,7 @@ A lista completa, com parâmetros, exemplos e erros de cada rota, está em **API
 | Formulários | `GET/POST /forms`, `GET/PATCH/DELETE /forms/:id`, `GET /forms/:id/submissions`, `POST /forms/:slug/submissions` |
 | Funil | `GET /pipeline/stages`, `GET /pipeline/summary` |
 | Grupos de leads | `GET/POST /groups`, `GET/PATCH/DELETE /groups/:id`, `GET/POST /groups/:id/members`, `DELETE /groups/:id/members/:lead_id` |
-| Listas inteligentes | `GET /smart-lists`, `GET /smart-lists/:id`, `GET /smart-lists/:id/leads` |
+| Listas inteligentes | `GET/POST /smart-lists`, `GET/PATCH/DELETE /smart-lists/:id`, `GET /smart-lists/:id/leads` |
 | Tags | `GET/POST /tags`, `DELETE /tags/:id` |
 | WhatsApp | `GET /whatsapp/instances[/:id]`, `GET /templates[/:id]` |
 | Webhooks | `GET/POST /webhooks/endpoints`, `PATCH/DELETE /webhooks/endpoints/:id`, `POST …/rotate-secret`, `POST …/ping`, `GET …/deliveries`, `GET /webhooks/deliveries/:id`, `POST …/redeliver` |

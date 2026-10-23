@@ -25,6 +25,10 @@ export const API_EVENT_LABELS: Readonly<Record<string, string>> = {
   api_group_deleted: 'Grupo excluído pela API',
   api_group_member_added: 'Leads adicionados a grupo pela API',
   api_group_member_removed: 'Lead removido de grupo pela API',
+  // listas inteligentes
+  api_smart_list_created: 'Lista inteligente criada pela API',
+  api_smart_list_updated: 'Lista inteligente alterada pela API',
+  api_smart_list_deleted: 'Lista inteligente excluída pela API',
   // formulários
   api_form_created: 'Formulário criado pela API',
   api_form_updated: 'Formulário alterado pela API',

@@ -1905,6 +1905,115 @@ export const MCP_TOOLS: McpToolDef[] = [
     "bodyParams": []
   },
   {
+    "name": "dizpara_smart_lists_create",
+    "description": "Cria uma smart list (bloqueado no plano Básico)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Nome da lista, de 2 a 50 caracteres."
+        },
+        "color": {
+          "type": "string",
+          "description": "Cor da lista no formato `#RRGGBB` (6 dígitos hexadecimais), como `#10B981`. Padrão `#3B82F6`."
+        },
+        "filters": {
+          "type": "object",
+          "description": "Regras da lista: `{ \"operator\": \"AND\", \"rules\": [{ \"field\": ..., \"op\": ..., \"value\": ... }] }`. O `operator` só aceita `AND` (ou pode ser omitido). Campos e operadores aceitos são os mesmos de `GET /smart-lists/:id/leads` -- veja a descrição daquela rota. Sem `filters`, a lista nasce sem nenhuma regra (`{ \"operator\": \"AND\", \"rules\": [] }`, `lead_count: 0`). Cada regra aceita no máximo 200 caracteres de valor; até 20 regras por lista."
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "category": "write",
+    "scope": "smartlists:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "method": "POST",
+    "path": "/smart-lists",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": [
+      "name",
+      "color",
+      "filters"
+    ]
+  },
+  {
+    "name": "dizpara_smart_lists_update",
+    "description": "Altera nome, cor ou filtros de uma smart list (bloqueado no plano Básico)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da lista inteligente (campo `id` de `GET /smart-lists`)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Novo nome, de 2 a 50 caracteres."
+        },
+        "color": {
+          "type": "string",
+          "description": "Cor da lista no formato `#RRGGBB` (6 dígitos hexadecimais), como `#10B981`. Padrão `#3B82F6`."
+        },
+        "filters": {
+          "type": "object",
+          "description": "Regras da lista: `{ \"operator\": \"AND\", \"rules\": [{ \"field\": ..., \"op\": ..., \"value\": ... }] }`. O `operator` só aceita `AND` (ou pode ser omitido). Campos e operadores aceitos são os mesmos de `GET /smart-lists/:id/leads` -- veja a descrição daquela rota. Sem `filters`, a lista nasce sem nenhuma regra (`{ \"operator\": \"AND\", \"rules\": [] }`, `lead_count: 0`). Cada regra aceita no máximo 200 caracteres de valor; até 20 regras por lista."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "write",
+    "scope": "smartlists:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "PATCH",
+    "path": "/smart-lists/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": [
+      "name",
+      "color",
+      "filters"
+    ]
+  },
+  {
+    "name": "dizpara_smart_lists_delete",
+    "description": "Exclui uma smart list (apenas proprietários e administradores)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da lista inteligente (campo `id` de `GET /smart-lists`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "write",
+    "scope": "smartlists:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "DELETE",
+    "path": "/smart-lists/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
+  },
+  {
     "name": "dizpara_tags_list",
     "description": "Lista as tags da organização (registry + tags em uso nos leads) com a contagem de leads",
     "inputSchema": {
