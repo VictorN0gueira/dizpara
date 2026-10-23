@@ -26,13 +26,13 @@ function arrayLiteralItems(sql: string, fnName: string): string[] {
   return Array.from(body.matchAll(/'([^']+)'/g), (m) => m[1])
 }
 
-Deno.test('escopos: API_SCOPES (TS) == api_token_allowed_scopes() (migration 627)', async () => {
-  const sql = await readMigration('627_api_email_configs_read_scope.sql')
+Deno.test('escopos: API_SCOPES (TS) == api_token_allowed_scopes() (migration 910)', async () => {
+  const sql = await readMigration('910_api_automations_scopes.sql')
   assertEquals([...API_SCOPES].sort(), arrayLiteralItems(sql, 'api_token_allowed_scopes()').sort())
 })
 
 Deno.test('escopos: todo escopo tem regra em api_profile_can_scope (nenhum cai no ELSE false)', async () => {
-  const sql = await readMigration('627_api_email_configs_read_scope.sql')
+  const sql = await readMigration('910_api_automations_scopes.sql')
   const fn = sql.slice(sql.lastIndexOf('CREATE OR REPLACE FUNCTION public.api_profile_can_scope'))
   for (const scope of API_SCOPES) {
     if (!fn.includes(`WHEN '${scope}'`)) throw new Error(`escopo ${scope} sem regra em api_profile_can_scope`)
@@ -57,10 +57,31 @@ function permissionForScope(fn: string, scope: string): string | null {
 // -- "nenhum escopo cai no ELSE/false" (teste acima) passaria igual se `email:read`
 // estivesse mapeado pra `true` incondicional ou pra uma permissão errada.
 Deno.test('escopos: smartlists:write exige can_access_smart_lists e email:read exige can_access_connections (não herdam por suposição)', async () => {
-  const sql = await readMigration('627_api_email_configs_read_scope.sql')
+  const sql = await readMigration('910_api_automations_scopes.sql')
   const fn = sql.slice(sql.lastIndexOf('CREATE OR REPLACE FUNCTION public.api_profile_can_scope'))
   assertEquals(permissionForScope(fn, 'smartlists:write'), 'can_access_smart_lists')
   assertEquals(permissionForScope(fn, 'email:read'), 'can_access_connections')
+})
+
+// automations:read/write são o PRIMEIRO par de escopos com piso de papel (owner/admin) E
+// permissão ao mesmo tempo (task-0-findings.md §7 -- triggers só tem UMA policy PERMISSIVE,
+// owner/admin-only; sem o piso, um token de member com can_access_automations concedido
+// teria MAIS acesso pela API do que o member tem na tela real). permissionForScope's regex
+// extrai a permissão independente do prefixo `p_role IN (...) AND` na mesma linha (confirmado
+// lendo a regex: ela só casa `api_profile_has_permission(p_role, p_permissions, '...')`,
+// não ancora no início da linha) -- mas isso por si só não pegaria uma regressão que
+// removesse o piso de papel mantendo a permissão, por isso a 2ª asserção abaixo confere o
+// literal exato do piso.
+Deno.test('escopos: automations:write exige can_access_automations E o piso de papel owner/admin (regressão não pega só pela permissão)', async () => {
+  const sql = await readMigration('910_api_automations_scopes.sql')
+  const fn = sql.slice(sql.lastIndexOf('CREATE OR REPLACE FUNCTION public.api_profile_can_scope'))
+  assertEquals(permissionForScope(fn, 'automations:write'), 'can_access_automations')
+  const start = fn.indexOf(`WHEN 'automations:write'`)
+  const lineEnd = fn.indexOf('\n', start)
+  const line = fn.slice(start, lineEnd < 0 ? fn.length : lineEnd)
+  if (!line.includes(`p_role IN ('owner', 'admin')`)) {
+    throw new Error('automations:write perdeu o piso de papel owner/admin (p_role IN (\'owner\', \'admin\'))')
+  }
 })
 
 Deno.test('eventos de webhook: WEBHOOK_EVENTS (TS) == api_webhook_event_types() (migration 568)', async () => {
