@@ -61,7 +61,18 @@ Deno.test('rotas: compilam, escopo email:read, GET read/none, 2 rotas', () => {
 
 // ─── GET /email-configs ──────────────────────────────────────────────────────
 
-const FORBIDDEN_COLUMNS = ['smtp_password', 'smtp_vault_id', 'smtp_pass', 'org_id', '*']
+// Credenciais/colunas internas de email_configs que NUNCA podem sair pela API --
+// ver o comentário da whitelist em email-configs.ts (EMAIL_CONFIG_COLUMNS) pra por quê.
+const FORBIDDEN_COLUMNS = ['smtp_password', 'gmail_refresh_token', 'smtp_vault_id', 'smtp_pass', 'org_id', '*']
+
+// As 10 colunas exatas que a whitelist expõe, NA ORDEM que EMAIL_CONFIG_COLUMNS
+// declara. Comparar por igualdade de conjunto/ordem (não só presença/ausência
+// individual) pega o caso de alguém adicionar uma coluna nova à whitelist sem
+// atualizar este teste -- presença/ausência isolada não pegaria isso.
+const EXPECTED_COLUMNS = [
+  'id', 'name', 'provider', 'smtp_host', 'smtp_port', 'smtp_user',
+  'from_name', 'from_email', 'is_verified', 'created_at',
+]
 
 Deno.test('GET /email-configs: lista da org, sem smtp_password nem nenhuma credencial', async () => {
   const rows = [configRow(), configRow({ id: OTHER_ID, name: 'SMTP Outlook', provider: 'outlook' })]
@@ -74,7 +85,7 @@ Deno.test('GET /email-configs: lista da org, sem smtp_password nem nenhuma crede
   assertEquals(items.length, 2)
   assertEquals(res.meta?.has_more, false)
   const serialized = JSON.stringify(items)
-  for (const forbidden of ['smtp_password', 'smtp_vault_id', 'smtp_pass']) {
+  for (const forbidden of ['smtp_password', 'gmail_refresh_token', 'smtp_vault_id', 'smtp_pass']) {
     assertFalse(serialized.includes(forbidden), `vazou coluna proibida: ${forbidden}`)
   }
   assertFalse(items.some((i) => 'org_id' in i), 'org_id não deve aparecer')
@@ -84,9 +95,9 @@ Deno.test('GET /email-configs: lista da org, sem smtp_password nem nenhuma crede
   assert(everyCallScopedToOrg(fake, TEST_ORG))
   const columns = selectedColumns(fake, 'email_configs')
   for (const forbidden of FORBIDDEN_COLUMNS) assertFalse(columns.includes(forbidden), `coluna proibida na SELECT: ${forbidden}`)
-  for (const wanted of ['id', 'name', 'provider', 'smtp_host', 'smtp_port', 'smtp_user', 'from_name', 'from_email', 'is_verified', 'created_at']) {
-    assert(columns.includes(wanted), `coluna esperada ausente: ${wanted}`)
-  }
+  // Igualdade EXATA (não só "contém as esperadas"): pega coluna nova adicionada à
+  // whitelist sem passar por este teste.
+  assertEquals(columns, EXPECTED_COLUMNS)
 })
 
 Deno.test('GET /email-configs: ordena por created_at/id ascendente e aplica teto de 100, sem paginação por cursor', async () => {

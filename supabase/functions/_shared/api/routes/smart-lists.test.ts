@@ -511,12 +511,52 @@ Deno.test('POST /smart-lists: corpo mínimo -> defaults de cor/filtros, lead_cou
   assertEquals(callsOn(fake, 'leads').length, 0)
 })
 
-Deno.test('POST /smart-lists: cor e filtros informados vão para o insert tal como enviados; lead_count é calculado (não 0 fixo)', async () => {
-  const filters = rulesOf({ field: 'status', op: 'eq', value: 'novo' })
+Deno.test('POST /smart-lists: filtros são NORMALIZADOS antes do insert (operator adicionado, valor numérico cru vira string) -- nunca o corpo cru do cliente; lead_count é calculado (não 0 fixo)', async () => {
+  // Cliente manda sem `operator` e com um `value` numérico cru -- `parseSmartListRules`
+  // aceita isso (parseRule converte pra string), mas o que tem que ser GRAVADO é o
+  // resultado normalizado, nunca o corpo bruto: um `value` numérico persistido quebraria
+  // `escapeLike` (`v.replace(...)`) na UI (SmartLists.tsx) ao reabrir a lista.
+  const rawFilters = { rules: [{ field: 'lead_score', op: 'gte', value: 70 }] }
+  const normalizedFilters = rulesOf({ field: 'lead_score', op: 'gte', value: '70' })
   const base = makeFakeSb({
-    tables: { smart_lists: [{ data: listRow(filters, { name: 'Quentes', color: '#EF4444' }) }] },
+    tables: { smart_lists: [{ data: listRow(normalizedFilters, { name: 'Quentes', color: '#EF4444' }) }] },
   })
   const fake = withLeadCount(base, 3)
+  const { ctx, audits } = makeTestContext({
+    fake,
+    method: 'POST',
+    path: '/smart-lists',
+    body: { name: 'Quentes', color: '#EF4444', filters: rawFilters },
+  })
+
+  const res = await findRoute('/smart-lists', 'POST').handler(ctx)
+
+  assertEquals(res.status, 201)
+  const data = res.data as Record<string, unknown>
+  assertEquals(data.lead_count, 3)
+  assertEquals(data.filters, normalizedFilters)
+  const [call] = callsOn(fake, 'smart_lists')
+  assertEquals(opsNamed(call, 'insert')[0][0], {
+    org_id: TEST_ORG,
+    created_by: TEST_USER,
+    name: 'Quentes',
+    color: '#EF4444',
+    filters: normalizedFilters,
+  })
+  assertEquals(audits, [{ action: 'smart_list_created', entityName: 'Quentes', metadata: { smart_list_id: LIST_ID } }])
+})
+
+Deno.test('POST /smart-lists: falha ao contar leads DEPOIS do insert (não só a 422 que countMatchingLeads já trata) nunca vira 5xx -- lead_count fica null', async () => {
+  // O insert já comitou quando a contagem roda -- uma falha aqui (ex.: timeout de DB)
+  // NUNCA pode derrubar a resposta: devolveria erro pra uma lista que já existe e, como
+  // só 2xx guarda a Idempotency-Key, um retry criaria uma segunda lista duplicada.
+  const filters = rulesOf({ field: 'status', op: 'eq', value: 'novo' })
+  const fake = makeFakeSb({
+    tables: {
+      smart_lists: [{ data: listRow(filters, { name: 'Quentes', color: '#EF4444' }) }],
+      leads: [{ error: { code: 'XX000', message: 'statement timeout' } }],
+    },
+  })
   const { ctx, audits } = makeTestContext({
     fake,
     method: 'POST',
@@ -527,17 +567,8 @@ Deno.test('POST /smart-lists: cor e filtros informados vão para o insert tal co
   const res = await findRoute('/smart-lists', 'POST').handler(ctx)
 
   assertEquals(res.status, 201)
-  const data = res.data as Record<string, unknown>
-  assertEquals(data.lead_count, 3)
-  assertEquals(data.filters, filters)
-  const [call] = callsOn(fake, 'smart_lists')
-  assertEquals(opsNamed(call, 'insert')[0][0], {
-    org_id: TEST_ORG,
-    created_by: TEST_USER,
-    name: 'Quentes',
-    color: '#EF4444',
-    filters,
-  })
+  assertEquals((res.data as Record<string, unknown>).lead_count, null)
+  // A criação em si foi auditada normalmente -- só a contagem pós-insert falhou.
   assertEquals(audits, [{ action: 'smart_list_created', entityName: 'Quentes', metadata: { smart_list_id: LIST_ID } }])
 })
 
@@ -606,25 +637,35 @@ Deno.test('PATCH /smart-lists/:id: só name -> 200, filters da linha não muda, 
 
   const calls = callsOn(fake, 'smart_lists')
   assertEquals(calls.length, 3)
-  assertEquals(opsNamed(calls[1], 'update')[0][0], { name: 'Outro nome' })
+  const patch = opsNamed(calls[1], 'update')[0][0] as Record<string, unknown>
+  assertEquals(patch.name, 'Outro nome')
+  // `updated_at` tem que ir no update -- a UI grava isso em toda edição
+  // (SmartLists.tsx:474) e o card/editor exibem essa coluna.
+  assert(typeof patch.updated_at === 'string')
+  assertEquals(Object.keys(patch).sort(), ['name', 'updated_at'])
   assert(hasFilter(calls[1], 'eq', 'id', LIST_ID))
   assert(hasFilter(calls[1], 'eq', 'org_id', TEST_ORG))
   assertEquals(audits, [{
     action: 'smart_list_updated',
     entityName: 'Outro nome',
+    // `changed` reflete os campos que o CLIENTE enviou, não inclui `updated_at`
+    // (que é implícito em toda edição, não uma "mudança" relatada por quem chamou).
     metadata: { smart_list_id: LIST_ID, changed: ['name'] },
   }])
 })
 
-Deno.test('PATCH /smart-lists/:id: filtros válidos são validados e enviados no update', async () => {
+Deno.test('PATCH /smart-lists/:id: filtros são NORMALIZADOS antes do update (operator adicionado, valor numérico cru vira string) -- nunca o corpo cru do cliente', async () => {
   const oldFilters = rulesOf({ field: 'status', op: 'eq', value: 'novo' })
-  const newFilters = rulesOf({ field: 'status', op: 'eq', value: 'qualificado' })
+  // Cliente manda sem `operator` e com um `value` numérico cru -- mesmo cenário do
+  // POST: o que é GRAVADO tem que ser o resultado normalizado, nunca o corpo bruto.
+  const rawFilters = { rules: [{ field: 'lead_score', op: 'gte', value: 70 }] }
+  const normalizedFilters = rulesOf({ field: 'lead_score', op: 'gte', value: '70' })
   const fake = makeFakeSb({
     tables: {
       smart_lists: [
         { data: listRow(oldFilters) },
         { data: null },
-        { data: listRow(newFilters) },
+        { data: listRow(normalizedFilters) },
       ],
     },
   })
@@ -633,15 +674,18 @@ Deno.test('PATCH /smart-lists/:id: filtros válidos são validados e enviados no
     method: 'PATCH',
     path: `/smart-lists/${LIST_ID}`,
     params: { id: LIST_ID },
-    body: { filters: newFilters },
+    body: { filters: rawFilters },
   })
 
   const res = await findRoute('/smart-lists/:id', 'PATCH').handler(ctx)
 
   assertEquals(res.status, 200)
-  assertEquals((res.data as Record<string, unknown>).filters, newFilters)
+  assertEquals((res.data as Record<string, unknown>).filters, normalizedFilters)
   const calls = callsOn(fake, 'smart_lists')
-  assertEquals(opsNamed(calls[1], 'update')[0][0], { filters: newFilters })
+  const patch = opsNamed(calls[1], 'update')[0][0] as Record<string, unknown>
+  assertEquals(patch.filters, normalizedFilters)
+  assert(typeof patch.updated_at === 'string')
+  assertEquals(Object.keys(patch).sort(), ['filters', 'updated_at'])
 })
 
 Deno.test('PATCH /smart-lists/:id: filtros que a API não avalia -> 422 e o update não acontece', async () => {

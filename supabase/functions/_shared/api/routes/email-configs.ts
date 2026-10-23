@@ -15,11 +15,13 @@ import { defineRoute, errors, type ApiContext, type ApiResult, type RouteDef } f
 const MAX_EMAIL_CONFIGS = 100
 
 // WHITELIST de email_configs. FORA, e por quê:
-//   smtp_password -- coluna legada em texto puro (migration 085: nulificada e migrada
-//     pro Vault; hoje sempre NULL na prática, mas nunca deve ser lida mesmo assim)
-//   smtp_vault_id -- UUID que referencia vault.secrets (a credencial real); só serve
+//   smtp_password      -- coluna legada em texto puro (migration 085: nulificada e
+//     migrada pro Vault; hoje sempre NULL na prática, mas nunca deve ser lida mesmo assim)
+//   gmail_refresh_token -- outra credencial legada em texto puro, da integração OAuth
+//     original (migration 001); nulificada na mesma limpeza da smtp_password (migration 087)
+//   smtp_vault_id       -- UUID que referencia vault.secrets (a credencial real); só serve
 //     pra get_smtp_password() da própria Edge Function de envio
-//   org_id        -- já é a organização do token
+//   org_id              -- já é a organização do token
 const EMAIL_CONFIG_COLUMNS = [
   'id', 'name', 'provider', 'smtp_host', 'smtp_port', 'smtp_user',
   'from_name', 'from_email', 'is_verified', 'created_at',

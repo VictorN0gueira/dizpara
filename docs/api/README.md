@@ -98,6 +98,7 @@ Cada token recebe só os escopos que você marcar (menor privilégio). Um escopo
 | `smartlists:read` / `smartlists:write` | Ler / gerir Listas Inteligentes e seus leads | permissão "Listas Inteligentes" (listar os leads também exige "Exportar leads") |
 | `tags:read` / `tags:write` | Ler / criar e excluir tags da organização | `write`: owner/admin |
 | `whatsapp:read` | Ler conexões WhatsApp (sem credenciais) | permissão "Conexões" |
+| `email:read` | Ler conexões de e-mail (sem credenciais) | permissão "Conexões" |
 | `templates:read` | Ler templates do WhatsApp Oficial | permissão "Campanhas" |
 | `org:read` | Dados da organização | — |
 | `webhooks:manage` | Registrar e gerir webhooks | owner/admin |
@@ -253,6 +254,7 @@ A lista completa, com parâmetros, exemplos e erros de cada rota, está em **API
 | Listas inteligentes | `GET/POST /smart-lists`, `GET/PATCH/DELETE /smart-lists/:id`, `GET /smart-lists/:id/leads` |
 | Tags | `GET/POST /tags`, `DELETE /tags/:id` |
 | WhatsApp | `GET /whatsapp/instances[/:id]`, `GET /templates[/:id]` |
+| Conexões de e-mail | `GET /email-configs[/:id]` |
 | Webhooks | `GET/POST /webhooks/endpoints`, `PATCH/DELETE /webhooks/endpoints/:id`, `POST …/rotate-secret`, `POST …/ping`, `GET …/deliveries`, `GET /webhooks/deliveries/:id`, `POST …/redeliver` |
 
 ---

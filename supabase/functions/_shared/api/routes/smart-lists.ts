@@ -375,11 +375,15 @@ async function handleCreate(ctx: ApiContext) {
     throw errors.planLimit('Smart Lists não estão disponíveis no plano Básico. Faça upgrade para o plano Starter ou superior.')
   }
   const body = createSchema.parse(await ctx.body())
-  const filters = body.filters ?? DEFAULT_FILTERS
   // Mesma função que o GET usa pra avaliar as regras: garante que a API nunca cria
   // uma smart list que ela mesma não saiba ler depois (422 -- campo/operador
-  // desconhecido, valor fora do formato etc. -- ANTES de qualquer insert).
-  parseSmartListRules(filters)
+  // desconhecido, valor fora do formato etc. -- ANTES de qualquer insert). O que é
+  // GRAVADO é o resultado NORMALIZADO de parseSmartListRules, nunca o `body.filters`
+  // cru do cliente: `parseRule` aceita um `value` numérico cru (linha ~151) e, se esse
+  // número fosse persistido como veio, quebraria `escapeLike` (`v.replace(...)`) na UI
+  // (SmartLists.tsx) ao reabrir a lista -- mesma forma que a própria UI grava
+  // (SmartLists.tsx:474: `{ operator: 'AND', rules }`).
+  const filters = { operator: 'AND' as const, rules: parseSmartListRules(body.filters ?? DEFAULT_FILTERS) }
 
   const row = unwrap(
     await ctx.sb.from('smart_lists').insert({
@@ -393,8 +397,20 @@ async function handleCreate(ctx: ApiContext) {
 
   ctx.audit({ action: 'smart_list_created', entityName: row.name, metadata: { smart_list_id: row.id } })
   // Calculado como no GET /smart-lists/:id -- nunca um 0 fixo: o corpo de criação já
-  // pode vir com regras que casam leads existentes agora mesmo.
-  return created({ ...row, lead_count: await countMatchingLeads(ctx, row.filters) })
+  // pode vir com regras que casam leads existentes agora mesmo. O INSERT acima já
+  // comitou -- qualquer falha aqui (não só a 422 que countMatchingLeads já trata, ex.:
+  // timeout contando leads de uma org grande) NUNCA pode virar um 5xx pra uma criação
+  // que já teve sucesso: devolveria erro pra uma lista que na verdade já existe e,
+  // como só respostas 2xx guardam a Idempotency-Key (ver http.ts), um retry criaria
+  // uma SEGUNDA lista duplicada. `null` é o mesmo sentinel de "não deu pra contar" já
+  // usado no resto deste arquivo.
+  let leadCount: number | null
+  try {
+    leadCount = await countMatchingLeads(ctx, row.filters)
+  } catch {
+    leadCount = null
+  }
+  return created({ ...row, lead_count: leadCount })
 }
 
 async function handleUpdate(ctx: ApiContext) {
@@ -410,11 +426,15 @@ async function handleUpdate(ctx: ApiContext) {
   if (Object.keys(body).length === 0) throw errors.invalid('Envie ao menos um campo para alterar.')
   // Mesma validação de negócio do create, ANTES de tocar o banco: nunca grava um
   // filtro que a própria API não saiba reavaliar depois (GET /smart-lists/:id,
-  // /leads).
-  if (body.filters !== undefined) parseSmartListRules(body.filters)
+  // /leads). O que é gravado é o resultado NORMALIZADO de parseSmartListRules, nunca
+  // o `body.filters` cru do cliente -- mesmo motivo do create (ver handleCreate).
+  const patch: Record<string, unknown> = { ...body, updated_at: new Date().toISOString() }
+  if (body.filters !== undefined) {
+    patch.filters = { operator: 'AND' as const, rules: parseSmartListRules(body.filters) }
+  }
 
   unwrap(
-    await ctx.sb.from('smart_lists').update(body).eq('id', smartList.id).eq('org_id', ctx.orgId),
+    await ctx.sb.from('smart_lists').update(patch).eq('id', smartList.id).eq('org_id', ctx.orgId),
   )
 
   const updated = await loadSmartList(ctx, smartList.id)

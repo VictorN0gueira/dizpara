@@ -1958,11 +1958,11 @@ export const MCP_TOOLS: McpToolDef[] = [
         },
         "color": {
           "type": "string",
-          "description": "Cor da lista no formato `#RRGGBB` (6 dígitos hexadecimais), como `#10B981`. Padrão `#3B82F6`."
+          "description": "Nova cor da lista no formato `#RRGGBB` (6 dígitos hexadecimais), como `#10B981`. Omitido = mantém a cor atual."
         },
         "filters": {
           "type": "object",
-          "description": "Regras da lista: `{ \"operator\": \"AND\", \"rules\": [{ \"field\": ..., \"op\": ..., \"value\": ... }] }`. O `operator` só aceita `AND` (ou pode ser omitido). Campos e operadores aceitos são os mesmos de `GET /smart-lists/:id/leads` -- veja a descrição daquela rota. Sem `filters`, a lista nasce sem nenhuma regra (`{ \"operator\": \"AND\", \"rules\": [] }`, `lead_count: 0`). Cada regra aceita no máximo 200 caracteres de valor; até 20 regras por lista."
+          "description": "Novas regras da lista: `{ \"operator\": \"AND\", \"rules\": [{ \"field\": ..., \"op\": ..., \"value\": ... }] }`. O `operator` só aceita `AND` (ou pode ser omitido). Campos e operadores aceitos são os mesmos de `GET /smart-lists/:id/leads` -- veja a descrição daquela rota. Quando enviado, SUBSTITUI todas as regras atuais (não há mesclagem com as regras existentes); omitido = mantém as regras atuais. Cada regra aceita no máximo 200 caracteres de valor; até 20 regras por lista."
         }
       },
       "required": [

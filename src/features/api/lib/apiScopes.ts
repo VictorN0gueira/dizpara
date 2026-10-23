@@ -1,11 +1,16 @@
 // Catálogo dos escopos de token da API pública, com rótulos em português.
 //
-// FONTE ÚNICA da regra de escopos é o banco: `api_token_allowed_scopes()`
-// (migration 571). Esta lista é o ESPELHO de apresentação -- e, como todo
-// espelho manual neste projeto (CLAUDE.md: error_kind, PermissionKey...), ela
-// tem teste de paridade (__tests__/parity.test.ts) que lê a migration e falha se
-// divergir. Quem PODE conceder cada escopo não é decidido aqui: vem de
-// `list_grantable_api_scopes()` (autoridade no banco, sem espelho de permissão).
+// FONTE ÚNICA da regra de escopos é o banco: `api_token_allowed_scopes()`. Esta
+// lista é o ESPELHO de apresentação -- e, como todo espelho manual neste projeto
+// (CLAUDE.md: error_kind, PermissionKey...), ela tem teste de paridade
+// (__tests__/parity.test.ts) que lê a migration MAIS RECENTE que toca a função e
+// falha se divergir. NÃO cite um número de migration fixo aqui: a função já foi
+// reescrita várias vezes (571, 624, 626, 627...) e um número citado num comentário
+// vira a armadilha de `CREATE OR REPLACE FUNCTION` já documentada no CLAUDE.md --
+// leia a definição VIVA no banco (`pg_get_functiondef`) ou o teste de paridade pra
+// saber qual migration é a vigente agora. Quem PODE conceder cada escopo não é
+// decidido aqui: vem de `list_grantable_api_scopes()` (autoridade no banco, sem
+// espelho de permissão).
 
 export type ApiScopeGroupId =
   | 'leads'

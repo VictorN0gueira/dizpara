@@ -12,7 +12,12 @@
 //     de escrita paralelo que pule a regra do plano.
 
 // Fonte única dos escopos no TS. DEVE bater com o array literal de
-// `api_token_allowed_scopes()` no banco (migration 571) -- há teste de paridade.
+// `api_token_allowed_scopes()` no banco -- há teste de paridade (parity.test.ts).
+// NÃO aponte pra um número de migration fixo aqui: a função já foi reescrita várias
+// vezes (571, 624, 626, 627...) e um número citado vira uma armadilha de
+// `CREATE OR REPLACE FUNCTION` (CLAUDE.md) -- quem for tocar nela de novo deve ler a
+// definição VIVA no banco (`pg_get_functiondef`) ou a migration mais recente que a
+// toca, nunca confiar num número citado num comentário antigo.
 export const API_SCOPES = [
   'leads:read', 'leads:write', 'leads:delete', 'leads:capture',
   'campaigns:read', 'campaigns:write', 'campaigns:send',

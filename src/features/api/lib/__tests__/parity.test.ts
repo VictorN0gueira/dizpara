@@ -35,6 +35,20 @@ function arrayLiteralItems(sql: string, fnName: string): string[] {
   return Array.from(rest.slice(open + 'ARRAY['.length, close).matchAll(/'([^']+)'/g), (m) => m[1])
 }
 
+/**
+ * A permissão (`can_access_...`) que o WHEN de um escopo exige dentro de
+ * api_profile_can_scope, via api_profile_has_permission(p_role, p_permissions, '<permissão>').
+ * `null` se o WHEN não usa api_profile_has_permission (ex.: `true` ou `p_role IN (...)`).
+ */
+function permissionForScope(fn: string, scope: string): string | null {
+  const start = fn.indexOf(`WHEN '${scope}'`)
+  expect(start, `escopo ${scope} sem regra em api_profile_can_scope`).toBeGreaterThanOrEqual(0)
+  const lineEnd = fn.indexOf('\n', start)
+  const line = fn.slice(start, lineEnd < 0 ? fn.length : lineEnd)
+  const match = line.match(/api_profile_has_permission\(p_role,\s*p_permissions,\s*'([a-z_]+)'\)/)
+  return match ? match[1] : null
+}
+
 /** `WHEN 'basico' THEN 1 WHEN 'inicial' THEN 2 ...` (em qualquer quebra de linha) -> valores por plano. */
 function planValues(block: string): number[] {
   return PLAN_ORDER.map((plan) => {
@@ -52,6 +66,16 @@ describe('paridade com o banco', () => {
 
   it('escopos: não há id repetido no catálogo', () => {
     expect(new Set(API_SCOPE_IDS).size).toBe(API_SCOPE_IDS.length)
+  })
+
+  it('escopos: smartlists:write exige can_access_smart_lists e email:read exige can_access_connections (não herdam por suposição)', () => {
+    // Cada escopo NOVO precisa do PRÓPRIO teste provando a permissão exata que ele
+    // exige -- um teste genérico de "nenhum escopo cai no ELSE/false" passaria igual
+    // se `email:read` estivesse mapeado pra `true` incondicional ou pra outra permissão.
+    const sql = readMigration('627_api_email_configs_read_scope.sql')
+    const fn = sql.slice(sql.lastIndexOf('CREATE OR REPLACE FUNCTION public.api_profile_can_scope'))
+    expect(permissionForScope(fn, 'smartlists:write')).toBe('can_access_smart_lists')
+    expect(permissionForScope(fn, 'email:read')).toBe('can_access_connections')
   })
 
   it('eventos: apiWebhookEvents.ts == api_webhook_event_types() (migration 568)', () => {

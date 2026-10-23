@@ -39,6 +39,30 @@ Deno.test('escopos: todo escopo tem regra em api_profile_can_scope (nenhum cai n
   }
 })
 
+/**
+ * A permissão (`can_access_...`) que o WHEN de um escopo exige dentro de
+ * api_profile_can_scope, via api_profile_has_permission(p_role, p_permissions, '<permissão>').
+ * `null` se o WHEN não usa api_profile_has_permission (ex.: `true` ou `p_role IN (...)`).
+ */
+function permissionForScope(fn: string, scope: string): string | null {
+  const start = fn.indexOf(`WHEN '${scope}'`)
+  if (start < 0) throw new Error(`escopo ${scope} sem regra em api_profile_can_scope`)
+  const lineEnd = fn.indexOf('\n', start)
+  const line = fn.slice(start, lineEnd < 0 ? fn.length : lineEnd)
+  const match = line.match(/api_profile_has_permission\(p_role,\s*p_permissions,\s*'([a-z_]+)'\)/)
+  return match ? match[1] : null
+}
+
+// Cada escopo NOVO precisa do PRÓPRIO teste provando a permissão exata que ele exige
+// -- "nenhum escopo cai no ELSE/false" (teste acima) passaria igual se `email:read`
+// estivesse mapeado pra `true` incondicional ou pra uma permissão errada.
+Deno.test('escopos: smartlists:write exige can_access_smart_lists e email:read exige can_access_connections (não herdam por suposição)', async () => {
+  const sql = await readMigration('627_api_email_configs_read_scope.sql')
+  const fn = sql.slice(sql.lastIndexOf('CREATE OR REPLACE FUNCTION public.api_profile_can_scope'))
+  assertEquals(permissionForScope(fn, 'smartlists:write'), 'can_access_smart_lists')
+  assertEquals(permissionForScope(fn, 'email:read'), 'can_access_connections')
+})
+
 Deno.test('eventos de webhook: WEBHOOK_EVENTS (TS) == api_webhook_event_types() (migration 568)', async () => {
   const sql = await readMigration('568_api_webhook_schema.sql')
   assertEquals([...WEBHOOK_EVENTS].sort(), arrayLiteralItems(sql, 'api_webhook_event_types()').sort())
