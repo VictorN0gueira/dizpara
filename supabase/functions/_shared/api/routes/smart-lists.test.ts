@@ -96,13 +96,14 @@ function leadsFake(filters: unknown, leads: unknown[] = [], extraTables: Record<
 
 // ─── declaração ──────────────────────────────────────────────────────────────
 
-Deno.test('smart-lists: 3 rotas GET (smartlists:read/read/none) + POST (smartlists:write/write/optional) + PATCH (smartlists:write/write/none)', () => {
+Deno.test('smart-lists: 3 rotas GET (smartlists:read/read/none) + POST (smartlists:write/write/optional) + PATCH/DELETE (smartlists:write/write/none)', () => {
   assertEquals(smartListRoutes.map((r) => `${r.method} ${r.path}`), [
     'GET /smart-lists',
     'GET /smart-lists/:id',
     'GET /smart-lists/:id/leads',
     'POST /smart-lists',
     'PATCH /smart-lists/:id',
+    'DELETE /smart-lists/:id',
   ])
   for (const route of smartListRoutes) {
     if (route.method === 'GET') {
@@ -730,6 +731,76 @@ Deno.test('PATCH /smart-lists/:id: validação estrita -> 400 (campo desconhecid
     assertEquals(err.code, 'invalid_request', JSON.stringify(body))
     assertEquals(callsOn(fake, 'smart_lists').length, 1, `não pode fazer update com corpo inválido: ${JSON.stringify(body)}`)
   }
+})
+
+// ─── DELETE /smart-lists/:id ─────────────────────────────────────────────────
+
+// `smart_lists` roteirizado com 2 respostas FIFO: a 1ª para `loadSmartList` (carga),
+// a 2ª para o próprio `delete().select('id')`. `extra` pode sobrescrever qualquer
+// tabela (ex.: fazer o load falhar com `{ smart_lists: [{ data: null }] }`).
+function deleteScript(role: string | null, extra: Record<string, Array<{ data?: unknown; error?: { code?: string; message?: string } }>> = {}) {
+  return {
+    tables: {
+      profiles: role === null ? [{ data: null }] : [{ data: { role } }],
+      smart_lists: [{ data: listRow(rulesOf()) }, { data: [{ id: LIST_ID }] }],
+      ...extra,
+    },
+  }
+}
+
+Deno.test('DELETE /smart-lists/:id: owner/admin exclui e audita', async () => {
+  for (const role of ['owner', 'admin']) {
+    const fake = makeFakeSb(deleteScript(role))
+    const { ctx, audits } = makeTestContext({ fake, method: 'DELETE', path: `/smart-lists/${LIST_ID}`, params: { id: LIST_ID } })
+
+    const res = await findRoute('/smart-lists/:id', 'DELETE').handler(ctx)
+
+    assertEquals(res.status, 200)
+    assertEquals(res.data, { id: LIST_ID, deleted: true })
+    const calls = callsOn(fake, 'smart_lists')
+    assertEquals(calls.length, 2, role)
+    assert(calls[1].ops.some((o) => o.op === 'delete'), role)
+    assert(hasFilter(calls[1], 'eq', 'id', LIST_ID), role)
+    assert(hasFilter(calls[1], 'eq', 'org_id', TEST_ORG), role)
+    assertEquals(audits, [{ action: 'smart_list_deleted', entityName: 'Quentes de SP', metadata: { smart_list_id: LIST_ID } }], role)
+  }
+})
+
+// Paridade com a policy PERMISSIVE `smart_lists_delete_admin` (migration 146): o
+// gateway escreve como service_role (RLS não vale) e `smartlists:write` é concedido
+// a qualquer papel (can_access_smart_lists é true por padrão pra member também,
+// migration 366) -- então a checagem de papel é refeita no handler.
+Deno.test('DELETE /smart-lists/:id: membro comum -> 403 e nada é apagado', async () => {
+  const fake = makeFakeSb(deleteScript('member'))
+  const { ctx, audits } = makeTestContext({ fake, method: 'DELETE', path: `/smart-lists/${LIST_ID}`, params: { id: LIST_ID } })
+
+  assertEquals(await statusOf(findRoute('/smart-lists/:id', 'DELETE').handler(ctx)), 403)
+  assertEquals(callsOn(fake, 'smart_lists').filter((c) => c.ops.some((o) => o.op === 'delete')).length, 0)
+  assertEquals(audits.length, 0)
+})
+
+Deno.test('DELETE /smart-lists/:id: dono do token sem perfil na org -> 403', async () => {
+  const fake = makeFakeSb(deleteScript(null))
+  const { ctx } = makeTestContext({ fake, method: 'DELETE', path: `/smart-lists/${LIST_ID}`, params: { id: LIST_ID } })
+
+  assertEquals(await statusOf(findRoute('/smart-lists/:id', 'DELETE').handler(ctx)), 403)
+})
+
+Deno.test('DELETE /smart-lists/:id: outra org/inexistente -> 404 (nem chega a checar o papel)', async () => {
+  const fake = makeFakeSb(deleteScript('owner', { smart_lists: [{ data: null }] }))
+  const { ctx, audits } = makeTestContext({ fake, method: 'DELETE', path: `/smart-lists/${LIST_ID}`, params: { id: LIST_ID } })
+
+  assertEquals(await statusOf(findRoute('/smart-lists/:id', 'DELETE').handler(ctx)), 404)
+  assertEquals(audits.length, 0)
+  assertEquals(callsOn(fake, 'profiles').length, 0, 'carrega a lista ANTES do papel -- 404 não distingue de "sem permissão"')
+})
+
+Deno.test('DELETE /smart-lists/:id: corrida (o DELETE não afeta nenhuma linha) -> 404', async () => {
+  const fake = makeFakeSb(deleteScript('owner', { smart_lists: [{ data: listRow(rulesOf()) }, { data: [] }] }))
+  const { ctx, audits } = makeTestContext({ fake, method: 'DELETE', path: `/smart-lists/${LIST_ID}`, params: { id: LIST_ID } })
+
+  assertEquals(await statusOf(findRoute('/smart-lists/:id', 'DELETE').handler(ctx)), 404)
+  assertEquals(audits.length, 0)
 })
 
 // ─── parseSmartListRules (unidade) ───────────────────────────────────────────

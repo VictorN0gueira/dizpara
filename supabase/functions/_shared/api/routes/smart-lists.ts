@@ -1,18 +1,26 @@
 // Rotas de SMART LISTS (listas inteligentes) da API pública.
 //
-//   GET   /v1/smart-lists              -- listas da organização (paginado)
-//   GET   /v1/smart-lists/:id          -- uma lista, com a contagem de leads que casam hoje
-//   GET   /v1/smart-lists/:id/leads    -- os leads que casam com as regras (paginado)
-//   POST  /v1/smart-lists              -- cria uma smart list (escopo smartlists:write)
-//   PATCH /v1/smart-lists/:id          -- edita nome/cor/filtros (escopo smartlists:write)
+//   GET    /v1/smart-lists              -- listas da organização (paginado)
+//   GET    /v1/smart-lists/:id          -- uma lista, com a contagem de leads que casam hoje
+//   GET    /v1/smart-lists/:id/leads    -- os leads que casam com as regras (paginado)
+//   POST   /v1/smart-lists              -- cria uma smart list (escopo smartlists:write)
+//   PATCH  /v1/smart-lists/:id          -- edita nome/cor/filtros (escopo smartlists:write)
+//   DELETE /v1/smart-lists/:id          -- exclui (escopo smartlists:write, só owner/admin)
 //
-// Apagar smart list continua sendo só da UI. Criar/editar pela API espelham a UI
-// (SmartLists.tsx, `save()`): bloqueado no plano Básico (mesma trava do trigger
-// `enforce_smart_list_plan`, migrations 166/331 -- a função dispara em BEFORE
-// INSERT OR UPDATE, migration 331 -- checada aqui ANTES do insert/update pra
-// devolver 402 com mensagem clara em vez de deixar o trigger derrubar a escrita)
-// e exige a permissão `can_access_smart_lists` (via o escopo `smartlists:write`,
-// migration 626 -- mapeado pra essa permissão do lado do banco).
+// Criar/editar/excluir pela API espelham a UI (SmartLists.tsx, `save()`/`deleteMutation`):
+// criar/editar bloqueados no plano Básico (mesma trava do trigger `enforce_smart_list_plan`,
+// migrations 166/331 -- a função dispara em BEFORE INSERT OR UPDATE, migration 331 --
+// checada aqui ANTES do insert/update pra devolver 402 com mensagem clara em vez de deixar
+// o trigger derrubar a escrita); excluir NÃO tem trava de plano (o trigger não dispara em
+// DELETE), mas é restrito a owner/admin -- a policy PERMISSIVE `smart_lists_delete_admin`
+// (migration 146, reafirmada no comentário da 366: "delete já é admin/owner") só vale pra
+// sessão `authenticated`. Como o gateway escreve como service_role (RLS não vale) e
+// `smartlists:write` é concedido a qualquer papel (`api_profile_can_scope`, migration 626,
+// usa `can_access_smart_lists`, que por padrão também é true pra member -- migration 366),
+// a checagem de papel é refeita AQUI (`requireOwnerOrAdmin`, mesmo padrão de groups.ts) --
+// senão um member com token teria mais poder na API do que na tela. Todas exigem a
+// permissão `can_access_smart_lists` (via o escopo `smartlists:write`, migration 626 --
+// mapeado pra essa permissão do lado do banco).
 //
 // `smart_lists` não tem índice único de nome por org (confirmado em
 // `046_smart_lists.sql` e nas migrations seguintes que tocam a tabela): nomes
@@ -50,7 +58,7 @@
 // (id, name, color, filters, created_by, created_at, updated_at) não são sensíveis.
 // Leads: coluna a coluna via LEAD_SELECT (nunca `select('*')`).
 
-import { created, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
+import { created, deleted, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
 import { mapRpcError, unwrap } from '../db-errors.ts'
 import { LEAD_SELECT } from '../lead-fields.ts'
 import { s } from '../validate.ts'
@@ -234,6 +242,24 @@ async function loadSmartList(ctx: ApiContext, rawId: string): Promise<SmartListR
   return row
 }
 
+/**
+ * Paridade com a policy PERMISSIVE `smart_lists_delete_admin` (migration 146) e
+ * com o botão de excluir da UI (SmartLists.tsx, `isAdmin`): só owner/admin. Essa
+ * policy só vale pra sessão `authenticated` -- o gateway escreve como service_role
+ * (RLS não vale) e `smartlists:write` é concedido a qualquer papel
+ * (`can_access_smart_lists` é true por padrão pra member também, migration 366),
+ * então a checagem é refeita aqui. Mesmo padrão de `requireOwnerOrAdmin` em
+ * groups.ts.
+ */
+async function requireOwnerOrAdmin(ctx: ApiContext): Promise<void> {
+  const profile = unwrap(
+    await ctx.sb.from('profiles').select('role').eq('id', ctx.userId).eq('org_id', ctx.orgId).maybeSingle(),
+  ) as { role: string } | null
+  if (!profile || (profile.role !== 'owner' && profile.role !== 'admin')) {
+    throw errors.forbidden('Apenas proprietários e administradores podem excluir smart lists.')
+  }
+}
+
 // Só busca favoritos se alguma regra usa `is_favorite` (evita uma consulta à toa).
 async function loadFavoriteIds(ctx: ApiContext, rules: readonly SmartListRule[]): Promise<string[]> {
   if (!rules.some((rule) => rule.field === 'is_favorite')) return []
@@ -400,6 +426,30 @@ async function handleUpdate(ctx: ApiContext) {
   return ok(updated)
 }
 
+async function handleDelete(ctx: ApiContext) {
+  // Carrega ANTES de qualquer outra checagem (mesmo padrão de handleUpdate): devolve
+  // 404 tanto pra id inexistente quanto pra id de outra org, sem distinguir os dois
+  // casos pra quem chama -- e sem revelar a um não-admin se o id existe ou não.
+  const smartList = await loadSmartList(ctx, ctx.params.id)
+  await requireOwnerOrAdmin(ctx)
+
+  // Diferente de groups.ts: não há checagem de recorrência aqui -- o CHECK
+  // `campaign_schedules_audience_shape` exige `audience_filters` preenchido pro
+  // branch 'smart_list', não `audience_smart_list_id` (a FK é ON DELETE SET NULL e
+  // `audience_filters` é um snapshot congelado das regras, nunca relido da smart
+  // list ao vivo -- ver 451_campaign_schedule_audience_and_materialize.sql).
+  // Excluir uma smart list usada por uma campanha recorrente não viola constraint
+  // nenhuma: a recorrência continua rodando com o snapshot que já tinha.
+  const removed = unwrap(
+    await ctx.sb.from('smart_lists').delete().eq('id', smartList.id).eq('org_id', ctx.orgId).select('id'),
+  ) as unknown[] | null
+  // Corrida: a lista foi apagada entre o load acima e este DELETE.
+  if (!removed || removed.length === 0) throw errors.notFound('Smart list')
+
+  ctx.audit({ action: 'smart_list_deleted', entityName: smartList.name, metadata: { smart_list_id: smartList.id } })
+  return deleted(smartList.id)
+}
+
 export const smartListRoutes: RouteDef[] = [
   defineRoute({
     method: 'GET',
@@ -449,5 +499,15 @@ export const smartListRoutes: RouteDef[] = [
     idempotency: 'none',
     summary: 'Altera nome, cor ou filtros de uma smart list (bloqueado no plano Básico)',
     handler: handleUpdate,
+  }),
+
+  defineRoute({
+    method: 'DELETE',
+    path: '/smart-lists/:id',
+    scope: 'smartlists:write',
+    rateClass: 'write',
+    idempotency: 'none',
+    summary: 'Exclui uma smart list (apenas proprietários e administradores)',
+    handler: handleDelete,
   }),
 ]
