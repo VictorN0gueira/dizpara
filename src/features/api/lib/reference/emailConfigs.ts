@@ -35,7 +35,7 @@ export const emailConfigsDoc: ApiResourceDoc = {
   id: 'email-configs',
   title: 'Conexões de e-mail',
   description:
-    'Consulte as conexões de e-mail (SMTP) da organização, usadas para disparar campanhas por e-mail. Somente leitura: criar, editar e apagar uma conexão é feito no app, porque exige testar a conexão SMTP ao vivo (sem isso o usuário salvaria uma credencial que nunca funciona). Nenhuma credencial é exposta pela API (a senha SMTP nunca sai, mesmo nas organizações que ainda têm o valor legado em texto puro no banco). Use o `id` da conexão para conferir se ela está verificada antes de disparar uma campanha por e-mail.',
+    'Consulte as conexões de e-mail (SMTP) da organização, usadas para disparar campanhas por e-mail. Somente leitura: criar, editar e apagar uma conexão é feito no app, porque exige testar a conexão SMTP ao vivo (sem isso o usuário salvaria uma credencial que nunca funciona). Nenhuma credencial é exposta pela API: a senha SMTP nunca sai, nem o identificador que a aponta no Vault. Use o `id` da conexão para conferir se ela está verificada antes de disparar uma campanha por e-mail.',
   endpoints: [
     {
       id: 'email-configs-list',
