@@ -1,14 +1,16 @@
 // Rotas de SMART LISTS (listas inteligentes) da API pública.
 //
-//   GET  /v1/smart-lists              -- listas da organização (paginado)
-//   GET  /v1/smart-lists/:id          -- uma lista, com a contagem de leads que casam hoje
-//   GET  /v1/smart-lists/:id/leads    -- os leads que casam com as regras (paginado)
-//   POST /v1/smart-lists              -- cria uma smart list (escopo smartlists:write)
+//   GET   /v1/smart-lists              -- listas da organização (paginado)
+//   GET   /v1/smart-lists/:id          -- uma lista, com a contagem de leads que casam hoje
+//   GET   /v1/smart-lists/:id/leads    -- os leads que casam com as regras (paginado)
+//   POST  /v1/smart-lists              -- cria uma smart list (escopo smartlists:write)
+//   PATCH /v1/smart-lists/:id          -- edita nome/cor/filtros (escopo smartlists:write)
 //
-// Editar/apagar smart list continua sendo só da UI. Criar pela API espelha a UI
+// Apagar smart list continua sendo só da UI. Criar/editar pela API espelham a UI
 // (SmartLists.tsx, `save()`): bloqueado no plano Básico (mesma trava do trigger
-// `enforce_smart_list_plan`, migrations 166/331 -- checada aqui ANTES do insert
-// pra devolver 402 com mensagem clara em vez de deixar o trigger derrubar o INSERT)
+// `enforce_smart_list_plan`, migrations 166/331 -- a função dispara em BEFORE
+// INSERT OR UPDATE, migration 331 -- checada aqui ANTES do insert/update pra
+// devolver 402 com mensagem clara em vez de deixar o trigger derrubar a escrita)
 // e exige a permissão `can_access_smart_lists` (via o escopo `smartlists:write`,
 // migration 626 -- mapeado pra essa permissão do lado do banco).
 //
@@ -289,6 +291,15 @@ const createSchema = s.object({
   filters: s.json().optional(),
 })
 
+// Mesmos campos do create, todos opcionais (PATCH parcial). Mesma observação do
+// create: `filters` aqui só valida a FORMA; `parseSmartListRules` valida o
+// CONTEÚDO antes do update.
+const updateSchema = s.object({
+  name: s.string({ min: 2, max: 50 }).optional(),
+  color: s.string({ pattern: HEX_COLOR_RE, patternMessage: HEX_COLOR_MESSAGE }).optional(),
+  filters: s.json().optional(),
+})
+
 // ─── handlers ────────────────────────────────────────────────────────────────
 
 async function handleList(ctx: ApiContext) {
@@ -360,6 +371,35 @@ async function handleCreate(ctx: ApiContext) {
   return created({ ...row, lead_count: await countMatchingLeads(ctx, row.filters) })
 }
 
+async function handleUpdate(ctx: ApiContext) {
+  // Carrega ANTES de qualquer outra checagem: devolve 404 tanto pra id inexistente
+  // quanto pra id de outra org, sem distinguir os dois casos pra quem chama.
+  const smartList = await loadSmartList(ctx, ctx.params.id)
+  // Mesma trava do create (handleCreate): uma org pode ter criado a smart list
+  // antes de um downgrade pro Básico -- editar continua bloqueado, igual criar.
+  if (ctx.plan === 'basico') {
+    throw errors.planLimit('Smart Lists não estão disponíveis no plano Básico. Faça upgrade para o plano Starter ou superior.')
+  }
+  const body = updateSchema.parse(await ctx.body())
+  if (Object.keys(body).length === 0) throw errors.invalid('Envie ao menos um campo para alterar.')
+  // Mesma validação de negócio do create, ANTES de tocar o banco: nunca grava um
+  // filtro que a própria API não saiba reavaliar depois (GET /smart-lists/:id,
+  // /leads).
+  if (body.filters !== undefined) parseSmartListRules(body.filters)
+
+  unwrap(
+    await ctx.sb.from('smart_lists').update(body).eq('id', smartList.id).eq('org_id', ctx.orgId),
+  )
+
+  const updated = await loadSmartList(ctx, smartList.id)
+  ctx.audit({
+    action: 'smart_list_updated',
+    entityName: updated.name,
+    metadata: { smart_list_id: smartList.id, changed: Object.keys(body) },
+  })
+  return ok(updated)
+}
+
 export const smartListRoutes: RouteDef[] = [
   defineRoute({
     method: 'GET',
@@ -399,5 +439,15 @@ export const smartListRoutes: RouteDef[] = [
     idempotency: 'optional',
     summary: 'Cria uma smart list (bloqueado no plano Básico)',
     handler: handleCreate,
+  }),
+
+  defineRoute({
+    method: 'PATCH',
+    path: '/smart-lists/:id',
+    scope: 'smartlists:write',
+    rateClass: 'write',
+    idempotency: 'none',
+    summary: 'Altera nome, cor ou filtros de uma smart list (bloqueado no plano Básico)',
+    handler: handleUpdate,
   }),
 ]

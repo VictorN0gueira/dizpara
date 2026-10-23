@@ -96,12 +96,13 @@ function leadsFake(filters: unknown, leads: unknown[] = [], extraTables: Record<
 
 // ─── declaração ──────────────────────────────────────────────────────────────
 
-Deno.test('smart-lists: 3 rotas GET (smartlists:read/read/none) + 1 POST (smartlists:write/write/optional)', () => {
+Deno.test('smart-lists: 3 rotas GET (smartlists:read/read/none) + POST (smartlists:write/write/optional) + PATCH (smartlists:write/write/none)', () => {
   assertEquals(smartListRoutes.map((r) => `${r.method} ${r.path}`), [
     'GET /smart-lists',
     'GET /smart-lists/:id',
     'GET /smart-lists/:id/leads',
     'POST /smart-lists',
+    'PATCH /smart-lists/:id',
   ])
   for (const route of smartListRoutes) {
     if (route.method === 'GET') {
@@ -111,7 +112,7 @@ Deno.test('smart-lists: 3 rotas GET (smartlists:read/read/none) + 1 POST (smartl
     } else {
       assertEquals(route.scope, 'smartlists:write')
       assertEquals(route.rateClass, 'write')
-      assertEquals(route.idempotency, 'optional')
+      assertEquals(route.idempotency, route.method === 'POST' ? 'optional' : 'none')
     }
   }
 })
@@ -572,6 +573,163 @@ Deno.test('POST /smart-lists: filtros que a API não avalia -> 422 (mesmo erro d
   assertEquals(await statusOf(findRoute('/smart-lists', 'POST').handler(ctx)), 422)
   assertEquals(fake.calls.length, 0)
   assertEquals(audits.length, 0)
+})
+
+// ─── PATCH /smart-lists/:id ──────────────────────────────────────────────────
+
+Deno.test('PATCH /smart-lists/:id: só name -> 200, filters da linha não muda, audita', async () => {
+  const filters = rulesOf({ field: 'status', op: 'eq', value: 'novo' })
+  const fake = makeFakeSb({
+    tables: {
+      smart_lists: [
+        { data: listRow(filters) }, // loadSmartList (antes de escrever)
+        { data: null }, // resposta do próprio update() -- só o erro importa aqui
+        { data: listRow(filters, { name: 'Outro nome' }) }, // loadSmartList (depois de escrever)
+      ],
+    },
+  })
+  const { ctx, audits } = makeTestContext({
+    fake,
+    method: 'PATCH',
+    path: `/smart-lists/${LIST_ID}`,
+    params: { id: LIST_ID },
+    body: { name: 'Outro nome' },
+  })
+
+  const res = await findRoute('/smart-lists/:id', 'PATCH').handler(ctx)
+
+  assertEquals(res.status, 200)
+  const data = res.data as Record<string, unknown>
+  assertEquals(data.name, 'Outro nome')
+  assertEquals(data.filters, filters) // regra não enviada no PATCH -> não muda
+
+  const calls = callsOn(fake, 'smart_lists')
+  assertEquals(calls.length, 3)
+  assertEquals(opsNamed(calls[1], 'update')[0][0], { name: 'Outro nome' })
+  assert(hasFilter(calls[1], 'eq', 'id', LIST_ID))
+  assert(hasFilter(calls[1], 'eq', 'org_id', TEST_ORG))
+  assertEquals(audits, [{
+    action: 'smart_list_updated',
+    entityName: 'Outro nome',
+    metadata: { smart_list_id: LIST_ID, changed: ['name'] },
+  }])
+})
+
+Deno.test('PATCH /smart-lists/:id: filtros válidos são validados e enviados no update', async () => {
+  const oldFilters = rulesOf({ field: 'status', op: 'eq', value: 'novo' })
+  const newFilters = rulesOf({ field: 'status', op: 'eq', value: 'qualificado' })
+  const fake = makeFakeSb({
+    tables: {
+      smart_lists: [
+        { data: listRow(oldFilters) },
+        { data: null },
+        { data: listRow(newFilters) },
+      ],
+    },
+  })
+  const { ctx } = makeTestContext({
+    fake,
+    method: 'PATCH',
+    path: `/smart-lists/${LIST_ID}`,
+    params: { id: LIST_ID },
+    body: { filters: newFilters },
+  })
+
+  const res = await findRoute('/smart-lists/:id', 'PATCH').handler(ctx)
+
+  assertEquals(res.status, 200)
+  assertEquals((res.data as Record<string, unknown>).filters, newFilters)
+  const calls = callsOn(fake, 'smart_lists')
+  assertEquals(opsNamed(calls[1], 'update')[0][0], { filters: newFilters })
+})
+
+Deno.test('PATCH /smart-lists/:id: filtros que a API não avalia -> 422 e o update não acontece', async () => {
+  const fake = makeFakeSb({ tables: { smart_lists: [{ data: listRow(rulesOf()) }] } })
+  const { ctx, audits } = makeTestContext({
+    fake,
+    method: 'PATCH',
+    path: `/smart-lists/${LIST_ID}`,
+    params: { id: LIST_ID },
+    body: { filters: rulesOf({ field: 'campo_novo', op: 'eq', value: 'x' }) },
+  })
+
+  assertEquals(await statusOf(findRoute('/smart-lists/:id', 'PATCH').handler(ctx)), 422)
+  assertEquals(callsOn(fake, 'smart_lists').length, 1) // só o load -- nenhum update
+  assertEquals(audits.length, 0)
+})
+
+Deno.test('PATCH /smart-lists/:id: outra org/inexistente -> 404 sem tocar o update', async () => {
+  const fake = makeFakeSb({ tables: { smart_lists: [{ data: null }] } })
+  const { ctx } = makeTestContext({
+    fake,
+    method: 'PATCH',
+    path: `/smart-lists/${LIST_ID}`,
+    params: { id: LIST_ID },
+    body: { name: 'Outro nome' },
+  })
+
+  assertEquals(await statusOf(findRoute('/smart-lists/:id', 'PATCH').handler(ctx)), 404)
+  assertEquals(callsOn(fake, 'smart_lists').length, 1)
+})
+
+Deno.test('PATCH /smart-lists/:id: org no plano básico -> 402 plan_limit_reached, sem update', async () => {
+  const fake = makeFakeSb({ tables: { smart_lists: [{ data: listRow(rulesOf()) }] } })
+  const { ctx } = makeTestContext({
+    fake,
+    method: 'PATCH',
+    path: `/smart-lists/${LIST_ID}`,
+    params: { id: LIST_ID },
+    plan: 'basico',
+    body: { name: 'Outro nome' },
+  })
+
+  const err = await errorOf(findRoute('/smart-lists/:id', 'PATCH').handler(ctx))
+
+  assertEquals([err.status, err.code], [402, 'plan_limit_reached'])
+  assertEquals(callsOn(fake, 'smart_lists').length, 1) // só o load (loadSmartList) -- nada escrito
+})
+
+Deno.test('PATCH /smart-lists/:id: corpo vazio -> 400 invalid_request (mesma mensagem de groups.ts), sem update', async () => {
+  const fake = makeFakeSb({ tables: { smart_lists: [{ data: listRow(rulesOf()) }] } })
+  const { ctx } = makeTestContext({
+    fake,
+    method: 'PATCH',
+    path: `/smart-lists/${LIST_ID}`,
+    params: { id: LIST_ID },
+    body: {},
+  })
+
+  const err = await errorOf(findRoute('/smart-lists/:id', 'PATCH').handler(ctx))
+
+  assertEquals(err.code, 'invalid_request')
+  assertEquals(err.message, 'Envie ao menos um campo para alterar.')
+  assertEquals(callsOn(fake, 'smart_lists').length, 1)
+})
+
+Deno.test('PATCH /smart-lists/:id: validação estrita -> 400 (campo desconhecido, nome curto, cor inválida, filtros não-objeto) sem update', async () => {
+  const invalidBodies: Array<Record<string, unknown>> = [
+    { org_id: TEST_ORG },
+    { created_by: TEST_USER },
+    { name: 'A' },
+    { name: 'x'.repeat(51) },
+    { color: 'azul' },
+    { color: '#fff' },
+    { filters: 'status=novo' },
+    { filters: null },
+  ]
+  for (const body of invalidBodies) {
+    const fake = makeFakeSb({ tables: { smart_lists: [{ data: listRow(rulesOf()) }] } })
+    const { ctx } = makeTestContext({
+      fake,
+      method: 'PATCH',
+      path: `/smart-lists/${LIST_ID}`,
+      params: { id: LIST_ID },
+      body,
+    })
+    const err = await errorOf(findRoute('/smart-lists/:id', 'PATCH').handler(ctx))
+    assertEquals(err.code, 'invalid_request', JSON.stringify(body))
+    assertEquals(callsOn(fake, 'smart_lists').length, 1, `não pode fazer update com corpo inválido: ${JSON.stringify(body)}`)
+  }
 })
 
 // ─── parseSmartListRules (unidade) ───────────────────────────────────────────
