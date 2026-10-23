@@ -16,6 +16,7 @@ export type ApiScopeGroupId =
   | 'smartlists'
   | 'tags'
   | 'whatsapp'
+  | 'email'
   | 'org'
   | 'webhooks'
 
@@ -53,6 +54,7 @@ export const API_SCOPE_GROUPS: readonly ApiScopeGroupDef[] = [
   { id: 'smartlists', label: 'Smart Lists', description: 'Segmentos dinâmicos' },
   { id: 'tags', label: 'Tags', description: 'Etiquetas da organização' },
   { id: 'whatsapp', label: 'WhatsApp', description: 'Conexões e templates oficiais' },
+  { id: 'email', label: 'E-mail', description: 'Conexões de e-mail (SMTP)' },
   { id: 'org', label: 'Organização', description: 'Dados e cotas da conta' },
   { id: 'webhooks', label: 'Webhooks', description: 'Endpoints de saída pela API' },
 ]
@@ -100,6 +102,7 @@ export const API_SCOPE_DEFS: readonly ApiScopeDef[] = [
   { id: 'tags:read', group: 'tags', kind: 'read', label: 'Ler tags', description: 'Listar as tags da organização.' },
   { id: 'tags:write', group: 'tags', kind: 'write', label: 'Gerenciar tags', description: 'Cadastrar e remover tags da organização (somente owner/admin).' },
   { id: 'whatsapp:read', group: 'whatsapp', kind: 'read', label: 'Ler conexões de WhatsApp', description: 'Consultar status e qualidade das conexões, sem credenciais.' },
+  { id: 'email:read', group: 'email', kind: 'read', label: 'Ler conexões de e-mail', description: 'Consultar as conexões de e-mail (SMTP) da organização, sem credenciais.' },
   { id: 'templates:read', group: 'whatsapp', kind: 'read', label: 'Ler templates oficiais', description: 'Consultar templates do WhatsApp oficial e suas variáveis.' },
   { id: 'org:read', group: 'org', kind: 'read', label: 'Ler dados da organização', description: 'Consultar a organização, as cotas restantes e os limites de uso.' },
   {

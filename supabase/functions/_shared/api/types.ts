@@ -22,6 +22,7 @@ export const API_SCOPES = [
   'smartlists:read', 'smartlists:write',
   'tags:read', 'tags:write',
   'whatsapp:read',
+  'email:read',
   'templates:read',
   'org:read',
   'webhooks:manage',
