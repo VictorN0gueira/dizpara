@@ -8,6 +8,7 @@ import {
   Megaphone,
   Robot,
   PlugsConnected,
+  Code,
   Gear,
   Question,
   type Icon,
@@ -17,7 +18,7 @@ import { P } from '@/shared/ui/content'
 
 // Arquivo .tsx (não .ts) porque os corpos dos passos são JSX (<P>...</P>).
 // Mudou o fluxo do tour de forma relevante (passo novo/removido, alvo trocado)? Suba a versão.
-export const TOUR_VERSION = '2026-10-17-1'
+export const TOUR_VERSION = '2026-10-22-1'
 
 export type TourStep = {
   id: string
@@ -105,6 +106,15 @@ export const TOUR_STEPS: TourStep[] = [
     placement: 'right',
     icon: PlugsConnected,
     requiresPermission: 'can_access_connections',
+  },
+  {
+    id: 'nav-api',
+    target: '[data-tour="nav-api"]',
+    title: 'API e Integrações',
+    body: <P>Aqui você gera tokens para usar a API pública do DizPara e conecta assistentes de IA (como Claude e Cursor) via servidor MCP — tudo o que você faz na tela, a IA também pode fazer por conta própria.</P>,
+    placement: 'right',
+    icon: Code,
+    requiresPermission: 'can_manage_api_tokens',
   },
   {
     id: 'nav-settings',

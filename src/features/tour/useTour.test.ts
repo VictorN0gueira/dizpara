@@ -118,10 +118,10 @@ afterEach(() => {
 })
 
 describe('useTour — quais passos o usuário vê', () => {
-  it('com todas as permissões, vê os 10 passos na ordem de TOUR_STEPS', () => {
+  it('com todas as permissões, vê os 11 passos na ordem de TOUR_STEPS', () => {
     const tour = renderTour()
     expect(ids(tour.current.steps)).toEqual(ids(TOUR_STEPS))
-    expect(tour.current.steps).toHaveLength(10)
+    expect(tour.current.steps).toHaveLength(11)
   })
 
   it('sem can_access_automations, o passo nav-automations some — e só ele', () => {
@@ -142,7 +142,7 @@ describe('useTour — quais passos o usuário vê', () => {
   it('o "Passo X de Y" acompanha a lista filtrada: o último passo continua sendo o último', () => {
     orgState.denied = new Set(['can_access_automations'])
     const tour = renderTour()
-    expect(tour.current.steps).toHaveLength(9)
+    expect(tour.current.steps).toHaveLength(10)
     expect(tour.current.steps[tour.current.steps.length - 1].id).toBe('header-help')
   })
 })

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   MagnifyingGlass, ChatCircleDots, Envelope, WhatsappLogo,
   House, Users, Kanban, Megaphone, Robot, Folders, Broadcast,
-  ClipboardText, CalendarBlank, PlugsConnected, CreditCard, Gear,
+  ClipboardText, CalendarBlank, PlugsConnected, CreditCard, Gear, Code,
   CaretRight, CaretDown, ArrowLeft, List, X,
   CheckCircle, Star, ArrowRight,
 } from '@phosphor-icons/react'
@@ -1000,6 +1000,82 @@ const SECTIONS: Section[] = [
 
             <Callout type="info">
               Se sua empresa precisa de nota fiscal para fins contábeis, fale com o suporte. Vamos avaliar o pedido caso a caso, porque a emissão automática ainda não está disponível.
+            </Callout>
+          </>
+        ),
+      },
+    ],
+  },
+
+  {
+    id: 'api-integracoes',
+    label: 'API e Integrações',
+    icon: Code,
+    articles: [
+      {
+        id: 'api-visao',
+        title: 'Conectando seu sistema via API',
+        keywords: ['api', 'token', 'integração', 'postman', 'n8n', 'make', 'zapier', 'webhook', 'rest'],
+        body: (
+          <>
+            <P>Em API e Integrações você conecta o DizPara a outros sistemas — Postman, N8N, Make ou um sistema próprio — com tokens de acesso e webhooks, sem precisar da tela. Toda ação feita pela API consome a mesma cota do plano que a ação equivalente na tela: buscar leads debita a captura mensal, disparar uma campanha de WhatsApp debita as campanhas do ciclo. Não existe uma franquia separada para quem usa a API.</P>
+
+            <Screenshot src="/help/14-api.png" alt="Página de API e Integrações do DizPara" caption="API e Integrações: tokens, webhooks, MCP e referência de endpoints" />
+
+            <H2>Criando um token</H2>
+            <Steps items={[
+              'Acesse API e Integrações → Tokens e clique em "Criar token".',
+              'Escolha só os escopos de que a integração precisa (ex.: leads:read para só ler leads).',
+              'Copie o token assim que ele aparecer — ele só é mostrado uma vez.',
+              'Use o header Authorization: Bearer <token> em toda requisição para https://api.dizpara.com/v1.',
+            ]} />
+
+            <Callout type="warning">
+              O token é mostrado uma única vez, na criação. Se perder, revogue-o e crie outro — nunca coloque um token em código público ou repositório.
+            </Callout>
+
+            <H2>Referência completa</H2>
+            <P>A aba Referência (dentro de API e Integrações) traz todos os endpoints, parâmetros e exemplos prontos para copiar em cURL, Postman ou N8N. O token pertence a quem o criou: toda chamada fica registrada no histórico de atividades em nome desse usuário, e o token perde um escopo automaticamente se esse usuário perder a permissão correspondente.</P>
+          </>
+        ),
+      },
+      {
+        id: 'api-mcp',
+        title: 'Conectando um assistente de IA (MCP)',
+        keywords: ['mcp', 'model context protocol', 'ia', 'assistente', 'claude', 'cursor', 'chatgpt', 'tool', 'oauth'],
+        body: (
+          <>
+            <P>Além da API REST, o DizPara tem um servidor MCP (Model Context Protocol) para que um assistente de IA — Claude, Cursor, ChatGPT — opere a sua conta diretamente, chamando as mesmas ações da API em vez de você digitar comandos. Cada ação da IA passa pelo mesmo caminho de uma chamada de API comum: a mesma cota, o mesmo limite de plano e o mesmo escopo.</P>
+
+            <Screenshot src="/help/14b-api-mcp.png" alt="Aba MCP em API e Integrações" caption="Aba MCP: criar conexão, ver conexões ativas e ligar/desligar para a organização" />
+
+            <H2>Como conectar</H2>
+            <Steps items={[
+              'Acesse API e Integrações → MCP e clique em "Criar conexão".',
+              'Escolha os escopos que o assistente pode usar — os mesmos escopos de um token de API.',
+              'Siga as instruções mostradas na tela para o cliente que você usa (Claude Code, Cursor/VS Code, ou Claude.ai/ChatGPT, que conectam sozinhos por OAuth, sem copiar token).',
+            ]} />
+
+            <H2>Limite de conexões por plano</H2>
+            <div className="overflow-x-auto my-4">
+              <table className="w-full text-sm border border-border/60 rounded-xl overflow-hidden">
+                <thead className="bg-muted/50">
+                  <tr>
+                    <th className="text-left px-4 py-3 font-semibold">Plano</th>
+                    <th className="text-left px-4 py-3 font-semibold">Conexões MCP</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/40 text-muted-foreground">
+                  <tr><td className="px-4 py-3">Básico</td><td className="px-4 py-3">—</td></tr>
+                  <tr><td className="px-4 py-3">Starter</td><td className="px-4 py-3">1</td></tr>
+                  <tr><td className="px-4 py-3">Pro</td><td className="px-4 py-3">3</td></tr>
+                  <tr><td className="px-4 py-3">Business</td><td className="px-4 py-3">10</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <Callout type="info">
+              Ao conectar um assistente de IA de terceiro, os dados que ele lê trafegam para esse provedor — escolha os escopos com essa consciência, assim como faria ao criar um token de API.
             </Callout>
           </>
         ),

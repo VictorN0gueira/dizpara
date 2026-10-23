@@ -72,7 +72,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { label: 'Conexões', href: '/connections', icon: PlugsConnected, permissionKey: 'can_access_connections', tour: 'nav-connections' },
       { label: 'Planos', href: '/billing', icon: CreditCard, permissionKey: 'can_access_billing' },
-      { label: 'API e Integrações', href: '/api', icon: Code, permissionKey: 'can_manage_api_tokens' },
+      { label: 'API e Integrações', href: '/api', icon: Code, permissionKey: 'can_manage_api_tokens', tour: 'nav-api' },
       { label: 'Configurações', href: '/settings', icon: Gear, tour: 'nav-settings' },
     ],
   },
