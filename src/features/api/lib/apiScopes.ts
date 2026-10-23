@@ -23,8 +23,8 @@ export type ApiScopeGroupId =
   | 'whatsapp'
   | 'email'
   | 'org'
-  | 'webhooks'
   | 'analytics'
+  | 'webhooks'
 
 /**
  * read   -> só consulta.

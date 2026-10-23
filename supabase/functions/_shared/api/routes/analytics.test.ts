@@ -13,7 +13,7 @@ import { assert, assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.t
 import { analyticsRoutes } from './analytics.ts'
 import { compileRoutes } from '../router.ts'
 import { brtDateKey } from '../../brt-time.ts'
-import { ApiError, type ApiResult, type RouteDef } from '../types.ts'
+import { API_SCOPES, ApiError, type ApiResult, type RouteDef } from '../types.ts'
 import { makeFakeSb, makeTestContext, TEST_ORG } from '../test-utils.ts'
 
 function route(): RouteDef {
@@ -53,6 +53,7 @@ Deno.test('rotas: compilam, escopo analytics:read, GET read/none, 1 rota', () =>
   compileRoutes(analyticsRoutes)
   assertEquals(analyticsRoutes.length, 1)
   const r = route()
+  assert((API_SCOPES as readonly string[]).includes(r.scope as string))
   assertEquals([r.method, r.path, r.scope, r.rateClass, r.idempotency], [
     'GET', '/analytics/summary', 'analytics:read', 'read', 'none',
   ])

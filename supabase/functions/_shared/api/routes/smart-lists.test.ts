@@ -619,7 +619,7 @@ Deno.test('POST /smart-lists com filters array bruto retorna 400', async () => {
   })
 
   const err = await errorOf(findRoute('/smart-lists', 'POST').handler(ctx))
-  assertEquals(err.code, 'invalid_request')
+  assertEquals([err.status, err.code], [400, 'invalid_request'])
   assertEquals(fake.calls.length, 0)
 })
 
@@ -731,7 +731,7 @@ Deno.test('PATCH /smart-lists/:id com filters array bruto retorna 400', async ()
   })
 
   const err = await errorOf(findRoute('/smart-lists/:id', 'PATCH').handler(ctx))
-  assertEquals(err.code, 'invalid_request')
+  assertEquals([err.status, err.code], [400, 'invalid_request'])
   assertEquals(callsOn(fake, 'smart_lists').length, 1) // só o load -- nenhum update
 })
 

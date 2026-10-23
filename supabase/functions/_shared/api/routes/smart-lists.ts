@@ -244,7 +244,9 @@ async function loadSmartList(ctx: ApiContext, rawId: string): Promise<SmartListR
 
 /**
  * Mesma trava do trigger `enforce_smart_list_plan` (migrations 166/331), chamada
- * ANTES de ler o corpo ou tocar o banco nos caminhos de escrita (create/update).
+ * antes de ler o corpo e antes de qualquer escrita nos caminhos de create/update
+ * (no update roda DEPOIS do `loadSmartList` -- ver handleUpdate -- pra manter o 404
+ * de org errada na frente, mas sempre antes do `ctx.body()`/`update()`).
  * Devolve 402 com mensagem clara em vez de deixar o trigger falhar com um erro genérico.
  */
 function assertSmartListsPlanAllowed(ctx: ApiContext): void {
