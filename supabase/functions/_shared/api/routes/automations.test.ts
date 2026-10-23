@@ -96,13 +96,14 @@ function automationRow(overrides: Record<string, unknown> = {}) {
 
 // ─── declaração das rotas ────────────────────────────────────────────────────
 
-Deno.test('rotas: 2x GET automations:read + 1x POST automations:write, e o roteador compila', () => {
+Deno.test('rotas: 2x GET automations:read + POST/PATCH automations:write, e o roteador compila', () => {
   assertEquals(compileRoutes(automationRoutes).length, automationRoutes.length)
   const table = automationRoutes.map((r) => `${r.method} ${r.path} | ${r.scope} | ${r.rateClass} | ${r.idempotency}`)
   assertEquals(table, [
     'GET /automations | automations:read | read | none',
     'GET /automations/:id | automations:read | read | none',
     'POST /automations | automations:write | write | optional',
+    'PATCH /automations/:id | automations:write | write | none',
   ])
 })
 
@@ -240,6 +241,17 @@ function createBody(overrides: Record<string, unknown> = {}) {
 function aiQualifyBody(overrides: Record<string, unknown> = {}) {
   return createBody({
     event_type: 'message_received',
+    actions: [{ action_type: 'ai_qualify_lead', action_payload: {} }],
+    ...overrides,
+  })
+}
+
+/** Linha existente com ai_qualify_lead já presente -- usado pelos testes de PATCH do gate de plano. */
+function aiQualifyAutomationRow(overrides: Record<string, unknown> = {}) {
+  return automationRow({
+    event_type: 'message_received',
+    action_type: 'ai_qualify_lead',
+    action_payload: {},
     actions: [{ action_type: 'ai_qualify_lead', action_payload: {} }],
     ...overrides,
   })
@@ -420,4 +432,335 @@ Deno.test('POST /automations: validação estrita -> 400, zero chamadas ao banco
     await expectApiError(def.handler(ctx), 400, 'invalid_request')
     assertEquals(fake.calls.length, 0, `não pode tocar o banco com corpo inválido: ${JSON.stringify(body)}`)
   }
+})
+
+// ─── PATCH /automations/:id ───────────────────────────────────────────────────
+//
+// Foco: semântica de atualização PARCIAL (só os campos enviados são tocados), o
+// acoplamento de Ruling R13 (mudar event_type exige reenviar conditions E actions
+// no mesmo corpo), o bloqueio incondicional de is_system (findings §6/Ruling R4 --
+// carregado ANTES até de ler o corpo, sem carve-out pra nenhuma forma de corpo), o
+// gate de ai_qualify_lead reavaliado sobre o estado RESOLVIDO (corpo mesclado com a
+// linha existente, findings §5 -- nunca o corpo cru isolado) e o único trigger de
+// limite de plano alcançável por UPDATE (enforce_official_automations_limit --
+// enforce_triggers_limit é BEFORE INSERT only, Ruling R11, nunca dispara num PATCH).
+
+/** Args da chamada `.update(...)` feita em `triggers` (a 2ª chamada, depois do findAutomation). */
+function updateCallArgs(fake: FakeSb): Record<string, unknown> {
+  const updateCall = callsOn(fake, 'triggers').find((c) => c.ops.some((o) => o.op === 'update'))
+  if (!updateCall) throw new Error('nenhuma chamada de update em triggers foi feita')
+  return updateCall.ops.find((o) => o.op === 'update')!.args[0] as Record<string, unknown>
+}
+
+Deno.test('PATCH /automations/:id: id malformado -> 400, zero chamadas ao banco', async () => {
+  const { def, ctx, fake } = run('PATCH', '/automations/:id', { params: { id: 'nao-e-uuid' }, body: { name: 'x' } })
+  await expectApiError(def.handler(ctx), 400, 'invalid_request')
+  assertEquals(fake.calls.length, 0)
+})
+
+Deno.test('PATCH /automations/:id: automação de outra org/inexistente -> 404', async () => {
+  const { def, ctx, fake } = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { name: 'Novo nome' },
+    script: { tables: { triggers: [{ data: null }] } },
+  })
+  await expectApiError(def.handler(ctx), 404, 'not_found')
+  assert(hasFilter(callsOn(fake, 'triggers')[0], 'eq', 'org_id', TEST_ORG))
+})
+
+// ─── is_system: bloqueio incondicional (findings §6 / Ruling R4) ───────────────
+
+Deno.test('PATCH /automations/:id: is_system=true -> 403 pra QUALQUER forma de corpo, sem carve-out pro enabled isolado', async () => {
+  const bodies: Array<Record<string, unknown>> = [
+    { enabled: false },
+    { name: 'Tentando renomear', event_type: 'tag_added', conditions: {}, actions: [{ action_type: 'add_tag', action_payload: { tag: 'x' } }] },
+    {},
+  ]
+  for (const body of bodies) {
+    const { def, ctx, fake } = run('PATCH', '/automations/:id', {
+      params: { id: AUTOMATION_ID },
+      body,
+      script: { tables: { triggers: [{ data: automationRow({ is_system: true, is_seed_default: true }) }] } },
+    })
+    await expectApiError(def.handler(ctx), 403, 'forbidden')
+    assertEquals(callsOn(fake, 'triggers').length, 1, `só a carga inicial deve tocar o banco: ${JSON.stringify(body)}`)
+  }
+})
+
+// ─── validação estrita de nível superior (corpo vazio / chave desconhecida) ────
+
+Deno.test('PATCH /automations/:id: corpo vazio -> 400 "Envie ao menos um campo", só a carga inicial toca o banco', async () => {
+  const { def, ctx, fake } = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: {},
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  await expectApiError(def.handler(ctx), 400, 'invalid_request')
+  assertEquals(callsOn(fake, 'triggers').length, 1)
+})
+
+Deno.test('PATCH /automations/:id: campo interno como chave de nível superior -> 400, só a carga inicial toca o banco (mass-assignment)', async () => {
+  const forbiddenKeys = [
+    'org_id', 'created_by', 'is_system', 'is_seed_default', 'paused_by_admin',
+    'run_count', 'last_run_at', 'scheduled_claimed_at', 'action_type', 'action_payload', 'id',
+  ]
+  for (const key of forbiddenKeys) {
+    const { def, ctx, fake } = run('PATCH', '/automations/:id', {
+      params: { id: AUTOMATION_ID },
+      body: { name: 'Novo nome', [key]: 'x' },
+      script: { tables: { triggers: [{ data: automationRow() }] } },
+    })
+    await expectApiError(def.handler(ctx), 400, 'invalid_request')
+    assertEquals(callsOn(fake, 'triggers').length, 1, `não pode tocar o banco com corpo inválido: ${key}`)
+  }
+})
+
+// ─── edição parcial (o caso comum: só um subconjunto de campos muda) ───────────
+
+Deno.test('PATCH /automations/:id: só enabled -> 200, patch é exatamente {enabled}, sem updated_at manual (trigger de banco cuida disso)', async () => {
+  const { def, ctx, fake, audits } = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { enabled: false },
+    script: { tables: { triggers: [{ data: automationRow({ enabled: true }) }, { data: automationRow({ enabled: false }) }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 200)
+  assertEquals((res.data as Record<string, unknown>).enabled, false)
+  assertEquals(updateCallArgs(fake), { enabled: false })
+  assertEquals(audits.length, 1)
+  assertEquals(audits[0].action, 'automation_updated')
+  assertIsolated(fake)
+})
+
+Deno.test('PATCH /automations/:id: só name -> 200, patch é exatamente {name} (trim aplicado)', async () => {
+  const { def, ctx, fake } = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { name: '  Novo nome  ' },
+    script: { tables: { triggers: [{ data: automationRow() }, { data: automationRow({ name: 'Novo nome' }) }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 200)
+  assertEquals(updateCallArgs(fake), { name: 'Novo nome' })
+})
+
+Deno.test('PATCH /automations/:id: PATCH completo (name+event_type+conditions+actions) -> 200, recalcula action_type/action_payload de actions[0], audita os campos alterados', async () => {
+  const existing = automationRow()
+  const updated = automationRow({
+    name: 'Automação renomeada',
+    event_type: 'tag_added',
+    conditions: { tag: 'quente' },
+    action_type: 'remove_tag',
+    action_payload: { tag: 'frio' },
+    actions: [{ action_type: 'remove_tag', action_payload: { tag: 'frio' } }],
+  })
+  const { def, ctx, fake, audits } = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: {
+      name: 'Automação renomeada',
+      event_type: 'tag_added',
+      conditions: { tag: 'quente' },
+      actions: [{ action_type: 'remove_tag', action_payload: { tag: 'frio' } }],
+    },
+    script: { tables: { triggers: [{ data: existing }, { data: updated }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 200)
+  assertEquals(updateCallArgs(fake), {
+    name: 'Automação renomeada',
+    event_type: 'tag_added',
+    conditions: { tag: 'quente' },
+    actions: [{ action_type: 'remove_tag', action_payload: { tag: 'frio' } }],
+    action_type: 'remove_tag',
+    action_payload: { tag: 'frio' },
+  })
+  assertEquals(audits.length, 1)
+  assertEquals(audits[0].metadata?.automation_id, AUTOMATION_ID)
+  const changed = (audits[0].metadata as Record<string, unknown>)?.changed
+  assert(Array.isArray(changed) && ['name', 'event_type', 'conditions', 'actions', 'action_type', 'action_payload'].every((k) => (changed as string[]).includes(k)))
+})
+
+// ─── event_type muda: exige conditions E actions juntos (Ruling R13) ──────────
+
+Deno.test('PATCH /automations/:id: event_type presente sem conditions OU sem actions -> 400 (Ruling R13)', async () => {
+  const cases: Array<Record<string, unknown>> = [
+    { event_type: 'message_received', actions: [{ action_type: 'add_tag', action_payload: { tag: 'x' } }] }, // falta conditions
+    { event_type: 'message_received', conditions: {} }, // falta actions
+  ]
+  for (const body of cases) {
+    const { def, ctx, fake } = run('PATCH', '/automations/:id', {
+      params: { id: AUTOMATION_ID },
+      body,
+      script: { tables: { triggers: [{ data: automationRow() }] } },
+    })
+    await expectApiError(def.handler(ctx), 400, 'invalid_request')
+    assertEquals(callsOn(fake, 'triggers').length, 1, `só a carga inicial deve tocar o banco: ${JSON.stringify(body)}`)
+  }
+})
+
+// ─── conditions/actions sozinhos (sem event_type) validam contra o event_type EXISTENTE ──
+
+Deno.test('PATCH /automations/:id: conditions sozinho (sem event_type) é validado contra o event_type EXISTENTE da linha', async () => {
+  const existing = automationRow({ event_type: 'lead_created' })
+
+  const good = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { conditions: { skip_bulk_import: 'false' } },
+    script: { tables: { triggers: [{ data: existing }, { data: automationRow({ event_type: 'lead_created', conditions: { skip_bulk_import: 'false' } }) }] } },
+  })
+  const res = await good.def.handler(good.ctx)
+  assertEquals(res.status, 200)
+  assertEquals(updateCallArgs(good.fake), { conditions: { skip_bulk_import: 'false' } })
+
+  // skip_bulk_import é STRING 'true'|'false', nunca boolean (findings §3, já provado
+  // pela Task 2 -- aqui só confirma que o PATCH está de fato chamando o validador com
+  // o event_type certo quando o corpo não envia event_type nenhum).
+  const bad = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { conditions: { skip_bulk_import: true } },
+    script: { tables: { triggers: [{ data: existing }] } },
+  })
+  await expectApiError(bad.def.handler(bad.ctx), 400, 'invalid_request')
+})
+
+Deno.test('PATCH /automations/:id: actions sozinho (sem event_type) é validado contra o event_type EXISTENTE -- inclui mover pra ai_qualify_lead num plano não-basico', async () => {
+  const existing = automationRow({
+    event_type: 'message_received',
+    actions: [{ action_type: 'add_tag', action_payload: { tag: 'x' } }],
+    action_type: 'add_tag',
+    action_payload: { tag: 'x' },
+  })
+  const updated = automationRow({
+    event_type: 'message_received',
+    actions: [{ action_type: 'ai_qualify_lead', action_payload: {} }],
+    action_type: 'ai_qualify_lead',
+    action_payload: {},
+  })
+  const { def, ctx, fake } = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { actions: [{ action_type: 'ai_qualify_lead', action_payload: {} }] },
+    script: { tables: { triggers: [{ data: existing }, { data: updated }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 200)
+  assertEquals(updateCallArgs(fake), {
+    actions: [{ action_type: 'ai_qualify_lead', action_payload: {} }],
+    action_type: 'ai_qualify_lead',
+    action_payload: {},
+  })
+})
+
+// ─── ai_qualify_lead: gate de plano reavaliado sobre o ESTADO RESOLVIDO (findings §5) ──
+
+Deno.test("PATCH /automations/:id: plano 'basico' + downgrade de ai_qualify_lead pra outra ação -> 200 (nunca bloqueado)", async () => {
+  const existing = aiQualifyAutomationRow({ enabled: true })
+  const updated = automationRow({
+    event_type: 'message_received',
+    actions: [{ action_type: 'add_tag', action_payload: { tag: 'x' } }],
+    action_type: 'add_tag',
+    action_payload: { tag: 'x' },
+  })
+  const { def, ctx } = run('PATCH', '/automations/:id', {
+    plan: 'basico',
+    params: { id: AUTOMATION_ID },
+    body: { actions: [{ action_type: 'add_tag', action_payload: { tag: 'x' } }] },
+    script: { tables: { triggers: [{ data: existing }, { data: updated }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 200)
+})
+
+Deno.test("PATCH /automations/:id: plano 'basico' + {enabled:false} numa automação com ai_qualify_lead -> 200 (desabilitar nunca é bloqueado)", async () => {
+  const existing = aiQualifyAutomationRow({ enabled: true })
+  const updated = aiQualifyAutomationRow({ enabled: false })
+  const { def, ctx } = run('PATCH', '/automations/:id', {
+    plan: 'basico',
+    params: { id: AUTOMATION_ID },
+    body: { enabled: false },
+    script: { tables: { triggers: [{ data: existing }, { data: updated }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 200)
+})
+
+Deno.test("PATCH /automations/:id: plano 'basico' + automação SEM ai_qualify_lead + {enabled:true} -> 200 (gate só olha pra essa ação específica)", async () => {
+  const existing = automationRow({ enabled: false })
+  const updated = automationRow({ enabled: true })
+  const { def, ctx } = run('PATCH', '/automations/:id', {
+    plan: 'basico',
+    params: { id: AUTOMATION_ID },
+    body: { enabled: true },
+    script: { tables: { triggers: [{ data: existing }, { data: updated }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 200)
+})
+
+Deno.test("PATCH /automations/:id: plano 'basico' + tentativa de ADQUIRIR ai_qualify_lead via event_type+actions combinados -> 402 (o ataque que este plano existe pra fechar)", async () => {
+  const existing = automationRow({ event_type: 'lead_created' })
+  const body = {
+    event_type: 'message_received',
+    conditions: {},
+    actions: [{ action_type: 'ai_qualify_lead', action_payload: {} }],
+  }
+  const { def, ctx, fake } = run('PATCH', '/automations/:id', {
+    plan: 'basico',
+    params: { id: AUTOMATION_ID },
+    body,
+    script: { tables: { triggers: [{ data: existing }] } },
+  })
+  const err = await expectApiError(def.handler(ctx), 402, 'plan_limit_reached')
+  assert(/[Qq]ualifica.*[Ii][Aa]/.test(err.message), `mensagem deveria citar qualificação por IA: ${err.message}`)
+  assertEquals(callsOn(fake, 'triggers').length, 1, 'bloqueado ANTES de qualquer UPDATE')
+})
+
+Deno.test("PATCH /automations/:id: mesmo corpo de aquisição de ai_qualify_lead, plano 'inicial' (Starter) -> 200 (NUNCA bloqueado -- é o oposto do que a prosa do plano sugere)", async () => {
+  const existing = automationRow({ event_type: 'lead_created' })
+  const updated = automationRow({
+    event_type: 'message_received',
+    conditions: {},
+    actions: [{ action_type: 'ai_qualify_lead', action_payload: {} }],
+    action_type: 'ai_qualify_lead',
+    action_payload: {},
+  })
+  const body = {
+    event_type: 'message_received',
+    conditions: {},
+    actions: [{ action_type: 'ai_qualify_lead', action_payload: {} }],
+  }
+  const { def, ctx, fake } = run('PATCH', '/automations/:id', {
+    plan: 'inicial',
+    params: { id: AUTOMATION_ID },
+    body,
+    script: { tables: { triggers: [{ data: existing }, { data: updated }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 200)
+  assert(fake.calls.length > 0)
+})
+
+// ─── trigger de limite de plano alcançável no UPDATE (Ruling R11) ─────────────
+
+Deno.test('PATCH /automations/:id: trigger enforce_official_automations_limit no UPDATE (HINT plan_limit_exceeded:official_automations) -> 402 com details.limit', async () => {
+  const { def, ctx, audits, fake } = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { name: 'Novo nome' },
+    script: {
+      tables: {
+        triggers: [
+          { data: automationRow() },
+          {
+            error: {
+              code: '23514',
+              message: 'Limite de automações com WhatsApp oficial atingido',
+              hint: 'plan_limit_exceeded:official_automations',
+            },
+          },
+        ],
+      },
+    },
+  })
+  const err = await expectApiError(def.handler(ctx), 402, 'plan_limit_reached')
+  assertEquals(err.details, { limit: 'official_automations' })
+  assertEquals(audits.length, 0)
+  assertEquals(callsOn(fake, 'triggers').length, 2)
 })

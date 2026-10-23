@@ -14,25 +14,35 @@
 // `action_type`/`action_payload` são colunas LEGADAS que sempre espelham `actions[0]`
 // pra retrocompatibilidade (Automations.tsx:453, "Mantém action_type/action_payload
 // com a 1ª ação"). GET (lista/detalhe) é SOMENTE LEITURA -- só devolve os dois lados
-// (legado + array) como estão no banco. POST (esta tarefa) é quem recalcula o espelho
-// a partir de `actions[0]` a cada criação (Ruling R2); PATCH (Task 5) ainda não existe.
+// (legado + array) como estão no banco. POST e PATCH são quem recalculam o espelho a
+// partir de `actions[0]` a cada criação/edição que toque `actions` (Ruling R2) -- um
+// PATCH que não envia `actions` deixa os 2 campos legados intocados (nunca os
+// recomputa a partir de um valor que não mudou). DELETE (Task 6) ainda não existe.
 //
 // `is_system` (automação padrão do sistema, ex.: o qualificador de IA seed) é
 // SOMENTE LEITURA via esta API -- a RLS já bloqueia UPDATE/DELETE de qualquer linha
-// `is_system = true` (`triggers_no_edit_system_core`/`triggers_no_delete_system`), e
-// Tasks 5/6 (PATCH/DELETE) devem devolver 403 pra essas linhas depois de carregá-las.
-// POST nunca cria uma linha `is_system = true`: a whitelist de corpo (Ruling R12)
-// rejeita um cliente que tente enviar essa chave, então o default do banco (`false`)
-// sempre vale. GET (lista E detalhe) NÃO tem restrição nenhuma de is_system -- uma
-// linha assim continua aparecendo normalmente, exatamente como a UI já mostra (com um
-// selo "Sistema" lá, mas sem escondê-la da lista).
+// `is_system = true` (`triggers_no_edit_system_core`/`triggers_no_delete_system`).
+// PATCH (esta tarefa) carrega a linha primeiro (404 de outra org/inexistente) e SÓ
+// DEPOIS checa `is_system` -> 403, incondicional, pra QUALQUER forma de corpo (sem
+// carve-out nem pro toggle `{enabled}` isolado) -- Task 6 (DELETE) ainda precisa
+// devolver o mesmo 403 depois de carregar. POST nunca cria uma linha
+// `is_system = true`: a whitelist de corpo (Ruling R12) rejeita um cliente que tente
+// enviar essa chave, então o default do banco (`false`) sempre vale. GET (lista E
+// detalhe) NÃO tem restrição nenhuma de is_system -- uma linha assim continua
+// aparecendo normalmente, exatamente como a UI já mostra (com um selo "Sistema" lá,
+// mas sem escondê-la da lista).
 //
 // `ai_qualify_lead` tem um gate de plano (só `plan = 'basico'` é bloqueado, e só
 // quando a automação está `enabled = true` com essa ação presente -- não "Pro/
 // Business exigido" como a prosa do plano sugere; `'inicial'`/Starter NUNCA é
-// bloqueado). POST (esta tarefa) reimplementa esse gate explicitamente em TypeScript
-// porque o gateway escreve como `service_role` e a RLS correspondente
-// (`triggers_ai_qualify_insert_gate`) nunca chega a rodar -- ver findings §5.
+// bloqueado). POST e PATCH (esta tarefa) reimplementam esse gate explicitamente em
+// TypeScript porque o gateway escreve como `service_role` e a RLS correspondente
+// (`triggers_ai_qualify_insert_gate`/`triggers_ai_qualify_update_gate`) nunca chega a
+// rodar -- ver findings §5. No PATCH o gate avalia o estado RESOLVIDO (corpo mesclado
+// com a linha existente): `actions`/`enabled` ausentes do corpo herdam o valor já
+// gravado, então uma org 'basico' não escapa do gate só por omitir um dos dois campos
+// no mesmo PATCH que tenta adquirir `ai_qualify_lead`. Mover PARA FORA dessa ação, ou
+// só desabilitar a automação, nunca é bloqueado em nenhum plano.
 //
 // COLUNAS que NÃO saem: `org_id` (já é a organização do token, mesma convenção de
 // `EMAIL_CONFIG_COLUMNS` em email-configs.ts) e `scheduled_claimed_at` (lock interno
@@ -177,6 +187,128 @@ async function handleCreate(ctx: ApiContext): Promise<ApiResult> {
   return created(row)
 }
 
+// Únicas 5 chaves que um cliente pode enviar no corpo de edição -- mesmo conjunto
+// do CREATE_ALLOWED_KEYS acima (Ruling R12 vale igual aqui: deixar passar
+// `is_system`, `action_type`/`action_payload` crus etc. abriria a mesma brecha de
+// mass-assignment que o POST já fecha). `enabled` pode ser editado sozinho (o
+// padrão de "ativar/desativar" que a tela usa via `toggleMutation`, Ruling R13).
+const PATCH_ALLOWED_KEYS = new Set(['name', 'event_type', 'conditions', 'actions', 'enabled'])
+
+async function handleUpdate(ctx: ApiContext): Promise<ApiResult> {
+  const id = requireUuid(ctx.params.id, 'ID da automação')
+  // 404 pra id de outra org/inexistente (findAutomation) ANTES de qualquer outra
+  // checagem -- mesma ordem "carrega primeiro, autoriza depois" de smart-lists.ts.
+  const existing = await findAutomation(ctx, id)
+
+  // is_system (findings §6, Ruling R4): bloqueia QUALQUER PATCH incondicionalmente,
+  // mesmo antes de ler o corpo da requisição -- a RLS que isso replica
+  // (`triggers_no_edit_system_core`) bloqueia UPDATE de uma linha is_system=true sem
+  // nenhum carve-out por campo, e o caminho sancionado pra pausar uma automação de
+  // sistema é uma RPC totalmente diferente (`set_system_trigger_paused`, grava
+  // `paused_by_admin`, não `enabled`), fora do escopo desta API (findings §6).
+  if (existing.is_system) {
+    throw errors.forbidden('Esta automação é um gatilho do sistema e não pode ser editada pela API.')
+  }
+
+  const body = await ctx.body()
+  const unknownKeys = Object.keys(body).filter((key) => !PATCH_ALLOWED_KEYS.has(key))
+  if (unknownKeys.length > 0) {
+    throw errors.invalid(`Campo(s) desconhecido(s): ${unknownKeys.join(', ')}.`, { field: unknownKeys.join(',') })
+  }
+  if (Object.keys(body).length === 0) throw errors.invalid('Envie ao menos um campo para alterar.')
+
+  // Ruling R13: a tela real NUNCA muda event_type sem reenviar conditions/actions
+  // frescos no mesmo payload (handleSave monta um objeto só, usado tanto pro INSERT
+  // quanto pro UPDATE) -- só o toggle enabled-only é genuinamente um PATCH parcial
+  // mais estreito. Exigir os 3 juntos aqui impede a tripla (event_type, conditions,
+  // actions) de ficar numa forma que a UI nunca produziria (ex.: scheduled sem
+  // run_at por conditions terem sobrado de um event_type anterior).
+  if (body.event_type !== undefined && (body.conditions === undefined || body.actions === undefined)) {
+    throw errors.invalid('Ao alterar event_type, conditions e actions também precisam ser enviados.', { field: 'event_type' })
+  }
+
+  const patch: Record<string, unknown> = {}
+
+  if (body.name !== undefined) {
+    const name = typeof body.name === 'string' ? body.name.trim() : ''
+    if (!name) throw errors.invalid('name não pode ser vazio.', { field: 'name' })
+    if (name.length > MAX_NAME_LENGTH) {
+      throw errors.invalid(`name deve ter no máximo ${MAX_NAME_LENGTH} caracteres.`, { field: 'name' })
+    }
+    patch.name = name
+  }
+
+  // event_type ausente do corpo -> conditions/actions (se enviados isoladamente)
+  // validam contra o event_type EXISTENTE da linha, nunca um default qualquer.
+  let eventType = existing.event_type
+  if (body.event_type !== undefined) {
+    if (typeof body.event_type !== 'string' || !(TRIGGER_EVENT_TYPES as readonly string[]).includes(body.event_type)) {
+      throw errors.invalid(`event_type deve ser um de: ${TRIGGER_EVENT_TYPES.join(', ')}.`, { field: 'event_type' })
+    }
+    eventType = body.event_type as TriggerEventType
+    patch.event_type = eventType
+  }
+
+  if (body.conditions !== undefined) {
+    patch.conditions = validateTriggerCondition(eventType, body.conditions)
+  }
+
+  // resolvedActions começa como as ações JÁ GRAVADAS -- só é substituído se o corpo
+  // realmente enviar `actions` (nunca um PATCH que só mexe em `name`/`enabled`).
+  let resolvedActions = existing.actions
+  if (body.actions !== undefined) {
+    resolvedActions = validateTriggerActions(eventType, body.actions)
+    patch.actions = resolvedActions
+    // Dual-write (Ruling R2): um PATCH que muda `actions` tem que recomputar os 2
+    // espelhos legados a partir da NOVA actions[0], nunca deixá-los apontando pra
+    // uma ação que não existe mais no array.
+    const firstAction = resolvedActions[0]
+    patch.action_type = firstAction.action_type
+    patch.action_payload = firstAction.action_payload
+  }
+
+  let enabled = existing.enabled
+  if (body.enabled !== undefined) {
+    if (typeof body.enabled !== 'boolean') throw errors.invalid('enabled deve ser um booleano.', { field: 'enabled' })
+    enabled = body.enabled
+    patch.enabled = enabled
+  }
+
+  // Gate de plano do ai_qualify_lead (findings §5, Ruling R3) sobre o estado
+  // RESOLVIDO -- merge do corpo do PATCH com a linha existente ANTES de avaliar,
+  // nunca o corpo cru isolado. Sem o merge, uma org 'basico' escaparia do gate só
+  // por não reenviar `actions`/`enabled` no mesmo PATCH que tenta adquirir
+  // ai_qualify_lead (ex.: mudar só event_type+conditions+actions pra
+  // message_received+{}+[ai_qualify_lead] numa linha que antes não tinha essa
+  // ação). Mover PARA FORA de ai_qualify_lead nunca é bloqueado (actions resolvido
+  // sem essa ação não casa a condição), nem desabilitar (enabled resolvido false).
+  if (ctx.plan === 'basico' && enabled && resolvedActions.some((action) => action.action_type === 'ai_qualify_lead')) {
+    throw errors.planLimit('Qualificação por IA não está disponível no plano Básico. Faça upgrade para o plano Starter, Pro ou Business.')
+  }
+
+  // Uma chamada só (update+select): a linha já foi confirmada existente/desta org
+  // pelo findAutomation acima, então não precisa do dance de 2 passos (update,
+  // depois reload) que smart-lists.ts usa. `patch` nunca inclui `updated_at` --
+  // `touch_triggers_updated_at` (BEFORE UPDATE, migration 012) já grava sozinho.
+  // `enforce_triggers_limit` é BEFORE INSERT only (findings §8, nunca dispara
+  // aqui); `enforce_official_automations_limit` É BEFORE INSERT OR UPDATE (Ruling
+  // R11) e já cai no branch genérico `plan_limit_exceeded` de mapRpcError, sem
+  // código especial nenhum.
+  const row = unwrap(
+    await ctx.sb.from('triggers').update(patch).eq('id', id).eq('org_id', ctx.orgId)
+      .select(TRIGGER_COLUMNS).maybeSingle(),
+  ) as TriggerRow | null
+  // Corrida rara: a automação foi excluída entre o load acima e este UPDATE.
+  if (!row) throw errors.notFound('Automação')
+
+  ctx.audit({
+    action: 'automation_updated',
+    entityName: row.name,
+    metadata: { automation_id: id, changed: Object.keys(patch) },
+  })
+  return ok(row)
+}
+
 export const automationRoutes: RouteDef[] = [
   defineRoute({
     method: 'GET',
@@ -223,5 +355,18 @@ export const automationRoutes: RouteDef[] = [
     idempotency: 'optional',
     summary: 'Cria uma automação clássica (gatilho+ação) -- bloqueia ai_qualify_lead habilitado no plano Básico',
     handler: handleCreate,
+  }),
+
+  defineRoute({
+    method: 'PATCH',
+    path: '/automations/:id',
+    scope: 'automations:write',
+    rateClass: 'write',
+    // 'none': PATCH com :id já identifica o recurso -- reenviar o mesmo corpo numa
+    // retentativa é naturalmente idempotente, mesma convenção de groups.ts/
+    // smart-lists.ts's próprio PATCH /:id.
+    idempotency: 'none',
+    summary: 'Edita uma automação clássica (nome, condições, ações, event_type ou enabled) -- is_system é somente leitura',
+    handler: handleUpdate,
   }),
 ]
