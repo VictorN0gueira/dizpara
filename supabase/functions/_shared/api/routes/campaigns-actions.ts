@@ -236,6 +236,23 @@ export async function readCurrentState(ctx: ApiContext, id: string): Promise<Rec
   return row ?? {}
 }
 
+/** Cota do plano logo APÓS um disparo bem-sucedido -- só WhatsApp tem esse conceito
+ *  (e-mail não tem teto de campanhas). Antes só aparecia {limit, used} no erro 402
+ *  (mapEdgeError); um disparo que deu certo nunca dizia quanto sobrou do ciclo.
+ *  Mesma RPC que o congelamento de ciclo usa (peek_whatsapp_campaign_quota, migration
+ *  590) -- só leitura, não debita nada de novo. Falha aqui não pode derrubar a
+ *  resposta: o disparo já aconteceu, só a visibilidade de cota fica ausente. */
+async function peekWhatsappQuota(ctx: ApiContext): Promise<{ limit: number; used: number; remaining: number } | undefined> {
+  const { data, error } = await ctx.sb.rpc('peek_whatsapp_campaign_quota', { p_org_id: ctx.orgId })
+  if (error) {
+    console.error('[api-v1] peek_whatsapp_campaign_quota falhou após disparo (só a visibilidade de cota é afetada):', error.message)
+    return undefined
+  }
+  const q = data as { ok?: boolean; limit?: number; used?: number; remaining?: number } | null
+  if (!q || q.ok !== true || typeof q.limit !== 'number' || typeof q.used !== 'number' || typeof q.remaining !== 'number') return undefined
+  return { limit: q.limit, used: q.used, remaining: q.remaining }
+}
+
 // ─── trava anti-corrida + disparo ────────────────────────────────────────────
 
 // Dois disparos simultâneos da MESMA campanha (duas execuções do N8N, um retry com
@@ -293,10 +310,11 @@ export async function performDispatch(ctx: ApiContext, campaign: ActionRow, extr
     throw e
   }
   const current = await readCurrentState(ctx, id)
+  const quota = campaign.channel === 'whatsapp' ? await peekWhatsappQuota(ctx) : undefined
   ctx.audit({
     action: 'campaign_dispatched',
     entityName: campaign.name,
     metadata: { campaign_id: id, previous_status: campaign.status, channel: campaign.channel, campaign_type: campaign.campaign_type },
   })
-  return accepted({ id, ...current, dispatch, ...extra })
+  return accepted({ id, ...current, dispatch, ...(quota ? { quota } : {}), ...extra })
 }

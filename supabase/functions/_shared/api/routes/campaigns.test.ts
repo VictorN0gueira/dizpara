@@ -240,6 +240,44 @@ Deno.test('dispatch: caminho feliz -- grava started_by, chama send-whatsapp com 
   assert(insertsCarryOrg(fake, TEST_ORG))
 })
 
+Deno.test('dispatch: caminho feliz (whatsapp) -- resposta inclui quota {limit,used,remaining} lida via peek_whatsapp_campaign_quota', async () => {
+  const fake = actionFake({ rpc: { peek_whatsapp_campaign_quota: { data: { ok: true, limit: 50, used: 13, extra: 2, remaining: 39, would_reset: false } } } })
+  const { ctx } = ctxFor(fake)
+  await withEdge(() => jsonResponse({ sent: 1, failed: 0 }), async () => {
+    const res = await route('POST', '/campaigns/:id/dispatch').handler(ctx)
+    const data = res.data as Record<string, unknown>
+    assertEquals(data.quota, { limit: 50, used: 13, remaining: 39 })
+  })
+  assertEquals(fake.rpcCalls.find((c) => c.name === 'peek_whatsapp_campaign_quota')?.args, { p_org_id: TEST_ORG })
+})
+
+Deno.test('dispatch: canal e-mail -- resposta NÃO tem quota (e-mail não tem teto de campanhas) e peek nem é chamado', async () => {
+  const fake = actionFake({ campaign: campaignRow({ channel: 'email', whatsapp_instance_id: null, email_config_id: IID }) })
+  const { ctx } = ctxFor(fake)
+  await withEdge(() => jsonResponse({ sent: 1, failed: 0 }), async () => {
+    const res = await route('POST', '/campaigns/:id/dispatch').handler(ctx)
+    const data = res.data as Record<string, unknown>
+    assertFalse('quota' in data)
+  })
+  assertFalse(fake.rpcCalls.some((c) => c.name === 'peek_whatsapp_campaign_quota'))
+})
+
+Deno.test('dispatch: peek_whatsapp_campaign_quota falha ou devolve formato inesperado -- disparo segue 202, só sem quota na resposta (falha de visibilidade não pode derrubar o disparo)', async () => {
+  for (const rpc of [
+    { peek_whatsapp_campaign_quota: { data: null, error: { message: 'timeout' } } },
+    { peek_whatsapp_campaign_quota: { data: { ok: false, reason: 'org_not_found' } } },
+    { peek_whatsapp_campaign_quota: { data: null } },
+  ]) {
+    const fake = actionFake({ rpc })
+    const { ctx } = ctxFor(fake)
+    await withEdge(() => jsonResponse({ sent: 1, failed: 0 }), async () => {
+      const res = await route('POST', '/campaigns/:id/dispatch').handler(ctx)
+      assertEquals(res.status, 202)
+      assertFalse('quota' in (res.data as Record<string, unknown>))
+    })
+  }
+})
+
 Deno.test('dispatch: trava anti-corrida -- 2º disparo da MESMA campanha na janela -> 409 sem Edge Function e sem tocar started_by (senão nasceriam 2 cadeias de lotes e a cadência anti-ban cairia pela metade)', async () => {
   const fake = actionFake({ rpc: { check_rate_limit: { data: false } } })
   const { ctx, audits } = ctxFor(fake)
