@@ -96,12 +96,13 @@ function automationRow(overrides: Record<string, unknown> = {}) {
 
 // ─── declaração das rotas ────────────────────────────────────────────────────
 
-Deno.test('rotas: escopo automations:read, read/none, 2 rotas, e o roteador compila', () => {
+Deno.test('rotas: 2x GET automations:read + 1x POST automations:write, e o roteador compila', () => {
   assertEquals(compileRoutes(automationRoutes).length, automationRoutes.length)
   const table = automationRoutes.map((r) => `${r.method} ${r.path} | ${r.scope} | ${r.rateClass} | ${r.idempotency}`)
   assertEquals(table, [
     'GET /automations | automations:read | read | none',
     'GET /automations/:id | automations:read | read | none',
+    'POST /automations | automations:write | write | optional',
   ])
 })
 
@@ -215,4 +216,208 @@ Deno.test('GET /automations/:id: id malformado -> 400, zero chamadas ao banco', 
   const { def, ctx, fake } = run('GET', '/automations/:id', { params: { id: 'nao-e-uuid' } })
   await expectApiError(def.handler(ctx), 400, 'invalid_request')
   assertEquals(fake.calls.length, 0)
+})
+
+// ─── POST /automations ───────────────────────────────────────────────────────
+//
+// Foco: o gate de plano do `ai_qualify_lead` (§5 dos findings -- só `plan='basico'`
+// é bloqueado, e só quando `enabled=true` com essa ação presente; 'inicial'/Starter
+// NUNCA é bloqueado, ao contrário do que a prosa do próprio plano sugere), os 2
+// triggers de limite de plano já mapeados genericamente por `mapRpcError` (Ruling
+// R11), a whitelist de mass-assignment de nível superior (Ruling R12) e o
+// dual-write de action_type/action_payload a partir de actions[0] (Ruling R2).
+
+/** Corpo mínimo válido de criação -- mesclável via overrides nos testes abaixo. */
+function createBody(overrides: Record<string, unknown> = {}) {
+  return {
+    name: 'Marca lead como VIP',
+    event_type: 'lead_created',
+    actions: [{ action_type: 'add_tag', action_payload: { tag: 'vip' } }],
+    ...overrides,
+  }
+}
+
+function aiQualifyBody(overrides: Record<string, unknown> = {}) {
+  return createBody({
+    event_type: 'message_received',
+    actions: [{ action_type: 'ai_qualify_lead', action_payload: {} }],
+    ...overrides,
+  })
+}
+
+Deno.test('POST /automations: cria com org/created_by do token, dual-write actions[0] e auditoria', async () => {
+  const { def, ctx, fake, audits } = run('POST', '/automations', {
+    body: createBody({ name: '  Marca lead como VIP  ' }),
+    script: { tables: { triggers: [{ data: automationRow({ name: 'Marca lead como VIP', action_type: 'add_tag', action_payload: { tag: 'vip' } }) }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 201)
+
+  const insert = callsOn(fake, 'triggers')[0].ops.find((o) => o.op === 'insert')
+  assertEquals(insert?.args[0], {
+    org_id: TEST_ORG,
+    created_by: ctx.userId,
+    name: 'Marca lead como VIP',
+    event_type: 'lead_created',
+    conditions: {},
+    action_type: 'add_tag',
+    action_payload: { tag: 'vip' },
+    actions: [{ action_type: 'add_tag', action_payload: { tag: 'vip' } }],
+    enabled: true,
+  })
+  assertEquals(audits, [{
+    action: 'automation_created',
+    entityName: 'Marca lead como VIP',
+    metadata: { automation_id: AUTOMATION_ID, event_type: 'lead_created' },
+  }])
+  assertIsolated(fake)
+})
+
+Deno.test('POST /automations: enabled explícito (true/false) é respeitado no insert', async () => {
+  const disabled = run('POST', '/automations', {
+    body: createBody({ enabled: false }),
+    script: { tables: { triggers: [{ data: automationRow({ enabled: false }) }] } },
+  })
+  await disabled.def.handler(disabled.ctx)
+  const insert = callsOn(disabled.fake, 'triggers')[0].ops.find((o) => o.op === 'insert')?.args[0] as Record<string, unknown>
+  assertEquals(insert.enabled, false)
+})
+
+// ─── ai_qualify_lead: gate de plano (findings §5 / Ruling R3) ───────────────
+
+Deno.test("POST /automations: plano 'basico' + enabled (padrão true) + ai_qualify_lead -> 402, zero chamadas ao banco", async () => {
+  const { def, ctx, fake } = run('POST', '/automations', { plan: 'basico', body: aiQualifyBody() })
+  const err = await expectApiError(def.handler(ctx), 402, 'plan_limit_reached')
+  assert(/[Qq]ualifica.*[Ii][Aa]/.test(err.message), `mensagem deveria citar qualificação por IA: ${err.message}`)
+  assertEquals(fake.calls.length, 0)
+})
+
+Deno.test("POST /automations: plano 'inicial' (Starter) + ai_qualify_lead + enabled -> 201 (NUNCA bloqueado -- é o oposto do que a prosa do plano sugere)", async () => {
+  const { def, ctx, fake } = run('POST', '/automations', {
+    plan: 'inicial',
+    body: aiQualifyBody(),
+    script: { tables: { triggers: [{ data: automationRow({ event_type: 'message_received', action_type: 'ai_qualify_lead', action_payload: {} }) }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 201)
+  assert(fake.calls.length > 0)
+})
+
+Deno.test("POST /automations: plano 'basico' + enabled:false + ai_qualify_lead -> 201 (automação desabilitada nunca é bloqueada, em qualquer plano)", async () => {
+  const { def, ctx } = run('POST', '/automations', {
+    plan: 'basico',
+    body: aiQualifyBody({ enabled: false }),
+    script: { tables: { triggers: [{ data: automationRow({ event_type: 'message_received', enabled: false, action_type: 'ai_qualify_lead', action_payload: {} }) }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 201)
+})
+
+Deno.test("POST /automations: plano 'basico' + ações SEM ai_qualify_lead -> 201 (gate só olha pra essa ação específica)", async () => {
+  const { def, ctx } = run('POST', '/automations', {
+    plan: 'basico',
+    body: createBody(),
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 201)
+})
+
+Deno.test("POST /automations: planos 'pro'/'business' + ai_qualify_lead + enabled -> 201", async () => {
+  for (const plan of ['pro', 'business']) {
+    const { def, ctx } = run('POST', '/automations', {
+      plan,
+      body: aiQualifyBody(),
+      script: { tables: { triggers: [{ data: automationRow({ event_type: 'message_received', action_type: 'ai_qualify_lead', action_payload: {} }) }] } },
+    })
+    const res = await def.handler(ctx)
+    assertEquals(res.status, 201, `plano ${plan} não deveria ser bloqueado`)
+  }
+})
+
+Deno.test('POST /automations: ai_qualify_lead com event_type diferente de message_received -> 400 da validação (ANTES do gate de plano), zero chamadas ao banco', async () => {
+  // onlyEvents restringe ai_qualify_lead a message_received (findings §4) -- esse 400
+  // de isActionAllowedForEvent precisa vencer mesmo numa org 'basico', porque nem dá
+  // pra montar um ai_qualify_lead válido em lead_created pra sequer chegar no gate.
+  const { def, ctx, fake } = run('POST', '/automations', {
+    plan: 'basico',
+    body: createBody({ event_type: 'lead_created', actions: [{ action_type: 'ai_qualify_lead', action_payload: {} }] }),
+  })
+  await expectApiError(def.handler(ctx), 400, 'invalid_request')
+  assertEquals(fake.calls.length, 0)
+})
+
+// ─── triggers de limite de plano no INSERT (Ruling R11, já mapeados por mapRpcError) ──
+
+Deno.test('POST /automations: trigger enforce_triggers_limit (HINT plan_limit_exceeded:triggers) -> 402 com details.limit', async () => {
+  const { def, ctx, audits } = run('POST', '/automations', {
+    body: createBody(),
+    script: {
+      tables: {
+        triggers: [{
+          error: { code: '23514', message: 'Limite de 5 gatilho(s) atingido para o plano inicial', hint: 'plan_limit_exceeded:triggers' },
+        }],
+      },
+    },
+  })
+  const err = await expectApiError(def.handler(ctx), 402, 'plan_limit_reached')
+  assertEquals(err.details, { limit: 'triggers' })
+  assertEquals(audits.length, 0)
+})
+
+Deno.test('POST /automations: trigger enforce_official_automations_limit (HINT plan_limit_exceeded:official_automations) -> 402 com details.limit', async () => {
+  const { def, ctx, audits } = run('POST', '/automations', {
+    body: createBody(),
+    script: {
+      tables: {
+        triggers: [{
+          error: { code: '23514', message: 'Limite de automações com WhatsApp oficial atingido', hint: 'plan_limit_exceeded:official_automations' },
+        }],
+      },
+    },
+  })
+  const err = await expectApiError(def.handler(ctx), 402, 'plan_limit_reached')
+  assertEquals(err.details, { limit: 'official_automations' })
+  assertEquals(audits.length, 0)
+})
+
+// ─── whitelist estrita de nível superior (Ruling R12) ───────────────────────
+
+Deno.test('POST /automations: campo interno como chave de nível superior -> 400, zero chamadas ao banco (mass-assignment)', async () => {
+  const forbiddenKeys = [
+    'org_id', 'created_by', 'is_system', 'is_seed_default', 'paused_by_admin',
+    'run_count', 'last_run_at', 'scheduled_claimed_at', 'action_type', 'action_payload', 'id',
+  ]
+  for (const key of forbiddenKeys) {
+    const body = createBody({ [key]: 'x' })
+    const { def, ctx, fake } = run('POST', '/automations', { body })
+    await expectApiError(def.handler(ctx), 400, 'invalid_request')
+    assertEquals(fake.calls.length, 0, `não pode tocar o banco com corpo inválido: ${key}`)
+  }
+})
+
+// ─── validação estrita delegada / campos obrigatórios ───────────────────────
+
+Deno.test('POST /automations: validação estrita -> 400, zero chamadas ao banco (name, event_type, actions, conditions)', async () => {
+  const invalidBodies: Array<Record<string, unknown>> = [
+    {},
+    createBody({ name: undefined }),
+    createBody({ name: '' }),
+    createBody({ name: '   ' }),
+    createBody({ name: 'x'.repeat(201) }),
+    createBody({ event_type: undefined }),
+    createBody({ event_type: 'evento_inexistente' }),
+    createBody({ actions: undefined }),
+    createBody({ actions: [] }),
+    createBody({ actions: 'não-é-array' }),
+    createBody({ enabled: 'sim' }),
+    // skip_bulk_import é STRING 'true'|'false', nunca boolean (findings §3) --
+    // delegado a validateTriggerCondition, uma amostra basta (Task 2 já tem a matriz).
+    createBody({ event_type: 'lead_created', conditions: { skip_bulk_import: true } }),
+  ]
+  for (const body of invalidBodies) {
+    const { def, ctx, fake } = run('POST', '/automations', { body })
+    await expectApiError(def.handler(ctx), 400, 'invalid_request')
+    assertEquals(fake.calls.length, 0, `não pode tocar o banco com corpo inválido: ${JSON.stringify(body)}`)
+  }
 })
