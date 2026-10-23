@@ -22,6 +22,10 @@
       "description": "A primeira chamada de toda integração: confirma que o token funciona e mostra a organização, o plano, as cotas que ainda restam e os limites de requisições por minuto."
     },
     {
+      "name": "Analytics",
+      "description": "Métricas agregadas da organização, as mesmas que o Dashboard mostra: estatísticas de campanhas, leads criados por dia (últimos 30 dias), leads por estado (últimos 30 dias) e distribuição de score da base. Somente leitura, e só devolve contagens e médias: nenhum lead individual sai por aqui. Use para montar relatórios ou painéis externos sem exportar a base."
+    },
+    {
       "name": "Leads",
       "description": "Leads são as empresas e contatos da sua base. Estas rotas listam, leem, criam, editam e excluem leads e fazem as ações do dia a dia: anotar, ajustar o score, mexer em tags e mover de etapa do funil. Tudo segue as mesmas regras e limites da tela de Leads: criar lead ocupa espaço na base do plano, e leads anonimizados por LGPD ou ainda em triagem no Radar não aparecem pela API."
     },
@@ -155,6 +159,108 @@
           }
         },
         "x-required-scope": null,
+        "x-rate-limit-class": "read",
+        "x-idempotency": "none"
+      }
+    },
+    "/analytics/summary": {
+      "get": {
+        "operationId": "analytics-summary",
+        "tags": [
+          "Analytics"
+        ],
+        "summary": "Métricas agregadas de campanhas, leads por dia/estado e distribuição de score (mesmos dados do Dashboard)",
+        "description": "Devolve um único objeto com 4 blocos. `campaigns` soma TODAS as campanhas da organização (não só os últimos 30 dias): `sent_total` e `failed_total` são os totais de envios e falhas, e `concluded` conta as campanhas concluídas. `leads_by_day` tem exatamente 30 itens, do mais antigo para o mais recente, um por dia do calendário de Brasília (`AAAA-MM-DD`, com o dia de hoje por último); dias sem nenhum lead aparecem com `leads: 0`, então o array nunca tem buracos. `leads_by_state` lista os 10 estados com mais leads criados nos últimos 30 dias, do maior para o menor (leads sem estado não entram). `lead_score` traz a distribuição da base: `hot` são os leads com score de 71 para cima, `warm` de 41 a 70 e `cold` abaixo de 41; `total` é o número de leads com score calculado e `avg` é a média arredondada para inteiro (0 quando não há leads com score). Os números são calculados a cada chamada, sem cache.\n\nEscopo necessário: `analytics:read`.",
+        "responses": {
+          "200": {
+            "description": "Sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "example": {
+                  "data": {
+                    "campaigns": {
+                      "sent_total": 1840,
+                      "failed_total": 37,
+                      "concluded": 6
+                    },
+                    "leads_by_day": [
+                      {
+                        "date": "2026-09-24",
+                        "leads": 0
+                      },
+                      {
+                        "date": "2026-09-25",
+                        "leads": 12
+                      },
+                      {
+                        "date": "2026-10-23",
+                        "leads": 8
+                      }
+                    ],
+                    "leads_by_state": [
+                      {
+                        "state": "SP",
+                        "count": 214
+                      },
+                      {
+                        "state": "RJ",
+                        "count": 61
+                      },
+                      {
+                        "state": "MG",
+                        "count": 33
+                      }
+                    ],
+                    "lead_score": {
+                      "hot": 42,
+                      "warm": 118,
+                      "cold": 305,
+                      "total": 465,
+                      "avg": 52
+                    }
+                  },
+                  "error": null,
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "`upstream_error` — Falha temporária ao calcular as métricas. Nada é devolvido parcialmente: repita a chamada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "upstream_error",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-required-scope": "analytics:read",
         "x-rate-limit-class": "read",
         "x-idempotency": "none"
       }

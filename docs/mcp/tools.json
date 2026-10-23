@@ -18,6 +18,24 @@
     "bodyParams": []
   },
   {
+    "name": "dizpara_analytics_summary",
+    "description": "Métricas agregadas de campanhas, leads por dia/estado e distribuição de score (mesmos dados do Dashboard)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "category": "read",
+    "scope": "analytics:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/analytics/summary",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": []
+  },
+  {
     "name": "dizpara_leads_list",
     "description": "Lista os leads da organização (paginação por cursor, com filtros). Exige que o dono do token possa exportar leads",
     "inputSchema": {

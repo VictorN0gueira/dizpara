@@ -109,9 +109,9 @@ curl https://api.dizpara.com/v1/me \
   -H "Authorization: Bearer dzp_live_SEU_TOKEN"
 ```
 
-**Escopos** (menor privilégio, reavaliados a cada requisição contra as permissões atuais do dono do token): `leads:read` · `leads:write` · `leads:delete` · `leads:capture` · `campaigns:read` · `campaigns:write` · `campaigns:send` · `forms:read` · `forms:write` · `forms:submit` · `pipeline:read` · `pipeline:write` · `groups:read` · `groups:write` · `smartlists:read` · `smartlists:write` · `tags:read` · `tags:write` · `whatsapp:read` · `email:read` · `templates:read` · `org:read` · `webhooks:manage`.
+**Escopos** (menor privilégio, reavaliados a cada requisição contra as permissões atuais do dono do token): `leads:read` · `leads:write` · `leads:delete` · `leads:capture` · `campaigns:read` · `campaigns:write` · `campaigns:send` · `forms:read` · `forms:write` · `forms:submit` · `pipeline:read` · `pipeline:write` · `groups:read` · `groups:write` · `smartlists:read` · `smartlists:write` · `tags:read` · `tags:write` · `whatsapp:read` · `email:read` · `templates:read` · `analytics:read` · `org:read` · `webhooks:manage`.
 
-**Recursos:** leads (CRUD, notas, score, tags, etapa), busca no Google Maps, campanhas (listar, criar, disparar, pausar, retomar, reiniciar), formulários e respostas, funil, grupos, Smart Lists (CRUD), tags, conexões WhatsApp e templates, conexões de e-mail, webhooks.
+**Recursos:** leads (CRUD, notas, score, tags, etapa), busca no Google Maps, campanhas (listar, criar, disparar, pausar, retomar, reiniciar), formulários e respostas, funil, grupos, Smart Lists (CRUD), tags, conexões WhatsApp e templates, conexões de e-mail, métricas agregadas (`/analytics/summary`), webhooks.
 
 **Limites de uso** (janela de 1 minuto, por token e com teto agregado por organização):
 

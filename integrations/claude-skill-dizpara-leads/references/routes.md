@@ -4,6 +4,7 @@ Base: `https://api.dizpara.com/v1` · Auth: `Authorization: Bearer $DIZPARA_TOKE
 
 | Rota | O que faz | Escopo | Query/params | Corpo (JSON) |
 |---|---|---|---|---|
+| `GET /analytics/summary` | Métricas agregadas de campanhas, leads por dia/estado e distribuição de score (mesmos dados do Dashboard) | analytics:read | — | — |
 | `GET /campaigns` | Lista as campanhas da organização (filtros: status, channel, campaign_type) | campaigns:read | `status`, `channel`, `campaign_type`, `limit`, `cursor` | — |
 | `POST /campaigns` | Cria uma campanha de WhatsApp ou e-mail como rascunho ou agendada | campaigns:write | — | `name`*, `channel`*, `lead_ids`, `group_id`, `campaign_type`, `whatsapp_instance_id`, `email_config_id`, `whatsapp_template_id`, `message_mode`, `template_bindings`, `subject`, `body_text`, `send_speed`, `daily_limit`, `random_interval`, `send_optout_footer`, `work_hours_start`, `work_hours_end`, `end_at`, `scheduled_at`, `dispatch` |
 | `GET /campaigns/{id}` | Detalhe de uma campanha, com conteúdo da mensagem e estatísticas de destinatários | campaigns:read | `id`* | — |

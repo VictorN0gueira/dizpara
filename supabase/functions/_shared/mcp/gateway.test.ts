@@ -1130,7 +1130,7 @@ Deno.test('(I2) o catálogo REAL (MCP_TOOLS) com a tabela REAL (allRoutes) -- o 
 const ALL_SCOPES = [
   'leads:read', 'leads:write', 'leads:delete', 'leads:capture', 'campaigns:read', 'campaigns:write', 'campaigns:send',
   'forms:read', 'forms:write', 'forms:submit', 'pipeline:read', 'pipeline:write', 'groups:read', 'groups:write',
-  'smartlists:read', 'smartlists:write', 'tags:read', 'tags:write', 'whatsapp:read', 'email:read', 'templates:read', 'org:read', 'webhooks:manage',
+  'smartlists:read', 'smartlists:write', 'tags:read', 'tags:write', 'whatsapp:read', 'email:read', 'templates:read', 'analytics:read', 'org:read', 'webhooks:manage',
 ]
 
 Deno.test('(M1) tools/list anuncia as anotações de toolAnnotations: apagar tag/formulário/grupo é destrutivo, GET de webhook é somente-leitura', async () => {

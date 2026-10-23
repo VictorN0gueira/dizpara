@@ -12,6 +12,7 @@ const modules = import.meta.glob<Record<string, unknown>>('./*.ts', { eager: tru
 // Ordem de exibição na barra lateral (ids desconhecidos vão para o fim, por id).
 const DISPLAY_ORDER = [
   'account',
+  'analytics',
   'leads',
   'lead-search',
   'campaigns',

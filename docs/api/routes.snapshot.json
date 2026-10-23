@@ -1,6 +1,14 @@
 [
   {
     "method": "GET",
+    "path": "/analytics/summary",
+    "scope": "analytics:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Métricas agregadas de campanhas, leads por dia/estado e distribuição de score (mesmos dados do Dashboard)"
+  },
+  {
+    "method": "GET",
     "path": "/campaigns",
     "scope": "campaigns:read",
     "rateClass": "read",

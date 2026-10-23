@@ -100,6 +100,7 @@ Cada token recebe só os escopos que você marcar (menor privilégio). Um escopo
 | `whatsapp:read` | Ler conexões WhatsApp (sem credenciais) | permissão "Conexões" |
 | `email:read` | Ler conexões de e-mail (sem credenciais) | permissão "Conexões" |
 | `templates:read` | Ler templates do WhatsApp Oficial | permissão "Campanhas" |
+| `analytics:read` | Métricas agregadas de campanhas, leads por dia/estado e score (sem leads individuais) | — |
 | `org:read` | Dados da organização | — |
 | `webhooks:manage` | Registrar e gerir webhooks | owner/admin |
 
@@ -245,6 +246,7 @@ A lista completa, com parâmetros, exemplos e erros de cada rota, está em **API
 | Recurso | Rotas |
 |---|---|
 | Conta | `GET /me` |
+| Analytics | `GET /analytics/summary` |
 | Leads | `GET/POST /leads`, `GET/PATCH/DELETE /leads/:id`, `POST /leads/:id/notes`, `POST /leads/:id/score`, `POST/PUT /leads/:id/tags`, `DELETE /leads/:id/tags/:tag`, `PUT /leads/:id/stage` |
 | Busca (Google Maps) | `POST /leads/search` |
 | Campanhas | `GET /campaigns`, `POST /campaigns`, `GET /campaigns/:id`, `GET /campaigns/:id/recipients`, `POST /campaigns/:id/dispatch\|pause\|resume\|restart` |
