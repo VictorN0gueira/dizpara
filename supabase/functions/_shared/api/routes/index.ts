@@ -10,6 +10,7 @@
 // score, tags, etapa); não registre as duas.
 
 import type { RouteDef } from '../types.ts'
+import { analyticsRoutes } from './analytics.ts'
 import { campaignRoutes } from './campaigns.ts'
 import { emailConfigRoutes } from './email-configs.ts'
 import { formRoutes } from './forms.ts'
@@ -25,6 +26,7 @@ import { whatsappRoutes } from './whatsapp.ts'
 
 export const allRoutes: RouteDef[] = [
   ...meRoutes,
+  ...analyticsRoutes,
   ...leadRoutes,
   ...leadCaptureRoutes,
   ...campaignRoutes,
