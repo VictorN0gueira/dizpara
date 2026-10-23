@@ -51,6 +51,9 @@ fix_webhook.js
 # Superpowers brainstorm (arquivos temporários de sessão)
 .superpowers/
 
+# Worktrees isolados de execução paralela de subagentes (superpowers)
+.worktrees/
+
 # Playwright E2E — auth state (contém tokens reais) e relatórios
 e2e/prod/.auth/
 playwright-report-prod/
