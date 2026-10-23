@@ -10,6 +10,7 @@
 // score, tags, etapa); não registre as duas.
 
 import type { RouteDef } from '../types.ts'
+import { automationRoutes } from './automations.ts'
 import { campaignRoutes } from './campaigns.ts'
 import { emailConfigRoutes } from './email-configs.ts'
 import { formRoutes } from './forms.ts'
@@ -30,6 +31,7 @@ export const allRoutes: RouteDef[] = [
   ...campaignRoutes,
   ...formRoutes,
   ...pipelineRoutes,
+  ...automationRoutes,
   ...groupRoutes,
   ...smartListRoutes,
   ...tagRoutes,
