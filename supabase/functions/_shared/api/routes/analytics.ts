@@ -148,7 +148,7 @@ export const analyticsRoutes: RouteDef[] = [
     scope: 'analytics:read',
     rateClass: 'read',
     idempotency: 'none',
-    summary: 'Métricas agregadas de campanhas, leads por dia/estado e distribuição de score (mesmos dados do Dashboard)',
+    summary: 'Métricas agregadas de campanhas, leads por dia/estado e distribuição de score (mesma contagem de leads de GET /leads)',
     handler: fetchSummary,
   }),
 ]

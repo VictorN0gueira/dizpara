@@ -41,7 +41,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   },
   {
     "name": "dizpara_analytics_summary",
-    "description": "Métricas agregadas de campanhas, leads por dia/estado e distribuição de score (mesmos dados do Dashboard)",
+    "description": "Métricas agregadas de campanhas, leads por dia/estado e distribuição de score (mesma contagem de leads de GET /leads)",
     "inputSchema": {
       "type": "object",
       "properties": {},
