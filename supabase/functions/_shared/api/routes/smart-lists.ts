@@ -243,6 +243,17 @@ async function loadSmartList(ctx: ApiContext, rawId: string): Promise<SmartListR
 }
 
 /**
+ * Mesma trava do trigger `enforce_smart_list_plan` (migrations 166/331), chamada
+ * ANTES de ler o corpo ou tocar o banco nos caminhos de escrita (create/update).
+ * Devolve 402 com mensagem clara em vez de deixar o trigger falhar com um erro genérico.
+ */
+function assertSmartListsPlanAllowed(ctx: ApiContext): void {
+  if (ctx.plan === 'basico') {
+    throw errors.planLimit('Smart Lists não estão disponíveis no plano Básico. Faça upgrade para o plano Starter ou superior.')
+  }
+}
+
+/**
  * Paridade com a policy PERMISSIVE `smart_lists_delete_admin` (migration 146) e
  * com o botão de excluir da UI (SmartLists.tsx, `isAdmin`): só owner/admin. Essa
  * policy só vale pra sessão `authenticated` -- o gateway escreve como service_role
@@ -368,12 +379,7 @@ async function handleLeads(ctx: ApiContext) {
 }
 
 async function handleCreate(ctx: ApiContext) {
-  // Mesma trava do trigger `enforce_smart_list_plan` (migrations 166/331), checada
-  // AQUI, ANTES de ler o corpo ou tocar o banco: devolve 402 com mensagem clara em
-  // vez de deixar o INSERT falhar no trigger e cair num erro genérico de mapRpcError.
-  if (ctx.plan === 'basico') {
-    throw errors.planLimit('Smart Lists não estão disponíveis no plano Básico. Faça upgrade para o plano Starter ou superior.')
-  }
+  assertSmartListsPlanAllowed(ctx)
   const body = createSchema.parse(await ctx.body())
   // Mesma função que o GET usa pra avaliar as regras: garante que a API nunca cria
   // uma smart list que ela mesma não saiba ler depois (422 -- campo/operador
@@ -419,9 +425,7 @@ async function handleUpdate(ctx: ApiContext) {
   const smartList = await loadSmartList(ctx, ctx.params.id)
   // Mesma trava do create (handleCreate): uma org pode ter criado a smart list
   // antes de um downgrade pro Básico -- editar continua bloqueado, igual criar.
-  if (ctx.plan === 'basico') {
-    throw errors.planLimit('Smart Lists não estão disponíveis no plano Básico. Faça upgrade para o plano Starter ou superior.')
-  }
+  assertSmartListsPlanAllowed(ctx)
   const body = updateSchema.parse(await ctx.body())
   if (Object.keys(body).length === 0) throw errors.invalid('Envie ao menos um campo para alterar.')
   // Mesma validação de negócio do create, ANTES de tocar o banco: nunca grava um

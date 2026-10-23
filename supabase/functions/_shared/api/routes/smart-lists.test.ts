@@ -607,6 +607,22 @@ Deno.test('POST /smart-lists: filtros que a API não avalia -> 422 (mesmo erro d
   assertEquals(audits.length, 0)
 })
 
+Deno.test('POST /smart-lists com filters array bruto retorna 400', async () => {
+  // `s.json()` rejeita o array antes de chegar em parseSmartListRules (validate.ts:256),
+  // então o erro é 400 invalid_request e não 422.
+  const fake = makeFakeSb()
+  const { ctx } = makeTestContext({
+    fake,
+    method: 'POST',
+    path: '/smart-lists',
+    body: { name: 'Lista', filters: [] },
+  })
+
+  const err = await errorOf(findRoute('/smart-lists', 'POST').handler(ctx))
+  assertEquals(err.code, 'invalid_request')
+  assertEquals(fake.calls.length, 0)
+})
+
 // ─── PATCH /smart-lists/:id ──────────────────────────────────────────────────
 
 Deno.test('PATCH /smart-lists/:id: só name -> 200, filters da linha não muda, audita', async () => {
@@ -701,6 +717,22 @@ Deno.test('PATCH /smart-lists/:id: filtros que a API não avalia -> 422 e o upda
   assertEquals(await statusOf(findRoute('/smart-lists/:id', 'PATCH').handler(ctx)), 422)
   assertEquals(callsOn(fake, 'smart_lists').length, 1) // só o load -- nenhum update
   assertEquals(audits.length, 0)
+})
+
+Deno.test('PATCH /smart-lists/:id com filters array bruto retorna 400', async () => {
+  // Mesmo caminho do POST: `s.json()` recusa o array antes de parseSmartListRules.
+  const fake = makeFakeSb({ tables: { smart_lists: [{ data: listRow(rulesOf()) }] } })
+  const { ctx } = makeTestContext({
+    fake,
+    method: 'PATCH',
+    path: `/smart-lists/${LIST_ID}`,
+    params: { id: LIST_ID },
+    body: { filters: [1, 2, 3] },
+  })
+
+  const err = await errorOf(findRoute('/smart-lists/:id', 'PATCH').handler(ctx))
+  assertEquals(err.code, 'invalid_request')
+  assertEquals(callsOn(fake, 'smart_lists').length, 1) // só o load -- nenhum update
 })
 
 Deno.test('PATCH /smart-lists/:id: outra org/inexistente -> 404 sem tocar o update', async () => {

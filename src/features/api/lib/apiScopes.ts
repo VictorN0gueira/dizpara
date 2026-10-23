@@ -137,7 +137,7 @@ export type ScopePreset = 'read' | 'readwrite' | 'all'
 
 export const SCOPE_PRESETS: ReadonlyArray<{ id: ScopePreset; label: string; hint: string }> = [
   { id: 'read', label: 'Somente leitura', hint: 'Só consulta dados. Nenhuma alteração, nenhum consumo de cota.' },
-  { id: 'readwrite', label: 'Leitura e escrita', hint: 'Consulta e altera dados (inclui editar e remover formulários, grupos e tags). Não inclui disparos, captura nem exclusão de leads.' },
+  { id: 'readwrite', label: 'Leitura e escrita', hint: 'Consulta e altera dados (inclui editar e remover formulários, grupos, smart lists e tags). Não inclui disparos, captura nem exclusão de leads.' },
   { id: 'all', label: 'Selecionar tudo permitido', hint: 'Todos os escopos que o seu perfil pode conceder hoje.' },
 ]
 
