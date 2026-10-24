@@ -246,7 +246,7 @@ export const automationsDoc: ApiResourceDoc = {
       scope: 'automations:write',
       rateClass: 'write',
       idempotency: 'optional',
-      summary: 'Cria uma automação clássica (gatilho+ação)',
+      summary: 'Cria uma automação clássica (gatilho+ação) -- bloqueia ai_qualify_lead habilitado no plano Básico',
       description:
         'Cria uma automação nova, já com `created_by` sendo o dono do token. Só `name`, `event_type` e `actions` são obrigatórios -- sem `conditions`, roda sem filtro; sem `enabled`, nasce ativa.',
       successStatus: 201,
@@ -267,7 +267,7 @@ export const automationsDoc: ApiResourceDoc = {
       scope: 'automations:write',
       rateClass: 'write',
       idempotency: 'none',
-      summary: 'Edita uma automação clássica (nome, evento, condições, ações ou ativar/desativar)',
+      summary: 'Edita uma automação clássica (nome, condições, ações, event_type ou enabled) -- is_system é somente leitura',
       description:
         'Altera só o que for enviado (envie ao menos um campo). Usada tanto para uma edição completa quanto só para ativar/desativar -- é exatamente assim que o botão de pausar/retomar do app funciona (envia só `{"enabled": false}`). ' +
         'Mover uma automação PARA FORA de `ai_qualify_lead` nunca é bloqueado, mesmo no plano Básico -- só mover PARA ela (ativada) é que exige Starter, Pro ou Business.',
@@ -290,7 +290,7 @@ export const automationsDoc: ApiResourceDoc = {
       scope: 'automations:write',
       rateClass: 'write',
       idempotency: 'none',
-      summary: 'Exclui uma automação clássica',
+      summary: 'Exclui uma automação clássica -- is_system não pode ser excluída pela API',
       description: 'Exclui a automação definitivamente. Não é possível excluir uma automação do sistema (`is_system: true`).',
       successStatus: 200,
       params: [automationIdParam],
