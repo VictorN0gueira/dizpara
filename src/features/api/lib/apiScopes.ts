@@ -17,6 +17,7 @@ export type ApiScopeGroupId =
   | 'campaigns'
   | 'forms'
   | 'pipeline'
+  | 'automations'
   | 'groups'
   | 'smartlists'
   | 'tags'
@@ -56,6 +57,7 @@ export const API_SCOPE_GROUPS: readonly ApiScopeGroupDef[] = [
   { id: 'campaigns', label: 'Campanhas', description: 'Disparos de WhatsApp e e-mail' },
   { id: 'forms', label: 'Formulários', description: 'Formulários de captura e respostas' },
   { id: 'pipeline', label: 'Pipeline', description: 'Funil de vendas (Kanban)' },
+  { id: 'automations', label: 'Automações', description: 'Gatilhos clássicos de automação (evento → ação) sobre leads' },
   { id: 'groups', label: 'Grupos de leads', description: 'Listas manuais de leads' },
   { id: 'smartlists', label: 'Smart Lists', description: 'Segmentos dinâmicos' },
   { id: 'tags', label: 'Tags', description: 'Etiquetas da organização' },
@@ -102,6 +104,14 @@ export const API_SCOPE_DEFS: readonly ApiScopeDef[] = [
   },
   { id: 'pipeline:read', group: 'pipeline', kind: 'read', label: 'Ler o pipeline', description: 'Consultar etapas e a contagem de leads por etapa.' },
   { id: 'pipeline:write', group: 'pipeline', kind: 'write', label: 'Mover leads no pipeline', description: 'Mudar o lead de etapa, como arrastar no Kanban.' },
+  {
+    id: 'automations:read', group: 'automations', kind: 'read', label: 'Ler automações',
+    description: 'Consultar gatilhos de automação, condições, ações e status (inclui a automação de qualificação por IA do próprio sistema, que é somente leitura por esta API). Somente owner/admin.',
+  },
+  {
+    id: 'automations:write', group: 'automations', kind: 'write', label: 'Gerenciar automações',
+    description: 'Criar, alterar, pausar e excluir gatilhos de automação (somente owner/admin). Habilitar a ação de qualificar lead por IA exige plano Starter, Pro ou Business (não Básico).',
+  },
   { id: 'groups:read', group: 'groups', kind: 'read', label: 'Ler grupos', description: 'Consultar grupos de leads e seus membros (listar os membros exige poder exportar leads e também o escopo Ler leads).' },
   { id: 'groups:write', group: 'groups', kind: 'write', label: 'Gerenciar grupos', description: 'Criar, alterar e excluir grupos; adicionar e remover leads.' },
   { id: 'smartlists:read', group: 'smartlists', kind: 'read', label: 'Ler Smart Lists', description: 'Consultar segmentos e os leads que casam com eles (listar os leads exige poder exportar leads e também o escopo Ler leads).' },

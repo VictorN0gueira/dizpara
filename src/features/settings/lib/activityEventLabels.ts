@@ -29,6 +29,10 @@ export const API_EVENT_LABELS: Readonly<Record<string, string>> = {
   api_smart_list_created: 'Lista inteligente criada pela API',
   api_smart_list_updated: 'Lista inteligente alterada pela API',
   api_smart_list_deleted: 'Lista inteligente excluída pela API',
+  // automações (gatilho clássico)
+  api_automation_created: 'Automação criada pela API',
+  api_automation_updated: 'Automação alterada pela API',
+  api_automation_deleted: 'Automação excluída pela API',
   // formulários
   api_form_created: 'Formulário criado pela API',
   api_form_updated: 'Formulário alterado pela API',

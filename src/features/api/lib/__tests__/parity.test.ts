@@ -59,8 +59,8 @@ function planValues(block: string): number[] {
 }
 
 describe('paridade com o banco', () => {
-  it('escopos: apiScopes.ts == api_token_allowed_scopes() (migration 628)', () => {
-    const sql = readMigration('628_api_analytics_read_scope.sql')
+  it('escopos: apiScopes.ts == api_token_allowed_scopes() (migration 631, a mais recente a tocar as 2 funções)', () => {
+    const sql = readMigration('631_api_automations_scopes.sql')
     expect([...API_SCOPE_IDS].sort()).toEqual(arrayLiteralItems(sql, 'api_token_allowed_scopes()').sort())
   })
 
@@ -72,7 +72,7 @@ describe('paridade com o banco', () => {
     // Cada escopo NOVO precisa do PRÓPRIO teste provando a permissão exata que ele
     // exige -- um teste genérico de "nenhum escopo cai no ELSE/false" passaria igual
     // se `email:read` estivesse mapeado pra `true` incondicional ou pra outra permissão.
-    const sql = readMigration('628_api_analytics_read_scope.sql')
+    const sql = readMigration('631_api_automations_scopes.sql')
     const fn = sql.slice(sql.lastIndexOf('CREATE OR REPLACE FUNCTION public.api_profile_can_scope'))
     expect(permissionForScope(fn, 'smartlists:write')).toBe('can_access_smart_lists')
     expect(permissionForScope(fn, 'email:read')).toBe('can_access_connections')
@@ -81,14 +81,29 @@ describe('paridade com o banco', () => {
   it('escopos: analytics:read é liberado incondicionalmente (true), não herda permissão de outro escopo (/dashboard não tem PermissionRoute)', () => {
     // Mesma lógica do teste acima: sem este teste específico, `analytics:read` cair
     // em `true` incondicional (correto, igual a org:read/leads:read) ou numa
-    // permissão qualquer passaria igual no teste genérico "nenhum escopo cai no
+    // permissão qualquer passaria igual no teste genérico "nenhum escopo cai na
     // ELSE/false". `permissionForScope` só descarta a hipótese "exige uma
     // permissão `can_*`" -- o regex de `THEN\s+true` descarta a outra hipótese
     // possível pro valor `null` (`p_role IN (...)`, usada por tags:write/webhooks:manage).
-    const sql = readMigration('628_api_analytics_read_scope.sql')
+    const sql = readMigration('631_api_automations_scopes.sql')
     const fn = sql.slice(sql.lastIndexOf('CREATE OR REPLACE FUNCTION public.api_profile_can_scope'))
     expect(permissionForScope(fn, 'analytics:read')).toBeNull()
     expect(fn).toMatch(/WHEN 'analytics:read'\s+THEN\s+true/)
+  })
+
+  it('escopos: automations:write exige can_access_automations E o piso de papel owner/admin (regressão não pega só pela permissão)', () => {
+    // automations:read/write são o PRIMEIRO par de escopos com piso de papel (owner/admin) E
+    // permissão ao mesmo tempo (task-0-findings.md §7 -- triggers só tem UMA policy
+    // PERMISSIVE, owner/admin-only; sem o piso, um token de member com can_access_automations
+    // concedido teria MAIS acesso pela API do que o member tem na tela real).
+    const sql = readMigration('631_api_automations_scopes.sql')
+    const fn = sql.slice(sql.lastIndexOf('CREATE OR REPLACE FUNCTION public.api_profile_can_scope'))
+    expect(permissionForScope(fn, 'automations:write')).toBe('can_access_automations')
+    const start = fn.indexOf(`WHEN 'automations:write'`)
+    expect(start, 'escopo automations:write sem regra em api_profile_can_scope').toBeGreaterThanOrEqual(0)
+    const lineEnd = fn.indexOf('\n', start)
+    const line = fn.slice(start, lineEnd < 0 ? fn.length : lineEnd)
+    expect(line, 'automations:write perdeu o piso de papel owner/admin').toContain(`p_role IN ('owner', 'admin')`)
   })
 
   it('eventos: apiWebhookEvents.ts == api_webhook_event_types() (migration 568)', () => {

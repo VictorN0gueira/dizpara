@@ -18,6 +18,7 @@ const DISPLAY_ORDER = [
   'campaigns',
   'forms',
   'pipeline',
+  'automations',
   'groups',
   'smart-lists',
   'tags',

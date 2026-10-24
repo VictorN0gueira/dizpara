@@ -23,6 +23,7 @@ export const API_SCOPES = [
   'campaigns:read', 'campaigns:write', 'campaigns:send',
   'forms:read', 'forms:write', 'forms:submit',
   'pipeline:read', 'pipeline:write',
+  'automations:read', 'automations:write',
   'groups:read', 'groups:write',
   'smartlists:read', 'smartlists:write',
   'tags:read', 'tags:write',
