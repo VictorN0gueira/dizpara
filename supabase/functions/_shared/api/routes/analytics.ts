@@ -1,9 +1,12 @@
 // Rota de ANALYTICS (métricas agregadas) da API pública.
 //
 //   GET /v1/analytics/summary -- os mesmos 4 widgets que o Dashboard
-//     (src/features/dashboard/Dashboard.tsx:153-219) já mostra: estatísticas
-//     de campanhas, leads por dia (30 dias), leads por estado (30 dias) e
-//     distribuição de score da base.
+//     (src/features/dashboard/Dashboard.tsx:153-219) mostra: estatísticas de
+//     campanhas, leads por dia (30 dias), leads por estado (30 dias) e
+//     distribuição de score da base. Diferente do Dashboard, os 3 widgets de
+//     leads aqui excluem leads anonimizados por LGPD e oportunidades do Radar
+//     ainda pendentes/recusadas (migration 630) -- mesma contagem de
+//     `GET /leads`, não do Dashboard.
 //
 // Só leitura: nenhuma escrita, nenhum efeito colateral.
 //

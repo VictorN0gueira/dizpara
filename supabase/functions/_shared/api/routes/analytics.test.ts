@@ -1,5 +1,6 @@
 // Testes de GET /analytics/summary (métricas agregadas de campanhas, leads
-// por dia/estado e score -- os mesmos dados do Dashboard).
+// por dia/estado e score -- os widgets de leads excluem leads LGPD/Radar,
+// mesma contagem de GET /leads, não do Dashboard -- ver migration 630).
 //
 // A rota chama 4 RPCs `api_*` (migration 629), NÃO as RPCs niládicas que o
 // Dashboard usa (`campaign_stats`, `get_leads_by_day_30`,
