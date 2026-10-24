@@ -17,15 +17,16 @@
 // (legado + array) como estão no banco. POST e PATCH são quem recalculam o espelho a
 // partir de `actions[0]` a cada criação/edição que toque `actions` (Ruling R2) -- um
 // PATCH que não envia `actions` deixa os 2 campos legados intocados (nunca os
-// recomputa a partir de um valor que não mudou). DELETE (Task 6) ainda não existe.
+// recomputa a partir de um valor que não mudou). DELETE não tem nenhuma checagem de
+// FK: nenhuma tabela referencia `triggers.id` (confirmado via grep em todas as
+// migrations), então basta descartar `is_system` antes de apagar.
 //
 // `is_system` (automação padrão do sistema, ex.: o qualificador de IA seed) é
 // SOMENTE LEITURA via esta API -- a RLS já bloqueia UPDATE/DELETE de qualquer linha
 // `is_system = true` (`triggers_no_edit_system_core`/`triggers_no_delete_system`).
-// PATCH (esta tarefa) carrega a linha primeiro (404 de outra org/inexistente) e SÓ
-// DEPOIS checa `is_system` -> 403, incondicional, pra QUALQUER forma de corpo (sem
-// carve-out nem pro toggle `{enabled}` isolado) -- Task 6 (DELETE) ainda precisa
-// devolver o mesmo 403 depois de carregar. POST nunca cria uma linha
+// PATCH e DELETE carregam a linha primeiro (404 de outra org/inexistente) e SÓ
+// DEPOIS checam `is_system` -> 403, incondicional (pra QUALQUER forma de corpo no
+// PATCH, e sem exceção nenhuma no DELETE). POST nunca cria uma linha
 // `is_system = true`: a whitelist de corpo (Ruling R12) rejeita um cliente que tente
 // enviar essa chave, então o default do banco (`false`) sempre vale. GET (lista E
 // detalhe) NÃO tem restrição nenhuma de is_system -- uma linha assim continua
@@ -49,7 +50,7 @@
 // do cron do `trigger-processor` pra reivindicar um disparo agendado -- nem está no
 // tipo TS `DbTrigger`, nunca deve ser exposto a um consumidor da API).
 
-import { created, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
+import { created, deleted, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
 import { unwrap } from '../db-errors.ts'
 import {
   TRIGGER_EVENT_TYPES,
@@ -309,6 +310,37 @@ async function handleUpdate(ctx: ApiContext): Promise<ApiResult> {
   return ok(row)
 }
 
+async function handleDelete(ctx: ApiContext): Promise<ApiResult> {
+  const id = requireUuid(ctx.params.id, 'ID da automação')
+  // 404 pra id de outra org/inexistente (findAutomation) ANTES de qualquer outra
+  // checagem -- mesma ordem "carrega primeiro, autoriza depois" do PATCH acima.
+  const existing = await findAutomation(ctx, id)
+
+  // is_system (findings §6): bloqueia QUALQUER DELETE incondicionalmente, mesma
+  // regra que a RLS `triggers_no_delete_system` já aplicaria se o gateway não
+  // escrevesse como service_role -- sem carve-out, sem checagem adicional.
+  if (existing.is_system) {
+    throw errors.forbidden('Esta automação é um gatilho do sistema e não pode ser excluída pela API.')
+  }
+
+  // Sem checagem de FK: nenhuma tabela referencia `triggers.id` (confirmado via grep
+  // em todas as migrations), então, uma vez descartado is_system, apagar é sempre
+  // seguro -- ao contrário de groups.ts, que precisa checar uso por campanha
+  // recorrente antes do DELETE.
+  const removed = unwrap(
+    await ctx.sb.from('triggers').delete().eq('id', id).eq('org_id', ctx.orgId).select('id'),
+  ) as unknown[] | null
+  // Corrida rara: a automação foi excluída entre o load acima e este DELETE.
+  if (!removed || removed.length === 0) throw errors.notFound('Automação')
+
+  ctx.audit({
+    action: 'automation_deleted',
+    entityName: existing.name,
+    metadata: { automation_id: id, event_type: existing.event_type },
+  })
+  return deleted(id)
+}
+
 export const automationRoutes: RouteDef[] = [
   defineRoute({
     method: 'GET',
@@ -368,5 +400,17 @@ export const automationRoutes: RouteDef[] = [
     idempotency: 'none',
     summary: 'Edita uma automação clássica (nome, condições, ações, event_type ou enabled) -- is_system é somente leitura',
     handler: handleUpdate,
+  }),
+
+  defineRoute({
+    method: 'DELETE',
+    path: '/automations/:id',
+    scope: 'automations:write',
+    rateClass: 'write',
+    // 'none': um DELETE retentado contra um id já excluído naturalmente dá 404 na
+    // retentativa -- mesma convenção do DELETE /groups/:id.
+    idempotency: 'none',
+    summary: 'Exclui uma automação clássica -- is_system não pode ser excluída pela API',
+    handler: handleDelete,
   }),
 ]

@@ -96,7 +96,7 @@ function automationRow(overrides: Record<string, unknown> = {}) {
 
 // ─── declaração das rotas ────────────────────────────────────────────────────
 
-Deno.test('rotas: 2x GET automations:read + POST/PATCH automations:write, e o roteador compila', () => {
+Deno.test('rotas: 2x GET automations:read + POST/PATCH/DELETE automations:write, e o roteador compila', () => {
   assertEquals(compileRoutes(automationRoutes).length, automationRoutes.length)
   const table = automationRoutes.map((r) => `${r.method} ${r.path} | ${r.scope} | ${r.rateClass} | ${r.idempotency}`)
   assertEquals(table, [
@@ -104,6 +104,7 @@ Deno.test('rotas: 2x GET automations:read + POST/PATCH automations:write, e o ro
     'GET /automations/:id | automations:read | read | none',
     'POST /automations | automations:write | write | optional',
     'PATCH /automations/:id | automations:write | write | none',
+    'DELETE /automations/:id | automations:write | write | none',
   ])
 })
 
@@ -763,4 +764,59 @@ Deno.test('PATCH /automations/:id: trigger enforce_official_automations_limit no
   assertEquals(err.details, { limit: 'official_automations' })
   assertEquals(audits.length, 0)
   assertEquals(callsOn(fake, 'triggers').length, 2)
+})
+
+// ─── DELETE /automations/:id ──────────────────────────────────────────────────
+//
+// Foco: o mesmo bloqueio incondicional de is_system (findings §6) já aplicado ao
+// PATCH (Task 5), replicado aqui com a mesma ordem "carrega primeiro, autoriza
+// depois" -- 404 de outra org/inexistente vence ANTES do 403 de is_system, que
+// por sua vez vence ANTES de qualquer `.delete()`. Sem checagem de FK: nenhuma
+// tabela referencia `triggers.id` (confirmado no brief desta tarefa via grep em
+// todas as migrations), então um DELETE normal é sempre seguro uma vez que
+// is_system é descartado -- ao contrário de `groups.ts`'s DELETE, que precisa
+// checar uso por campanha recorrente.
+
+Deno.test('DELETE /automations/:id: id malformado -> 400, zero chamadas ao banco', async () => {
+  const { def, ctx, fake } = run('DELETE', '/automations/:id', { params: { id: 'nao-e-uuid' } })
+  await expectApiError(def.handler(ctx), 400, 'invalid_request')
+  assertEquals(fake.calls.length, 0)
+})
+
+Deno.test('DELETE /automations/:id: automação de outra org/inexistente -> 404', async () => {
+  const { def, ctx, fake } = run('DELETE', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    script: { tables: { triggers: [{ data: null }] } },
+  })
+  await expectApiError(def.handler(ctx), 404, 'not_found')
+  assert(hasFilter(callsOn(fake, 'triggers')[0], 'eq', 'org_id', TEST_ORG))
+})
+
+Deno.test('DELETE /automations/:id: is_system=true -> 403, só a carga inicial toca o banco (zero .delete())', async () => {
+  const { def, ctx, fake } = run('DELETE', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    script: { tables: { triggers: [{ data: automationRow({ is_system: true, is_seed_default: true }) }] } },
+  })
+  await expectApiError(def.handler(ctx), 403, 'forbidden')
+  assertEquals(callsOn(fake, 'triggers').length, 1)
+  assert(!callsOn(fake, 'triggers')[0].ops.some((o) => o.op === 'delete'))
+})
+
+Deno.test('DELETE /automations/:id: automação normal -> 200 {id, deleted:true}, remove filtrando id+org_id e audita', async () => {
+  const { def, ctx, fake, audits } = run('DELETE', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    script: { tables: { triggers: [{ data: automationRow() }, { data: [{ id: AUTOMATION_ID }] }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.data, { id: AUTOMATION_ID, deleted: true })
+
+  const del = callsOn(fake, 'triggers')[1]
+  assert(del.ops.some((o) => o.op === 'delete'))
+  assert(hasFilter(del, 'eq', 'id', AUTOMATION_ID) && hasFilter(del, 'eq', 'org_id', TEST_ORG))
+  assertEquals(audits, [{
+    action: 'automation_deleted',
+    entityName: 'Boas-vindas por WhatsApp',
+    metadata: { automation_id: AUTOMATION_ID, event_type: 'lead_created' },
+  }])
+  assertIsolated(fake)
 })
