@@ -277,6 +277,7 @@ Subir um Supabase local do zero (containers, migrations, buckets, Edge Functions
 | [docs/runbooks/](docs/runbooks/) | Operação em produção: deploy de frontend/backend, backup, Stripe, Google Places, WhatsApp oficial, enriquecimento pelo site do lead, filtro de saída (egress) do VPS, aviso de mudança dos Termos e diagnóstico de incidentes |
 | [supabase/migrations/README.md](supabase/migrations/README.md) | Convenção de numeração e como aplicar uma migration nova |
 | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) | Fluxo de branch/PR, Conventional Commits e checklist antes de abrir PR |
+| [docs/TESTES_E2E.md](docs/TESTES_E2E.md) | Guia da suíte de testes ponta a ponta (E2E Playwright) e relatório de homologação de produção |
 | [docs/SECURITY.md](docs/SECURITY.md) | Política de segredos e como reportar uma vulnerabilidade |
 | [docs/adr/](docs/adr/) | Decisões de arquitetura registradas (por que self-hosted, por que deploy manual etc.) |
 | [docs/BRAND.md](docs/BRAND.md) | Identidade da marca |
