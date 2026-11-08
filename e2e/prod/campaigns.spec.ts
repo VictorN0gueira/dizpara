@@ -218,9 +218,11 @@ test.describe('Detalhe de campanha', () => {
     }
     await links.first().click()
     await page.waitForLoadState('networkidle')
-    // Deve mostrar alguma informação (nome, status, métricas)
-    const hasContent = await page.locator('h1, h2, [data-testid="campaign-name"]').count() > 0
-    expect(hasContent).toBeTruthy()
+    // Deve mostrar alguma informação (nome, status, métricas). count() não espera: logo depois do
+    // networkidle a página ainda podia estar com o ícone de carregamento e o teste falhava de forma
+    // intermitente. expect().toBeVisible() espera até o título aparecer. getByRole ignora o <h1> que só
+    // existe na impressão (hidden print:block), que um seletor CSS pegaria primeiro e daria falso negativo.
+    await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 15_000 })
   })
 
   test('detalhe mostra tab de Destinatários', async ({ page }) => {
