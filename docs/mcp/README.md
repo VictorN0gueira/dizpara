@@ -52,7 +52,7 @@ Cada tool exige o mesmo escopo que a rota de API equivalente ([lista completa em
 | `danger` | Destrutivo, exige escopo de exclusão explícito | `dizpara_leads_delete` |
 | `admin` | Só owner/admin (tags, webhooks) | `dizpara_webhooks_create` |
 
-Hoje são **63 tools** (1 por rota da API pública, prefixo `dizpara_` trocando `/`/`:` por `_`) — a mesma lista do menu **API e Integrações → Referência**. Distribuição por categoria: 25 `read`, 22 `write`, 9 `admin`, 6 `action`, 1 `danger`. Por classe de rate limit: 33 `write`, 28 `read`, 2 `send` (ver [Rate limits](#rate-limits-e-cota)). Só a tool `dizpara_me_get` não exige nenhum escopo (dados do próprio token).
+Hoje são **68 tools** (1 por rota da API pública, prefixo `dizpara_` trocando `/`/`:` por `_`) — a mesma lista do menu **API e Integrações → Referência**. Distribuição por categoria: 27 `read`, 25 `write`, 9 `admin`, 6 `action`, 1 `danger`. Por classe de rate limit: 36 `write`, 30 `read`, 2 `send` (ver [Rate limits](#rate-limits-e-cota)). Só a tool `dizpara_me_get` não exige nenhum escopo (dados do próprio token).
 
 ### Presets de escopo
 

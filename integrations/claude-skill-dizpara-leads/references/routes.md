@@ -5,6 +5,11 @@ Base: `https://api.dizpara.com/v1` · Auth: `Authorization: Bearer $DIZPARA_TOKE
 | Rota | O que faz | Escopo | Query/params | Corpo (JSON) |
 |---|---|---|---|---|
 | `GET /analytics/summary` | Métricas agregadas de campanhas, leads por dia/estado e distribuição de score (mesma contagem de leads de GET /leads) | analytics:read | — | — |
+| `GET /automations` | Lista as automações clássicas (gatilho+ação) da organização, paginado por cursor | automations:read | `limit`, `cursor` | — |
+| `POST /automations` | Cria uma automação clássica (gatilho+ação) -- bloqueia ai_qualify_lead habilitado no plano Básico | automations:write | — | `name`*, `event_type`*, `conditions`, `actions`*, `enabled` |
+| `GET /automations/{id}` | Detalhe de uma automação clássica (condições, ações e o espelho legado action_type/action_payload) | automations:read | `id`* | — |
+| `PATCH /automations/{id}` | Edita uma automação clássica (nome, condições, ações, event_type ou enabled) -- is_system é somente leitura | automations:write | `id`* | `name`, `event_type`, `conditions`, `actions`, `enabled` |
+| `DELETE /automations/{id}` | Exclui uma automação clássica -- is_system não pode ser excluída pela API | automations:write | `id`* | — |
 | `GET /campaigns` | Lista as campanhas da organização (filtros: status, channel, campaign_type) | campaigns:read | `status`, `channel`, `campaign_type`, `limit`, `cursor` | — |
 | `POST /campaigns` | Cria uma campanha de WhatsApp ou e-mail como rascunho ou agendada | campaigns:write | — | `name`*, `channel`*, `lead_ids`, `group_id`, `campaign_type`, `whatsapp_instance_id`, `email_config_id`, `whatsapp_template_id`, `message_mode`, `template_bindings`, `subject`, `body_text`, `send_speed`, `daily_limit`, `random_interval`, `send_optout_footer`, `work_hours_start`, `work_hours_end`, `end_at`, `scheduled_at`, `dispatch` |
 | `GET /campaigns/{id}` | Detalhe de uma campanha, com conteúdo da mensagem e estatísticas de destinatários | campaigns:read | `id`* | — |
