@@ -107,6 +107,7 @@ export function RadiusMap({ cities, radiusKm, onRadiusChange, index, onNearbyCit
         </div>
         <input
           type="range"
+          data-testid="radius-slider"
           min={MIN_RADIUS_KM}
           max={MAX_RADIUS_KM}
           step={RADIUS_STEP_KM}

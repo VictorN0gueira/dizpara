@@ -54,9 +54,11 @@ test.describe('Raio de expansão visual', () => {
 
     // Mapa (Leaflet, lazy-loaded) e slider aparecem.
     await expect(page.locator('.leaflet-container')).toBeVisible({ timeout: 10_000 })
-    // O modal também tem os 10 sliders de distribuição por cidade (max=100); só o do raio vai até 200
-    // km. Sem filtrar, o seletor casava 11 elementos e o Playwright recusava (strict mode).
-    const slider = page.locator('input[type="range"][max="200"]')
+    // O modal tem outros ranges além do raio: os sliders de distribuição por cidade (max=100) e, no modo
+    // personalizado, o de quantidade (max = min(500, restante), que pode valer 200 e colidir com um seletor por
+    // max). `input[type="range"]` sozinho casava vários elementos e o Playwright recusava (strict mode). O do
+    // raio tem data-testid próprio, que não depende de nenhum número fixo.
+    const slider = page.getByTestId('radius-slider')
     await expect(slider).toBeVisible()
 
     // Mover o slider atualiza o texto do raio exibido.

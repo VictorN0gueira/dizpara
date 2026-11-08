@@ -216,13 +216,16 @@ test.describe('Detalhe de campanha', () => {
       test.skip()
       return
     }
+    // O link da lista tem aria-label "Ver detalhes de <nome>": esse é o nome que o título da página precisa mostrar.
+    const nome = ((await links.first().getAttribute('aria-label')) ?? '').replace(/^Ver detalhes de /, '')
+    expect(nome).not.toBe('')
     await links.first().click()
     await page.waitForLoadState('networkidle')
-    // Deve mostrar alguma informação (nome, status, métricas). count() não espera: logo depois do
-    // networkidle a página ainda podia estar com o ícone de carregamento e o teste falhava de forma
-    // intermitente. expect().toBeVisible() espera até o título aparecer. getByRole ignora o <h1> que só
-    // existe na impressão (hidden print:block), que um seletor CSS pegaria primeiro e daria falso negativo.
-    await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 15_000 })
+    // count() não espera: logo depois do networkidle a página ainda podia estar com o ícone de carregamento e o
+    // teste falhava de forma intermitente. expect().toBeVisible() espera até o título aparecer. O h2 com o NOME da
+    // campanha clicada prova que abriu a campanha certa; "algum heading" passaria até com um modal aberto por cima
+    // (os avisos do app têm h2). getByRole também ignora o <h1> que só existe na impressão (hidden print:block).
+    await expect(page.getByRole('heading', { level: 2, name: nome, exact: true })).toBeVisible({ timeout: 15_000 })
   })
 
   test('detalhe mostra tab de Destinatários', async ({ page }) => {

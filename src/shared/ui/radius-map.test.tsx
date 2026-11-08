@@ -89,6 +89,15 @@ describe('RadiusMap', () => {
     expect(onRadiusChange).toHaveBeenCalledWith(50)
   })
 
+  test('o slider do raio tem data-testid estável (o E2E não pode depender de max=200, que colide com outros ranges do modal)', () => {
+    const container = mount(
+      <RadiusMap cities={[VITORIA]} radiusKm={25} onRadiusChange={vi.fn()} index={INDEX} />,
+    )
+    const el = container.querySelector('[data-testid="radius-slider"]')
+    expect(el).not.toBeNull()
+    expect((el as HTMLInputElement).type).toBe('range')
+  })
+
   test('mostra a lista de cidades vizinhas dentro do raio', () => {
     const container = mount(
       <RadiusMap cities={[VITORIA]} radiusKm={15} onRadiusChange={vi.fn()} index={INDEX} />,
