@@ -123,6 +123,15 @@ const MAX_NAME_LENGTH = 200
 /** Teto de destinos de webhook DISTINTOS (por host) numa requisição: cada host novo pode custar 2 consultas de DNS. */
 export const MAX_WEBHOOK_HOSTS = 10
 
+const isHttpUrl = (url: string): boolean => {
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'http:' || protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 const hostOf = (url: string): string => {
   try {
     return new URL(url).hostname.toLowerCase()
@@ -148,23 +157,81 @@ export async function assertWebhookActionsAllowed(
   actions: readonly TriggerAction[],
   classify?: HostClassifier,
 ): Promise<void> {
-  const porHost = new Map<string, { url: string; index: number }>()
-  actions.forEach((action, index) => {
-    if (action.action_type !== 'send_webhook') return
-    const url = String(action.action_payload.url)
-    const host = hostOf(url)
-    if (!porHost.has(host)) porHost.set(host, { url, index })
-  })
-  if (porHost.size === 0) return
+  const alvos = distinctByHost(
+    actions.flatMap((action, index) => (action.action_type === 'send_webhook' ? [{ url: String(action.action_payload.url), index }] : [])),
+  )
+  if (alvos.length === 0) return
 
   assertCanExportLeads(ctx)
-  if (porHost.size > MAX_WEBHOOK_HOSTS) {
-    throw errors.invalid(`Use no máximo ${MAX_WEBHOOK_HOSTS} destinos de webhook distintos por automação.`, { field: 'actions' })
+  await assertTargetsPublic(alvos, {
+    noun: 'webhook',
+    subject: 'A URL da ação send_webhook',
+    fieldOf: (index) => `actions[${index}].action_payload.url`,
+    classify,
+  })
+}
+
+/**
+ * Guard da `media_url` das ações `send_whatsapp` no CADASTRO: ela é baixada pela EVOLUTION, fora do filtro de egress,
+ * e o motor (media-url-guard.ts) descarta em silêncio a mídia que não for pública. Mesma regra e mesmos tetos do
+ * `send_webhook`, para não criar automação cuja mídia nunca seria enviada. Vazio é aceito: a tela grava `""` quando o
+ * usuário apaga o campo, e ler a automação e devolver as ações num PATCH não pode virar 400. Não há exigência de
+ * `leads:read`: a mídia sai da org, não os dados de lead.
+ */
+export async function assertMediaActionsAllowed(actions: readonly TriggerAction[], classify?: HostClassifier): Promise<void> {
+  const todos = actions.flatMap((action, index) => {
+    if (action.action_type !== 'send_whatsapp') return []
+    const url = typeof action.action_payload.media_url === 'string' ? action.action_payload.media_url.trim() : ''
+    return url ? [{ url, index }] : []
+  })
+
+  // Antes da rede E antes de deduplicar por host: texto que nem é URL http(s) não pode receber a mensagem enganosa de
+  // "IP privado", e uma 2ª mídia `ftp://` com o MESMO host de uma 1ª válida não pode sumir no dedupe (o motor a
+  // descartaria em silêncio: recurso que nasce morto).
+  for (const { url, index } of todos) {
+    if (!isHttpUrl(url)) {
+      throw errors.invalid('A URL da mídia da ação send_whatsapp deve ser uma URL http(s) válida.', {
+        field: `actions[${index}].action_payload.media_url`,
+      })
+    }
+  }
+  const alvos = distinctByHost(todos)
+  if (alvos.length === 0) return
+  await assertTargetsPublic(alvos, {
+    noun: 'mídia',
+    subject: 'A URL da mídia da ação send_whatsapp',
+    fieldOf: (index) => `actions[${index}].action_payload.media_url`,
+    classify,
+  })
+}
+
+interface Alvo {
+  url: string
+  index: number
+}
+
+/** Um alvo por hostname, na ordem de índice: a primeira ocorrência vence, então o erro aponta a ação de menor índice. */
+function distinctByHost(alvos: readonly Alvo[]): Alvo[] {
+  const porHost = new Map<string, Alvo>()
+  for (const alvo of alvos) {
+    const host = hostOf(alvo.url)
+    if (!porHost.has(host)) porHost.set(host, alvo)
+  }
+  return [...porHost.values()]
+}
+
+/** Teto de hosts distintos (400 antes de qualquer DNS) e depois o destino público, uma consulta por host. */
+async function assertTargetsPublic(
+  alvos: readonly Alvo[],
+  opts: { noun: string; subject: string; fieldOf: (index: number) => string; classify?: HostClassifier },
+): Promise<void> {
+  if (alvos.length > MAX_WEBHOOK_HOSTS) {
+    throw errors.invalid(`Use no máximo ${MAX_WEBHOOK_HOSTS} destinos de ${opts.noun} distintos por automação.`, { field: 'actions' })
   }
   // allSettled (e não Promise.all): o erro vem do destino de MENOR índice, e não de quem terminou o DNS primeiro.
   const resultados = await Promise.allSettled(
-    [...porHost.values()].map(({ url, index }) =>
-      assertUrlResolvesPublic(url, { subject: 'A URL da ação send_webhook', field: `actions[${index}].action_payload.url`, classify }),
+    alvos.map(({ url, index }) =>
+      assertUrlResolvesPublic(url, { subject: opts.subject, field: opts.fieldOf(index), classify: opts.classify }),
     ),
   )
   const primeiraFalha = resultados.find((r): r is PromiseRejectedResult => r.status === 'rejected')
@@ -214,6 +281,7 @@ async function handleCreate(ctx: ApiContext): Promise<ApiResult> {
   // Depois do gate de plano (checagem pura, barata) e antes de qualquer chamada ao banco: a checagem de
   // destino do send_webhook pode resolver DNS.
   await assertWebhookActionsAllowed(ctx, actions)
+  await assertMediaActionsAllowed(actions)
 
   // Dual-write (Ruling R2): action_type/action_payload são sempre o espelho de
   // actions[0], nunca um valor independente -- mesma regra de Automations.tsx:453.
@@ -345,7 +413,10 @@ async function handleUpdate(ctx: ApiContext): Promise<ApiResult> {
 
   // Só quando o PATCH envia `actions`: o que já está gravado (inclusive uma URL aceita pela tela) não é
   // reavaliado, senão renomear ou ativar uma automação antiga passaria a falhar.
-  if (body.actions !== undefined) await assertWebhookActionsAllowed(ctx, resolvedActions)
+  if (body.actions !== undefined) {
+    await assertWebhookActionsAllowed(ctx, resolvedActions)
+    await assertMediaActionsAllowed(resolvedActions)
+  }
 
   // Uma chamada só (update+select): a linha já foi confirmada existente/desta org
   // pelo findAutomation acima, então não precisa do dance de 2 passos (update,

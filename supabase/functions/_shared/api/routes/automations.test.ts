@@ -1070,3 +1070,121 @@ Deno.test('PATCH /automations/:id: domínio que RESOLVE para IP interno -> 400; 
     assertEquals((await aceito.def.handler(aceito.ctx)).status, 200)
   })
 })
+
+// ─── send_whatsapp: a media_url é baixada pela EVOLUTION, fora do filtro de egress ───────────────────────────
+//
+// O motor passa a descartar mídia que não seja pública (media-url-guard.ts); a API confere já no cadastro, com a mesma
+// regra, para não criar automação cuja mídia nunca seria enviada. A tela grava `media_url: ""` quando o usuário apaga o
+// campo, então vazio TEM de continuar aceito (ler a automação e devolver as ações num PATCH não pode virar 400).
+
+function whatsappAction(media_url: string | undefined, extra: Record<string, unknown> = {}) {
+  return {
+    action_type: 'send_whatsapp',
+    action_payload: { instance_id: 'inst-1', message: 'Olá', ...(media_url === undefined ? {} : { media_url, media_type: 'image' }), ...extra },
+  }
+}
+
+for (const url of ['http://kong:8000/x.png', 'http://10.1.2.3/x.png', 'http://127.0.0.1/x.png', 'http://[::1]/x.png']) {
+  Deno.test(`POST /automations: send_whatsapp com media_url ${url} -> 400 apontando actions[0].action_payload.media_url, zero chamadas ao banco`, async () => {
+    const { def, ctx, fake } = run('POST', '/automations', {
+      body: createBody({ actions: [whatsappAction(url)] }),
+      script: { tables: { triggers: [{ data: automationRow() }] } },
+    })
+    const e = await expectApiError(def.handler(ctx), 400, 'invalid_request')
+    assertEquals(e.details, { field: 'actions[0].action_payload.media_url' })
+    assert(/privado, interno ou reservado/.test(e.message), e.message)
+    assertEquals(callsOn(fake, 'triggers').length, 0)
+  })
+}
+
+Deno.test('POST /automations: media_url interna em uma ação que NÃO é a primeira aponta o índice dela', async () => {
+  const { def, ctx } = run('POST', '/automations', {
+    body: createBody({ actions: [{ action_type: 'add_tag', action_payload: { tag: 'vip' } }, whatsappAction('http://10.0.0.9/x.png')] }),
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  const e = await expectApiError(def.handler(ctx), 400, 'invalid_request')
+  assertEquals(e.details, { field: 'actions[1].action_payload.media_url' })
+})
+
+Deno.test('POST /automations: media_url vazia, só espaços, ausente ou pública -> 201 (vazio vem da própria tela)', async () => {
+  await withDns({ 'cdn.exemplo.com.br': ['93.184.216.34'] }, async () => {
+    for (const media of [undefined, '', '   ', 'https://cdn.exemplo.com.br/a.png']) {
+      const actions = [whatsappAction(media)]
+      const { def, ctx } = run('POST', '/automations', {
+        body: createBody({ actions }),
+        script: { tables: { triggers: [{ data: automationRow({ action_type: 'send_whatsapp', action_payload: actions[0].action_payload, actions }) }] } },
+      })
+      assertEquals((await def.handler(ctx)).status, 201, String(media))
+    }
+  })
+})
+
+Deno.test('POST /automations: media_url de domínio que RESOLVE para IP interno -> 400 (a rota usa o DNS)', async () => {
+  await withDns({ 'interno.cliente.com': ['10.0.0.5'] }, async () => {
+    const { def, ctx, fake } = run('POST', '/automations', {
+      body: createBody({ actions: [whatsappAction('https://interno.cliente.com/x.png')] }),
+      script: { tables: { triggers: [{ data: automationRow() }] } },
+    })
+    await expectApiError(def.handler(ctx), 400, 'invalid_request')
+    assertEquals(callsOn(fake, 'triggers').length, 0)
+  })
+})
+
+Deno.test('PATCH /automations/:id: actions com media_url interna -> 400; só renomear não reavalia a mídia já gravada', async () => {
+  const negado = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { actions: [whatsappAction('http://10.0.0.9/x.png')] },
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  const e = await expectApiError(negado.def.handler(negado.ctx), 400, 'invalid_request')
+  assertEquals(e.details, { field: 'actions[0].action_payload.media_url' })
+  assertEquals(callsOn(negado.fake, 'triggers').length, 1)
+
+  const gravada = [whatsappAction('http://10.0.0.9/legado.png')]
+  const existing = automationRow({ action_type: 'send_whatsapp', action_payload: gravada[0].action_payload, actions: gravada })
+  const renomear = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { name: 'Só o nome' },
+    script: { tables: { triggers: [{ data: existing }, { data: { ...existing, name: 'Só o nome' } }] } },
+  })
+  assertEquals((await renomear.def.handler(renomear.ctx)).status, 200)
+})
+
+Deno.test('POST /automations: media_url que não é uma URL http(s) -> 400 de URL inválida (não de rede interna), apontando a mídia', async () => {
+  for (const media of ['arquivo.png', 'ftp://exemplo.com/a.png', 'javascript:alert(1)']) {
+    const { def, ctx, fake } = run('POST', '/automations', {
+      body: createBody({ actions: [whatsappAction(media)] }),
+      script: { tables: { triggers: [{ data: automationRow() }] } },
+    })
+    const e = await expectApiError(def.handler(ctx), 400, 'invalid_request')
+    assertEquals(e.details, { field: 'actions[0].action_payload.media_url' }, media)
+    assert(e.message.includes('URL http(s) válida') && !e.message.includes('privado'), e.message)
+    assertEquals(callsOn(fake, 'triggers').length, 0)
+  }
+})
+
+Deno.test('POST /automations: protocolo inválido na 2ª ação com o MESMO host de uma 1ª válida -> 400 apontando a 2ª (o protocolo é conferido antes de deduplicar)', async () => {
+  await withDns({ 'a.exemplo.com': ['93.184.216.34'] }, async () => {
+    for (const segunda of ['ftp://a.exemplo.com/y.png', 'ws://a.exemplo.com/y.png']) {
+      const { def, ctx, fake } = run('POST', '/automations', {
+        body: createBody({ actions: [whatsappAction('https://a.exemplo.com/x.png'), whatsappAction(segunda)] }),
+        script: { tables: { triggers: [{ data: automationRow() }] } },
+      })
+      const e = await expectApiError(def.handler(ctx), 400, 'invalid_request')
+      assertEquals(e.details, { field: 'actions[1].action_payload.media_url' }, segunda)
+      assert(e.message.includes('URL http(s) válida'), e.message)
+      assertEquals(callsOn(fake, 'triggers').length, 0)
+    }
+  })
+})
+
+Deno.test('POST /automations: mídia repetida no mesmo host conta como UM destino e o erro aponta a primeira ocorrência', async () => {
+  const acoes = Array.from({ length: 12 }, (_, i) => whatsappAction(`http://10.0.0.5/${i}.png`))
+  const { def, ctx } = run('POST', '/automations', {
+    body: createBody({ actions: acoes }),
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  const e = await expectApiError(def.handler(ctx), 400, 'invalid_request')
+  assertEquals(e.details, { field: 'actions[0].action_payload.media_url' })
+  assert(!e.message.includes('no máximo'), 'um host repetido não pode estourar o teto de destinos distintos')
+})
