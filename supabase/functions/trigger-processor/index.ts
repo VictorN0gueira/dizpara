@@ -1552,13 +1552,14 @@ async function actionSendWebhook(
   if (!['http:', 'https:'].includes(urlObj.protocol)) return
 
   // Achado HIGH H2 (auditoria paridade 2026-10-02): o guard antigo (regex
-  // sobre o hostname literal) não resolve DNS -- cego a DNS rebinding (um
-  // domínio controlado pelo atacante resolve pra IP público no cadastro e
-  // pra IP interno na hora real do fetch). O nó http do flow-processor já
-  // usa isPublicHttpUrlResolved (resolve de verdade, _shared/evolution.ts)
-  // pro mesmo problema -- reusa aqui em vez de manter 2 guards divergentes.
+  // sobre o hostname literal) não resolvia DNS e divergia do cadastro.
+  // isPublicHttpUrlResolved (_shared/evolution.ts) resolve de verdade e usa a
+  // MESMA regra do cadastro da API/MCP (classifyWebhookHost, url-guard.ts); o nó
+  // http do flow-processor usa o mesmo helper, em vez de 2 guards divergentes.
+  // Reduz a janela de DNS rebinding, mas NÃO a elimina: o fetch resolve o nome
+  // de novo.
   if (!(await isPublicHttpUrlResolved(urlObj.toString()))) {
-    console.warn(`trigger ${trigger.id}: webhook SSRF bloqueado — ${payload.url}`)
+    console.warn(`trigger ${trigger.id}: webhook não enviado (destino não público ou DNS sem resposta em 2 s) — ${payload.url}`)
     return
   }
 

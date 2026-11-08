@@ -128,3 +128,15 @@ Deno.test('classifyWebhookHost: IP literal e nome interno são decididos SEM con
   assertEquals(await classifyWebhookHost('not a url', dns.resolve), 'blocked')
   assertEquals(dns.calls, [], 'nenhuma consulta DNS para literal/nome interno')
 })
+
+Deno.test('ponto final REPETIDO não esconde um host interno (kong.., localhost.., foo.internal..)', () => {
+  for (const h of ['kong..', 'localhost..', 'foo.internal..', 'a.local...', '127.0.0.1..']) {
+    assertEquals(isBlockedWebhookHost(h), true, h)
+  }
+})
+
+Deno.test('isBlockedWebhookUrl: ponto final repetido em host interno => bloqueado', () => {
+  for (const url of ['http://kong../x', 'http://localhost../x', 'http://foo.internal../x']) {
+    assertEquals(isBlockedWebhookUrl(url), true, url)
+  }
+})

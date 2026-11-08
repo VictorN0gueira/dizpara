@@ -5,7 +5,7 @@ import { classifyEmailError } from '../_shared/send-errors.ts'
 import { isRetryEligible, calcRetryAfter, MAX_RETRIES } from '../_shared/retry-policy.ts'
 import { logCampaignEvent, logBatchSent } from '../_shared/campaign-events.ts'
 import { buildCompletionMessageBody } from '../_shared/campaign-completion-message.ts'
-import { isPublicHttpUrl } from '../_shared/evolution.ts'
+import { isPublicHttpUrlResolved } from '../_shared/evolution.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { logError } from '../_shared/log-error.ts'
 import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
@@ -453,11 +453,11 @@ Deno.serve(async (req) => {
 
   if (mediaUrl) {
     try {
-      // Valida URL para prevenir SSRF — aceita apenas http/https externos.
-      // isPublicHttpUrl (evolution.ts) corrige o bug de IPv6 entre colchetes
-      // que a versão inline anterior tinha (new URL('http://[::1]/').hostname
-      // === '[::1]', não '::1' — os testes de loopback/link-local nunca batiam).
-      if (!isPublicHttpUrl(mediaUrl)) {
+      // Valida URL para prevenir SSRF — aceita apenas http/https externos. ESTE processo é quem faz o fetch E
+      // anexa o corpo ao e-mail (SSRF com leitura), então usa a versão que RESOLVE o DNS e exige IP público: a
+      // síncrona não enxerga um domínio que aponta para a rede interna (ex.: 127.0.0.1.nip.io). Roda uma vez por
+      // execução, não por destinatário. DNS sem resposta = sem anexo (o e-mail sai igual).
+      if (!(await isPublicHttpUrlResolved(mediaUrl))) {
         console.warn('[send-email] mediaUrl bloqueado (SSRF ou protocolo inválido):', mediaUrl)
       } else {
         const res = await fetch(mediaUrl, {

@@ -91,7 +91,8 @@ const INTERNAL_SUFFIXES = ['.localhost', '.local', '.localdomain', '.internal', 
 
 /** true = o host NÃO pode receber webhook (privado, reservado, interno ou ilegível). */
 export function isBlockedWebhookHost(rawHost: string): boolean {
-  const host = rawHost.trim().toLowerCase().replace(/\.$/, '')
+  // `\.+`: um ponto final só é a forma absoluta do nome, mas `kong..` não pode escapar da regra de rótulo único.
+  const host = rawHost.trim().toLowerCase().replace(/\.+$/, '')
   if (!host) return true
 
   if (host.startsWith('[') && host.endsWith(']')) {
@@ -143,7 +144,7 @@ function isLiteralIp(host: string): boolean {
 export async function classifyWebhookHost(url: string, resolve: DnsResolver = denoResolver): Promise<HostClass> {
   let host: string
   try {
-    host = new URL(url).hostname.toLowerCase().replace(/\.$/, '')
+    host = new URL(url).hostname.toLowerCase().replace(/\.+$/, '')
   } catch {
     return 'blocked'
   }

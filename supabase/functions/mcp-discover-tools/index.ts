@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { mcpListTools, type McpServerAuth } from '../_shared/mcpClient.ts'
-import { isPublicHttpUrl } from '../_shared/evolution.ts'
+import { isPublicHttpUrlResolved } from '../_shared/evolution.ts'
 import { logError } from '../_shared/log-error.ts'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 
@@ -77,8 +77,15 @@ Deno.serve(async (req: Request) => {
   // restringir escrita a owner/admin nesta mesma rodada de correção; até
   // então (e em qualquer lacuna futura de RLS) um UPDATE direto via
   // PostgREST podia trocar a URL para um alvo interno sem passar pelo gate.
-  if (!isPublicHttpUrl(server.url)) {
+  // Este processo é quem faz o fetch e devolve o erro/corpo ao usuário (SSRF com leitura), então resolve o DNS e
+  // exige IP público (mesma regra do cadastro); a versão síncrona não vê um domínio que aponta para a rede interna.
+  if (!(await isPublicHttpUrlResolved(server.url))) {
     return json({ error: 'A URL cadastrada para este servidor MCP não é mais válida (rede privada/local).' }, 400, origin)
+  }
+  // A URL do token OAuth também é buscada por ESTE processo (POST com client_id/client_secret) e ninguém a
+  // conferia no uso: só o cadastro, com a regra fraca. Mesma regra do servidor.
+  if (server.oauth_token_url && !(await isPublicHttpUrlResolved(server.oauth_token_url))) {
+    return json({ error: 'A URL de token OAuth cadastrada para este servidor MCP não é mais válida (rede privada/local).' }, 400, origin)
   }
 
   const { data: keyData } = await supabase.rpc('get_mcp_server_key', {

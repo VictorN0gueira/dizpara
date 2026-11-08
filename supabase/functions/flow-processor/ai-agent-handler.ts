@@ -158,9 +158,10 @@ async function executeHttpTool(
     return JSON.stringify({ error: 'URL inválida ou bloqueada por segurança (SSRF)' })
   }
   // Fase 4a da mega-auditoria (ALTO): a checagem acima só olha o hostname
-  // literal, cega a DNS rebinding (domínio resolve pra IP público na hora do
-  // cadastro/config e pra IP interno na hora real do fetch). Camada
-  // adicional que resolve de verdade e valida os IPs retornados.
+  // literal, cega a um domínio que RESOLVE pra IP interno. Camada adicional que
+  // resolve de verdade e exige IP público (mesma regra do cadastro da API/MCP).
+  // Reduz a janela de DNS rebinding, mas NÃO a elimina: o fetch resolve o nome
+  // de novo, e um DNS que alterna entre a checagem e a conexão ainda passa.
   if (!(await isPublicHttpUrlResolved(rawUrl))) {
     return JSON.stringify({ error: 'URL inválida ou bloqueada por segurança (SSRF)' })
   }
@@ -1196,13 +1197,17 @@ export async function executeMcpTool(
 
     // Fase 4a da mega-auditoria (CRÍTICO): executeMcpTool nunca revalidava a
     // URL antes de chamar mcpCallTool — só save-mcp-server (cadastro) e
-    // mcp-discover-tools (listagem) faziam isPublicHttpUrl. TOCTOU real: um
-    // domínio resolvendo pra IP público no cadastro e pra IP interno/loopback
-    // depois (DNS rebinding) passava direto na EXECUÇÃO do fluxo, que roda
-    // desatendida via cron/gatilho — sem essa checagem, SSRF de leitura
-    // contra qualquer serviço interno do VPS a cada disparo do fluxo.
+    // mcp-discover-tools (listagem) a conferiam. A EXECUÇÃO do fluxo roda
+    // desatendida via cron/gatilho, então a URL é conferida aqui, resolvendo o
+    // DNS e exigindo IP público (mesma regra do cadastro). Reduz a janela de DNS
+    // rebinding, mas NÃO a elimina: o fetch resolve o nome de novo.
     if (!(await isPublicHttpUrlResolved(server.url))) {
       return JSON.stringify({ error: 'A URL cadastrada para este servidor MCP não é mais válida (rede privada/local).' })
+    }
+    // A URL do token OAuth também é buscada neste processo (POST com client_id/client_secret) e não era
+    // conferida na execução: só no cadastro, com a regra fraca. Mesma regra do servidor.
+    if (server.oauth_token_url && !(await isPublicHttpUrlResolved(server.oauth_token_url))) {
+      return JSON.stringify({ error: 'A URL de token OAuth cadastrada para este servidor MCP não é mais válida (rede privada/local).' })
     }
 
     const { data: keyData } = await supabase.rpc('get_mcp_server_key', {

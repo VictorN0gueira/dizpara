@@ -20,6 +20,8 @@
 // (`_shared/retry-policy.ts`) — mudar o formato aqui muda esse comportamento
 // em produção sem ninguém perceber.
 
+import { classifyWebhookHost, type DnsResolver, isBlockedWebhookHost } from './api/url-guard.ts'
+
 export const DEFAULT_EVO_URL = 'https://api-evolution-api.d1bqam.easypanel.host'
 
 export function getEvoEnvUrl(): string {
@@ -59,20 +61,19 @@ export function assertEvoHost(url: string, allowedHostname: string): string {
  * do original NUNCA batiam — bug pré-existente e latente, achado ao escrever o
  * teste desta função. Removidos os colchetes antes de comparar; a versão
  * original em send-whatsapp fica intocada até a migração da Onda D.
+ *
+ * A regra literal agora é a MESMA do cadastro de webhooks (`isBlockedWebhookHost`,
+ * url-guard.ts). O regex por prefixo que existia aqui deixava passar nome de
+ * serviço da stack (`kong`, `meta`), `[::]`, 100.64/10, 169.254.x fora do
+ * endereço de metadados, 198.18/15 e `0.x`, e recusava `10.empresa.com.br`.
+ * Esta versão NÃO resolve DNS: um nome COM ponto que resolve para IP interno só
+ * é pego por `isPublicHttpUrlResolved` (abaixo), que deve ser preferida quando
+ * este processo é quem faz o `fetch`.
  */
 export function isPublicHttpUrl(url: string): boolean {
   try {
     const u = new URL(url)
-    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '')
-    const isInternal =
-      h === 'localhost' || h === '0.0.0.0' || h === '::1' ||
-      /^127\./.test(h) || /^10\./.test(h) ||
-      /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
-      h === '169.254.169.254' ||
-      /^fe[89ab][0-9a-f]:/i.test(h) ||
-      /^f[cd][0-9a-f]{2}:/i.test(h) || /^::ffff:/i.test(h)
-    const validProtocol = ['http:', 'https:'].includes(u.protocol)
-    return !isInternal && validProtocol
+    return (u.protocol === 'http:' || u.protocol === 'https:') && !isBlockedWebhookHost(u.hostname)
   } catch {
     return false
   }
@@ -80,37 +81,34 @@ export function isPublicHttpUrl(url: string): boolean {
 
 /**
  * Fase 4a da mega-auditoria (ALTO, estrutural): isPublicHttpUrl (acima) só
- * olha o hostname LITERAL — cego a DNS rebinding. Um domínio controlado pelo
- * atacante resolve pra IP público no cadastro/validação e pra IP interno na
- * hora real do fetch. Resolve o hostname pros IPs reais (Deno.resolveDns já
- * funciona neste runtime self-hosted, confirmado em test-smtp) e valida cada
- * um contra o mesmo blocklist. Falha de resolução = bloqueado (fail-closed):
- * se o DNS não resolve, o fetch real falharia de qualquer forma, então não
- * há custo real em recusar aqui. Chamar isso IMEDIATAMENTE antes do fetch
- * real (não só no cadastro), já que a resolução pode mudar entre os dois
- * momentos.
+ * olha o hostname LITERAL — cego a um domínio que RESOLVE para IP interno.
+ * Resolve o hostname pros IPs reais (Deno.resolveDns já funciona neste
+ * runtime self-hosted, confirmado em test-smtp) e exige que TODOS sejam
+ * públicos. Falha de resolução = bloqueado (fail-closed): se o DNS não
+ * resolve, o fetch real falharia de qualquer forma.
+ *
+ * A regra é a MESMA que o cadastro aplica (classifyWebhookHost, url-guard.ts):
+ * o regex por prefixo de hostname que existia aqui recusava `10.empresa.com.br`
+ * (domínio legítimo) e deixava passar 100.64/10, 169.254.x fora do endereço de
+ * metadados, 198.18/15, `::` e `0.x`, então a API/MCP criava automação que
+ * nascia morta e o despacho era mais fraco que o cadastro. O protocolo
+ * (http/https) continua conferido aqui porque o classificador não o confere.
+ *
+ * Chamar IMEDIATAMENTE antes do fetch real (não só no cadastro). Isso reduz a
+ * janela de DNS rebinding mas NÃO a elimina: o fetch resolve o nome de novo, e
+ * um DNS que alterna entre a checagem e a conexão ainda pode passar.
+ *
+ * `resolve` é injetável para teste (sem ele, a consulta DNS é de verdade).
  */
-export async function isPublicHttpUrlResolved(url: string): Promise<boolean> {
-  if (!isPublicHttpUrl(url)) return false
-  let hostname: string
+export async function isPublicHttpUrlResolved(url: string, resolve?: DnsResolver): Promise<boolean> {
+  let protocol: string
   try {
-    hostname = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    protocol = new URL(url).protocol
   } catch {
     return false
   }
-  // Hostname já é um IP literal (v4 ou v6) — isPublicHttpUrl já validou o valor exato.
-  if (/^[\d.]+$/.test(hostname) || hostname.includes(':')) return true
-  try {
-    const [ipv4, ipv6] = await Promise.all([
-      Deno.resolveDns(hostname, 'A').catch(() => [] as string[]),
-      Deno.resolveDns(hostname, 'AAAA').catch(() => [] as string[]),
-    ])
-    const ips = [...ipv4, ...ipv6]
-    if (ips.length === 0) return false
-    return ips.every((ip) => isPublicHttpUrl(`http://${ip.includes(':') ? `[${ip}]` : ip}`))
-  } catch {
-    return false
-  }
+  if (protocol !== 'http:' && protocol !== 'https:') return false
+  return (await classifyWebhookHost(url, resolve)) === 'public'
 }
 
 export interface EvoTarget {

@@ -1509,9 +1509,11 @@ async function executeActionNode(
 
       // SSRF check após montar URL final (inclui query params e auth).
       // Fase 4a da mega-auditoria (ALTO): a checagem local antiga (isSsrfBlocked,
-      // removida) não tinha proteção IPv6 nenhuma e não resolvia DNS (cega a
-      // rebinding) — trocada pelo helper compartilhado, mais completo e usado
-      // no mesmo ponto de execução real pelos outros nós HttpTool/McpTool.
+      // removida) não tinha proteção IPv6 nenhuma e não resolvia DNS — trocada
+      // pelo helper compartilhado (resolve o DNS e usa a mesma regra do cadastro),
+      // usado no mesmo ponto de execução real pelos outros nós HttpTool/McpTool.
+      // Reduz a janela de DNS rebinding, mas NÃO a elimina: o fetch resolve o nome
+      // de novo.
       if (!(await isPublicHttpUrlResolved(finalUrl))) throw new Error('SSRF blocked: URL não permitida')
 
       // Build body conforme body_type
