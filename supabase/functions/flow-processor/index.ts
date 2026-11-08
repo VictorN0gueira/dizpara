@@ -2,7 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import nodemailer from 'npm:nodemailer'
 import { loadAiHistory, saveAiHistory, callAiProvider, type ToolNode } from './ai-agent-handler.ts'
 import { resolveTokens } from './tokens.ts'
-import { shouldSkipRealEffect } from './actionDryRun.ts'
+import { shouldSkipRealEffect, dryRunMediaOutput } from './actionDryRun.ts'
 import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
@@ -939,6 +939,8 @@ async function executeActionNode(
 
   const contextSnapshot = buildContextSnapshot(lead)
   let nodeInput: Record<string, unknown> = { ...contextSnapshot }
+  // Só no "testar nó" (simulação): aviso de que o anexo seria descartado no envio real. Entra no `output` do nó.
+  let dryRunMediaNote: Record<string, unknown> = {}
 
   try {
     if (resource === 'lead') {
@@ -1341,6 +1343,10 @@ async function executeActionNode(
               })
               throw sendErr
             }
+          } else if (mediaType && mediaUrl) {
+            // Simulação: nada é enviado, mas o guard consulta o DNS para o usuário descobrir agora, e não em produção,
+            // que o anexo cairia. Só leitura de DNS; o `mediaUrl` cru nunca vai a lugar nenhum daqui.
+            dryRunMediaNote = dryRunMediaOutput(await allowedMediaUrl(mediaUrl))
           }
         }
       }
@@ -1633,7 +1639,7 @@ async function executeActionNode(
     nodesLog.push({
       node_id: node.id, type: 'action', status: 'success', duration_ms: Date.now() - nodeStart,
       input: sanitizeIO(nodeInput),
-      output: { resource, operation, ...(dryRun && resource !== 'http' ? { simulated: true } : {}) },
+      output: { resource, operation, ...(dryRun && resource !== 'http' ? { simulated: true } : {}), ...dryRunMediaNote },
     })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)

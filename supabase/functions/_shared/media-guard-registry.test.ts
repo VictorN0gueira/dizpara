@@ -164,6 +164,18 @@ Deno.test('o circuit breaker de interativas do send-whatsapp ignora a degradaç�
   }
 })
 
+Deno.test('o "testar nó" do Fluxos PLUS avisa a queda de mídia: consulta o guard na simulação e põe o aviso no output', () => {
+  const codigo = lerCodigo('flow-processor/index.ts')
+  assert(
+    /throw sendErr\s*\}\s*\} else if \(mediaType && mediaUrl\) \{\s*dryRunMediaNote = dryRunMediaOutput\(await allowedMediaUrl\(mediaUrl\)\)\s*\}/.test(codigo),
+    'flow-processor/index.ts deixou de conferir a mídia na simulação do "testar nó", ou o ramo saiu do `else` do envio real (a execução real passaria a gastar DNS e a gravar o aviso no nodes_log).',
+  )
+  assert(
+    codigo.includes('...dryRunMediaNote }'),
+    'flow-processor/index.ts não põe o aviso de mídia no output do nó (o usuário não veria o aviso no "testar nó").',
+  )
+})
+
 Deno.test('o guard de mídia liga a memória do processo só com o resolvedor padrão, e a chave é o hostname', () => {
   const codigo = lerCodigo('_shared/media-url-guard.ts')
   assert(

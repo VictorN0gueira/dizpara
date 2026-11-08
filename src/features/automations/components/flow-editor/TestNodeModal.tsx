@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { supabase } from '@/shared/lib/supabase'
 import { buildOrIlikeTerm } from '@/shared/lib/postgrestEscape'
 import { FlowNodeIOPanel } from './FlowNodeIOPanel'
+import { MediaAvisoBanner } from './MediaAvisoBanner'
 import type { FlowNodeLog } from './types'
 
 type Lead = { id: string; name: string; email: string | null; phone: string | null }
@@ -174,6 +175,7 @@ export function TestNodeModal({ flowId, nodeId, orgId, onClose }: Props) {
                   >
                     {result.simulated ? 'Simulado' : 'Executado de verdade'}
                   </span>
+                  <MediaAvisoBanner node={result.node} />
                   <FlowNodeIOPanel node={result.node} />
                 </div>
               )}
