@@ -1131,6 +1131,7 @@ const ALL_SCOPES = [
   'leads:read', 'leads:write', 'leads:delete', 'leads:capture', 'campaigns:read', 'campaigns:write', 'campaigns:send',
   'forms:read', 'forms:write', 'forms:submit', 'pipeline:read', 'pipeline:write', 'groups:read', 'groups:write',
   'smartlists:read', 'smartlists:write', 'tags:read', 'tags:write', 'whatsapp:read', 'email:read', 'templates:read', 'org:read', 'analytics:read', 'webhooks:manage',
+  'automations:read', 'automations:write',
 ]
 
 Deno.test('(M1) tools/list anuncia as anotações de toolAnnotations: apagar tag/formulário/grupo é destrutivo, GET de webhook é somente-leitura', async () => {

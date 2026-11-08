@@ -9,6 +9,46 @@
   },
   {
     "method": "GET",
+    "path": "/automations",
+    "scope": "automations:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Lista as automações clássicas (gatilho+ação) da organização, paginado por cursor"
+  },
+  {
+    "method": "POST",
+    "path": "/automations",
+    "scope": "automations:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "summary": "Cria uma automação clássica (gatilho+ação) -- bloqueia ai_qualify_lead habilitado no plano Básico"
+  },
+  {
+    "method": "DELETE",
+    "path": "/automations/:id",
+    "scope": "automations:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Exclui uma automação clássica -- is_system não pode ser excluída pela API"
+  },
+  {
+    "method": "GET",
+    "path": "/automations/:id",
+    "scope": "automations:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "summary": "Detalhe de uma automação clássica (condições, ações e o espelho legado action_type/action_payload)"
+  },
+  {
+    "method": "PATCH",
+    "path": "/automations/:id",
+    "scope": "automations:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "summary": "Edita uma automação clássica (nome, condições, ações, event_type ou enabled) -- is_system é somente leitura"
+  },
+  {
+    "method": "GET",
     "path": "/campaigns",
     "scope": "campaigns:read",
     "rateClass": "read",

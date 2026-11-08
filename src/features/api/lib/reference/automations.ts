@@ -149,7 +149,7 @@ const updateEventTypeParam: ApiParamDoc = {
 
 const updateConditionsParam: ApiParamDoc = {
   ...conditionsParam,
-  description: `Novo filtro -- SUBSTITUI o atual por inteiro quando enviado (sem mesclagem). Omitido = mantém o filtro atual (validado contra o \`event_type\` ATUAL da automação, a menos que \`event_type\` também esteja mudando nesta mesma requisição). ${CONDITIONS_DESCRIPTION}`,
+  description: `Novo filtro -- SUBSTITUI o atual por inteiro quando enviado (sem mesclagem); o valor enviado é validado contra o \`event_type\` ATUAL da automação, ou contra o novo se \`event_type\` também estiver mudando nesta mesma requisição. Omitido = mantém o filtro atual, sem revalidar. ${CONDITIONS_DESCRIPTION}`,
 }
 
 const updateActionsParam: ApiParamDoc = {

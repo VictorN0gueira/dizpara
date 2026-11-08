@@ -1503,6 +1503,197 @@
     "bodyParams": []
   },
   {
+    "name": "dizpara_automations_list",
+    "description": "Lista as automações clássicas (gatilho+ação) da organização, paginado por cursor",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "description": "Itens por página, de 1 a 200 (padrão 50)."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Valor de `meta.next_cursor` da página anterior, para buscar a próxima. Omita na primeira página."
+        }
+      },
+      "required": []
+    },
+    "category": "read",
+    "scope": "automations:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/automations",
+    "pathParams": [],
+    "queryParams": [
+      "limit",
+      "cursor"
+    ],
+    "bodyParams": []
+  },
+  {
+    "name": "dizpara_automations_get",
+    "description": "Detalhe de uma automação clássica (condições, ações e o espelho legado action_type/action_payload)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da automação (campo `id` devolvido por `GET /automations`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "read",
+    "scope": "automations:read",
+    "rateClass": "read",
+    "idempotency": "none",
+    "method": "GET",
+    "path": "/automations/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
+  },
+  {
+    "name": "dizpara_automations_create",
+    "description": "Cria uma automação clássica (gatilho+ação) -- bloqueia ai_qualify_lead habilitado no plano Básico",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Nome da automação (até 200 caracteres), só para sua própria organização -- a UI mostra para o usuário, a entrega não depende dele."
+        },
+        "event_type": {
+          "type": "string",
+          "description": "Evento que dispara a automação: `lead_created`, `lead_status_changed`, `scheduled`, `form_submitted`, `tag_added` ou `message_received`."
+        },
+        "conditions": {
+          "type": "object",
+          "description": "Filtro aplicado ao evento antes de rodar as ações. Omitido equivale a `{}` (sem filtro, exceto o padrão de `skip_bulk_import` em `lead_created`). A forma de `conditions` depende do `event_type` (todas aceitam o filtro global opcional `tag_contains`, **exceto `tag_added`**):\n\n- **`lead_created`**: `skip_bulk_import` (opcional, string `\"true\"`/`\"false\"` -- nunca um booleano; `\"true\"` ignora leads vindos de importação em massa, é o padrão quando omitido).\n- **`lead_status_changed`**: `from_status` e `to_status` (ambos opcionais, cada um `\"\"` [qualquer] ou um de `novo`, `em_contato`, `qualificado`, `descartado`, `vendido`).\n- **`scheduled`**: `run_at` (obrigatório, data/hora ISO -- aceita tanto `AAAA-MM-DDTHH:mm` quanto um formato com fuso horário); `repeat` (opcional, `once`, `daily` ou `weekly`; omitido equivale a `once`). Depois do 1º disparo, o próprio sistema pode gravar `last_fired` e `scheduled_failed_lead_ids` neste objeto -- a API aceita essas 2 chaves de volta se você as reenviar (por exemplo, ao reler a automação e editar só o nome), mas nunca é preciso defini-las na criação.\n- **`form_submitted`**: `form_id` (opcional, `\"\"`/omitido = qualquer formulário).\n- **`tag_added`**: `tag` (opcional, `\"\"`/omitido = qualquer tag). Este é o único evento que NÃO aceita `tag_contains`.\n- **`message_received`**: não tem campo específico -- só o filtro global `tag_contains`.\n\nQualquer campo fora dessa lista para o `event_type` escolhido é rejeitado com 400."
+        },
+        "actions": {
+          "type": "array",
+          "items": {},
+          "description": "`actions` é uma lista com 1 ou mais ações, cada uma `{ \"action_type\": ..., \"action_payload\": ... }`. A forma de `action_payload` depende do `action_type`:\n\n- **`send_whatsapp`**: `instance_id` (obrigatório); `message` (obrigatório, a menos que `message_mode` seja `\"template\"`); `message_mode` (opcional, `template`/`free`/`combined`); `whatsapp_template_id` (obrigatório quando `message_mode` é `\"template\"`); `template_bindings` (opcional, só junto de um template); `target` (opcional, `lead` ou `group`); `group_jid` (obrigatório quando `target` é `\"group\"`); `media_url`, `media_type`, `mention_all` (opcional, string `\"true\"`/`\"false\"`).\n- **`send_email`**: `email_config_id`, `subject` e `message` (todos obrigatórios).\n- **`add_tag`** / **`remove_tag`**: `tag` (obrigatório, texto não vazio).\n- **`add_note`**: `note` (obrigatório, texto não vazio).\n- **`send_webhook`**: `url` (obrigatório, http ou https).\n- **`assign_to_group`**: `group_id` (obrigatório).\n- **`update_score`**: `operation` (obrigatório, `set`/`increment`/`decrement`) e `value` (obrigatório, texto representando um inteiro de 0 a 100).\n- **`change_status`**: `status` (obrigatório, um de `novo`, `em_contato`, `qualificado`, `descartado`, `vendido` -- sem valor padrão).\n- **`ai_qualify_lead`**: sem campos (`{}`). Só permitida quando `event_type` é `message_received`; para qualquer outro evento a API rejeita com 400. Exige plano Starter, Pro ou Business para ficar ATIVA (veja abaixo) -- o plano Básico pode salvá-la desativada, mas não ativá-la.\n\nQualquer combinação de `action_type`/`event_type` fora da regra acima, ou um `action_payload` com campo desconhecido/faltando, é rejeitada com 400 -- e derruba a lista INTEIRA (nenhuma ação é salva parcialmente)."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Se a automação já nasce ativa. Padrão `true`. Automações com `ai_qualify_lead` em `actions` só podem ficar `enabled: true` nos planos Starter, Pro ou Business -- o plano Básico pode criar/editar a automação, mas só com `enabled: false`. Tentar ativar (ou criar já ativa) uma automação assim no plano Básico devolve 402."
+        }
+      },
+      "required": [
+        "name",
+        "event_type",
+        "actions"
+      ]
+    },
+    "category": "write",
+    "scope": "automations:write",
+    "rateClass": "write",
+    "idempotency": "optional",
+    "method": "POST",
+    "path": "/automations",
+    "pathParams": [],
+    "queryParams": [],
+    "bodyParams": [
+      "name",
+      "event_type",
+      "conditions",
+      "actions",
+      "enabled"
+    ]
+  },
+  {
+    "name": "dizpara_automations_update",
+    "description": "Edita uma automação clássica (nome, condições, ações, event_type ou enabled) -- is_system é somente leitura",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da automação (campo `id` devolvido por `GET /automations`)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Novo nome da automação (até 200 caracteres). Omitido = mantém o nome atual."
+        },
+        "event_type": {
+          "type": "string",
+          "description": "Evento que dispara a automação: `lead_created`, `lead_status_changed`, `scheduled`, `form_submitted`, `tag_added` ou `message_received`. Se enviado, `conditions` e `actions` também precisam vir na mesma requisição (a API nunca deixa uma automação com evento novo e condição/ação de um evento antigo)."
+        },
+        "conditions": {
+          "type": "object",
+          "description": "Novo filtro -- SUBSTITUI o atual por inteiro quando enviado (sem mesclagem); o valor enviado é validado contra o `event_type` ATUAL da automação, ou contra o novo se `event_type` também estiver mudando nesta mesma requisição. Omitido = mantém o filtro atual, sem revalidar. A forma de `conditions` depende do `event_type` (todas aceitam o filtro global opcional `tag_contains`, **exceto `tag_added`**):\n\n- **`lead_created`**: `skip_bulk_import` (opcional, string `\"true\"`/`\"false\"` -- nunca um booleano; `\"true\"` ignora leads vindos de importação em massa, é o padrão quando omitido).\n- **`lead_status_changed`**: `from_status` e `to_status` (ambos opcionais, cada um `\"\"` [qualquer] ou um de `novo`, `em_contato`, `qualificado`, `descartado`, `vendido`).\n- **`scheduled`**: `run_at` (obrigatório, data/hora ISO -- aceita tanto `AAAA-MM-DDTHH:mm` quanto um formato com fuso horário); `repeat` (opcional, `once`, `daily` ou `weekly`; omitido equivale a `once`). Depois do 1º disparo, o próprio sistema pode gravar `last_fired` e `scheduled_failed_lead_ids` neste objeto -- a API aceita essas 2 chaves de volta se você as reenviar (por exemplo, ao reler a automação e editar só o nome), mas nunca é preciso defini-las na criação.\n- **`form_submitted`**: `form_id` (opcional, `\"\"`/omitido = qualquer formulário).\n- **`tag_added`**: `tag` (opcional, `\"\"`/omitido = qualquer tag). Este é o único evento que NÃO aceita `tag_contains`.\n- **`message_received`**: não tem campo específico -- só o filtro global `tag_contains`.\n\nQualquer campo fora dessa lista para o `event_type` escolhido é rejeitado com 400."
+        },
+        "actions": {
+          "type": "array",
+          "items": {},
+          "description": "Nova lista de ações -- SUBSTITUI a atual por inteiro quando enviada. Omitida = mantém as ações atuais. `actions` é uma lista com 1 ou mais ações, cada uma `{ \"action_type\": ..., \"action_payload\": ... }`. A forma de `action_payload` depende do `action_type`:\n\n- **`send_whatsapp`**: `instance_id` (obrigatório); `message` (obrigatório, a menos que `message_mode` seja `\"template\"`); `message_mode` (opcional, `template`/`free`/`combined`); `whatsapp_template_id` (obrigatório quando `message_mode` é `\"template\"`); `template_bindings` (opcional, só junto de um template); `target` (opcional, `lead` ou `group`); `group_jid` (obrigatório quando `target` é `\"group\"`); `media_url`, `media_type`, `mention_all` (opcional, string `\"true\"`/`\"false\"`).\n- **`send_email`**: `email_config_id`, `subject` e `message` (todos obrigatórios).\n- **`add_tag`** / **`remove_tag`**: `tag` (obrigatório, texto não vazio).\n- **`add_note`**: `note` (obrigatório, texto não vazio).\n- **`send_webhook`**: `url` (obrigatório, http ou https).\n- **`assign_to_group`**: `group_id` (obrigatório).\n- **`update_score`**: `operation` (obrigatório, `set`/`increment`/`decrement`) e `value` (obrigatório, texto representando um inteiro de 0 a 100).\n- **`change_status`**: `status` (obrigatório, um de `novo`, `em_contato`, `qualificado`, `descartado`, `vendido` -- sem valor padrão).\n- **`ai_qualify_lead`**: sem campos (`{}`). Só permitida quando `event_type` é `message_received`; para qualquer outro evento a API rejeita com 400. Exige plano Starter, Pro ou Business para ficar ATIVA (veja abaixo) -- o plano Básico pode salvá-la desativada, mas não ativá-la.\n\nQualquer combinação de `action_type`/`event_type` fora da regra acima, ou um `action_payload` com campo desconhecido/faltando, é rejeitada com 400 -- e derruba a lista INTEIRA (nenhuma ação é salva parcialmente)."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Ativa (`true`) ou desativa (`false`) a automação. Omitido = mantém o estado atual. É assim que o botão de pausar/retomar do app funciona. Automações com `ai_qualify_lead` em `actions` só podem ficar `enabled: true` nos planos Starter, Pro ou Business -- o plano Básico pode criar/editar a automação, mas só com `enabled: false`. Tentar ativar (ou criar já ativa) uma automação assim no plano Básico devolve 402."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "write",
+    "scope": "automations:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "PATCH",
+    "path": "/automations/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": [
+      "name",
+      "event_type",
+      "conditions",
+      "actions",
+      "enabled"
+    ]
+  },
+  {
+    "name": "dizpara_automations_delete",
+    "description": "Exclui uma automação clássica -- is_system não pode ser excluída pela API",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID da automação (campo `id` devolvido por `GET /automations`)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "category": "write",
+    "scope": "automations:write",
+    "rateClass": "write",
+    "idempotency": "none",
+    "method": "DELETE",
+    "path": "/automations/:id",
+    "pathParams": [
+      "id"
+    ],
+    "queryParams": [],
+    "bodyParams": []
+  },
+  {
     "name": "dizpara_groups_list",
     "description": "Lista os grupos de leads da organização, com a contagem de membros",
     "inputSchema": {

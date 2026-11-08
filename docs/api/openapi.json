@@ -46,6 +46,10 @@
       "description": "As etapas do funil de vendas (as colunas do Kanban) e quantos leads há em cada uma. É somente leitura: criar, renomear ou reordenar etapas é feito no app. Para mover um lead de etapa, use `PUT /leads/:id/stage`."
     },
     {
+      "name": "Automações (gatilho clássico)",
+      "description": "CRUD do motor clássico de automação por gatilho+ação (tela Automações do app, tabela `triggers`): \"quando ESTE evento acontecer e ESTAS condições baterem, execute ESTAS ações\". Fluxos PLUS (o editor visual de nós) é um recurso separado e não é exposto por esta API. Automações marcadas pelo sistema (`is_system: true`, como o qualificador automático por IA que toda organização recebe) aparecem normalmente nas listagens, mas só podem ser lidas -- editar ou excluir devolve 403, igual ao app (lá, a única ação disponível para elas é pausar/retomar, que não é exposta nesta API). O usuário dono do token precisa ser proprietário ou administrador da organização com a permissão Automações -- um integrante comum não gerencia automações nem pelo app, então também não gerencia pela API."
+    },
+    {
       "name": "Grupos de leads",
       "description": "Grupos de leads são listas manuais que você monta (a tela Grupos do app) e usa como público de campanhas e como gatilho de automações. Um lead pode estar em vários grupos. Não confundir com os grupos do WhatsApp, que são outro recurso. Não há limite de quantidade de grupos nem de membros por plano; o freio é o limite de requisições por minuto."
     },
@@ -5564,6 +5568,721 @@
         },
         "x-required-scope": "pipeline:read",
         "x-rate-limit-class": "read",
+        "x-idempotency": "none"
+      }
+    },
+    "/automations": {
+      "get": {
+        "operationId": "automations-list",
+        "tags": [
+          "Automações (gatilho clássico)"
+        ],
+        "summary": "Lista as automações clássicas (gatilho+ação) da organização, paginado por cursor",
+        "description": "Lista as automações da organização, da mais recente para a mais antiga. A resposta é paginada: continue com `meta.next_cursor` enquanto `meta.has_more` for `true`. `action_type`/`action_payload` sempre espelham a 1ª entrada de `actions` (mantidos por compatibilidade com versões antigas do app).\n\nEscopo necessário: `automations:read`.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Itens por página, de 1 a 200 (padrão 50).",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Valor de `meta.next_cursor` da página anterior, para buscar a próxima. Omita na primeira página.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "example": {
+                  "data": [
+                    {
+                      "id": "8f1c4a62-3d7e-4b90-a5c1-6e2f8b0d9a34",
+                      "name": "Boas-vindas por WhatsApp",
+                      "event_type": "lead_created",
+                      "conditions": {
+                        "tag_contains": ""
+                      },
+                      "action_type": "send_whatsapp",
+                      "action_payload": {
+                        "instance_id": "c7a3e9f1-5b60-4d82-91a7-3f6c0e8b2d15",
+                        "message": "Olá {{nome}}, tudo bem? 😊"
+                      },
+                      "actions": [
+                        {
+                          "action_type": "send_whatsapp",
+                          "action_payload": {
+                            "instance_id": "c7a3e9f1-5b60-4d82-91a7-3f6c0e8b2d15",
+                            "message": "Olá {{nome}}, tudo bem? 😊"
+                          }
+                        }
+                      ],
+                      "enabled": true,
+                      "is_system": false,
+                      "is_seed_default": false,
+                      "paused_by_admin": false,
+                      "last_run_at": "2026-10-20T13:42:07.112+00:00",
+                      "run_count": 38,
+                      "created_by": "2f6a8d10-5c47-4e93-b1a8-6d3e9f20c7a5",
+                      "created_at": "2026-09-18T14:05:22.31+00:00",
+                      "updated_at": "2026-10-20T13:42:07.112+00:00"
+                    }
+                  ],
+                  "error": null,
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1",
+                    "has_more": true,
+                    "next_cursor": "eyJjIjoiMjAyNi0xMC0wMlQxNDowMzoxMS40ODJaIiwiaSI6IjNmMmExZTVhLTk3YzAtNGQ0Zi04MDI5LTFhYjJjM2Q0ZTVmNiJ9"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` — `limit` fora do intervalo de 1 a 200 ou `cursor` inválido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-required-scope": "automations:read",
+        "x-rate-limit-class": "read",
+        "x-idempotency": "none"
+      },
+      "post": {
+        "operationId": "automations-create",
+        "tags": [
+          "Automações (gatilho clássico)"
+        ],
+        "summary": "Cria uma automação clássica (gatilho+ação) -- bloqueia ai_qualify_lead habilitado no plano Básico",
+        "description": "Cria uma automação nova, já com `created_by` sendo o dono do token. Só `name`, `event_type` e `actions` são obrigatórios -- sem `conditions`, roda sem filtro; sem `enabled`, nasce ativa.\n\nEscopo necessário: `automations:write`.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Opcional: um valor único por operação (ex.: um UUID). Repetir a mesma requisição com a mesma chave devolve a resposta original sem executar nada de novo.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Nome da automação (até 200 caracteres), só para sua própria organização -- a UI mostra para o usuário, a entrega não depende dele."
+                  },
+                  "event_type": {
+                    "type": "string",
+                    "description": "Evento que dispara a automação: `lead_created`, `lead_status_changed`, `scheduled`, `form_submitted`, `tag_added` ou `message_received`."
+                  },
+                  "conditions": {
+                    "type": "object",
+                    "description": "Filtro aplicado ao evento antes de rodar as ações. Omitido equivale a `{}` (sem filtro, exceto o padrão de `skip_bulk_import` em `lead_created`). A forma de `conditions` depende do `event_type` (todas aceitam o filtro global opcional `tag_contains`, **exceto `tag_added`**):\n\n- **`lead_created`**: `skip_bulk_import` (opcional, string `\"true\"`/`\"false\"` -- nunca um booleano; `\"true\"` ignora leads vindos de importação em massa, é o padrão quando omitido).\n- **`lead_status_changed`**: `from_status` e `to_status` (ambos opcionais, cada um `\"\"` [qualquer] ou um de `novo`, `em_contato`, `qualificado`, `descartado`, `vendido`).\n- **`scheduled`**: `run_at` (obrigatório, data/hora ISO -- aceita tanto `AAAA-MM-DDTHH:mm` quanto um formato com fuso horário); `repeat` (opcional, `once`, `daily` ou `weekly`; omitido equivale a `once`). Depois do 1º disparo, o próprio sistema pode gravar `last_fired` e `scheduled_failed_lead_ids` neste objeto -- a API aceita essas 2 chaves de volta se você as reenviar (por exemplo, ao reler a automação e editar só o nome), mas nunca é preciso defini-las na criação.\n- **`form_submitted`**: `form_id` (opcional, `\"\"`/omitido = qualquer formulário).\n- **`tag_added`**: `tag` (opcional, `\"\"`/omitido = qualquer tag). Este é o único evento que NÃO aceita `tag_contains`.\n- **`message_received`**: não tem campo específico -- só o filtro global `tag_contains`.\n\nQualquer campo fora dessa lista para o `event_type` escolhido é rejeitado com 400."
+                  },
+                  "actions": {
+                    "type": "array",
+                    "items": {},
+                    "description": "`actions` é uma lista com 1 ou mais ações, cada uma `{ \"action_type\": ..., \"action_payload\": ... }`. A forma de `action_payload` depende do `action_type`:\n\n- **`send_whatsapp`**: `instance_id` (obrigatório); `message` (obrigatório, a menos que `message_mode` seja `\"template\"`); `message_mode` (opcional, `template`/`free`/`combined`); `whatsapp_template_id` (obrigatório quando `message_mode` é `\"template\"`); `template_bindings` (opcional, só junto de um template); `target` (opcional, `lead` ou `group`); `group_jid` (obrigatório quando `target` é `\"group\"`); `media_url`, `media_type`, `mention_all` (opcional, string `\"true\"`/`\"false\"`).\n- **`send_email`**: `email_config_id`, `subject` e `message` (todos obrigatórios).\n- **`add_tag`** / **`remove_tag`**: `tag` (obrigatório, texto não vazio).\n- **`add_note`**: `note` (obrigatório, texto não vazio).\n- **`send_webhook`**: `url` (obrigatório, http ou https).\n- **`assign_to_group`**: `group_id` (obrigatório).\n- **`update_score`**: `operation` (obrigatório, `set`/`increment`/`decrement`) e `value` (obrigatório, texto representando um inteiro de 0 a 100).\n- **`change_status`**: `status` (obrigatório, um de `novo`, `em_contato`, `qualificado`, `descartado`, `vendido` -- sem valor padrão).\n- **`ai_qualify_lead`**: sem campos (`{}`). Só permitida quando `event_type` é `message_received`; para qualquer outro evento a API rejeita com 400. Exige plano Starter, Pro ou Business para ficar ATIVA (veja abaixo) -- o plano Básico pode salvá-la desativada, mas não ativá-la.\n\nQualquer combinação de `action_type`/`event_type` fora da regra acima, ou um `action_payload` com campo desconhecido/faltando, é rejeitada com 400 -- e derruba a lista INTEIRA (nenhuma ação é salva parcialmente)."
+                  },
+                  "enabled": {
+                    "type": "boolean",
+                    "description": "Se a automação já nasce ativa. Padrão `true`. Automações com `ai_qualify_lead` em `actions` só podem ficar `enabled: true` nos planos Starter, Pro ou Business -- o plano Básico pode criar/editar a automação, mas só com `enabled: false`. Tentar ativar (ou criar já ativa) uma automação assim no plano Básico devolve 402."
+                  }
+                },
+                "required": [
+                  "name",
+                  "event_type",
+                  "actions"
+                ]
+              },
+              "example": {
+                "name": "Boas-vindas por WhatsApp",
+                "event_type": "lead_created",
+                "conditions": {},
+                "actions": [
+                  {
+                    "action_type": "send_whatsapp",
+                    "action_payload": {
+                      "instance_id": "c7a3e9f1-5b60-4d82-91a7-3f6c0e8b2d15",
+                      "message": "Olá {{nome}}, tudo bem? 😊"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "example": {
+                  "data": {
+                    "id": "8f1c4a62-3d7e-4b90-a5c1-6e2f8b0d9a34",
+                    "name": "Boas-vindas por WhatsApp",
+                    "event_type": "lead_created",
+                    "conditions": {
+                      "tag_contains": ""
+                    },
+                    "action_type": "send_whatsapp",
+                    "action_payload": {
+                      "instance_id": "c7a3e9f1-5b60-4d82-91a7-3f6c0e8b2d15",
+                      "message": "Olá {{nome}}, tudo bem? 😊"
+                    },
+                    "actions": [
+                      {
+                        "action_type": "send_whatsapp",
+                        "action_payload": {
+                          "instance_id": "c7a3e9f1-5b60-4d82-91a7-3f6c0e8b2d15",
+                          "message": "Olá {{nome}}, tudo bem? 😊"
+                        }
+                      }
+                    ],
+                    "enabled": true,
+                    "is_system": false,
+                    "is_seed_default": false,
+                    "paused_by_admin": false,
+                    "last_run_at": "2026-10-20T13:42:07.112+00:00",
+                    "run_count": 38,
+                    "created_by": "2f6a8d10-5c47-4e93-b1a8-6d3e9f20c7a5",
+                    "created_at": "2026-09-18T14:05:22.31+00:00",
+                    "updated_at": "2026-10-20T13:42:07.112+00:00"
+                  },
+                  "error": null,
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` — `name` vazio ou maior que 200 caracteres; `event_type` fora da lista; `conditions` com formato errado para o `event_type`; `actions` vazia, com um `action_type` desconhecido, uma ação não permitida para o `event_type` (ex.: `ai_qualify_lead` fora de `message_received`), um `action_payload` incompleto, ou campo de nível superior desconhecido (`org_id`, `created_by`, `is_system` etc. nunca podem ser definidos por aqui).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "description": "`plan_limit_reached` — A automação ficaria ATIVA com `ai_qualify_lead` em `actions` e a organização está no plano Básico (Starter, Pro e Business podem; desativada, qualquer plano pode).\n`plan_limit_reached` — A organização atingiu o limite de automações do plano, OU o limite de automações usando uma conexão oficial do WhatsApp (Meta) do plano (`error.details.limit` diz qual dos dois: `triggers` ou `official_automations`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "plan_limit_reached",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-required-scope": "automations:write",
+        "x-rate-limit-class": "write",
+        "x-idempotency": "optional"
+      }
+    },
+    "/automations/{id}": {
+      "get": {
+        "operationId": "automations-get",
+        "tags": [
+          "Automações (gatilho clássico)"
+        ],
+        "summary": "Detalhe de uma automação clássica (condições, ações e o espelho legado action_type/action_payload)",
+        "description": "Devolve a automação com todos os campos. Veja a descrição de `POST /automations` para o significado de cada um.\n\nEscopo necessário: `automations:read`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID da automação (campo `id` devolvido por `GET /automations`).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "example": {
+                  "data": {
+                    "id": "8f1c4a62-3d7e-4b90-a5c1-6e2f8b0d9a34",
+                    "name": "Boas-vindas por WhatsApp",
+                    "event_type": "lead_created",
+                    "conditions": {
+                      "tag_contains": ""
+                    },
+                    "action_type": "send_whatsapp",
+                    "action_payload": {
+                      "instance_id": "c7a3e9f1-5b60-4d82-91a7-3f6c0e8b2d15",
+                      "message": "Olá {{nome}}, tudo bem? 😊"
+                    },
+                    "actions": [
+                      {
+                        "action_type": "send_whatsapp",
+                        "action_payload": {
+                          "instance_id": "c7a3e9f1-5b60-4d82-91a7-3f6c0e8b2d15",
+                          "message": "Olá {{nome}}, tudo bem? 😊"
+                        }
+                      }
+                    ],
+                    "enabled": true,
+                    "is_system": false,
+                    "is_seed_default": false,
+                    "paused_by_admin": false,
+                    "last_run_at": "2026-10-20T13:42:07.112+00:00",
+                    "run_count": 38,
+                    "created_by": "2f6a8d10-5c47-4e93-b1a8-6d3e9f20c7a5",
+                    "created_at": "2026-09-18T14:05:22.31+00:00",
+                    "updated_at": "2026-10-20T13:42:07.112+00:00"
+                  },
+                  "error": null,
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` — O `id` não é um UUID válido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "`not_found` — Não existe uma automação com esse `id` na sua organização.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "not_found",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-required-scope": "automations:read",
+        "x-rate-limit-class": "read",
+        "x-idempotency": "none"
+      },
+      "patch": {
+        "operationId": "automations-update",
+        "tags": [
+          "Automações (gatilho clássico)"
+        ],
+        "summary": "Edita uma automação clássica (nome, condições, ações, event_type ou enabled) -- is_system é somente leitura",
+        "description": "Altera só o que for enviado (envie ao menos um campo). Usada tanto para uma edição completa quanto só para ativar/desativar -- é exatamente assim que o botão de pausar/retomar do app funciona (envia só `{\"enabled\": false}`). Mover uma automação PARA FORA de `ai_qualify_lead` nunca é bloqueado, mesmo no plano Básico -- só mover PARA ela (ativada) é que exige Starter, Pro ou Business.\n\nEscopo necessário: `automations:write`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID da automação (campo `id` devolvido por `GET /automations`).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Novo nome da automação (até 200 caracteres). Omitido = mantém o nome atual."
+                  },
+                  "event_type": {
+                    "type": "string",
+                    "description": "Evento que dispara a automação: `lead_created`, `lead_status_changed`, `scheduled`, `form_submitted`, `tag_added` ou `message_received`. Se enviado, `conditions` e `actions` também precisam vir na mesma requisição (a API nunca deixa uma automação com evento novo e condição/ação de um evento antigo)."
+                  },
+                  "conditions": {
+                    "type": "object",
+                    "description": "Novo filtro -- SUBSTITUI o atual por inteiro quando enviado (sem mesclagem); o valor enviado é validado contra o `event_type` ATUAL da automação, ou contra o novo se `event_type` também estiver mudando nesta mesma requisição. Omitido = mantém o filtro atual, sem revalidar. A forma de `conditions` depende do `event_type` (todas aceitam o filtro global opcional `tag_contains`, **exceto `tag_added`**):\n\n- **`lead_created`**: `skip_bulk_import` (opcional, string `\"true\"`/`\"false\"` -- nunca um booleano; `\"true\"` ignora leads vindos de importação em massa, é o padrão quando omitido).\n- **`lead_status_changed`**: `from_status` e `to_status` (ambos opcionais, cada um `\"\"` [qualquer] ou um de `novo`, `em_contato`, `qualificado`, `descartado`, `vendido`).\n- **`scheduled`**: `run_at` (obrigatório, data/hora ISO -- aceita tanto `AAAA-MM-DDTHH:mm` quanto um formato com fuso horário); `repeat` (opcional, `once`, `daily` ou `weekly`; omitido equivale a `once`). Depois do 1º disparo, o próprio sistema pode gravar `last_fired` e `scheduled_failed_lead_ids` neste objeto -- a API aceita essas 2 chaves de volta se você as reenviar (por exemplo, ao reler a automação e editar só o nome), mas nunca é preciso defini-las na criação.\n- **`form_submitted`**: `form_id` (opcional, `\"\"`/omitido = qualquer formulário).\n- **`tag_added`**: `tag` (opcional, `\"\"`/omitido = qualquer tag). Este é o único evento que NÃO aceita `tag_contains`.\n- **`message_received`**: não tem campo específico -- só o filtro global `tag_contains`.\n\nQualquer campo fora dessa lista para o `event_type` escolhido é rejeitado com 400."
+                  },
+                  "actions": {
+                    "type": "array",
+                    "items": {},
+                    "description": "Nova lista de ações -- SUBSTITUI a atual por inteiro quando enviada. Omitida = mantém as ações atuais. `actions` é uma lista com 1 ou mais ações, cada uma `{ \"action_type\": ..., \"action_payload\": ... }`. A forma de `action_payload` depende do `action_type`:\n\n- **`send_whatsapp`**: `instance_id` (obrigatório); `message` (obrigatório, a menos que `message_mode` seja `\"template\"`); `message_mode` (opcional, `template`/`free`/`combined`); `whatsapp_template_id` (obrigatório quando `message_mode` é `\"template\"`); `template_bindings` (opcional, só junto de um template); `target` (opcional, `lead` ou `group`); `group_jid` (obrigatório quando `target` é `\"group\"`); `media_url`, `media_type`, `mention_all` (opcional, string `\"true\"`/`\"false\"`).\n- **`send_email`**: `email_config_id`, `subject` e `message` (todos obrigatórios).\n- **`add_tag`** / **`remove_tag`**: `tag` (obrigatório, texto não vazio).\n- **`add_note`**: `note` (obrigatório, texto não vazio).\n- **`send_webhook`**: `url` (obrigatório, http ou https).\n- **`assign_to_group`**: `group_id` (obrigatório).\n- **`update_score`**: `operation` (obrigatório, `set`/`increment`/`decrement`) e `value` (obrigatório, texto representando um inteiro de 0 a 100).\n- **`change_status`**: `status` (obrigatório, um de `novo`, `em_contato`, `qualificado`, `descartado`, `vendido` -- sem valor padrão).\n- **`ai_qualify_lead`**: sem campos (`{}`). Só permitida quando `event_type` é `message_received`; para qualquer outro evento a API rejeita com 400. Exige plano Starter, Pro ou Business para ficar ATIVA (veja abaixo) -- o plano Básico pode salvá-la desativada, mas não ativá-la.\n\nQualquer combinação de `action_type`/`event_type` fora da regra acima, ou um `action_payload` com campo desconhecido/faltando, é rejeitada com 400 -- e derruba a lista INTEIRA (nenhuma ação é salva parcialmente)."
+                  },
+                  "enabled": {
+                    "type": "boolean",
+                    "description": "Ativa (`true`) ou desativa (`false`) a automação. Omitido = mantém o estado atual. É assim que o botão de pausar/retomar do app funciona. Automações com `ai_qualify_lead` em `actions` só podem ficar `enabled: true` nos planos Starter, Pro ou Business -- o plano Básico pode criar/editar a automação, mas só com `enabled: false`. Tentar ativar (ou criar já ativa) uma automação assim no plano Básico devolve 402."
+                  }
+                }
+              },
+              "example": {
+                "enabled": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "example": {
+                  "data": {
+                    "id": "8f1c4a62-3d7e-4b90-a5c1-6e2f8b0d9a34",
+                    "name": "Boas-vindas por WhatsApp",
+                    "event_type": "lead_created",
+                    "conditions": {
+                      "tag_contains": ""
+                    },
+                    "action_type": "send_whatsapp",
+                    "action_payload": {
+                      "instance_id": "c7a3e9f1-5b60-4d82-91a7-3f6c0e8b2d15",
+                      "message": "Olá {{nome}}, tudo bem? 😊"
+                    },
+                    "actions": [
+                      {
+                        "action_type": "send_whatsapp",
+                        "action_payload": {
+                          "instance_id": "c7a3e9f1-5b60-4d82-91a7-3f6c0e8b2d15",
+                          "message": "Olá {{nome}}, tudo bem? 😊"
+                        }
+                      }
+                    ],
+                    "enabled": false,
+                    "is_system": false,
+                    "is_seed_default": false,
+                    "paused_by_admin": false,
+                    "last_run_at": "2026-10-20T13:42:07.112+00:00",
+                    "run_count": 38,
+                    "created_by": "2f6a8d10-5c47-4e93-b1a8-6d3e9f20c7a5",
+                    "created_at": "2026-09-18T14:05:22.31+00:00",
+                    "updated_at": "2026-10-20T13:42:07.112+00:00"
+                  },
+                  "error": null,
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` — `id` inválido, corpo vazio, ou os mesmos problemas de validação de `POST /automations`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "description": "`plan_limit_reached` — A automação ficaria ATIVA com `ai_qualify_lead` em `actions` e a organização está no plano Básico (Starter, Pro e Business podem; desativada, qualquer plano pode).\n`plan_limit_reached` — A edição faria a automação passar a usar uma conexão oficial do WhatsApp (Meta) além do limite do plano (`error.details.limit` = `official_automations`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "plan_limit_reached",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`forbidden` — A automação é um gatilho do sistema (`is_system: true`, ex.: o qualificador de IA padrão) -- só leitura pela API, igual ao app.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "forbidden",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` — Não existe uma automação com esse `id` na sua organização.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "not_found",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-required-scope": "automations:write",
+        "x-rate-limit-class": "write",
+        "x-idempotency": "none"
+      },
+      "delete": {
+        "operationId": "automations-delete",
+        "tags": [
+          "Automações (gatilho clássico)"
+        ],
+        "summary": "Exclui uma automação clássica -- is_system não pode ser excluída pela API",
+        "description": "Exclui a automação definitivamente. Não é possível excluir uma automação do sistema (`is_system: true`).\n\nEscopo necessário: `automations:write`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID da automação (campo `id` devolvido por `GET /automations`).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "example": {
+                  "data": {
+                    "id": "8f1c4a62-3d7e-4b90-a5c1-6e2f8b0d9a34",
+                    "deleted": true
+                  },
+                  "error": null,
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` — O `id` não é um UUID válido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope` — o token não tem o escopo necessário para esta rota.\n`forbidden` — A automação é um gatilho do sistema (`is_system: true`, ex.: o qualificador de IA padrão) -- só leitura pela API, igual ao app.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "forbidden",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` — Não existe uma automação com esse `id` na sua organização.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "not_found",
+                    "message": "..."
+                  },
+                  "meta": {
+                    "request_id": "req_01HZX8K2M3N4P5Q6R7S8T9V0W1"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-required-scope": "automations:write",
+        "x-rate-limit-class": "write",
         "x-idempotency": "none"
       }
     },

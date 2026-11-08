@@ -60,7 +60,8 @@ const OVERWRITING_METHODS: ReadonlySet<string> = new Set(['DELETE', 'PUT', 'PATC
  * POSTs (o método não denuncia) que também SOBRESCREVEM dado existente ou têm efeito que não se
  * desfaz sobre pessoas fora da org. Revisado contra as 18 tools POST do catálogo em 2026-10-20
  * (19, após a Task 7 de 2026-10-21 adicionar `dizpara_campaigns_create`; 20, após a Task 5 de
- * 2026-10-23 adicionar `dizpara_smart_lists_create`).
+ * 2026-10-23 adicionar `dizpara_smart_lists_create`; 21, após o plano de automações adicionar
+ * `dizpara_automations_create`).
  * Teste em dispatch.test.ts: todo nome aqui existe no catálogo como POST (um rename que escapasse
  * daqui faria a tool voltar, em silêncio, a se anunciar "não destrutiva") e toda tool POST NOVA
  * quebra o teste até alguém classificá-la aqui ou na lista de revisadas do teste.
@@ -81,6 +82,12 @@ export const DESTRUCTIVE_POST_TOOLS: ReadonlySet<string> = new Set([
   // destructiveHint:false pra pular a confirmação do usuário estaria escondendo esse risco -- a
   // tool entra aqui, não na lista de "revisadas não destrutivas" do teste.
   'dizpara_campaigns_create',
+  // A automação nasce ATIVA (enabled omitido = true) e passa a enviar WhatsApp/e-mail a leads reais
+  // sempre que o gatilho disparar, sem nova confirmação. Nada é enviado na hora da chamada, mas o
+  // efeito sobre quem está fora da org é o mesmo de campaigns_create, só adiado: na dúvida, o host
+  // pede confirmação. Desfazer é possível (PATCH enabled:false ou DELETE), então vale rever isto
+  // se o produto decidir que criar regra é tão inofensivo quanto criar formulário.
+  'dizpara_automations_create',
 ])
 
 export interface McpToolAnnotations {
