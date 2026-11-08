@@ -1,8 +1,10 @@
 # Filtro de egress do bridge do Supabase (container de Edge Functions)
 
 > **Para quê:** o enriquecimento de leads pelo site (e qualquer `fetch` de URL que o usuário cadastra, como os webhooks de saída) faz a Edge Function abrir conexão com um endereço
-> escolhido por terceiros. O `classifyWebhookHost` valida o DNS, mas o `fetch` resolve de novo (DNS rebinding — limite documentado em `_shared/site-enrich/fetch-site.ts`). Este filtro fecha a
+> escolhido por terceiros. O `classifyWebhookHost` valida o DNS, mas o `fetch` resolve de novo (DNS rebinding — limite documentado em `_shared/site-enrich/fetch-site.ts`). Este filtro fecha **parte** da
 > outra metade **no servidor**: o que sai do bridge do Supabase para endereço link-local ou de rede privada é recusado, mesmo que a checagem de aplicação seja enganada.
+> **Limite importante:** a própria sub-rede da stack (kong, db, meta, studio...) é liberada de propósito, então um DNS que alterna entre IP público e um IP da stack continua passando pelos guards
+> e alcançando um serviço interno (DNS rebinding para a sub-rede da stack segue ABERTO; ver o CLAUDE.md).
 > Pré-condição listada em [enriquecimento-site-lead.md](enriquecimento-site-lead.md) para abrir o recurso aos clientes (vigência 12/11/2026).
 
 ## O que bloqueia (e o que NÃO bloqueia)
