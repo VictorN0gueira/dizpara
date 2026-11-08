@@ -458,14 +458,14 @@ Deno.serve(async (req) => {
       // síncrona não enxerga um domínio que aponta para a rede interna (ex.: 127.0.0.1.nip.io). Roda uma vez por
       // execução, não por destinatário. DNS sem resposta = sem anexo (o e-mail sai igual).
       if (!(await isPublicHttpUrlResolved(mediaUrl))) {
-        console.warn('[send-email] mediaUrl bloqueado (SSRF ou protocolo inválido):', mediaUrl)
+        console.warn('[send-email] mediaUrl bloqueado (SSRF ou protocolo inválido) — anexo ignorado')
       } else {
         const res = await fetch(mediaUrl, {
           redirect: 'manual',  // nunca seguir redirects automaticamente (SSRF)
           signal: AbortSignal.timeout(15_000),
         })
         if (res.status >= 300 && res.status < 400) {
-          console.error('[send-email] mediaUrl retornou redirect — ignorando attachment:', mediaUrl)
+          console.error('[send-email] mediaUrl retornou redirect — ignorando attachment')
           // Non-fatal: proceed without attachment
         } else if (res.ok) {
           const arr = await res.arrayBuffer()

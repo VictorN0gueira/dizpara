@@ -7,6 +7,7 @@ import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { reportToSentry } from '../_shared/sentry-report.ts'
 import { assertEvoHost, isPublicHttpUrlResolved } from '../_shared/evolution.ts'
+import { allowedMediaUrl, type AllowedMedia } from '../_shared/media-url-guard.ts'
 import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
 import { logError } from '../_shared/log-error.ts'
 import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
@@ -1265,13 +1266,22 @@ async function executeActionNode(
           if (!shouldSkipRealEffect('whatsapp', !dryRun)) {
             let finalNumber = number
             try {
-              if (mediaUrl && mediaType) {
-                const fileName = decodeURIComponent(mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo')
+              // A mídia é baixada pela EVOLUTION, fora do filtro de egress da VPS: sem conferir, um owner/admin
+              // apontava `media_url` para um serviço interno e a Evolution entregava o corpo como documento ao lead.
+              // Mídia que não é pública é descartada e a mensagem sai só com o texto. SÓ o valor devolvido pelo guard
+              // (`media.url`, já normalizado) pode chegar à Evolution: o `mediaUrl` cru não é mais usado neste bloco.
+              // Sem `media_type` a mídia nunca iria, então não gasta DNS à toa.
+              const media: AllowedMedia = mediaType ? await allowedMediaUrl(mediaUrl) : { url: '', blocked: false }
+              if (media.blocked) {
+                console.warn(`[flow-processor] nó ${node.id}: media_url descartada (${media.reason}) — a mensagem segue só com o texto`)
+              }
+              if (media.url && mediaType) {
+                const fileName = decodeURIComponent(media.url.split('/').pop()?.split('?')[0] ?? 'arquivo')
                 const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
                 const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
                 const buildMediaPayload = (n: string): Record<string, unknown> => {
                   const p: Record<string, unknown> = {
-                    number: n, mediatype: mediaType, media: mediaUrl,
+                    number: n, mediatype: mediaType, media: media.url,
                     delay: composingDelayMs(message),
                   }
                   if (mediaType === 'document') {
@@ -1315,7 +1325,13 @@ async function executeActionNode(
               }
               await logTransactionalSend(supabase, {
                 channel: 'whatsapp', sendType: 'flow_action', orgId, recipient: finalNumber, status: 'sent',
-                metadata: { flow_id: flowId, node_id: node.id, instance_id: instanceId },
+                // `media_dropped`: a mensagem saiu SEM a mídia (destino não público, DNS sem resposta ou URL inválida).
+                metadata: {
+                  flow_id: flowId,
+                  node_id: node.id,
+                  instance_id: instanceId,
+                  ...(media.blocked ? { media_dropped: true, media_drop_reason: media.reason } : {}),
+                },
               })
             } catch (sendErr) {
               await logTransactionalSend(supabase, {

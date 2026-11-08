@@ -4,6 +4,7 @@ import { reportToSentry } from '../_shared/sentry-report.ts'
 import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { assertEvoHost, isPublicHttpUrlResolved } from '../_shared/evolution.ts'
+import { allowedMediaUrl, type AllowedMedia } from '../_shared/media-url-guard.ts'
 import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
 import { logError } from '../_shared/log-error.ts'
 import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
@@ -1218,8 +1219,16 @@ async function actionSendWhatsApp(
   }
 
   const mentionsEveryOne = target === 'group' && payload.mention_all === 'true'
-  const mediaUrl = payload.media_url?.trim() || ''
+  // A mídia é baixada pela EVOLUTION, fora do filtro de egress da VPS: sem conferir, um owner/admin apontava
+  // `media_url` para um serviço interno e a Evolution entregava o corpo como documento ao lead. Mídia que não é
+  // pública é descartada e a mensagem sai só com o texto.
   const mediaType = payload.media_type || ''
+  // Sem `media_type` a mídia nunca iria (a mensagem sai só com o texto), então não gasta DNS à toa.
+  const media: AllowedMedia = mediaType ? await allowedMediaUrl(payload.media_url ?? '') : { url: '', blocked: false }
+  const mediaUrl = media.url
+  if (media.blocked) {
+    console.warn(`[actionSendWhatsApp] trigger ${trigger.id}: media_url descartada (${media.reason}) — a mensagem segue só com o texto`)
+  }
 
   let res: Response
   let finalNumber = number
@@ -1291,7 +1300,14 @@ async function actionSendWhatsApp(
     orgId: trigger.org_id,
     recipient: finalNumber,
     status: 'sent',
-    metadata: { trigger_id: trigger.id, trigger_name: trigger.name, instance_id: inst.id },
+    // `media_dropped`: a mensagem saiu SEM a mídia (destino não público, DNS sem resposta ou URL inválida). Sem este
+    // rastro o envio ficava como `sent` e ninguém sabia que "segue o catálogo em anexo" saiu sem o anexo.
+    metadata: {
+      trigger_id: trigger.id,
+      trigger_name: trigger.name,
+      instance_id: inst.id,
+      ...(media.blocked ? { media_dropped: true, media_drop_reason: media.reason } : {}),
+    },
   })
 }
 
@@ -1559,7 +1575,7 @@ async function actionSendWebhook(
   // Reduz a janela de DNS rebinding, mas NÃO a elimina: o fetch resolve o nome
   // de novo.
   if (!(await isPublicHttpUrlResolved(urlObj.toString()))) {
-    console.warn(`trigger ${trigger.id}: webhook não enviado (destino não público ou DNS sem resposta em 2 s) — ${payload.url}`)
+    console.warn(`trigger ${trigger.id}: webhook não enviado (destino não público ou DNS sem resposta em 2 s)`)
     return
   }
 
@@ -1592,12 +1608,12 @@ async function actionSendWebhook(
   })
 
   if (res.type === 'opaqueredirect') {
-    console.warn(`trigger ${trigger.id}: webhook SSRF bloqueado (redirect) — ${payload.url}`)
+    console.warn(`trigger ${trigger.id}: webhook SSRF bloqueado (redirect)`)
     return
   }
 
   if (!res.ok) {
-    console.error(`trigger ${trigger.id}: webhook retornou ${res.status} para ${payload.url}`)
+    console.error(`trigger ${trigger.id}: webhook retornou ${res.status}`)
   }
 }
 

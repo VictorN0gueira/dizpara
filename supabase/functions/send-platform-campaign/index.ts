@@ -296,7 +296,7 @@ Deno.serve(async (req) => {
   if (template.media_url) {
     try {
       if (!(await isPublicHttpUrlResolved(template.media_url))) {
-        console.warn('[send-platform-campaign] media_url bloqueado (SSRF ou protocolo inválido):', template.media_url)
+        console.warn('[send-platform-campaign] media_url bloqueado (SSRF ou protocolo inválido) — anexo ignorado')
       } else {
         const res = await fetch(template.media_url, {
           redirect: 'manual',
@@ -304,9 +304,9 @@ Deno.serve(async (req) => {
         })
         const declaredLength = Number(res.headers.get('content-length') ?? '0')
         if (declaredLength > MAX_ATTACHMENT_BYTES) {
-          console.error('[send-platform-campaign] media_url excede o limite de 50MB (Content-Length) — ignorando anexo:', template.media_url)
+          console.error('[send-platform-campaign] media_url excede o limite de 50MB (Content-Length) — ignorando anexo')
         } else if (res.status >= 300 && res.status < 400) {
-          console.error('[send-platform-campaign] media_url retornou redirect — ignorando anexo:', template.media_url)
+          console.error('[send-platform-campaign] media_url retornou redirect — ignorando anexo')
         } else if (res.ok && res.body) {
           // Lê em stream contando bytes reais — Content-Length pode estar
           // ausente ou mentir; sem isso um servidor controlado pelo mesmo
@@ -324,7 +324,7 @@ Deno.serve(async (req) => {
             chunks.push(value)
           }
           if (tooLarge) {
-            console.error('[send-platform-campaign] media_url excede o limite de 50MB (stream) — ignorando anexo:', template.media_url)
+            console.error('[send-platform-campaign] media_url excede o limite de 50MB (stream) — ignorando anexo')
           } else {
             const merged = new Uint8Array(total)
             let offset = 0

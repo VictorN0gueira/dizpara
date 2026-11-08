@@ -25,7 +25,7 @@ import { checkOfficialWhatsAppEligibility, type OfficialWhatsAppEligibility } fr
 import { resolveSpintax } from '../_shared/spintax.ts'
 import { interpolateMessageBody, appendOptOutFooter, truncateCaption } from '../_shared/message-vars.ts'
 import { jitterDailyCap } from '../_shared/cap-jitter.ts'
-import { logCampaignEvent, logBatchSent } from '../_shared/campaign-events.ts'
+import { logCampaignEvent, logCampaignEventOnce, logBatchSent } from '../_shared/campaign-events.ts'
 import { buildCompletionMessageBody } from '../_shared/campaign-completion-message.ts'
 import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 import { parseStoredInteractive } from '../_shared/interactive-normalize.ts'
@@ -33,7 +33,8 @@ import { interpolateInteractive } from '../_shared/interactive-interpolate.ts'
 import { evaluateInteractiveGate, campaignTypeAllowsInteractive } from '../_shared/interactive-gate.ts'
 import { deliverInteractive } from '../_shared/whatsapp-deliver.ts'
 import { buildFallbackText } from '../_shared/interactive-fallback.ts'
-import { isPublicHttpUrl, extractWaMessageId } from '../_shared/evolution.ts'
+import { extractWaMessageId } from '../_shared/evolution.ts'
+import { allowedMediaUrl } from '../_shared/media-url-guard.ts'
 import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
 import { sendEvolutionWithDigitFallback } from '../_shared/whatsapp/evolution-send-with-fallback.ts'
 import { logError } from '../_shared/log-error.ts'
@@ -1195,15 +1196,32 @@ Deno.serve(async (req) => {
   // deno-lint-ignore no-explicit-any
   const mediaType = step_id ? (sequenceStep?.media_type ?? null) : ((campaign as any).media_type as string | null ?? null)
 
-  // SSRF guard: rejeitar URLs internas para evitar que a Evolution API acesse recursos internos.
-  // isPublicHttpUrl (evolution.ts) corrige o bug de IPv6 entre colchetes que a
-  // versão inline anterior tinha (new URL('http://[::1]/').hostname === '[::1]',
-  // não '::1' — os testes de loopback/link-local nunca batiam).
-  let mediaUrl = rawMediaUrl
-  if (rawMediaUrl && !isPublicHttpUrl(rawMediaUrl)) {
-    console.warn('[send-whatsapp] mediaUrl bloqueado (SSRF ou protocolo inválido):', rawMediaUrl)
-    mediaUrl = null
+  // SSRF guard: a EVOLUTION baixa a mídia FORA do filtro de egress da VPS e sem validar host nem IP. A versão síncrona
+  // (isPublicHttpUrl) não enxerga um domínio que aponta para a rede interna (ex.: 127.0.0.1.nip.io), então usa a que
+  // RESOLVE o DNS (allowedMediaUrl: mesma regra do cadastro da API/MCP e dos motores de automação). Roda uma vez por
+  // invocação (com batchSize 1 isso é, na prática, uma por destinatário; um "DNS sem resposta" fica lembrado por 30 s no
+  // guard, então uma URL que não resolve não repete a espera). Mídia recusada é descartada e a campanha segue só com o texto; o log traz o motivo
+  // e NUNCA a URL (pode carregar token em query/path).
+  const media = await allowedMediaUrl(rawMediaUrl ?? '')
+  if (media.blocked) {
+    console.warn(`[send-whatsapp] mediaUrl descartada (${media.reason}) — campanha ${campaign_id}${step_id ? ` passo ${step_id}` : ''} segue só com o texto`)
+    // Rastro persistido na linha do tempo da campanha (antes só havia o console.warn acima): sem isso o dono vê
+    // "enviado" e nunca descobre que o anexo caiu. Os motores de automação gravam o equivalente em transactional_send_log.
+    // Uma linha só por campanha/passo/motivo: com batchSize 1, uma por destinatário empurraria os eventos importantes
+    // (pausas, circuit breaker) para fora da janela de 200 que a tela e a nota de saúde leem.
+    await logCampaignEventOnce(supabase, {
+      campaignId: campaign_id,
+      orgId: campaign.org_id,
+      stepId: step_id ?? undefined,
+      eventType: 'media_dropped',
+      severity: 'warning',
+      message: media.reason === 'unresolved'
+        ? 'Mídia não enviada: não foi possível verificar o endereço do arquivo (DNS sem resposta). A mensagem seguiu só com o texto.'
+        : 'Mídia não enviada: o endereço do arquivo não é uma URL pública válida. A mensagem seguiu só com o texto.',
+      metadata: { reason: media.reason },
+    })
   }
+  const mediaUrl: string | null = media.url || null
   // deno-lint-ignore no-explicit-any
   const bodyVariants = step_id ? null : ((campaign as any).body_variants as { body: string }[] | null)
 
@@ -2066,13 +2084,19 @@ Deno.serve(async (req) => {
             if (!deliverResultMulti.ok) throw Object.assign(new Error(deliverResultMulti.rawError ?? 'Falha desconhecida no envio interativo'), { status: deliverResultMulti.status })
             waMessageIdMulti = extractWaMessageId(deliverResultMulti.data ?? null)
 
-            supabase.rpc('consume_interactive_quota', { p_instance_id: config.instance_id, p_today: today })
-              .then(() => {}, (e: unknown) => console.error('[interactive] consume_interactive_quota falhou:', e))
+            // A recusa do guard de mídia é problema do conteúdo, não do chip: não gasta o teto diário de interativas dele.
+            if (!deliverResultMulti.mediaGuardBlocked) {
+              supabase.rpc('consume_interactive_quota', { p_instance_id: config.instance_id, p_today: today })
+                .then(() => {}, (e: unknown) => console.error('[interactive] consume_interactive_quota falhou:', e))
+            }
 
             interactiveKindSent = campaignInteractive!.kind
             interactiveDegradedFlag = deliverResultMulti.degraded
             interactiveDegradedReasonFlag = deliverResultMulti.degradedReason ?? null
-            instConsecDegradations = deliverResultMulti.degraded ? instConsecDegradations + 1 : 0
+            // Degradação causada pelo guard de mídia (imageUrl recusada) não é falha do chip: não conta nem zera o breaker.
+            instConsecDegradations = deliverResultMulti.mediaGuardBlocked
+              ? instConsecDegradations
+              : (deliverResultMulti.degraded ? instConsecDegradations + 1 : 0)
             if (instConsecDegradations === INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD) {
               console.warn(`[interactive] circuit breaker aberto — instance=${config.instance_id} campaign=${campaign_id} (${instConsecDegradations} degradações consecutivas, parando de tentar interativa neste lote)`)
             }
@@ -3126,13 +3150,19 @@ Deno.serve(async (req) => {
         if (!deliverResultLegacy.ok) throw Object.assign(new Error(deliverResultLegacy.rawError ?? 'Falha desconhecida no envio interativo'), { status: deliverResultLegacy.status })
         waMessageIdLegacy = extractWaMessageId(deliverResultLegacy.data ?? null)
 
-        supabase.rpc('consume_interactive_quota', { p_instance_id: instance!.id, p_today: today })
-          .then(() => {}, (e: unknown) => console.error('[interactive] consume_interactive_quota falhou:', e))
+        // Mesma regra do modo multi-instância: a recusa do guard de mídia não gasta o teto diário de interativas do chip.
+        if (!deliverResultLegacy.mediaGuardBlocked) {
+          supabase.rpc('consume_interactive_quota', { p_instance_id: instance!.id, p_today: today })
+            .then(() => {}, (e: unknown) => console.error('[interactive] consume_interactive_quota falhou:', e))
+        }
 
         interactiveKindSentLegacy = campaignInteractive!.kind
         interactiveDegradedFlagLegacy = deliverResultLegacy.degraded
         interactiveDegradedReasonFlagLegacy = deliverResultLegacy.degradedReason ?? null
-        legacyConsecDegradations = deliverResultLegacy.degraded ? legacyConsecDegradations + 1 : 0
+        // Mesma regra do modo multi-instância: a recusa do guard de mídia não é falha do chip.
+        legacyConsecDegradations = deliverResultLegacy.mediaGuardBlocked
+          ? legacyConsecDegradations
+          : (deliverResultLegacy.degraded ? legacyConsecDegradations + 1 : 0)
         if (legacyConsecDegradations === INTERACTIVE_DEGRADE_CIRCUIT_THRESHOLD) {
           console.warn(`[interactive] circuit breaker aberto — instance=${instance?.id} campaign=${campaign_id} (${legacyConsecDegradations} degradações consecutivas, parando de tentar interativa neste lote)`)
         }

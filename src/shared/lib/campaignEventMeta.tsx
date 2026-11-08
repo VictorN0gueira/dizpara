@@ -1,7 +1,7 @@
 import {
   Rocket, CheckCircle, Pause, PauseCircle, ShieldWarning,
   Moon, EyeSlash, WifiSlash, Package, ArrowRight, XCircle,
-  SkipForward, Wrench,
+  SkipForward, Wrench, ImageBroken,
 } from '@phosphor-icons/react'
 
 export interface CampaignEventMeta {
@@ -38,6 +38,7 @@ const META: Record<string, CampaignEventMeta> = {
   step_failed: { label: 'Passo falhou', Icon: XCircle, tone: RED },
   step_skipped: { label: 'Passo pulado', Icon: SkipForward, tone: ZINC },
   watchdog_intervened: { label: 'Reagendada automaticamente', Icon: Wrench, tone: AMBER },
+  media_dropped: { label: 'Mídia não enviada', Icon: ImageBroken, tone: AMBER },
 }
 
 const FALLBACK: CampaignEventMeta = { label: 'Evento', Icon: Package, tone: ZINC }

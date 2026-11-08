@@ -22,9 +22,11 @@
 // diga o que aconteceu".
 
 import { evoFetch, type EvoTarget } from './evolution.ts'
+import { allowedMediaUrl, type AllowedMedia, type MediaDropReason } from './media-url-guard.ts'
+import type { DnsResolver } from './api/url-guard.ts'
 import { buildInteractivePayload } from './interactive-build.ts'
 import { buildFallbackText } from './interactive-fallback.ts'
-import type { InteractiveMessage } from './interactive-types.ts'
+import { INTERACTIVE_LIMITS, type InteractiveMessage } from './interactive-types.ts'
 
 export interface DeliverInteractiveResult {
   ok: boolean
@@ -41,6 +43,105 @@ export interface DeliverInteractiveResult {
    *  texto) — Fase 2 do plano Anti-ban v3, pra extractWaMessageId() no chamador
    *  correlacionar com o recibo de entrega/leitura. */
   data?: unknown
+  /** true = a degradação veio da CONFERÊNCIA DO CONTEÚDO do carrossel antes de enviar (imagem de cartão recusada pelo
+   *  guard de mídia, ou cartões demais), não de uma falha da Evolution. O chamador NÃO deve contar isso no circuit
+   *  breaker de interativas nem gastar a cota diária de interativas do chip: o chip está saudável, o problema é o
+   *  conteúdo da campanha, e três envios assim desligariam as interativas de todas as campanhas dele. */
+  mediaGuardBlocked?: boolean
+}
+
+// Por que a imagem de um cartão foi recusada, em português para o `interactive_degraded_reason` que o dono lê.
+const MOTIVO_IMAGEM_RECUSADA: Record<MediaDropReason, string> = {
+  blocked: 'a imagem de um cartão não é uma URL pública',
+  protocol: 'a imagem de um cartão não é uma URL http(s) válida',
+  unresolved: 'não foi possível verificar o endereço da imagem de um cartão (DNS sem resposta)',
+}
+
+interface GuardedCarousel {
+  /** Mensagem a enviar: no carrossel, com cada `imageUrl` já NORMALIZADA (a mesma string que o guard avaliou). */
+  msg: InteractiveMessage
+  /** Preenchido quando o conteúdo foi recusado; o chamador degrada para texto sem tentar o carrossel. */
+  recusa?: string
+}
+
+/**
+ * A Evolution baixa cada `imageUrl` do carrossel FORA do filtro de egress da VPS e sem validar host nem IP: sem
+ * conferir aqui, um owner/admin apontava a imagem de um cartão para um serviço interno. O guard fica neste módulo
+ * (servidor) e NÃO em validateInteractive, que tem um espelho no front com a mesma tabela de casos.
+ *
+ * O que vai à Evolution é SÓ a URL NORMALIZADA que o guard devolveu, nunca a string crua do cartão: com a crua, o
+ * valor validado e o enviado podiam divergir (tabulação, barra invertida). Não muta `msg`.
+ */
+async function guardCarouselImages(msg: InteractiveMessage, resolve?: DnsResolver): Promise<GuardedCarousel> {
+  if (msg.kind !== 'carousel' || !msg.carousel) return { msg }
+
+  const cards = msg.carousel.cards
+  // O jsonb gravado não é revalidado no envio: um carrossel com milhares de cartões geraria milhares de consultas de
+  // DNS em paralelo a cada mensagem. Cartões demais já seriam recusados pela Evolution; degrada antes, sem consultar.
+  const maxCards = INTERACTIVE_LIMITS.carousel.maxCards
+  if (cards.length > maxCards) {
+    return { msg, recusa: `carrossel com ${cards.length} cartões (máximo ${maxCards}): as imagens não foram conferidas` }
+  }
+
+  // Os cartões costumam repetir a mesma imagem: uma consulta por URL distinta, todas em paralelo.
+  const porUrl = new Map<string, Promise<AllowedMedia>>()
+  const conferir = (url: string): Promise<AllowedMedia> => {
+    const jaPedida = porUrl.get(url)
+    if (jaPedida) return jaPedida
+    const nova = allowedMediaUrl(url, resolve)
+    porUrl.set(url, nova)
+    return nova
+  }
+
+  const imagens = await Promise.all(cards.map((card) => conferir(card.imageUrl ?? '')))
+  const recusada = imagens.find((imagem) => imagem.blocked)
+  if (recusada) {
+    const motivo = recusada.reason ?? 'blocked'
+    return { msg, recusa: `imageUrl do carrossel bloqueada (${motivo}): ${MOTIVO_IMAGEM_RECUSADA[motivo]}` }
+  }
+
+  // `imagens[i].url` vazio = cartão sem imagem: segue vazio, nunca a string crua.
+  const cardsNormalizados = cards.map((card, i) => ({ ...card, imageUrl: imagens[i].url }))
+  return { msg: { ...msg, carousel: { ...msg.carousel, cards: cardsNormalizados } } }
+}
+
+interface EnvioInterativo {
+  target: Pick<EvoTarget, 'baseUrl' | 'apiKey'>
+  instanceName: string
+  phone: string
+  msg: InteractiveMessage
+  bodyText: string
+  delayMs: number
+  fetchImpl?: typeof fetch
+}
+
+/**
+ * Degrada pro texto equivalente. Delay igual ao de todo outro envio de texto (composingDelayMs em
+ * send-whatsapp/index.ts) — sem isso o fallback chegava instantâneo, quebrando a humanização que o resto do sistema
+ * garante (Fase 6.2). `viaConteudo` marca a degradação que veio da conferência do conteúdo (ver `mediaGuardBlocked`).
+ */
+async function degradeToText(envio: EnvioInterativo, reason: string | undefined, viaConteudo = false): Promise<DeliverInteractiveResult> {
+  const fallbackText = buildFallbackText(envio.bodyText, envio.msg)
+  const fallbackResult = await evoFetch(envio.target, `/message/sendText/${encodeURIComponent(envio.instanceName)}`, {
+    number: envio.phone,
+    text: fallbackText,
+    linkPreview: true,
+    delay: envio.delayMs,
+  }, { fetchImpl: envio.fetchImpl })
+
+  if (fallbackResult.ok) {
+    return {
+      ok: true,
+      degraded: true,
+      degradedReason: reason,
+      data: fallbackResult.data,
+      ...(viaConteudo ? { mediaGuardBlocked: true } : {}),
+    }
+  }
+
+  // O fallback em texto TAMBÉM falhou — não há mais nada pra degradar; o
+  // chamador trata como falha normal de envio (mesmo caminho de erro de hoje).
+  return { ok: false, degraded: false, rawError: fallbackResult.rawError, status: fallbackResult.status }
 }
 
 /**
@@ -68,8 +169,16 @@ export async function deliverInteractive(
   delayMs: number,
   /** Injetável pra teste — mesma convenção de evoFetch, sem isso não dá pra testar sem rede real. */
   fetchImpl?: typeof fetch,
+  /** Injetável pra teste: resolvedor de DNS do guard de `imageUrl` (sem isso, a consulta é de verdade). */
+  resolve?: DnsResolver,
 ): Promise<DeliverInteractiveResult> {
-  const { path, payload } = buildInteractivePayload(msg, phone, bodyText, delayMs)
+  const envio: EnvioInterativo = { target, instanceName, phone, msg, bodyText, delayMs, fetchImpl }
+
+  // Conteúdo recusado => nem tenta o carrossel: vai direto para o texto equivalente.
+  const guarded = await guardCarouselImages(msg, resolve)
+  if (guarded.recusa) return degradeToText(envio, guarded.recusa, true)
+
+  const { path, payload } = buildInteractivePayload(guarded.msg, phone, bodyText, delayMs)
   const result = await evoFetch(target, `${path}/${encodeURIComponent(instanceName)}`, payload, { fetchImpl })
 
   if (result.ok) return { ok: true, degraded: false, data: result.data }
@@ -82,22 +191,5 @@ export async function deliverInteractive(
   }
 
   // 4xx — prova de não-entrega. Degrada pro texto equivalente.
-  // delay igual ao de todo outro envio de texto (composingDelayMs em
-  // send-whatsapp/index.ts) — sem isso o fallback chegava instantâneo,
-  // quebrando a humanização que o resto do sistema garante (Fase 6.2).
-  const fallbackText = buildFallbackText(bodyText, msg)
-  const fallbackResult = await evoFetch(target, `/message/sendText/${encodeURIComponent(instanceName)}`, {
-    number: phone,
-    text: fallbackText,
-    linkPreview: true,
-    delay: delayMs,
-  }, { fetchImpl })
-
-  if (fallbackResult.ok) {
-    return { ok: true, degraded: true, degradedReason: result.rawError, data: fallbackResult.data }
-  }
-
-  // O fallback em texto TAMBÉM falhou — não há mais nada pra degradar; o
-  // chamador trata como falha normal de envio (mesmo caminho de erro de hoje).
-  return { ok: false, degraded: false, rawError: fallbackResult.rawError, status: fallbackResult.status }
+  return degradeToText(envio, result.rawError)
 }

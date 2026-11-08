@@ -53,6 +53,37 @@ export async function logCampaignEvent(
 }
 
 /**
+ * Como logCampaignEvent, mas só grava se a campanha ainda NÃO tem um evento igual (mesmo tipo, mesmo passo e, quando
+ * `metadata.reason` existe, mesmo motivo). Serve para eventos que se repetem a cada invocação do motor (com batchSize
+ * 1, uma por destinatário): sem isso a linha do tempo, que a tela e a nota de saúde leem só nos 200 mais recentes,
+ * ficaria cheia da mesma linha e empurraria para fora o que importa (pausas, circuit breaker).
+ *
+ * Best-effort como o resto: nunca lança. Se a checagem falhar, grava mesmo assim (um evento a mais é melhor que
+ * nenhum). Duas invocações simultâneas podem gravar a mesma linha duas vezes; é aceitável e raro.
+ */
+export async function logCampaignEventOnce(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  params: LogCampaignEventParams,
+): Promise<void> {
+  try {
+    let consulta = supabase
+      .from('campaign_events')
+      .select('id')
+      .eq('campaign_id', params.campaignId)
+      .eq('event_type', params.eventType)
+    consulta = params.stepId ? consulta.eq('step_id', params.stepId) : consulta.is('step_id', null)
+    const reason = params.metadata?.reason
+    if (typeof reason === 'string' && reason) consulta = consulta.eq('metadata->>reason', reason)
+    const { data, error } = await consulta.limit(1)
+    if (!error && Array.isArray(data) && data.length > 0) return
+  } catch (err) {
+    console.warn('[campaign-events] falha ao checar evento repetido:', err instanceof Error ? err.message : String(err))
+  }
+  await logCampaignEvent(supabase, params)
+}
+
+/**
  * Wrapper de conveniência para o evento mais frequente (um por invocação de
  * lote enviado), evitando montar o objeto metadata na mão em cada call site.
  */
