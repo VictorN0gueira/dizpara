@@ -9,7 +9,9 @@ import tseslint from 'typescript-eslint'
 // typescript-eslint, globals) mas este arquivo nunca existiu no repo, então
 // `npm run lint` sempre falhou e as regras de hooks do React nunca rodaram.
 export default tseslint.config(
-  { ignores: ['dist', 'supabase/functions/**'] },
+  // .worktrees/ e .claude/ guardam cópias inteiras do projeto (worktrees de agentes/branches, no .gitignore): sem
+  // ignorá-las o lint varria ~2.300 problemas que não são do repo e `pnpm lint` nunca fechava.
+  { ignores: ['dist', 'supabase/functions/**', '.worktrees/**', '.claude/**'] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],
