@@ -94,7 +94,7 @@ Cada token recebe só os escopos que você marcar (menor privilégio). Um escopo
 | `forms:read` / `forms:write` | Ler / criar, editar e excluir formulários | permissão "Formulários" (listar as respostas também exige "Exportar leads") |
 | `forms:submit` | Enviar uma resposta a um formulário | — |
 | `pipeline:read` / `pipeline:write` | Ler etapas do funil / mover leads de etapa | permissão "Pipeline" |
-| `automations:read` / `automations:write` | Ler / criar, editar, ativar ou desativar e excluir automações clássicas (a automação de qualificação por IA do sistema é só leitura) | owner/admin; habilitar a ação de qualificar lead por IA exige plano Starter ou superior |
+| `automations:read` / `automations:write` | Ler / criar, editar, ativar ou desativar e excluir automações clássicas (a automação de qualificação por IA do sistema é só leitura) | owner/admin; habilitar a ação de qualificar lead por IA exige plano Starter ou superior; ao criar ou alterar uma ação `send_webhook`, exige também `leads:read` e a permissão "Exportar leads"; no máximo 20 ações por automação |
 | `groups:read` / `groups:write` | Ler / gerir grupos de leads e seus membros | listar os leads de um grupo exige "Exportar leads" |
 | `smartlists:read` / `smartlists:write` | Ler / gerir Listas Inteligentes e seus leads | permissão "Listas Inteligentes" (listar os leads também exige "Exportar leads") |
 | `tags:read` / `tags:write` | Ler / criar e excluir tags da organização | `write`: owner/admin |

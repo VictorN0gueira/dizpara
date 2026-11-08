@@ -7,7 +7,7 @@
 import { assertEquals, assertFalse, assertRejects } from 'https://deno.land/std@0.224.0/assert/mod.ts'
 import { redactDeliveryForNonExporter, webhookRoutes } from './webhooks.ts'
 import { ApiError, type RouteDef } from '../types.ts'
-import { callsOn, makeFakeSb, makeTestContext, TEST_ORG, TEST_TOKEN, TEST_USER } from '../test-utils.ts'
+import { callsOn, makeFakeSb, makeTestContext, TEST_ORG, TEST_TOKEN, TEST_USER, withDns } from '../test-utils.ts'
 
 const DELIVERY = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 const ENDPOINT = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
@@ -271,18 +271,6 @@ Deno.test('rotas de gestão de endpoint passam token_id e request_id para a RPC 
 // ─── cadastro: domínio que RESOLVE para IP interno é recusado (mesma regra do despacho) ───────────────────────
 // QA ao vivo 2026-10-03: `127.0.0.1.nip.io` era aceito (201) e TODA entrega esgotava na hora: o endpoint nascia
 // morto sem aviso. O despacho segue sendo a defesa (DNS pode mudar depois); o cadastro só avisa cedo.
-
-async function withDns<T>(table: Record<string, string[]>, fn: () => Promise<T>): Promise<T> {
-  const original = Deno.resolveDns
-  // deno-lint-ignore no-explicit-any
-  ;(Deno as any).resolveDns = (host: string, type: string) => Promise.resolve(type === 'A' ? (table[host] ?? []) : [])
-  try {
-    return await fn()
-  } finally {
-    // deno-lint-ignore no-explicit-any
-    ;(Deno as any).resolveDns = original
-  }
-}
 
 Deno.test('POST/PATCH endpoint: domínio que resolve para IP interno -> 400 sem chamar a RPC; público ou sem DNS -> aceito', async () => {
   await withDns({ '127.0.0.1.nip.io': ['127.0.0.1'], 'interno.cliente.com': ['10.0.0.5'], 'ok.cliente.com': ['93.184.216.34'] }, async () => {

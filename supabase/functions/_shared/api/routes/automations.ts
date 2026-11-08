@@ -52,6 +52,7 @@
 
 import { created, deleted, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
 import { unwrap } from '../db-errors.ts'
+import { assertUrlResolvesPublic, type HostClassifier } from '../webhook-target.ts'
 import {
   TRIGGER_EVENT_TYPES,
   validateTriggerActions,
@@ -60,7 +61,7 @@ import {
   type TriggerActionType,
   type TriggerEventType,
 } from '../validators/automation-schema.ts'
-import { defineRoute, errors, type ApiContext, type ApiResult, type RouteDef } from '../types.ts'
+import { assertCanExportLeads, defineRoute, errors, type ApiContext, type ApiResult, type RouteDef } from '../types.ts'
 
 // Espelha exatamente `DbTrigger` (src/shared/types/database.ts:1045-1063) MENOS
 // `org_id` -- ver findings §1 e o comentário acima pro porquê de cada exclusão.
@@ -119,6 +120,57 @@ const CREATE_ALLOWED_KEYS = new Set(['name', 'event_type', 'conditions', 'action
 /** Teto defensivo, não uma regra confirmada na UI (que só rejeita nome vazio, Automations.tsx:353). */
 const MAX_NAME_LENGTH = 200
 
+/** Teto de destinos de webhook DISTINTOS (por host) numa requisição: cada host novo pode custar 2 consultas de DNS. */
+export const MAX_WEBHOOK_HOSTS = 10
+
+const hostOf = (url: string): string => {
+  try {
+    return new URL(url).hostname.toLowerCase()
+  } catch {
+    return url
+  }
+}
+
+/**
+ * Guard da ação `send_webhook` no CADASTRO (POST e PATCH com `actions`), da checagem mais barata à que usa rede:
+ * 1) a ação envia nome, e-mail, telefone, tags e score do lead a uma URL de fora, então exige o mesmo que a
+ *    exportação de leads e os webhooks de saída (`leads:read` no token + permissão de exportar do dono);
+ * 2) teto de MAX_WEBHOOK_HOSTS destinos distintos -- sem ele cabem ~11 mil ações no corpo de 1 MiB, que viram
+ *    ~22 mil consultas de DNS simultâneas no runtime compartilhado;
+ * 3) destino público: o despacho (trigger-processor, isPublicHttpUrlResolved) recusa em silêncio host interno,
+ *    então sem isto a API/MCP criaria uma automação que NASCE morta. Mesma regra nas duas pontas (url-guard.ts);
+ *    só barra o que nunca funcionaria, domínio ainda sem DNS passa. Uma consulta por host (dedupe por hostname).
+ * A tela aceita qualquer URL e não exige a permissão, por isso o PATCH só confere quando envia `actions`: o que
+ * já está gravado não é reavaliado.
+ */
+export async function assertWebhookActionsAllowed(
+  ctx: Pick<ApiContext, 'canExportLeads' | 'scopes'>,
+  actions: readonly TriggerAction[],
+  classify?: HostClassifier,
+): Promise<void> {
+  const porHost = new Map<string, { url: string; index: number }>()
+  actions.forEach((action, index) => {
+    if (action.action_type !== 'send_webhook') return
+    const url = String(action.action_payload.url)
+    const host = hostOf(url)
+    if (!porHost.has(host)) porHost.set(host, { url, index })
+  })
+  if (porHost.size === 0) return
+
+  assertCanExportLeads(ctx)
+  if (porHost.size > MAX_WEBHOOK_HOSTS) {
+    throw errors.invalid(`Use no máximo ${MAX_WEBHOOK_HOSTS} destinos de webhook distintos por automação.`, { field: 'actions' })
+  }
+  // allSettled (e não Promise.all): o erro vem do destino de MENOR índice, e não de quem terminou o DNS primeiro.
+  const resultados = await Promise.allSettled(
+    [...porHost.values()].map(({ url, index }) =>
+      assertUrlResolvesPublic(url, { subject: 'A URL da ação send_webhook', field: `actions[${index}].action_payload.url`, classify }),
+    ),
+  )
+  const primeiraFalha = resultados.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+  if (primeiraFalha) throw primeiraFalha.reason
+}
+
 async function handleCreate(ctx: ApiContext): Promise<ApiResult> {
   const body = await ctx.body()
   const unknownKeys = Object.keys(body).filter((key) => !CREATE_ALLOWED_KEYS.has(key))
@@ -158,6 +210,10 @@ async function handleCreate(ctx: ApiContext): Promise<ApiResult> {
   if (ctx.plan === 'basico' && enabled && actions.some((action) => action.action_type === 'ai_qualify_lead')) {
     throw errors.planLimit('Qualificação por IA não está disponível no plano Básico. Faça upgrade para o plano Starter, Pro ou Business.')
   }
+
+  // Depois do gate de plano (checagem pura, barata) e antes de qualquer chamada ao banco: a checagem de
+  // destino do send_webhook pode resolver DNS.
+  await assertWebhookActionsAllowed(ctx, actions)
 
   // Dual-write (Ruling R2): action_type/action_payload são sempre o espelho de
   // actions[0], nunca um valor independente -- mesma regra de Automations.tsx:453.
@@ -286,6 +342,10 @@ async function handleUpdate(ctx: ApiContext): Promise<ApiResult> {
   if (ctx.plan === 'basico' && enabled && resolvedActions.some((action) => action.action_type === 'ai_qualify_lead')) {
     throw errors.planLimit('Qualificação por IA não está disponível no plano Básico. Faça upgrade para o plano Starter, Pro ou Business.')
   }
+
+  // Só quando o PATCH envia `actions`: o que já está gravado (inclusive uma URL aceita pela tela) não é
+  // reavaliado, senão renomear ou ativar uma automação antiga passaria a falhar.
+  if (body.actions !== undefined) await assertWebhookActionsAllowed(ctx, resolvedActions)
 
   // Uma chamada só (update+select): a linha já foi confirmada existente/desta org
   // pelo findAutomation acima, então não precisa do dance de 2 passos (update,

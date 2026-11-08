@@ -36,6 +36,9 @@ export const TRIGGER_ACTION_TYPES = [
 ] as const
 export type TriggerActionType = (typeof TRIGGER_ACTION_TYPES)[number]
 
+/** Teto de ações por automação aceito pela API/MCP (a tela não limita). Ver `validateTriggerActions`. */
+export const MAX_TRIGGER_ACTIONS = 20
+
 export type ConditionJson = Record<string, unknown>
 export type PayloadJson = Record<string, unknown>
 
@@ -372,12 +375,10 @@ const addNotePayloadSchema = s.object({
   note: s.string({ min: 1, max: 4096 }),
 })
 
-// A UI não restringe a host público pra este campo (findings §4) -- replicado
-// exatamente, sem `publicHostOnly` (diferente de `routes/webhooks.ts`, que
-// protege os ENDPOINTS da própria API contra SSRF). Deixar a API mais estrita
-// que a tela pra este campo específico é uma melhoria de segurança possível,
-// mas fica como decisão explícita de um task futuro -- não resolvida aqui pra
-// não introduzir um comportamento que a Task 0 não confirmou.
+// A UI não restringe a host público pra este campo (findings §4), e este validador é PURO (sem rede), então a
+// forma aceita aqui é só "URL http(s) válida". A API é mais estrita que a tela de propósito: o destino público, o
+// teto de hosts distintos e a exigência de `leads:read` + permissão de exportar são conferidos na ROTA, em
+// `assertWebhookActionsAllowed` (routes/automations.ts), porque dependem de DNS e do contexto do token.
 const sendWebhookPayloadSchema = s.object({
   url: s.url(),
 })
@@ -467,6 +468,12 @@ export function validateTriggerActions(eventType: TriggerEventType, actionsJson:
   }
   if (actionsJson.length < 1) {
     throw errors.invalid('actions deve conter ao menos uma ação.', { field: 'actions' })
+  }
+  // O trigger-processor executa as ações EM SEQUÊNCIA a cada evento. Sem teto, o corpo de 1 MiB comportava ~11 mil
+  // ações (por exemplo, milhares de POSTs para o mesmo host) até o runtime matar a execução aos 60 s. A tela não
+  // limita, mas a API é mais estrita de propósito: nenhuma automação legítima precisa de mais de 20.
+  if (actionsJson.length > MAX_TRIGGER_ACTIONS) {
+    throw errors.invalid(`actions deve ter no máximo ${MAX_TRIGGER_ACTIONS} ações.`, { field: 'actions' })
   }
 
   return actionsJson.map((raw, index) => {

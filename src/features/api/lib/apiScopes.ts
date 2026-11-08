@@ -110,7 +110,7 @@ export const API_SCOPE_DEFS: readonly ApiScopeDef[] = [
   },
   {
     id: 'automations:write', group: 'automations', kind: 'write', label: 'Gerenciar automações',
-    description: 'Criar, alterar, pausar e excluir gatilhos de automação (somente owner/admin). Habilitar a ação de qualificar lead por IA exige plano Starter, Pro ou Business (não Básico).',
+    description: 'Criar, alterar, pausar e excluir gatilhos de automação (somente owner/admin). Habilitar a ação de qualificar lead por IA exige plano Starter, Pro ou Business (não Básico). Ao criar ou alterar uma ação de enviar webhook, também exige o escopo Ler leads e a permissão de exportar leads.',
   },
   { id: 'groups:read', group: 'groups', kind: 'read', label: 'Ler grupos', description: 'Consultar grupos de leads e seus membros (listar os membros exige poder exportar leads e também o escopo Ler leads).' },
   { id: 'groups:write', group: 'groups', kind: 'write', label: 'Gerenciar grupos', description: 'Criar, alterar e excluir grupos; adicionar e remover leads.' },

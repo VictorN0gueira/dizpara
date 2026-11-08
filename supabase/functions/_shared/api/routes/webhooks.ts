@@ -7,7 +7,7 @@
 import { accepted, created, deleted, isUuid, keysetOrFilter, list, ok, pageResult, parsePage } from '../http.ts'
 import { unwrap } from '../db-errors.ts'
 import { s } from '../validate.ts'
-import { classifyWebhookHost } from '../url-guard.ts'
+import { assertUrlResolvesPublic } from '../webhook-target.ts'
 import { type ApiContext, defineRoute, errors, type RouteDef } from '../types.ts'
 
 /** Deve bater com `api_webhook_event_types()` (migration 568) -- há teste de paridade. */
@@ -138,20 +138,6 @@ async function redactDeletedLeadEchoes(
     const ref = refs[i]
     return ref !== null && !live.has(ref) ? { ...row, response_snippet: null } : row
   })
-}
-
-/**
- * Recusa já no cadastro o domínio que RESOLVE para IP interno/reservado (ex.: 127.0.0.1.nip.io): o despacho o
- * recusaria em toda entrega e o endpoint nasceria morto, sem aviso (QA 2026-10-03). Mesma regra do despacho
- * (classifyWebhookHost). Domínio sem registro DNS ainda é aceito: pode ser configurado depois, e o despacho
- * confere de novo a cada entrega (rebinding).
- */
-async function assertUrlResolvesPublic(url: string): Promise<void> {
-  if ((await classifyWebhookHost(url)) === 'blocked') {
-    throw errors.invalid(
-      'O endereço do webhook resolve para um IP privado, interno ou reservado: use um domínio público acessível pela internet.',
-    )
-  }
 }
 
 /**

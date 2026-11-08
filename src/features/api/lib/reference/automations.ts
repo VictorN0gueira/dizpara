@@ -26,13 +26,13 @@ const CONDITIONS_DESCRIPTION = `A forma de \`conditions\` depende do \`event_typ
 
 Qualquer campo fora dessa lista para o \`event_type\` escolhido é rejeitado com 400.`
 
-const ACTIONS_DESCRIPTION = `\`actions\` é uma lista com 1 ou mais ações, cada uma \`{ "action_type": ..., "action_payload": ... }\`. A forma de \`action_payload\` depende do \`action_type\`:
+const ACTIONS_DESCRIPTION = `\`actions\` é uma lista com 1 a 20 ações, cada uma \`{ "action_type": ..., "action_payload": ... }\`. A forma de \`action_payload\` depende do \`action_type\`:
 
 - **\`send_whatsapp\`**: \`instance_id\` (obrigatório); \`message\` (obrigatório, a menos que \`message_mode\` seja \`"template"\`); \`message_mode\` (opcional, \`template\`/\`free\`/\`combined\`); \`whatsapp_template_id\` (obrigatório quando \`message_mode\` é \`"template"\`); \`template_bindings\` (opcional, só junto de um template); \`target\` (opcional, \`lead\` ou \`group\`); \`group_jid\` (obrigatório quando \`target\` é \`"group"\`); \`media_url\`, \`media_type\`, \`mention_all\` (opcional, string \`"true"\`/\`"false"\`).
 - **\`send_email\`**: \`email_config_id\`, \`subject\` e \`message\` (todos obrigatórios).
 - **\`add_tag\`** / **\`remove_tag\`**: \`tag\` (obrigatório, texto não vazio).
 - **\`add_note\`**: \`note\` (obrigatório, texto não vazio).
-- **\`send_webhook\`**: \`url\` (obrigatório, http ou https).
+- **\`send_webhook\`**: \`url\` (obrigatório, http ou https, **destino público**). A ação envia nome, e-mail, telefone, tags e score do lead para essa URL, então, ao criar ou alterar as ações, exige o escopo \`leads:read\` no token e a permissão de exportar leads do dono. Endereço interno ou reservado (localhost, 10.x, 192.168.x, 169.254.x, nome sem ponto) e domínio que resolve para eles são recusados com 400 (campo \`actions[i].action_payload.url\`). Domínio ainda sem DNS é aceito; o disparo confere o destino de novo a cada execução. No máximo 10 destinos (hosts) distintos por automação.
 - **\`assign_to_group\`**: \`group_id\` (obrigatório).
 - **\`update_score\`**: \`operation\` (obrigatório, \`set\`/\`increment\`/\`decrement\`) e \`value\` (obrigatório, texto representando um inteiro de 0 a 100).
 - **\`change_status\`**: \`status\` (obrigatório, um de \`novo\`, \`em_contato\`, \`qualificado\`, \`descartado\`, \`vendido\` -- sem valor padrão).

@@ -153,3 +153,19 @@ export function makeTestContext(opts: TestContextOptions = {}): { ctx: ApiContex
   }
   return { ctx, audits, fake }
 }
+
+/**
+ * Stub de `Deno.resolveDns` para testes que passam por `classifyWebhookHost` (o guard de destino de webhook).
+ * `table` mapeia host -> IPs de registro A (AAAA devolve sempre vazio). O original é restaurado no fim.
+ */
+export async function withDns<T>(table: Record<string, string[]>, fn: () => Promise<T>): Promise<T> {
+  const original = Deno.resolveDns
+  // deno-lint-ignore no-explicit-any
+  ;(Deno as any).resolveDns = (host: string, type: string) => Promise.resolve(type === 'A' ? (table[host] ?? []) : [])
+  try {
+    return await fn()
+  } finally {
+    // deno-lint-ignore no-explicit-any
+    ;(Deno as any).resolveDns = original
+  }
+}

@@ -6,6 +6,7 @@ import { assertEquals, assertThrows } from 'https://deno.land/std@0.224.0/assert
 import { ApiError } from '../types.ts'
 import {
   isActionAllowedForEvent,
+  MAX_TRIGGER_ACTIONS,
   validateTriggerActions,
   validateTriggerCondition,
   validateTriggerPayload,
@@ -386,4 +387,13 @@ Deno.test('validateTriggerActions - campo desconhecido no item do array é rejei
   errorOf(() => validateTriggerActions('lead_created', [
     { action_type: 'add_tag', action_payload: { tag: 'vip' }, extra: 'nope' },
   ]))
+})
+
+Deno.test('validateTriggerActions - teto de ações por automação: 20 passam, 21 -> 400 apontando "actions"', () => {
+  const acao = { action_type: 'add_tag', action_payload: { tag: 'vip' } }
+  assertEquals(validateTriggerActions('lead_created', Array.from({ length: MAX_TRIGGER_ACTIONS }, () => acao)).length, MAX_TRIGGER_ACTIONS)
+  const err = errorOf(() => validateTriggerActions('lead_created', Array.from({ length: MAX_TRIGGER_ACTIONS + 1 }, () => acao)))
+  assertEquals([err.status, err.code], [400, 'invalid_request'])
+  assertEquals(err.details, { field: 'actions' })
+  assertEquals(MAX_TRIGGER_ACTIONS, 20)
 })

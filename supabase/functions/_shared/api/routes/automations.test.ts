@@ -16,6 +16,7 @@ import {
   makeFakeSb,
   makeTestContext,
   TEST_ORG,
+  withDns,
   type FakeSb,
   type FakeSbScript,
   type TestContextOptions,
@@ -819,4 +820,253 @@ Deno.test('DELETE /automations/:id: automação normal -> 200 {id, deleted:true}
     metadata: { automation_id: AUTOMATION_ID, event_type: 'lead_created' },
   }])
   assertIsolated(fake)
+})
+
+// ─── send_webhook: a URL é conferida já no cadastro (mesma regra do despacho) ──────────────────────────────
+//
+// O despacho (trigger-processor, via isPublicHttpUrlResolved) recusa em silêncio toda URL que não seja pública
+// (SSRF). Sem checar aqui, a API (e o MCP) criaria uma automação que NASCE morta, sem nenhum aviso. A regra é a
+// MESMA nas duas pontas (url-guard.ts). IP/nome literal decide sem DNS; os casos com DNS usam `withDns` (stub de
+// Deno.resolveDns), então nenhum teste faz rede. O teto de destinos e a deduplicação por host são do
+// automations-webhook.test.ts. Não é retroativo: PATCH que não envia `actions` não reavalia o que já está gravado
+// (a tela aceita qualquer URL).
+
+const URLS_INTERNAS = [
+  'http://127.0.0.1:9000/hook',
+  'http://localhost/hook',
+  'http://kong:8000/hook',
+  'http://10.1.2.3/hook',
+  'http://192.168.0.7/hook',
+  'http://169.254.169.254/latest/meta-data',
+  'http://[::1]/hook',
+  'http://100.64.0.1/hook',
+]
+
+function webhookActions(url: string) {
+  return [{ action_type: 'send_webhook', action_payload: { url } }]
+}
+
+for (const url of URLS_INTERNAS) {
+  Deno.test(`POST /automations: send_webhook para ${url} -> 400 apontando a ação (actions[0].action_payload.url) e zero chamadas ao banco`, async () => {
+    const { def, ctx, fake } = run('POST', '/automations', {
+      body: createBody({ actions: webhookActions(url) }),
+      script: { tables: { triggers: [{ data: automationRow() }] } },
+    })
+    const e = await expectApiError(def.handler(ctx), 400, 'invalid_request')
+    assertEquals(e.details, { field: 'actions[0].action_payload.url' })
+    assert(/privado, interno ou reservado/.test(e.message), e.message)
+    assertEquals(callsOn(fake, 'triggers').length, 0)
+  })
+}
+
+Deno.test('POST /automations: send_webhook interno é recusado também quando NÃO é a primeira ação', async () => {
+  const { def, ctx, fake } = run('POST', '/automations', {
+    body: createBody({
+      actions: [{ action_type: 'add_tag', action_payload: { tag: 'vip' } }, ...webhookActions('http://10.0.0.9/hook')],
+    }),
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  const e = await expectApiError(def.handler(ctx), 400, 'invalid_request')
+  assertEquals(e.details, { field: 'actions[1].action_payload.url' })
+  assert(/privado, interno ou reservado/.test(e.message), e.message)
+  assertEquals(callsOn(fake, 'triggers').length, 0)
+})
+
+Deno.test('POST /automations: send_webhook interno é recusado também com enabled:false (não nasce morta para ser ativada depois)', async () => {
+  const { def, ctx, fake } = run('POST', '/automations', {
+    body: createBody({ enabled: false, actions: webhookActions('http://127.0.0.1/hook') }),
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  const e = await expectApiError(def.handler(ctx), 400, 'invalid_request')
+  assertEquals(e.details, { field: 'actions[0].action_payload.url' })
+  assert(/privado, interno ou reservado/.test(e.message), e.message)
+  assertEquals(callsOn(fake, 'triggers').length, 0)
+})
+
+Deno.test('POST /automations: send_webhook para IP público literal -> 201 (a regra só barra o que nunca funcionaria)', async () => {
+  const actions = webhookActions('http://8.8.8.8/hook')
+  const { def, ctx, fake } = run('POST', '/automations', {
+    body: createBody({ actions }),
+    script: { tables: { triggers: [{ data: automationRow({ action_type: 'send_webhook', action_payload: actions[0].action_payload, actions }) }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 201)
+  const insert = callsOn(fake, 'triggers')[0].ops.find((o) => o.op === 'insert')?.args[0] as Record<string, unknown>
+  assertEquals(insert.actions, actions)
+})
+
+Deno.test('PATCH /automations/:id: actions com send_webhook interno -> 400, só a carga inicial toca o banco', async () => {
+  const { def, ctx, fake } = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { actions: webhookActions('http://192.168.1.50/hook') },
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  const e = await expectApiError(def.handler(ctx), 400, 'invalid_request')
+  assertEquals(e.details, { field: 'actions[0].action_payload.url' })
+  assertEquals(callsOn(fake, 'triggers').length, 1)
+})
+
+Deno.test('PATCH /automations/:id: actions com send_webhook para IP público literal -> 200', async () => {
+  const actions = webhookActions('http://8.8.4.4/hook')
+  const { def, ctx } = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { actions },
+    script: {
+      tables: {
+        triggers: [
+          { data: automationRow() },
+          { data: automationRow({ action_type: 'send_webhook', action_payload: actions[0].action_payload, actions }) },
+        ],
+      },
+    },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 200)
+})
+
+Deno.test('PATCH /automations/:id: só renomear NÃO reavalia a URL já gravada (a regra não é retroativa)', async () => {
+  const gravada = webhookActions('http://127.0.0.1/legado')
+  const existing = automationRow({ action_type: 'send_webhook', action_payload: gravada[0].action_payload, actions: gravada })
+  const { def, ctx } = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { name: 'Só o nome mudou' },
+    script: { tables: { triggers: [{ data: existing }, { data: { ...existing, name: 'Só o nome mudou' } }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 200)
+})
+
+// ─── send_webhook exporta dados de lead: exige o que os webhooks de saída já exigem ────────────────────────
+//
+// A ação envia nome, e-mail, telefone, tags e score do lead de cada evento a uma URL de fora. Sem esta trava, um
+// token só com `automations:write` (ou um agente MCP induzido por prompt injection) montaria um canal de
+// exportação que a tela de leads e os webhooks de saída bloqueiam (`leads:read` + permissão de exportar).
+
+Deno.test('POST /automations: send_webhook sem leads:read no token -> 403 insufficient_scope, zero chamadas ao banco', async () => {
+  const { def, ctx, fake } = run('POST', '/automations', {
+    body: createBody({ actions: webhookActions('http://8.8.8.8/hook') }),
+    scopes: ['automations:write'],
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  await expectApiError(def.handler(ctx), 403, 'insufficient_scope')
+  assertEquals(callsOn(fake, 'triggers').length, 0)
+})
+
+Deno.test('POST /automations: send_webhook com o dono SEM a permissão de exportar leads -> 403 forbidden, zero chamadas ao banco', async () => {
+  const { def, ctx, fake } = run('POST', '/automations', {
+    body: createBody({ actions: webhookActions('http://8.8.8.8/hook') }),
+    canExportLeads: false,
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  await expectApiError(def.handler(ctx), 403, 'forbidden')
+  assertEquals(callsOn(fake, 'triggers').length, 0)
+})
+
+Deno.test('POST /automations: ação que NÃO é send_webhook não exige leads:read nem a permissão de exportar -> 201', async () => {
+  const { def, ctx } = run('POST', '/automations', {
+    body: createBody(),
+    scopes: ['automations:write'],
+    canExportLeads: false,
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  const res = await def.handler(ctx)
+  assertEquals(res.status, 201)
+})
+
+Deno.test('PATCH /automations/:id: actions com send_webhook sem leads:read -> 403; só renomear sem leads:read -> 200', async () => {
+  const negado = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { actions: webhookActions('http://8.8.8.8/hook') },
+    scopes: ['automations:write'],
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  await expectApiError(negado.def.handler(negado.ctx), 403, 'insufficient_scope')
+  assertEquals(callsOn(negado.fake, 'triggers').length, 1)
+
+  const existing = automationRow()
+  const renomear = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { name: 'Só o nome' },
+    scopes: ['automations:write'],
+    script: { tables: { triggers: [{ data: existing }, { data: { ...existing, name: 'Só o nome' } }] } },
+  })
+  assertEquals((await renomear.def.handler(renomear.ctx)).status, 200)
+})
+
+// ─── a rota usa o DNS de verdade (guard de destino) ───────────────────────────────────────────────────────
+
+Deno.test('POST /automations: domínio que RESOLVE para IP interno -> 400; domínio público e domínio ainda sem DNS -> 201', async () => {
+  await withDns({ 'interno.cliente.com': ['10.0.0.5'], 'ok.cliente.com': ['93.184.216.34'] }, async () => {
+    const bloqueado = run('POST', '/automations', {
+      body: createBody({ actions: webhookActions('https://interno.cliente.com/hook') }),
+      script: { tables: { triggers: [{ data: automationRow() }] } },
+    })
+    const e = await expectApiError(bloqueado.def.handler(bloqueado.ctx), 400, 'invalid_request')
+    assertEquals(e.details, { field: 'actions[0].action_payload.url' })
+    assertEquals(callsOn(bloqueado.fake, 'triggers').length, 0)
+
+    for (const host of ['ok.cliente.com', 'ainda-sem-dns.cliente.com']) {
+      const actions = webhookActions(`https://${host}/hook`)
+      const aceito = run('POST', '/automations', {
+        body: createBody({ actions }),
+        script: { tables: { triggers: [{ data: automationRow({ action_type: 'send_webhook', action_payload: actions[0].action_payload, actions }) }] } },
+      })
+      assertEquals((await aceito.def.handler(aceito.ctx)).status, 201, host)
+    }
+  })
+})
+
+Deno.test('PATCH /automations/:id: event_type + conditions + actions com send_webhook interno -> 400, só a carga inicial toca o banco', async () => {
+  const { def, ctx, fake } = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { event_type: 'lead_created', conditions: {}, actions: webhookActions('http://10.0.0.9/hook') },
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  await expectApiError(def.handler(ctx), 400, 'invalid_request')
+  assertEquals(callsOn(fake, 'triggers').length, 1)
+})
+
+Deno.test('POST /automations: send_webhook sem url -> 400 do validador (não do guard de destino), zero chamadas ao banco', async () => {
+  const { def, ctx, fake } = run('POST', '/automations', {
+    body: createBody({ actions: [{ action_type: 'send_webhook', action_payload: {} }] }),
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  const e = await expectApiError(def.handler(ctx), 400, 'invalid_request')
+  assert(!/privado, interno ou reservado/.test(e.message), 'url ausente é erro de validação, não de destino')
+  assertEquals(callsOn(fake, 'triggers').length, 0)
+})
+
+Deno.test('PATCH /automations/:id: actions com mais de 10 destinos distintos -> 400 apontando "actions", só a carga inicial toca o banco', async () => {
+  const actions = Array.from({ length: 11 }, (_, i) => webhookActions(`http://8.8.8.${i + 1}/hook`)[0])
+  const { def, ctx, fake } = run('PATCH', '/automations/:id', {
+    params: { id: AUTOMATION_ID },
+    body: { actions },
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  const e = await expectApiError(def.handler(ctx), 400, 'invalid_request')
+  assertEquals(e.details, { field: 'actions' })
+  assertEquals(callsOn(fake, 'triggers').length, 1)
+})
+
+Deno.test('PATCH /automations/:id: domínio que RESOLVE para IP interno -> 400; domínio público -> 200 (a rota usa o DNS de verdade)', async () => {
+  await withDns({ 'interno.cliente.com': ['10.0.0.5'], 'ok.cliente.com': ['93.184.216.34'] }, async () => {
+    const bloqueado = run('PATCH', '/automations/:id', {
+      params: { id: AUTOMATION_ID },
+      body: { actions: webhookActions('https://interno.cliente.com/hook') },
+      script: { tables: { triggers: [{ data: automationRow() }] } },
+    })
+    const e = await expectApiError(bloqueado.def.handler(bloqueado.ctx), 400, 'invalid_request')
+    assertEquals(e.details, { field: 'actions[0].action_payload.url' })
+    assertEquals(callsOn(bloqueado.fake, 'triggers').length, 1)
+
+    const actions = webhookActions('https://ok.cliente.com/hook')
+    const aceito = run('PATCH', '/automations/:id', {
+      params: { id: AUTOMATION_ID },
+      body: { actions },
+      script: {
+        tables: { triggers: [{ data: automationRow() }, { data: automationRow({ action_type: 'send_webhook', action_payload: actions[0].action_payload, actions }) }] },
+      },
+    })
+    assertEquals((await aceito.def.handler(aceito.ctx)).status, 200)
+  })
 })
