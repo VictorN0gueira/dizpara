@@ -9,7 +9,7 @@
 [![Supabase self-hosted](https://img.shields.io/badge/Supabase-self--hosted-3ecf8e?logo=supabase&logoColor=white)](docs/ARQUITETURA.md)
 [![Node 22](https://img.shields.io/badge/Node-22-339933?logo=nodedotjs&logoColor=white)](Dockerfile)
 
-**Produção:** https://dizpara.com · **API pública:** [documentação](docs/api/README.md) (base `https://api.dizpara.com/v1`) · **Changelog:** [CHANGELOG.md](CHANGELOG.md)
+**Produção:** https://dizpara.com · **API pública:** [documentação](docs/api/README.md) (base `https://api.dizpara.com/v1`) · **Servidor MCP:** [documentação](docs/mcp/README.md) (`https://mcp.dizpara.com`, em acesso antecipado) · **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 
 ---
 
@@ -19,6 +19,7 @@
 - [Funcionalidades](#funcionalidades)
 - [WhatsApp: dois canais](#whatsapp-dois-canais)
 - [API pública](#api-pública)
+- [Servidor MCP](#servidor-mcp)
 - [Planos e preços](#planos-e-preços)
 - [Stack](#stack)
 - [Estrutura do repositório](#estrutura-do-repositório)
@@ -67,6 +68,7 @@ O DizPara é um SaaS B2B de prospecção. O usuário captura leads via Google Ma
 **Inteligência artificial**
 - Qualificação de leads a partir das respostas do WhatsApp, com modo opcional em que a IA organiza o funil sozinha por ferramentas (move estágio, aplica tag, anota, corrige dados) seguindo regras por estágio
 - Geração de mensagem, transcrição de áudio e qualificação usam a IA da plataforma e consomem os créditos de IA semanais do plano (com pacotes avulsos). O AI Agent dos Fluxos PLUS e a base de conhecimento usam credenciais de IA da própria organização, guardadas no Vault
+- **Servidor MCP:** assistentes de IA (Claude Code, Cursor, Claude.ai, ChatGPT, n8n) operam a conta pelo mesmo motor da API, por ferramentas, com a mesma cota e o mesmo limite de plano (em acesso antecipado, ver [Servidor MCP](#servidor-mcp))
 
 **Equipe, administração e conformidade**
 - Equipe com papéis e permissões granulares, um dono por organização
@@ -132,9 +134,45 @@ Respostas seguem o envelope `{ "data", "error", "meta": { "request_id" } }`. As 
 
 Guia completo (autenticação por ferramenta, cotas, idempotência, códigos de erro, todas as rotas): **[docs/api/README.md](docs/api/README.md)** · Webhooks: [docs/api/webhooks.md](docs/api/webhooks.md) · Publicação no Cloudflare: [docs/api/cloudflare-setup.md](docs/api/cloudflare-setup.md).
 
-### Servidor MCP (IA conectando direto)
+---
 
-Além da API REST, a DizPara expõe um [servidor MCP](https://modelcontextprotocol.io) remoto (`mcp.dizpara.com`, Streamable HTTP + JSON-RPC 2.0) para assistentes de IA (Claude Code, Cursor, Claude.ai, ChatGPT, n8n) operarem a conta via **tools** — mesmo motor da API acima (mesma cota, mesmo limite de plano), com autenticação por token Bearer ou OAuth 2.1. Disponível em Starter, Pro e Business. Guia completo: **[docs/mcp/README.md](docs/mcp/README.md)** · OAuth: [docs/mcp/oauth.md](docs/mcp/oauth.md).
+## Servidor MCP
+
+Além da API REST, o DizPara expõe um [servidor MCP](https://modelcontextprotocol.io) (Model Context Protocol) remoto. Ele deixa um assistente de IA operar a conta por **ferramentas** (*tools*): ler e criar leads, buscar no Google Maps, criar e disparar campanhas, mover leads no funil, gerir formulários, grupos, tags e webhooks.
+
+> **Status: acesso antecipado.** O servidor está no ar e provado ponta a ponta, mas liberado só para a organização do dono. O interruptor global (`mcp_config`) está ligado sem data de vigência e com 1 organização antecipada; abrir para todos é uma decisão do dono, feita por `mcp_set_config` (só ela muda esse estado). Quando abrir, ele fica disponível nos planos Starter, Pro e Business. O Básico não inclui MCP.
+
+| | |
+|---|---|
+| **Endereço** | `https://mcp.dizpara.com` |
+| **Transporte** | Streamable HTTP, JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`) |
+| **Autenticação** | Token Bearer `dzp_mcp_…` (criado em **API e Integrações → MCP**, mostrado uma única vez) ou **OAuth 2.1** (descoberta por `.well-known`, registro dinâmico RFC 7591, PKCE e tela de consentimento em `/mcp/autorizar`) |
+| **Ferramentas** | 68, uma por rota da API pública, com o prefixo `dizpara_` (por exemplo `dizpara_leads_list`, `dizpara_campaigns_dispatch`). O manifesto [`docs/mcp/tools.json`](docs/mcp/tools.json) é gerado da mesma referência tipada da API REST, então os dois nunca divergem |
+| **Escopos** | Os da API pública: as ferramentas usam 25 dos 26 (`org:read` não tem ferramenta própria, e `dizpara_me_get` devolve as cotas sem exigir escopo). Cada conexão escolhe os seus (menor privilégio), reavaliados a cada chamada contra as permissões atuais do dono |
+| **Conexões por plano** | Básico —, Starter 1, Pro 3, Business 10. É um recurso próprio, separado dos tokens de API |
+
+**Não existe um motor paralelo.** Cada ferramenta é a mesma rota da API chamada pelo mesmo handler: a mesma cota, o mesmo limite de plano, a mesma auditoria e o mesmo isolamento por organização. Criar um lead pelo MCP gasta a cota de leads, e disparar campanha gasta a cota de campanhas WhatsApp, exatamente como nas telas. O limite de uso de cada ferramenta é o da classe da rota (leitura, escrita ou envio), por conexão e por organização, com um teto agregado comum à API e ao MCP.
+
+**Como conectar** (detalhes por cliente em [docs/mcp/README.md](docs/mcp/README.md)):
+
+```bash
+# Claude Code (token direto)
+claude mcp add --transport http dizpara https://mcp.dizpara.com \
+  --header "Authorization: Bearer dzp_mcp_SEU_TOKEN"
+```
+
+Cursor e n8n usam o mesmo token no cabeçalho `Authorization`. Claude.ai e ChatGPT usam OAuth: descobrem o servidor sozinhos, levam o usuário para a tela de consentimento e não precisam de token copiado. Fluxo completo em [docs/mcp/oauth.md](docs/mcp/oauth.md).
+
+**Segurança:**
+- Só o hash do token fica no banco. Revogar vale na hora e entra no histórico de atividades da organização.
+- Qualquer admin liga ou desliga o MCP da própria organização sem revogar as conexões.
+- Listar leads em massa exige o escopo `leads:read` **e** a permissão "Exportar leads" do dono da conexão, igual à API.
+- A tela de consentimento OAuth mostra para onde o código será entregue (o host do `redirect_uri`), porque o cadastro de cliente OAuth é público e o `client_id` sozinho não permite reconhecer um golpe.
+- Conectar um assistente de IA de terceiro significa que os dados devolvidos pelas ferramentas passam por esse provedor. Escolha os escopos com essa consciência.
+
+**O caminho inverso também existe:** o AI Agent dos Fluxos PLUS pode usar servidores MCP **externos** cadastrados pela organização (as credenciais ficam no Vault e a URL precisa resolver para um IP público). É um recurso independente do servidor descrito aqui.
+
+Guia completo: **[docs/mcp/README.md](docs/mcp/README.md)** · OAuth: [docs/mcp/oauth.md](docs/mcp/oauth.md) · Variáveis de ambiente (`MCP_EDGE_SECRET`, `MCP_BASE_URL`): [docs/ENV.md](docs/ENV.md) · Publicação no Cloudflare: [docs/api/cloudflare-setup.md](docs/api/cloudflare-setup.md).
 
 ---
 
@@ -161,6 +199,7 @@ Limites principais por plano (o Business é definido sob medida por organizaçã
 | Fluxos PLUS | 1 | 5 | 10 | sob medida |
 | Recorrências de campanha ativas | 1 | 3 | 10 | sob medida |
 | Tokens de API / endpoints de webhook | 1 / 1 | 2 / 3 | 5 / 10 | 20 / 25 |
+| Conexões MCP (assistentes de IA, em acesso antecipado) | — | 1 | 3 | 10 |
 
 E-mail não tem cota por disparo. Os demais limites (Radar, formulários, membros da equipe, contas SMTP, créditos de IA) estão definidos em `src/features/billing/Billing.tsx`.
 
@@ -192,15 +231,16 @@ Assinantes anteriores à última reprecificação mantêm o valor que contratara
 | Gráficos | Recharts |
 | Notificações / segurança de UI | Sonner (toasts) · DOMPurify (sanitização de HTML) |
 | Observabilidade | Sentry (`@sentry/react`; dormente até setar `VITE_SENTRY_DSN`, ver [docs/ENV.md](docs/ENV.md)) |
-| Backend | **Supabase self-hosted**: PostgreSQL + RLS, `pg_cron`, `pg_net`, Realtime, Storage e dezenas de Edge Functions em Deno (`supabase/functions/`), rodando em Docker/Easypanel |
-| Banco | Mais de 600 migrations SQL numeradas em `supabase/migrations/` |
+| Backend | **Supabase self-hosted**: PostgreSQL + RLS, `pg_cron`, `pg_net`, Realtime, Storage e 74 Edge Functions em Deno (`supabase/functions/`), rodando em Docker/Easypanel |
+| Banco | Mais de 600 migrations SQL numeradas em `supabase/migrations/` (a numeração vai até 633) |
 | Autenticação | Supabase Auth (GoTrue), com proxy próprio (`auth-login`/`auth-signup`/`auth-forgot`) para rate limit e anti-bot |
 | Pagamentos | Stripe (assinaturas e pacotes avulsos) |
 | E-mail | SMTP da organização + SMTP transacional próprio da plataforma |
 | WhatsApp | Evolution API e API oficial da Meta (Cloud API + Embedded Signup), ver [WhatsApp: dois canais](#whatsapp-dois-canais) |
 | Leads | Google Places API (New) |
 | IA | Qualificação, geração de mensagem e transcrição de áudio usam as chaves da plataforma e consomem os créditos de IA semanais do plano. O AI Agent dos Fluxos PLUS e a base de conhecimento usam credenciais próprias da organização (multi-provider, guardadas no Vault) |
-| Borda | Cloudflare (proxy, WAF, CDN e roteamento da API) → nginx (SPA) e Kong (API) |
+| Integração com assistentes de IA | Servidor MCP próprio (Streamable HTTP + JSON-RPC 2.0, token Bearer ou OAuth 2.1), ver [Servidor MCP](#servidor-mcp) |
+| Borda | Cloudflare (proxy, WAF, CDN e roteamento da API e do MCP) → nginx (SPA) e Kong (API) |
 | Testes | Vitest (unitários), Playwright (E2E) e `deno test` (Edge Functions) |
 
 Detalhe da arquitetura, dos 4 motores de disparo e do modelo multi-tenant: **[docs/ARQUITETURA.md](docs/ARQUITETURA.md)**.
@@ -220,8 +260,9 @@ Detalhe da arquitetura, dos 4 motores de disparo e do modelo multi-tenant: **[do
 │   └── migrations/         # Migrations SQL numeradas
 ├── docs/                   # Arquitetura, instalação, variáveis, API, runbooks e ADRs
 ├── e2e/                    # Playwright: auth local e suíte contra produção (e2e/prod/)
+├── integrations/           # Conectores sobre a API pública (skill do Claude Code)
 ├── public/                 # Assets estáticos
-├── scripts/                # generate-seo.mjs (pós-build) e screenshot-og.py
+├── scripts/                # build-ibge-municipios.mjs (pré-build), generate-seo.mjs (pós-build) e screenshot-og.py
 ├── .github/                # CI, varredura de segurança, Dependabot, templates e CODEOWNERS
 ├── Dockerfile · nginx.conf # Build e serving do frontend no Easypanel
 └── instrucoes/             # Apenas um ponteiro para docs/runbooks/
@@ -248,14 +289,15 @@ Subir um Supabase local do zero (containers, migrations, buckets, Edge Functions
 | Comando | O que faz |
 |---|---|
 | `pnpm dev` | Servidor de desenvolvimento (Vite) |
-| `pnpm build` | `tsc -b && vite build`, seguido de `postbuild` (gera snapshots de SEO por rota + `sitemap.xml`) |
+| `pnpm build` | `prebuild` (gera o índice de municípios do IBGE), depois `tsc -b && vite build` e `postbuild` (snapshots de SEO por rota + `sitemap.xml`) |
 | `pnpm preview` | Serve localmente o build gerado |
 | `pnpm lint` | ESLint no projeto |
 | `pnpm test` | Testes unitários (Vitest) |
 | `pnpm test:watch` | Vitest em modo watch |
 | `pnpm test:coverage` | Testes com relatório de cobertura |
 | `pnpm test:e2e` | Playwright contra `localhost` |
-| `pnpm test:e2e:prod` | Playwright contra produção (dizpara.com), com login real: exige `E2E_ADMIN_EMAIL` e `E2E_ADMIN_PASSWORD`. Não é só smoke test: alguns specs executam ações reais (disparar campanha em rascunho, criar e revogar token de API). `API_E2E_TOKEN` habilita o spec que cria leads, grupos e formulários pela API, e `E2E_WHATSAPP_REAL_SEND=confirm` habilita envio real de WhatsApp (gera custo). Rode só com a conta de teste |
+| `pnpm test:e2e:prod` | Playwright contra produção (dizpara.com), com login real: exige `E2E_ADMIN_EMAIL` e `E2E_ADMIN_PASSWORD`. Não é só smoke test: alguns specs executam ações reais (por exemplo criar e revogar token de API). Três deles só rodam com uma variável e **disparam de verdade**: `API_E2E_TOKEN` (token efêmero com os escopos do spec) habilita o que cria leads, grupos e formulários pela API; `E2E_DISPATCH_DRAFT_ID` (um rascunho controlado, com destinatário só o seu número) habilita o que dispara uma campanha; e `E2E_WHATSAPP_REAL_SEND=confirm` habilita o envio real pela API oficial da Meta (gera custo). Como montar cada um: [runbook](docs/runbooks/teste-ao-vivo-motores-whatsapp.md). Rode só com a conta de teste |
+| `deno test --config supabase/functions/deno.json --no-check --allow-env --allow-read=supabase,src,docs --permit-no-files supabase/functions` | Testes das Edge Functions (o mesmo comando da CI). `--no-check` não enxerga erro de tipo: para isso rode `deno check <função>/index.ts` |
 
 > ⚠️ **Armadilha conhecida:** `npx tsc --noEmit -p .` é um **no-op silencioso** neste repo. O `tsconfig.json` raiz é um "solution file" (`files: []` + `references`), então essa checagem passa "limpa" mesmo com erro de tipo real. Só `pnpm build` (que roda `tsc -b`) ou `tsc -b` diretamente checam de verdade.
 
@@ -274,7 +316,8 @@ Subir um Supabase local do zero (containers, migrations, buckets, Edge Functions
 | [docs/api/cloudflare-setup.md](docs/api/cloudflare-setup.md) | Publicação de `api.dizpara.com/v1` no Cloudflare |
 | [docs/mcp/README.md](docs/mcp/README.md) | Servidor MCP: como conectar (Bearer/OAuth), tools/escopos, rate limit, cotas de conexão |
 | [docs/mcp/oauth.md](docs/mcp/oauth.md) | Servidor MCP: fluxo OAuth 2.1 completo (DCR, PKCE, authorize/token/revoke) |
-| [docs/runbooks/](docs/runbooks/) | Operação em produção: deploy de frontend/backend, backup, Stripe, Google Places, WhatsApp oficial, enriquecimento pelo site do lead, filtro de saída (egress) do VPS, aviso de mudança dos Termos e diagnóstico de incidentes |
+| [integrations/README.md](integrations/README.md) | Conectores que consomem a API pública (hoje, a skill do Claude Code `dizpara-leads`) |
+| [docs/runbooks/](docs/runbooks/) | Operação em produção: deploy de frontend/backend, backup, Stripe, Google Places, WhatsApp oficial, enriquecimento pelo site do lead, filtro de saída (egress) do VPS, teste ao vivo dos motores de envio, canário da Evolution, aviso de mudança dos Termos e diagnóstico de incidentes |
 | [supabase/migrations/README.md](supabase/migrations/README.md) | Convenção de numeração e como aplicar uma migration nova |
 | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) | Fluxo de branch/PR, Conventional Commits e checklist antes de abrir PR |
 | [docs/TESTES_E2E.md](docs/TESTES_E2E.md) | Guia da suíte de testes ponta a ponta (E2E Playwright) e relatório de homologação de produção |
@@ -290,12 +333,12 @@ Subir um Supabase local do zero (containers, migrations, buckets, Edge Functions
 
 ## Deploy
 
-Não há pipeline automático. Todo deploy é manual, por decisão deliberada (ver [ADR 0002](docs/adr/0002-deploy-manual.md)):
+O frontend publica sozinho; o backend continua manual, por decisão deliberada (ver [ADR 0002](docs/adr/0002-deploy-manual.md)):
 
-- **Frontend:** o Easypanel builda a partir do GitHub (`autoDeploy` desligado, é preciso disparar manualmente). Runbook: [docs/runbooks/deploy-frontend-easypanel.md](docs/runbooks/deploy-frontend-easypanel.md). Toda variável `VITE_*` nova precisa de `ARG` + `ENV` no `Dockerfile`, senão o build a ignora em silêncio.
-- **Backend:** migrations e Edge Functions são aplicadas via SSH direto no servidor. Runbook: [docs/runbooks/deploy-backend-vps.md](docs/runbooks/deploy-backend-vps.md).
+- **Frontend (automático):** o Easypanel builda a branch `main` a cada push, e o container novo sobe em cerca de 3 a 4 minutos. Não dispare o webhook do Easypanel à mão. O push só prova que o build começou: para saber se uma mudança está no ar, confira o **conteúdo do chunk publicado** (uma string nova do código), e não o hash do `index-*.js`, que muda a cada build. Runbook: [docs/runbooks/deploy-frontend-easypanel.md](docs/runbooks/deploy-frontend-easypanel.md). Toda variável `VITE_*` nova precisa de `ARG` + `ENV` no `Dockerfile`, senão o build a ignora em silêncio.
+- **Backend (manual):** migrations e Edge Functions são aplicadas via SSH direto no servidor, com dry-run em transação para migration e auditoria de hash para Edge Function. Runbook: [docs/runbooks/deploy-backend-vps.md](docs/runbooks/deploy-backend-vps.md).
 
-Merge no GitHub não publica nada.
+**Tudo que entra na `main` vai ao ar no frontend**, inclusive o que o Dependabot mescla. Como a CI está desativada (ver [Segurança](#segurança)), rode `pnpm lint`, `pnpm build` e `pnpm test` antes de mergear. Para uma mudança que mexe em backend e frontend ao mesmo tempo, publique o backend antes: o front novo pode depender de uma função ou migration que ainda não está no servidor.
 
 ---
 
@@ -303,6 +346,8 @@ Merge no GitHub não publica nada.
 
 - Isolamento entre organizações por RLS, e limites de plano aplicados no backend (triggers de banco `enforce_*_limit` e RPCs de cota), nunca só na interface.
 - Regra do projeto: nenhum segredo (senha, token, chave de API, IP de infraestrutura) em código ou documentação versionada; credenciais reais ficam fora do repositório. Mesmo ativa, a varredura de segredos da CI é só uma rede de proteção, não uma garantia.
+- Dado que um membro, lead ou visitante grava (site do lead, URL de mídia, link de template, link de notificação, destino de redirecionamento) só vira link ou redirecionamento depois de passar por um helper de esquema (`src/shared/lib/safeUrl.ts`), porque o React 18 não bloqueia `javascript:` em `href` e o CSP do site permite script inline. O banco também recusa o que não for `http(s)` (`CHECK` nas migrations 632 e 633), e o teste `safeHrefRegistry.test.ts` quebra se um novo `href` ler um desses campos sem helper.
+- URL de mídia informada pelo usuário passa por guard de SSRF e é baixada pelo servidor (teto de 10 MB, só `https` público) antes de ir à Evolution; o container das Edge Functions só alcança `kong` e `db` dentro da rede da stack. Detalhes em [docs/runbooks/canario-evolution-egress.md](docs/runbooks/canario-evolution-egress.md) e [docs/runbooks/filtro-egress-vps.md](docs/runbooks/filtro-egress-vps.md).
 - Para reportar uma vulnerabilidade, veja [docs/SECURITY.md](docs/SECURITY.md).
 - Os workflows de CI estão em [.github/workflows/](.github/workflows/) (`ci.yml`: lint, build, testes e `deno test`; `security.yml`: gitleaks e `pnpm audit`), mas **estão desativados manualmente no GitHub** hoje. Enquanto estiverem assim, nada roda sozinho: rode `pnpm lint`, `pnpm build` e `pnpm test` localmente antes de mergear.
 

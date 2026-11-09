@@ -4,7 +4,7 @@ Servidor [MCP](https://modelcontextprotocol.io) (Model Context Protocol) remoto 
 
 - **Transporte:** Streamable HTTP, JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`)
 - **Autenticação:** token Bearer direto (Claude Code, Cursor, n8n) **ou** OAuth 2.1 (Claude.ai, ChatGPT — login na hora, sem copiar token)
-- **Disponível em:** Starter, Pro e Business (o plano Básico não inclui MCP — ver [Cotas e limites](#cotas-e-limites))
+- **Disponível em:** Starter, Pro e Business (o plano Básico não inclui MCP — ver [Cotas de conexão](#cotas-de-conexão-plano)). **Hoje em acesso antecipado:** liberado só para a organização do dono (ver "Rollout controlado" em [Segurança](#segurança))
 - **Gerenciar no app:** menu **API e Integrações → MCP** — criar/revogar conexões, ligar/desligar, instruções por cliente
 - **Manifesto de tools (máquina-legível):** [`tools.json`](./tools.json) — gerado automaticamente a partir da mesma referência tipada que alimenta [`docs/api/openapi.json`](../api/openapi.json), então o que o MCP expõe **nunca diverge** da API REST documentada
 
@@ -100,7 +100,7 @@ Downgrade de plano **não revoga** conexões existentes: só as **N mais antigas
 - Código: gateway `supabase/functions/mcp-v1/` + `supabase/functions/_shared/mcp/` (`jsonrpc.ts`, `dispatch.ts`, `gateway.ts`, `pkce.ts`, `oauth.ts`, `tools.generated.ts`); manifesto gerado de `src/features/api/lib/mcpTools.ts` (teste `__tests__/mcpTools.test.ts`, regenerar com `UPDATE_MCP_TOOLS=1 pnpm exec vitest run src/features/api/lib/__tests__/mcpTools.test.ts` — isso também atualiza [`tools.json`](./tools.json)).
 - Banco: migration 613 (`api_tokens.kind`, limite de conexões MCP, interruptor global/por org) + migrations 620–623 (OAuth 2.1 completo + visão do superadmin).
 - Fluxo OAuth 2.1 completo (PKCE, DCR, tela de consentimento, rotação de refresh token): [`oauth.md`](./oauth.md).
-- Variáveis de ambiente novas: ver [`docs/ENV.md`](../ENV.md#mcp).
+- Variáveis de ambiente (`MCP_EDGE_SECRET` e `MCP_BASE_URL`): ver [`docs/ENV.md`](../ENV.md).
 - Painel de superadmin: **Sistema → Integrações** (totais da plataforma) e **Organizações → [org] → Integrações** (tokens/conexões/webhooks daquela org, com ação de revogar/desativar/desligar).
 - Deploy: mesmo runbook da API — [`docs/runbooks/deploy-backend-vps.md`](../runbooks/deploy-backend-vps.md) — suba **todo** o `_shared/mcp/` antes do `index.ts`.
 

@@ -1,6 +1,8 @@
 # 0002 — Deploy manual (sem pipeline automático)
 
-**Status:** Aceito, vigente.
+**Status:** Aceito, vigente para o **backend**.
+
+> **Atualização (2026-11-08):** o frontend passou a publicar automaticamente a cada push na `main` (o `autoDeploy` do Easypanel está ligado; o dono confirmou e um push publicou o front sozinho, em cerca de 3 a 4 minutos). A decisão abaixo segue valendo para migrations e Edge Functions. O bullet de frontend na seção "Decisão" é o que foi decidido na época, e está superado por esta nota.
 
 ## Contexto
 
