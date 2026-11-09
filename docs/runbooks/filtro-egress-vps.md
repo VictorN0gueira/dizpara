@@ -85,11 +85,13 @@ Se o destino for legítimo, acrescente-o como exceção no `dizpara-egress-apply
 - **`iptables -S DOCKER-USER` vazio não é "sem Docker"**: o Docker só cria a cadeia; ele não a limpa ao reiniciar, mas um *reboot* esvazia o kernel — por isso existe a unidade systemd.
 - **Nunca `systemctl restart docker` para testar a persistência**: reinicia todos os containers de produção (`live-restore` desligado). A unidade foi provada com `systemctl restart dizpara-egress.service`.
 
-## PENDENTE, NÃO APLICADO: restringir o container de Edge Functions DENTRO da stack (aguarda decisão do dono)
+## APLICADO em 2026-11-09: restringir o container de Edge Functions DENTRO da stack
 
 **Por que existe:** o filtro acima libera de propósito a sub-rede da própria stack. Um DNS que alterna entre um IP público e um IP da stack (DNS rebinding) passa pelos guards de URL, que resolvem o nome uma vez, e o `fetch` resolve de novo. Medido ao vivo em 2026-11-08, de dentro do container de funções: `meta` e `analytics` respondem 200, `kong` 401, `studio` 404; o código de produção do container só conversa com `kong:8000` e `db:5432` (conexões observadas em `/proc`). O código já recusa porta fora de 80/443 e corpo JSON/HTML/XML (mitigação parcial, ver o CLAUDE.md); esta regra é a barreira de rede que fecha de verdade.
 
-**Estado:** a mudança é num firewall de produção e o classificador de permissão **negou** executá-la nesta sessão. Nada foi alterado no servidor. Para aplicar, o dono autoriza (regra de permissão para Bash) ou executa os passos abaixo.
+**Estado:** APLICADO e persistido em 2026-11-09 (backup do script antigo: `/usr/local/sbin/dizpara-egress-apply.bak_20261109_000321`). Medido: `kong:8000` e `db:5432` continuam abertos; `meta`, `studio`, `analytics`, `rest`, `storage`, `auth`, `vector`, `imgproxy` e `supavisor` passaram de abertos a fechados (recusa em menos de 25 ms); DNS e HTTPS externos (a própria API, a Evolution, o Stripe) abrem; boot-health das 74 funções idêntico ao baseline (nenhum 5xx); numa janela de 90 s de tráfego real, 0 bloqueios do filtro, 0 erros de conexão nas funções e 7 de 7 respostas dos crons com HTTP 200. O endereço `172.19.0.1` (o próprio host: portas 3000 e 22) NÃO fecha com esta regra e não deve: o tráfego para ele passa pela cadeia `INPUT`, não pela `DOCKER-USER` (o limite já descrito no começo deste runbook). A 1ª tentativa reverteu sozinha justamente porque o script esperava fechar essas duas portas: era a expectativa do teste que estava errada, não o filtro.
+
+**Depois de recriar o container de funções** (`up -d`, o IP pode mudar): `systemctl restart dizpara-egress`. Um `restart` simples preserva o IP (172.19.0.9 antes e depois do deploy de 2026-11-08), então os deploys de Edge Function por `restart functions` não precisam disso.
 
 **O bloco** entra em `/usr/local/sbin/dizpara-egress-apply`, imediatamente ANTES da linha `$IPT -A "$CHAIN" -d "$subnet" -j RETURN` (a que libera o resto da sub-rede). `ESTABLISHED,RELATED` vem primeiro: sem ele as RESPOSTAS às conexões que o kong abre para a função (origem = função) seriam recusadas.
 
@@ -111,7 +113,7 @@ fi
 1. Sondas ANTES, de dentro do container de funções (`bash` + `/dev/tcp`, não há `curl`): `kong:8000` e `db:5432` abertos; `meta:8080`, `studio:3000`, `analytics`, `rest`, `storage`, `auth` e o host pelo gateway devem estar abertos hoje.
 2. Backup do script (`cp -p ... .bak_<data>`) e um rollback AUTOMÁTICO independente da sessão: `systemd-run --on-active=900 --unit=dizpara-egress-revert /bin/bash -c 'cp -p <bak> <script> && systemctl restart dizpara-egress'`.
 3. Instalar o script novo (mesmo dono e modo), `bash -n`, `systemctl restart dizpara-egress`, conferir `iptables -S DIZPARA-EGRESS`.
-4. Sondas DEPOIS: `kong:8000` e `db:5432` continuam abertos; o resto fechado e RÁPIDO (recusa em menos de 3 s, não timeout). Se qualquer sonda falhar, reverter na hora.
+4. Sondas DEPOIS: `kong:8000` e `db:5432` continuam abertos; os outros serviços da stack ficam fechados e RÁPIDO (recusa em menos de 3 s, não timeout). EXCEÇÃO: o próprio host (`172.19.0.1`, portas 3000 e 22) passa pela `INPUT` e tem que ficar COMO ESTAVA, aberto; exigir que ele feche reverte uma regra correta à toa. Se qualquer outra sonda falhar, reverter na hora.
 5. DNS e HTTPS externos a partir do container (`api.stripe.com:443`, o host da Evolution, `api.dizpara.com:443`): têm que continuar abrindo.
 6. Boot-health das 74 funções contra um baseline tirado ANTES, e 90 s de tráfego real conferindo `journalctl -k | grep DZP-EGRESS-BLOCK`. Só então cancelar o timer (`systemctl stop dizpara-egress-revert.timer`).
 

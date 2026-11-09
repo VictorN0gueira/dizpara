@@ -67,7 +67,7 @@ re-prova chamando a API da Evolution diretamente.
 
 ## O que este teste NÃO cobre
 
-- **DNS rebinding:** o guard resolve o nome e o `fetch` resolve de novo. A correção real é uma ACL de rede no container de
-  funções (só `kong:8000` e `db:5432` dentro da stack); está descrita em [filtro-egress-vps.md](filtro-egress-vps.md) e depende de
-  decisão do dono.
+- **DNS rebinding:** o guard resolve o nome e o `fetch` resolve de novo. A barreira de rede que fecha isso é a ACL do container
+  de funções (só `kong:8000` e `db:5432` dentro da stack), aplicada em 2026-11-09 e descrita em
+  [filtro-egress-vps.md](filtro-egress-vps.md). Sobra só o próprio host (`172.19.0.1`, portas 3000 e 22), que passa pela `INPUT`.
 - O que a Evolution faz com mídia **recebida** (webhooks de entrada): este runbook trata só do que ela busca por causa de um envio.

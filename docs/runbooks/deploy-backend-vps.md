@@ -49,6 +49,8 @@ Toda migration nova mora em `supabase/migrations/NNN_nome_descritivo.sql`, numer
    docker inspect dizpara_supabase-functions-1 --format "{{.State.Status}}"
    ```
    Deve voltar `running`.
+
+   Se você RECRIOU o container (`up -d --no-deps functions`, por causa de variável de ambiente nova), rode também `systemctl restart dizpara-egress`: a regra de rede que limita o container de funções a `kong:8000` e `db:5432` ([filtro-egress-vps.md](filtro-egress-vps.md)) é amarrada ao IP do container, que pode mudar quando ele é recriado. Um `restart` simples preserva o IP e não precisa disso.
 5. **Boot-health check** (confirma que a function não caiu num erro 500 de boot): chamar o endpoint público sem autenticação e esperar 401/403/400 — nunca 500.
    ```bash
    curl -s -o /dev/null -w "%{http_code}\n" -X POST https://api.dizpara.com/functions/v1/<nome-da-funcao> -H "Content-Type: application/json" -d "{}"
