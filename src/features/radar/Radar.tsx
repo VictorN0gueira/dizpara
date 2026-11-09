@@ -8,6 +8,7 @@ import {
 } from '@phosphor-icons/react'
 import { Link } from 'react-router-dom'
 import { supabase } from '@/shared/lib/supabase'
+import { normalizeWebsiteInput } from '@/shared/lib/safeUrl'
 import { useOrg } from '@/app/providers/OrgContext'
 import { useAuth } from '@/app/providers/AuthContext'
 import { Button } from '@/shared/ui/button'
@@ -1511,7 +1512,7 @@ export default function RadarPage() {
                       {(o.city || o.state) && <span className="flex items-center gap-0.5 truncate max-w-[160px]" title={[o.city, o.state].filter(Boolean).join(' - ')}><MapPin size={10} className="flex-shrink-0" />{[o.city, o.state].filter(Boolean).join(' - ')}</span>}
                       {o.phone && <span className="flex items-center gap-0.5" title={o.phone}><Phone size={10} className="flex-shrink-0" />{o.phone}</span>}
                       {o.email && <a href={`mailto:${o.email}`} onClick={e => e.stopPropagation()} className="flex items-center gap-0.5 truncate max-w-[160px] hover:text-foreground" title={o.email}><EnvelopeSimple size={10} className="flex-shrink-0" />{o.email}</a>}
-                      {o.website && <a href={o.website.startsWith('http') ? o.website : `https://${o.website}`} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="flex items-center gap-0.5 text-brand-blue hover:underline"><Globe size={10} />site</a>}
+                      {o.website && normalizeWebsiteInput(o.website) && <a href={normalizeWebsiteInput(o.website) ?? undefined} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="flex items-center gap-0.5 text-brand-blue hover:underline"><Globe size={10} />site</a>}
                       <span className="opacity-60">{timeAgo(o.created_at)}</span>
                     </div>
                     {mon && (

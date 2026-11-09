@@ -27,6 +27,7 @@ import { Label } from '@/shared/ui/label'
 import { TagPicker } from '@/shared/ui/tag-picker'
 import { CustomSelect } from '@/shared/ui/custom-select'
 import { fetchAllOrgTags } from '@/shared/lib/tags'
+import { normalizeWebsiteInput } from '@/shared/lib/safeUrl'
 import type { DbLead, DbLeadCustomFieldDefinition } from '@/shared/types/database'
 import { usePipelineStages } from '@/features/pipeline/hooks/usePipelineStages'
 import { DEFAULT_PIPELINE_STAGES } from '@/features/pipeline/components/pipelineDefaults'
@@ -39,7 +40,8 @@ const schema = z.object({
   address: z.string().optional(),
   city: z.string().optional(),
   state: z.string().max(2, 'Use a sigla (ex: SP)').optional(),
-  website: z.string().url('URL inválida').optional().or(z.literal('')),
+  // Aceita `www.loja.com.br` (vira https://) e recusa `javascript:`/`data:` etc.: só http(s) chega ao banco (CHECK da migration 633).
+  website: z.string().refine((v) => !v.trim() || normalizeWebsiteInput(v) !== null, 'URL inválida').optional(),
   cnpj: z.string().optional().nullable(),
   rating: z.coerce.number().min(0).max(5).optional().or(z.literal('')),
   // Pipeline dinâmico (migration 546/547): status deixou de ser um enum
@@ -189,7 +191,7 @@ export function LeadFormModal({ lead, defaultStatus, onClose, onSuccess }: Props
       address: data.address || null,
       city: data.city || null,
       state: data.state ? data.state.toUpperCase() : null,
-      website: data.website || null,
+      website: normalizeWebsiteInput(data.website),
       cnpj: data.cnpj || null,
       rating: data.rating !== '' && data.rating !== undefined ? Number(data.rating) : null,
       status: data.status,

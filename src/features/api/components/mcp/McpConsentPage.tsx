@@ -73,7 +73,24 @@ function CenteredCard({ children }: { children: React.ReactNode }) {
   )
 }
 
-function Header({ clientId }: { clientId: string }) {
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+/** Para onde o código de autorização vai depois de aprovar. `null` quando o redirect_uri nem é uma URL (aí a aprovação falha no servidor). */
+function describeDestination(redirectUri: string): { host: string; isLoopback: boolean } | null {
+  try {
+    const url = new URL(redirectUri)
+    return { host: url.host, isLoopback: LOOPBACK_HOSTS.has(url.hostname) }
+  } catch {
+    return null
+  }
+}
+
+function Header({ clientId, redirectUri }: { clientId: string; redirectUri: string }) {
+  // O cadastro de cliente OAuth é público (RFC 7591): qualquer pessoa registra um cliente com o próprio redirect_uri e manda o link ao
+  // dono da conta. O client_id sozinho não diz nada ao usuário; o destino real do código é o que permite reconhecer o golpe.
+  // O host mostrado é confiável no caminho de aprovar: create_mcp_authorization_code só emite o código se o redirect_uri bater
+  // exatamente com o registrado (migration 620).
+  const destination = describeDestination(redirectUri)
   return (
     <div className="space-y-2 text-center">
       <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-brand text-white shadow-md">
@@ -83,6 +100,15 @@ function Header({ clientId }: { clientId: string }) {
       <p className="text-sm text-muted-foreground">
         <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-medium">{clientId}</code> quer se conectar à sua conta DizPara.
       </p>
+      {destination && (
+        <div className="text-left">
+          {/* Sem `role`: é conteúdo estático, e o role="status" desta tela é o da mensagem de permissão (o teste e o leitor de tela dependem disso). */}
+          <Callout tone={destination.isLoopback ? 'info' : 'warning'}>
+            Se você aprovar, o acesso será entregue em <strong className="break-all font-mono">{destination.host}</strong>.
+            {' '}Aprove só se você acabou de iniciar esta conexão no aplicativo que usa esse endereço; se não reconhece, feche esta aba.
+          </Callout>
+        </div>
+      )}
     </div>
   )
 }
@@ -228,7 +254,7 @@ export default function McpConsentPage() {
 
   return (
     <CenteredCard>
-      <Header clientId={request.clientId} />
+      <Header clientId={request.clientId} redirectUri={request.redirectUri} />
 
       {phase.kind === 'loading' && (
         <div role="status" aria-label="Carregando" className="animate-pulse space-y-2">

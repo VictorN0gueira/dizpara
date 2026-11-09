@@ -112,7 +112,9 @@ function url(opts: { max?: number; httpsOnly?: boolean; publicHostOnly?: boolean
       const protocolOk = opts.httpsOnly
         ? parsed.protocol === 'https:'
         : parsed.protocol === 'https:' || parsed.protocol === 'http:'
-      if (!protocolOk || parsed.username || parsed.password) throw new Error('url inválida')
+      // `new URL` também aceita `https:exemplo.com`, `https:/exemplo.com` e `http:\\exemplo.com`, e o texto cru é o que se grava: o CHECK
+      // `^https?://` do banco (migration 633) recusaria e a API devolveria um 400 genérico. Exige a forma com `//` logo na entrada.
+      if (!protocolOk || !/^https?:\/\//i.test(text) || parsed.username || parsed.password) throw new Error('url inválida')
       if (opts.publicHostOnly && isBlockedWebhookUrl(text)) {
         issues.push({
           field: path,

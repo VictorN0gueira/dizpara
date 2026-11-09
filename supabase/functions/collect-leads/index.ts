@@ -3,6 +3,7 @@ import { requireActiveSubscription } from '../_shared/subscription-guard.ts'
 import { resolvePhotoUrl } from '../_shared/place-photo.ts'
 import { logError } from '../_shared/log-error.ts'
 import { logAiUsage } from '../_shared/log-ai-usage.ts'
+import { leadWebsiteOrNull } from '../_shared/lead-website.ts'
 import { embedTexts } from '../_shared/embeddings.ts'
 import { enqueueAndWait } from '../_shared/google-api-queue-client.ts'
 import { parseCommaList, sanitizeCodigoIbgeList, isValidCityWeights, allocateCityTargets, buildEntryWeights, computeExcludedCityTexts, suffixSums, computeWeightedSlot } from './query-expansion.ts'
@@ -1230,7 +1231,8 @@ Deno.serve(async (req) => {
       name: p.name.trim(),
       address: p.formatted_address ?? null,
       phone: p.international_phone_number ?? p.formatted_phone_number ?? null,
-      website: p.website ?? null,
+      // Só http(s): o CHECK de `leads.website` (migration 633) recusaria o resto e este insert é em lote (uma linha ruim derrubaria todas).
+      website: leadWebsiteOrNull(p.website),
       rating: p.rating ?? null,
       review_count: p.user_ratings_total ?? null,
       business_status: p.business_status ?? null,

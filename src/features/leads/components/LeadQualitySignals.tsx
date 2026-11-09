@@ -1,5 +1,6 @@
 import { Buildings, Globe, NotePencil, BellSlash, Broadcast as RadarIcon, Star, WhatsappLogo, EnvelopeSimple, Prohibit } from '@phosphor-icons/react'
 import { Badge } from '@/shared/ui/badge'
+import { safeHttpUrl } from '@/shared/lib/safeUrl'
 
 // Camada compartilhada de sinais do lead (Fase 2.0 do plano de melhorias) —
 // extraído de src/components/features/pipeline/LeadCardParts.tsx, que já
@@ -32,7 +33,9 @@ export interface LeadQualitySignalsData {
 
 export function LeadQualitySignals({ lead }: { lead: LeadQualitySignalsData }) {
   const hasCompany = !!(lead.company_name || lead.cnpj)
-  const hasWebsite = !!lead.website && /^https?:\/\//.test(lead.website)
+  // Só http(s) vira link (safeUrl.ts): `website` é gravável por qualquer membro da org e o React 18 não bloqueia `javascript:` em href.
+  const websiteHref = safeHttpUrl(lead.website)
+  const hasWebsite = !!websiteHref
   const isOptedOut = lead.unsubscribed_email || lead.unsubscribed_whatsapp
   const isClosed = lead.business_status === 'CLOSED_PERMANENTLY'
   // !!lead.email é obrigatório aqui — sem essa checagem, apagar o e-mail
@@ -96,7 +99,7 @@ export function LeadQualitySignals({ lead }: { lead: LeadQualitySignalsData }) {
       )}
       {hasWebsite && (
         <a
-          href={lead.website!}
+          href={websiteHref!}
           target="_blank"
           rel="noopener noreferrer"
           onClick={e => e.stopPropagation()}

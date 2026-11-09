@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { supabase } from '@/shared/lib/supabase'
+import { safeHttpUrl } from '@/shared/lib/safeUrl'
 import { CircleNotch, CheckCircle, Warning, ArrowLeft } from '@phosphor-icons/react'
 import type { DbCaptureForm, CaptureFormField } from '@/shared/types/database'
 
@@ -541,10 +542,13 @@ export default function CaptureFormPublic() {
       const data = await res.json()
       if (!res.ok) { setSubmitError(data.error ?? 'Erro ao enviar. Tente novamente.'); return }
       setConfirmation(data.confirmation_message ?? 'Obrigado!')
-      setRedirectUrl(data.redirect_url ?? null)
+      // `redirect_url` é gravado por membros da org e esta página é pública, na origem do app: só http(s) sem credenciais (safeUrl.ts).
+      // Valor inválido também não mostra o aviso "Redirecionando em instantes…" (antes ele aparecia e nada acontecia).
+      const destino = safeHttpUrl(data.redirect_url)
+      setRedirectUrl(destino)
       setSubmitted(true)
-      if (data.redirect_url && /^https?:\/\//.test(data.redirect_url)) {
-        setTimeout(() => { window.location.href = data.redirect_url }, 2500)
+      if (destino) {
+        setTimeout(() => { window.location.href = destino }, 2500)
       }
     } catch {
       setSubmitError('Erro de rede. Verifique sua conexão e tente novamente.')

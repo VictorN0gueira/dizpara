@@ -154,6 +154,28 @@ describe('McpConsentPage: formulário de consentimento', () => {
     expect(buttonByText('Aprovar')).toBeDefined()
   })
 
+  // O cadastro de cliente OAuth é público: o client_id sozinho não deixa o usuário reconhecer um golpe, o destino do código deixa.
+  it('mostra para onde o acesso será entregue (host do redirect_uri), antes de qualquer botão', async () => {
+    await renderPage(buildSearch({ redirect_uri: 'https://evil.example.com/cb?x=1' }))
+    expect(container.textContent).toContain('será entregue em')
+    expect(container.textContent).toContain('evil.example.com')
+    // só o host, nunca o caminho: a pessoa decide pelo domínio
+    expect(container.textContent).not.toContain('/cb?x=1')
+  })
+
+  it('redirect_uri de loopback (cliente local): mostra o host com a porta', async () => {
+    await renderPage(buildSearch({ redirect_uri: 'http://localhost:8765/callback' }))
+    expect(container.textContent).toContain('será entregue em')
+    expect(container.textContent).toContain('localhost:8765')
+  })
+
+  it('redirect_uri que nem é URL: não mostra aviso de destino e a tela não quebra', async () => {
+    await renderPage(buildSearch({ redirect_uri: 'isto não é uma url' }))
+    expect(container.textContent).not.toContain('será entregue em')
+    expect(container.textContent).toContain(CLIENT_ID)
+    expect(buttonByText('Aprovar')).toBeDefined()
+  })
+
   it('aprovar chama create_mcp_connection, depois create_mcp_authorization_code, depois redireciona com code e state', async () => {
     apiRpcMock.listGrantableScopes.mockResolvedValue(['leads:read'])
     apiRpcMock.createMcpConnection.mockResolvedValue({

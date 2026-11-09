@@ -14,6 +14,7 @@ import { useAlertDialog } from '@/shared/ui/alert-dialog'
 import type { DbNotification, NotificationType } from '@/shared/types/database'
 import { categoryOf, CATEGORY_LABELS, type NotificationCategory } from '@/shared/lib/notificationCategory'
 import { buildOrIlikeTerm } from '@/shared/lib/postgrestEscape'
+import { safeInternalPath } from '@/shared/lib/safeUrl'
 
 const PAGE_SIZE = 30
 // Notificações consecutivas com o mesmo título dentro dessa janela colapsam
@@ -33,22 +34,6 @@ const notifMeta: Record<NotificationType, { icon: React.ReactNode; color: string
 // Ltda" ou "(promo)" derrubava a busca com 400 (mesma classe de bug já
 // mapeada em leadFilters.ts, achado 27.1 — aqui corrigido por completo,
 // escapando também os separadores, não só os curingas de LIKE).
-// Achado 16.6: notifications.link vinha cru pra window.location.href — um
-// valor "javascript:..." (inserido por qualquer caminho que grave nessa
-// coluna sem validar esquema) executaria como XSS ao clicar. Só aceita
-// caminho interno relativo ("/...") ou URL http(s) absoluta.
-function safeNotificationLink(link: string | null | undefined): string | null {
-  if (!link) return null
-  if (link.startsWith('/')) return link
-  try {
-    const parsed = new URL(link)
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return link
-  } catch {
-    return null
-  }
-  return null
-}
-
 function timeAgo(iso: string): string {
   const diff = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
   if (diff < 60) return 'agora'
@@ -329,7 +314,11 @@ export default function NotificationsPage() {
                         className="text-left"
                         onClick={() => {
                           markReadMutation.mutate(g.items.filter(n => !n.read).map(n => n.id))
-                          const safeLink = safeNotificationLink(head.link)
+                          // `notifications.link` vai para window.location.href (achado 16.6 e varredura de 2026-11-09): só caminho INTERNO.
+                          // `javascript:` executaria ao clicar; `//host` e `/\host` começam com "/" mas levam a outro domínio; e uma URL
+                          // absoluta gravada por um admin da org (a policy deixa owner/admin inserir para qualquer usuário) seria phishing
+                          // contra o membro. Conferido ao vivo: 0 das 109 notificações tinham link absoluto e nenhuma função grava um.
+                          const safeLink = safeInternalPath(head.link)
                           if (safeLink) window.location.href = safeLink
                         }}
                       >

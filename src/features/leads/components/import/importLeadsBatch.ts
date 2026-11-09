@@ -1,5 +1,6 @@
 import { supabase } from '@/shared/lib/supabase'
 import type { LeadStatus } from '@/shared/types/database'
+import { normalizeWebsiteInput } from '@/shared/lib/safeUrl'
 import type { CsvRow } from './csvParsing'
 
 // Extraído de Leads.tsx (Fase 1.2 do plano de melhorias) — antes esse loop de
@@ -21,6 +22,12 @@ function normalizePhone(phone: string): string {
 function normalizeDomain(website: string): string {
   return website.toLowerCase().replace(/^https?:\/\/(www\.)?|\/.*$/g, '')
 }
+// O site que vai ao banco é o NORMALIZADO (ganha https:// quando falta), e o domínio da deduplicação tem de sair desse mesmo valor: o SQL
+// (find_existing_duplicate_keys, migration 492) tira `^https?://(www\.)?` do que está guardado, então `www.loja.com.br` cru daria o domínio
+// `www.loja.com.br` aqui e `loja.com.br` lá, e a reimportação do mesmo CSV duplicaria o lead.
+function siteOf(r: CsvRow): string | null {
+  return normalizeWebsiteInput(r.website)
+}
 
 /** Importa linhas já parseadas (CSV local ou Google Sheets) em lotes de 50. */
 export async function importLeadsBatch(rows: CsvRow[], orgId: string): Promise<ImportResult> {
@@ -36,7 +43,7 @@ export async function importLeadsBatch(rows: CsvRow[], orgId: string): Promise<I
     // nome+cidade aqui — essa fica só na revisão manual ("Detectar
     // duplicados"), onde um falso positivo não apaga nada sem o humano ver.
     const phones = [...new Set(rawBatch.map(r => normalizePhone(r.phone)).filter(Boolean))]
-    const domains = [...new Set(rawBatch.map(r => normalizeDomain(r.website)).filter(Boolean))]
+    const domains = [...new Set(rawBatch.map(r => normalizeDomain(siteOf(r) ?? '')).filter(Boolean))]
     let dupPhones = new Set<string>()
     let dupDomains = new Set<string>()
     if (phones.length > 0 || domains.length > 0) {
@@ -52,7 +59,7 @@ export async function importLeadsBatch(rows: CsvRow[], orgId: string): Promise<I
     }
     const batchRows = rawBatch.filter(r => {
       const isDup = (dupPhones.has(normalizePhone(r.phone)) && normalizePhone(r.phone) !== '')
-        || (dupDomains.has(normalizeDomain(r.website)) && normalizeDomain(r.website) !== '')
+        || (dupDomains.has(normalizeDomain(siteOf(r) ?? '')) && normalizeDomain(siteOf(r) ?? '') !== '')
       if (isDup) skipped++
       return !isDup
     })
@@ -66,7 +73,9 @@ export async function importLeadsBatch(rows: CsvRow[], orgId: string): Promise<I
       address: r.address.trim() || null,
       city: r.city.trim() || null,
       state: r.state.trim().toUpperCase().slice(0, 2) || null,
-      website: r.website.trim() || null,
+      // Só http(s) chega ao banco (CHECK da migration 633): planilha com `www.loja.com.br` ganha https://; `javascript:`, credenciais
+      // embutidas e texto que não parece endereço (`n/a`, `-`, `0`) viram null e o lead entra sem site.
+      website: siteOf(r),
       rating: r.rating && !isNaN(Number(r.rating)) ? Number(r.rating) : null,
       status: (['novo', 'em_contato', 'qualificado', 'descartado'].includes(r.status) ? r.status : 'novo') as LeadStatus,
       tags: r.tags ? r.tags.split(';').map(t => t.trim()).filter(Boolean) : [],

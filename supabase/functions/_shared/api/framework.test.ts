@@ -316,3 +316,15 @@ Deno.test('url: CR, LF e TAB embutidos são recusados (new URL() os descartaria 
   assertEquals(sch.parse({ u: 'https://exemplo.com/a?b=1#c' }), { u: 'https://exemplo.com/a?b=1#c' })
   assertEquals(s.object({ u: s.url({ httpsOnly: true }) }).parse({ u: 'https://ok.com' }), { u: 'https://ok.com' })
 })
+
+Deno.test('url: forma sem "//" é recusada (new URL a aceita, mas o CHECK ^https?:// do banco não: migration 633)', () => {
+  const sch = s.object({ u: s.url() })
+  for (const bad of ['https:exemplo.com', 'https:/exemplo.com', 'HTTPS:exemplo.com', 'http:\\\\exemplo.com']) {
+    assertEquals(issuesOf(() => sch.parse({ u: bad })).map((i) => i.field), ['u'], JSON.stringify(bad))
+  }
+  // espaço nas pontas: o string() corta e devolve o texto cortado, que é o que se grava (e o CHECK do banco aceita)
+  assertEquals(sch.parse({ u: ' https://exemplo.com ' }), { u: 'https://exemplo.com' })
+  // as formas legítimas seguem aceitas, inclusive maiúsculas no esquema e porta
+  assertEquals(sch.parse({ u: 'HTTPS://Exemplo.com:8443/a?b=1' }), { u: 'HTTPS://Exemplo.com:8443/a?b=1' })
+  assertEquals(sch.parse({ u: 'http://exemplo.com' }), { u: 'http://exemplo.com' })
+})

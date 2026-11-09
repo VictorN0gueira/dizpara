@@ -20,6 +20,7 @@ import {
 import type { DbLead, DbOrgMember, LeadStatus } from '@/shared/types/database'
 import { getStatusConfig, type PipelineStageLookup } from '@/shared/lib/leadStatusConfig'
 import { cn } from '@/shared/lib/utils'
+import { safeHttpUrl } from '@/shared/lib/safeUrl'
 import { LeadScoreBadge } from '@/features/leads/components/LeadScoreBadge'
 import { LeadQualitySignals } from '@/features/leads/components/LeadQualitySignals'
 import { MemberAvatar } from '@/shared/ui/MemberAvatar'
@@ -112,6 +113,8 @@ function LeadRowImpl({
   // 2026-09-23-selo-janela-24h.md, Task 2). Antes o badge era sempre verde,
   // sem distinguir 10 minutos de 6 meses atras.
   const isWithin24h = respondedAt ? (Date.now() - new Date(respondedAt).getTime()) < 24 * 60 * 60 * 1000 : false
+  // `website` é gravável por qualquer membro da org e o React 18 não bloqueia `javascript:` em href: só http(s) vira link (safeUrl.ts).
+  const websiteHref = safeHttpUrl(lead.website)
 
   return (
     <div className={`px-5 py-3 flex items-center gap-3 hover:bg-muted/20 transition-colors group ${selected ? 'bg-brand-blue/3' : ''}`}>
@@ -238,10 +241,17 @@ function LeadRowImpl({
           </a>
         )}
         {!lead.phone && !lead.email && lead.website && (
-          <a href={lead.website} target="_blank" rel="noopener noreferrer" className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1.5 truncate transition-colors">
-            <Globe size={11} className="flex-shrink-0" />
-            <span className="truncate">{lead.website.replace(/^https?:\/\//, '')}</span>
-          </a>
+          websiteHref ? (
+            <a href={websiteHref} target="_blank" rel="noopener noreferrer" className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1.5 truncate transition-colors">
+              <Globe size={11} className="flex-shrink-0" />
+              <span className="truncate">{lead.website.replace(/^https?:\/\//, '')}</span>
+            </a>
+          ) : (
+            <span className="text-xs text-muted-foreground flex items-center gap-1.5 truncate">
+              <Globe size={11} className="flex-shrink-0" />
+              <span className="truncate">{lead.website}</span>
+            </span>
+          )
         )}
         {!lead.phone && !lead.email && !lead.website && (
           <span className="text-xs text-muted-foreground/40 italic">sem contato</span>

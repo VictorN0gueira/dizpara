@@ -7,6 +7,7 @@ import {
 import { supabase } from '@/shared/lib/supabase'
 import { getPlatformCampaignAudienceCount, sendPlatformCampaign } from '@/shared/lib/admin'
 import { renderCampaignEmailHtml, appendUnsubscribeFooter } from '@/shared/lib/campaignTemplateRender'
+import { safeHttpUrl } from '@/shared/lib/safeUrl'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { CustomSelect } from '@/shared/ui/custom-select'
@@ -455,6 +456,12 @@ function TemplateModal({
       toast.error('Preencha o texto e o link do botão juntos, ou deixe os dois em branco')
       return
     }
+    // O link vai num e-mail para os leads e na prévia: só http(s) (o banco também recusa o resto, migration 633). O texto é gravado
+    // como digitado, então a forma tem de bater com o CHECK `^https?://` (o `new URL` aceita `https:exemplo.com`, que o CHECK recusa).
+    if (ctaUrl.trim() && (!/^https?:\/\//i.test(ctaUrl.trim()) || !safeHttpUrl(ctaUrl))) {
+      toast.error('O link do botão precisa começar com http:// ou https://')
+      return
+    }
     if (mediaFile && mediaFile.size > MAX_MEDIA_SIZE) {
       toast.error(`Arquivo muito grande (${(mediaFile.size / 1024 / 1024).toFixed(1)} MB). Máximo: 50 MB.`)
       return
@@ -609,6 +616,8 @@ function TemplateModal({
               <iframe
                 title="Prévia do e-mail"
                 srcDoc={previewHtml}
+                // Sem scripts nem mesma origem: o `srcdoc` herda a origem do app, e um link `javascript:` no botão da prévia rodaria com a sessão do admin.
+                sandbox=""
                 style={{ width: '100%', height: '100%', border: 'none' }}
               />
             </div>

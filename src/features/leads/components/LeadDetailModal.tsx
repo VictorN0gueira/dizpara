@@ -15,6 +15,7 @@ import {
 import { supabase } from '@/shared/lib/supabase'
 import { invalidateLeads, invalidateSmartLists } from '@/shared/lib/invalidate'
 import { isBrazilianMobile, toWaNumber } from '@/shared/lib/phone'
+import { safeHttpUrl } from '@/shared/lib/safeUrl'
 import { rdapLookup, pickAutoApply, type FoundEmail } from '@/shared/lib/rdap'
 import { Button } from '@/shared/ui/button'
 import { useAlertDialog } from '@/shared/ui/alert-dialog'
@@ -665,7 +666,9 @@ export function LeadDetailModal({ lead, stages, onClose, onEdit }: {
   // @username do WhatsApp (só exibição: fora de CSV, API e webhooks -- decisão A5 do spec BSUID).
   if (waIdentity?.username) contactRows.push({ icon: <WhatsappLogo size={14} />, value: `@${waIdentity.username}` })
   if (lead.email) contactRows.push({ icon: <EnvelopeSimple size={14} />, value: lead.email, href: `mailto:${lead.email}` })
-  if (lead.website) contactRows.push({ icon: <Globe size={14} />, value: lead.website.replace(/^https?:\/\//, ''), href: lead.website })
+  // `website` é gravável por qualquer membro da org (RLS de leads) e o React 18 não bloqueia `javascript:` em href, então só http(s) vira link;
+  // o resto aparece como texto puro. Mesma regra do `media_url` da campanha (safeUrl.ts).
+  if (lead.website) contactRows.push({ icon: <Globe size={14} />, value: lead.website.replace(/^https?:\/\//, ''), href: safeHttpUrl(lead.website) ?? undefined })
   if (lead.address) contactRows.push({ icon: <MapPin size={14} />, value: lead.address })
 
   return createPortal(

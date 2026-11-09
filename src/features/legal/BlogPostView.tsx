@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowSquareOut, Clock, Calendar } from '@phosphor-icons/react'
 import { Link } from 'react-router-dom'
 import DOMPurify from 'dompurify'
+import { safeHttpUrl } from '@/shared/lib/safeUrl'
 
 export interface BlogPostData {
   slug: string
@@ -25,6 +26,8 @@ export function BlogPostView({ post, showBackLink = true, showCta = true }: {
   showBackLink?: boolean
   showCta?: boolean
 }) {
+  // Só http(s) vira o link "Ver fonte original" (safeUrl.ts); valor inválido não mostra o link, em vez de um <a> sem destino.
+  const sourceHref = safeHttpUrl(post.sourceUrl)
   return (
     <>
       <div className="h-2 w-full" style={{ background: `linear-gradient(90deg, ${post.color}, #008BFE)` }} />
@@ -104,9 +107,9 @@ export function BlogPostView({ post, showBackLink = true, showCta = true }: {
               >
                 <ArrowLeft size={14} /> Ver outros artigos
               </Link>
-              {post.sourceUrl && /^https?:\/\//.test(post.sourceUrl) && (
+              {sourceHref && (
                 <a
-                  href={post.sourceUrl}
+                  href={sourceHref}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
