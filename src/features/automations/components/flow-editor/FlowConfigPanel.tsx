@@ -1557,6 +1557,11 @@ function ActionPayloadFields({
                 onChange={(e) => patchPayload({ media_url: e.target.value })}
               />
             )}
+            {mediaType !== 'none' && (
+              <p className="text-[10px] text-slate-400 dark:text-slate-500">
+                Link público do arquivo (https, sem usuário e senha), com até 10 MB. Se o link não abrir ou devolver outra coisa que não o arquivo, a mensagem segue só com o texto.
+              </p>
+            )}
           </div>
         )}
 
