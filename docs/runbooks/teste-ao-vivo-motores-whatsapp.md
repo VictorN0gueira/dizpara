@@ -54,6 +54,30 @@ são usados **dentro do mesmo comando** no servidor: nunca imprima nem copie par
 8. **Veredito que passa à toa não prova nada.** Cada caso precisa de um critério que falharia se o código estivesse errado (o tipo da
    mensagem, o evento gravado, o contador do breaker, o GET que NÃO pode acontecer).
 
+## Casos a mais, provados em 2026-11-09 (vídeo, arquivo grande, JSON, sequência, grupo e Meta oficial)
+
+Cada um com critério que falharia se o código estivesse errado. Todos passaram.
+
+| Caso | Como montar | O que prova |
+|------|-------------|-------------|
+| Vídeo (`media_type: video`) | URL pública de um MP4 pequeno, nos 3 motores | `videoMessage` entregue |
+| Arquivo grande | campanha `document` com um `.dat` de 100 MB | evento `media_dropped` com `reason=too_large`, destinatário `enviado`, só texto (`conversation`) |
+| JSON como imagem | campanha `image` apontando para `https://api.github.com/` | `media_dropped` com `reason=content_type`, só texto |
+| Sequência | campanha `campaign_type='sequence'` + 1 linha em `campaign_steps` (`channel`, `body_text`, `media_url`, `media_type`, `whatsapp_instance_id`, `delay_hours=0`) + destinatário com `step_id`; chamar `send-whatsapp` com `{campaign_id, step_id}` | `imageMessage` do PASSO entregue |
+| Grupo | destinatário `recipient_type='wa_group'` + `group_jid` (e `lead_id` nulo, o CHECK exige um ou outro) | `imageMessage` dentro do grupo |
+| Meta oficial | instância `meta_official`, lead com o número da `teste-zap`, imagem pública | a `teste-zap` RECEBE `imageMessage` do número da Meta pelos 3 motores; anexo interno sai só texto com `media_dropped` |
+
+**Grupo: use sempre um grupo de tamanho 1** (só o número da instância de teste), achado por `GET /group/fetchAllGroups/<instância>?getParticipants=false` filtrando `size == 1`: ninguém além do dono recebe nada. O dono autorizou o grupo "Comercial - VN One" como reserva caso não exista um; não foi preciso usar.
+
+### Armadilhas novas deste lote
+
+9. **Mensagens vindas do número da Meta chegam à `teste-zap` sob um identificador `@lid`, não sob o número.** `findMessages` filtrando `remoteJid = <número>@s.whatsapp.net` não as enxerga e o roteiro mostra "falhou" com o código certo. Busque SEM filtro de `remoteJid` e case pelo marcador `[caso/motor]` no texto.
+10. **A Meta só aceita mensagem livre dentro da janela de 24h, e a janela se abre porque a `teste-zap` ESCREVE ao número da Meta.** O webhook da Meta grava essa entrada (`direction='inbound'`) em ~3 s e o `window-check` a enxerga. Nas rodadas B, C e D desta data a janela foi real. Na rodada A a mensagem (03:59:44) nunca chegou ao webhook: nenhum registro em `whatsapp_webhook_dedup` e nenhuma linha de log, a Meta não chamou. É 1 entrega perdida em 4, causa na borda da Meta, não do código; se acontecer, repita o envio da abertura em vez de simular. Conferir: `select claimed_at from whatsapp_webhook_dedup where external_id like 'wamid.%' order by 1 desc`.
+11. **O motor não manda duas campanhas ao mesmo lead e instância no mesmo dia (`deduped_today`).** Um caso "anexo bloqueado" na MESMA rodada de um caso "imagem" fica `pendente` com a resposta `{"sent":0,"deduped":1}` e parece falha do guard. Um lead novo por caso.
+12. **O guard decide antes do dedupe:** o evento `media_dropped` foi gravado mesmo na campanha deduplicada. Para provar o descarte, olhe também o que a Evolution/Meta entregou, não só o evento.
+13. **Cada rodada de teste gasta cota que não volta.** Esta bateria elevou "Campanhas WA" da org DizPara Admin de 13 para 22 de 250. Planeje poucas campanhas e reaproveite o lead.
+14. **A limpeza apaga as mensagens do lead de teste** (inclusive a entrada real da Meta): para depurar depois, copie o que precisa antes do `finally`.
+
 ## Limpeza
 
 Apague por marcador, nesta ordem: `campaign_recipients`, `campaign_events`, `campaigns`, `flow_automation_runs`, `flow_automations`,
