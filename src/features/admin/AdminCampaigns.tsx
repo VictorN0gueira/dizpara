@@ -8,6 +8,7 @@ import { supabase } from '@/shared/lib/supabase'
 import { getPlatformCampaignAudienceCount, sendPlatformCampaign } from '@/shared/lib/admin'
 import { renderCampaignEmailHtml, appendUnsubscribeFooter } from '@/shared/lib/campaignTemplateRender'
 import { safeHttpUrl } from '@/shared/lib/safeUrl'
+import { describePlatformCampaignSend } from '@/shared/lib/platformCampaignSend'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { CustomSelect } from '@/shared/ui/custom-select'
@@ -313,7 +314,11 @@ function SendCampaignModal({
     setSending(true)
     try {
       const result = await sendPlatformCampaign(template.id, orgIdsParam, includeLandingParam)
-      toast.success(`Enviado: ${result.success_count}/${result.recipient_count}${result.failure_count > 0 ? ` (${result.failure_count} falha${result.failure_count !== 1 ? 's' : ''})` : ''}`)
+      // A função devolve ok com success_count 0 quando o SMTP recusa tudo: falha total é erro, não toast verde (platformCampaignSend.ts).
+      const outcome = describePlatformCampaignSend(result)
+      if (outcome.kind === 'failure') toast.error(outcome.message)
+      else if (outcome.kind === 'partial') toast.warning(outcome.message)
+      else toast.success(outcome.message)
       onSent()
       onClose()
     } catch (e) {

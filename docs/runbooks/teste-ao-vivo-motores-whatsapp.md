@@ -78,6 +78,23 @@ Cada um com critério que falharia se o código estivesse errado. Todos passaram
 13. **Cada rodada de teste gasta cota que não volta.** Esta bateria elevou "Campanhas WA" da org DizPara Admin de 13 para 22 de 250. Planeje poucas campanhas e reaproveite o lead.
 14. **A limpeza apaga as mensagens do lead de teste** (inclusive a entrada real da Meta): para depurar depois, copie o que precisa antes do `finally`.
 
+## Testes E2E que DISPARAM de verdade (suíte `e2e/prod`, provados em 2026-11-09)
+
+A suíte pulava 14 testes por falta de pré-condição; ao rodá-los apareceram quatro coisas que valem registro.
+
+| Teste | Como rodar | O que precisa estar certo antes |
+|-------|-----------|--------------------------------|
+| `api-visibility` (11) | `API_E2E_TOKEN=<token efêmero> pnpm exec playwright test e2e/prod/api-visibility.spec.ts --project=prod` | Token com os escopos que o spec usa: `leads:read/write/delete`, `pipeline:read/write`, `groups:read/write`, `forms:read/write`. Sem `pipeline:write` o `PUT /leads/:id/stage` devolve `403 insufficient_scope` (o gateway está certo, o token é que estava curto). Revogue o token no fim. |
+| Disparar desabilitado enquanto envia | `campaigns.spec.ts -g "desabilitado enquanto"` | Existir uma campanha `enviando` na org. Crie uma de e-mail com 0 destinatários (nada pode sair). |
+| Disparar rascunho | `E2E_DISPATCH_DRAFT_ID=<id do rascunho> ... campaigns.spec.ts -g "disparar uma campanha rascunho"` | **O teste DISPARA a campanha de verdade.** Antes ele clicava em Disparar no primeiro rascunho da lista (a org de produção tinha 3, de 1 destinatário cada), então só não causou estrago por ser sempre pulado. Use um rascunho controlado: 1 destinatário, o número da `teste-zap`, e confira antes que nenhum lead tem esse número. O botão SOME depois do clique: asserção com `isEnabled()` trava até o timeout, use `isDisabled({ timeout })` num `toPass`. |
+| Envio real com template Meta | `E2E_WHATSAPP_REAL_SEND=confirm ... whatsapp-meta.spec.ts -g "Envio real"` | Lead `Victor - Teste` com o número da `teste-zap` (não existe mais; crie e apague). **Gera custo real** (MARKETING, ~US$ 0,06) e gasta 1 vaga. Com `billing_status = limited` o produto abre "Restrição detectada na conexão Meta" (nas DUAS etapas, criar e disparar) e o teste confirma "Continuar mesmo assim". O app **não** navega para o detalhe depois de criar: abra pelo link da lista. |
+
+Efeitos que ficam: 1 linha de custo em `whatsapp_official_usage_log` e 1 vaga de campanha por disparo (não voltam). `Campanhas WA` foi de 22 para 25 nesta bateria.
+
+### E-mail da plataforma: o provedor SMTP pode recusar tudo e o painel de cron não mostra
+
+Em 2026-11-09 o envio real de campanha de plataforma (`send-platform-campaign`, audiência de 1 perfil) respondeu `ok` com `success_count: 0`. Causa: `554 5.7.1 Outbound sending is disabled for this account`, devolvido pelo SMTP da Hostinger **depois do `DATA`** (login, `MAIL FROM` e `RCPT TO` externo dão `250`, então só o envio de verdade revela). A conta é a mesma de TODOS os e-mails do sistema (Edge Functions e GoTrue: cadastro, recuperação de senha, convite, cobrança). Diagnóstico sem enviar nada: sessão `smtplib` do host até `RCPT TO`; uma sonda mínima ao admin confirma se persiste. A tela mostrava toast verde de sucesso para falha total; agora é erro (`platformCampaignSend.ts`).
+
 ## Limpeza
 
 Apague por marcador, nesta ordem: `campaign_recipients`, `campaign_events`, `campaigns`, `flow_automation_runs`, `flow_automations`,

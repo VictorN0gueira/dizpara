@@ -226,6 +226,17 @@ test.describe('Wizard de campanha — template aprovado Meta', () => {
 // real" (é exatamente por isso que este bloco é opt-in). Rode supervisionado
 // na primeira vez antes de confiar nele sem acompanhar.
 
+// Quando a Meta sinaliza restrição na conexão (billing_status 'limited'/'blocked': sem forma de pagamento, número com envio LIMITED etc.) e a
+// campanha tem mensagem paga, o produto abre "Restrição detectada na conexão Meta" e só segue com "Continuar mesmo assim". É uma proteção
+// correta; este teste opt-in já é de envio real e autorizado, então confirma e deixa a Meta responder. Se ela recusar (ex.: pagamento não
+// configurado), o teste falha com o erro real em vez de passar à toa. Primeira execução real: 2026-11-09, o aviso apareceu nas duas etapas.
+async function confirmMetaRestrictionIfAsked(page: Page): Promise<void> {
+  const aviso = page.getByRole('heading', { name: /restrição detectada na conexão meta/i })
+  if (await aviso.isVisible({ timeout: 3_000 }).catch(() => false)) {
+    await page.getByRole('button', { name: /continuar mesmo assim/i }).click()
+  }
+}
+
 test.describe('Envio real com template aprovado — opt-in', () => {
   test('cria, dispara e confirma entrega de uma campanha com template aprovado', async ({ page }) => {
     test.skip(
@@ -253,14 +264,18 @@ test.describe('Envio real com template aprovado — opt-in', () => {
     // padrão; a campanha nasce como rascunho mesmo em modo imediato
     // (confirmado ao vivo: resumo mostra "Envio: Imediato (como rascunho)").
     await page.getByRole('button', { name: /criar campanha/i }).click()
+    await confirmMetaRestrictionIfAsked(page)
 
-    // Deve navegar pro detalhe da campanha recém-criada.
+    // O app NÃO navega sozinho para o detalhe depois de criar (confirmado ao vivo em 2026-11-09: a URL segue em /campaigns e a campanha
+    // aparece na lista como rascunho). Abre o detalhe pelo link da própria linha, como o usuário faria.
+    await page.getByRole('link', { name: `Ver detalhes de ${campaignName}` }).click({ timeout: 20_000 })
     await expect(page).toHaveURL(/\/campaigns\/[a-z0-9-]+/, { timeout: 15_000 })
 
     // Dispara de verdade.
     const dispatchBtn = page.getByRole('button', { name: /^disparar$/i })
     await dispatchBtn.waitFor({ state: 'visible', timeout: 10_000 })
     await dispatchBtn.click()
+    await confirmMetaRestrictionIfAsked(page)
 
     // Confirma entrega ponta a ponta: o contador "Enviados" sai de 0 pra 1,
     // ou a linha do destinatário mostra "Enviado em". Timeout generoso

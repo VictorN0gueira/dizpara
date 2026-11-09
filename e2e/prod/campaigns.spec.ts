@@ -300,29 +300,25 @@ test.describe('Detalhe de campanha', () => {
 // ────────────────────────────────────────────────────
 
 test.describe('Prevenção de duplo-clique no disparo', () => {
+  // ATENÇÃO: este teste DISPARA a campanha de verdade (manda mensagem e gasta 1 vaga da cota de campanhas WhatsApp, que não volta).
+  // Antes ele clicava em "Disparar" no PRIMEIRO rascunho da lista: numa org com rascunhos reais (a de produção tem vários, de 1 destinatário
+  // cada) isso enviaria campanha de verdade por acidente, e só nunca aconteceu porque o teste era sempre pulado. Agora exige um rascunho
+  // CONTROLADO, indicado em E2E_DISPATCH_DRAFT_ID (destinatário = número de teste do dono). Roteiro: docs/runbooks/teste-ao-vivo-motores-whatsapp.md.
   test('disparar uma campanha rascunho mostra estado de envio imediatamente', async ({ page }) => {
-    await goToCampaigns(page)
-    // Procura campanha em rascunho
-    const draftRow = campaignRowByStatus(page, /rascunho/i)
-    if (await draftRow.count() === 0) {
-      test.skip()
-      return
-    }
-    await draftRow.first().getByRole('link', { name: /ver detalhes de/i }).click()
+    const draftId = process.env.E2E_DISPATCH_DRAFT_ID
+    test.skip(!draftId, 'defina E2E_DISPATCH_DRAFT_ID (rascunho controlado): este teste DISPARA a campanha de verdade')
+    await page.goto(`/campaigns/${draftId}`)
     await page.waitForLoadState('networkidle')
     const dispatchBtn = page.getByRole('button', { name: /disparar/i })
-    if (await dispatchBtn.count() === 0) {
-      test.skip()
-      return
-    }
+    await expect(dispatchBtn.first(), 'o rascunho controlado tem o botão Disparar').toBeVisible({ timeout: 30_000 })
     await dispatchBtn.first().click()
-    // Após o primeiro clique, o botão deve desaparecer ou ficar desabilitado
-    // (estado otimista muda para 'enviando' imediatamente)
-    await page.waitForTimeout(300)
-    const btnStillEnabled = await dispatchBtn.first().isEnabled().catch(() => false)
-    // Se o botão ainda existir, deve estar desabilitado
-    if (await dispatchBtn.count() > 0) {
-      expect(btnStillEnabled).toBeFalsy()
-    }
+    // Após o primeiro clique, o botão some (a campanha vai a 'enviando' e depois 'concluída') ou fica desabilitado.
+    // `isDisabled` com timeout curto: num botão que saiu do DOM o Playwright esperaria o timeout do teste inteiro (foi o que travou a
+    // versão anterior, com `isEnabled()`), e botão ausente conta como "não clicável de novo".
+    await expect(async () => {
+      if (await dispatchBtn.count() > 0) {
+        expect(await dispatchBtn.first().isDisabled({ timeout: 1_000 }).catch(() => true)).toBeTruthy()
+      }
+    }).toPass({ timeout: 10_000 })
   })
 })
