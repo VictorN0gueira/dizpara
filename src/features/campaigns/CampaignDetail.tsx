@@ -13,7 +13,6 @@ import {
   WarningCircle,
   MagnifyingGlass,
   FileText,
-  VideoCamera,
   DownloadSimple,
   ShieldCheck,
   Hourglass,
@@ -55,6 +54,7 @@ import { buildReplyCurveData, computeAvgReplyTimeHours } from '@/shared/lib/repl
 import { buildTagPerformance } from '@/shared/lib/tagPerformance'
 import { downloadRecipientsCsv } from '@/shared/lib/exportCampaignRecipients'
 import { CampaignTimeline } from '@/features/campaigns/components/CampaignTimeline'
+import { CampaignMediaPreview } from '@/features/campaigns/components/CampaignMediaPreview'
 import { CampaignSummaryCard } from '@/features/campaigns/components/CampaignSummaryCard'
 import { toast } from 'sonner'
 
@@ -871,6 +871,23 @@ export default function CampaignDetailPage() {
       return (data ?? []) as DbCampaignEvent[]
     },
     enabled: !!id,
+    refetchInterval: campaign?.status === 'enviando' ? 15_000 : false,
+  })
+
+  // A mídia só foi realmente entregue se o guard não a descartou: o evento `media_dropped` (send-whatsapp/motores) é o rastro.
+  // Chave PRÓPRIA: 'campaign-events' é do CampaignTimeline, com outro formato.
+  const { data: mediaDropped } = useQuery<boolean>({
+    queryKey: ['campaign-media-dropped', id],
+    queryFn: async () => {
+      const { count, error } = await supabase
+        .from('campaign_events')
+        .select('id', { count: 'exact', head: true })
+        .eq('campaign_id', id!)
+        .eq('event_type', 'media_dropped')
+      if (error) throw error
+      return (count ?? 0) > 0
+    },
+    enabled: !!id && !!campaign?.media_url,
     refetchInterval: campaign?.status === 'enviando' ? 15_000 : false,
   })
 
@@ -2829,84 +2846,10 @@ export default function CampaignDetailPage() {
           </div>
           <div className="p-5 space-y-4">
 
-            {/* Media preview */}
-            {campaign.media_url && (() => {
-              const url = campaign.media_url!
-              const type = campaign.media_type ?? 'document'
-              const filename = decodeURIComponent(url.split('/').pop()?.split('?')[0] ?? 'arquivo')
-
-              if (type === 'image') {
-                return (
-                  <div className="rounded-xl overflow-hidden border bg-muted/20 inline-block max-w-sm">
-                    <img
-                      src={url}
-                      alt="Mídia da campanha"
-                      loading="lazy"
-                      className="w-full object-cover max-h-72"
-                    />
-                    <div className="px-3 py-2 flex items-center justify-between border-t">
-                      <span className="text-xs text-muted-foreground truncate max-w-[200px]">{filename}</span>
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-1 text-xs text-brand-blue hover:underline font-medium flex-shrink-0 ml-2"
-                      >
-                        <DownloadSimple size={12} weight="bold" /> Baixar
-                      </a>
-                    </div>
-                  </div>
-                )
-              }
-
-              if (type === 'video') {
-                return (
-                  <div className="rounded-xl overflow-hidden border bg-black max-w-sm">
-                    <video
-                      src={url}
-                      controls
-                      className="w-full max-h-64 object-contain"
-                    />
-                    <div className="px-3 py-2 flex items-center justify-between bg-muted/20">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <VideoCamera size={14} className="text-brand-blue flex-shrink-0" weight="fill" />
-                        <span className="text-xs text-muted-foreground truncate">{filename}</span>
-                      </div>
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-1 text-xs text-brand-blue hover:underline font-medium flex-shrink-0 ml-2"
-                      >
-                        <DownloadSimple size={12} weight="bold" /> Baixar
-                      </a>
-                    </div>
-                  </div>
-                )
-              }
-
-              // document / pdf
-              const ext = filename.split('.').pop()?.toUpperCase() ?? 'DOC'
-              return (
-                <a
-                  href={url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-3 px-4 py-3 rounded-xl border bg-muted/20 hover:bg-muted/40 transition-colors group max-w-sm w-full"
-                >
-                  <div className="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 bg-brand-blue/10">
-                    <FileText size={20} className="text-brand-blue" weight="fill" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate group-hover:text-brand-blue transition-colors">
-                      {filename}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">{ext} · Clique para abrir</p>
-                  </div>
-                  <DownloadSimple size={16} className="text-muted-foreground group-hover:text-brand-blue transition-colors flex-shrink-0" weight="bold" />
-                </a>
-              )
-            })()}
+            {/* Mídia configurada: só http(s) vira link/prévia, e o que o guard descartou no envio aparece como aviso (CampaignMediaPreview). */}
+            {campaign.media_url && (
+              <CampaignMediaPreview url={campaign.media_url} type={campaign.media_type} dropped={mediaDropped === true} />
+            )}
 
             {/* Bloco 9 (Fase 3, Task 3): preview real no lugar do <pre> cru.
                 Em modo 'combined' mostra abas Livre/Template (mesmo padrão de

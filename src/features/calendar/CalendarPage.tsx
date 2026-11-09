@@ -14,6 +14,7 @@ import { Button } from '@/shared/ui/button'
 import { CampaignCreateModal } from '@/features/campaigns/components/CampaignCreateModal'
 import type { CampaignPrefill } from '@/features/campaigns/components/CampaignCreateModal'
 import type { CampaignChannel, CampaignStatus } from '@/shared/types/database'
+import { safeHttpUrl } from '@/shared/lib/safeUrl'
 
 interface CalendarCampaign {
   id: string
@@ -790,9 +791,9 @@ export default function CalendarPage() {
                     <Link key={c.id} to={`/campaigns/${c.id}`}>
                       <div className="p-3 rounded-xl border hover:border-border hover:bg-muted/30 transition-all group cursor-pointer">
                         <div className="flex items-start gap-2.5">
-                          {c.media_type === 'image' && c.media_url && !brokenImageIds.has(c.id) ? (
+                          {c.media_type === 'image' && safeHttpUrl(c.media_url) && !brokenImageIds.has(c.id) ? (
                             <img
-                              src={c.media_url}
+                              src={safeHttpUrl(c.media_url)!}
                               alt=""
                               loading="lazy"
                               className="w-16 h-16 rounded-lg object-cover flex-shrink-0"
