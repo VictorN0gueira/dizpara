@@ -4,7 +4,8 @@ import { reportToSentry } from '../_shared/sentry-report.ts'
 import { MIME_MAP, composingDelayMs } from '../_shared/whatsapp-media.ts'
 import { checkAndConsumeAiQuota } from '../_shared/aiQuota.ts'
 import { assertEvoHost, isPublicHttpUrlResolved } from '../_shared/evolution.ts'
-import { allowedMediaUrl, type AllowedMedia } from '../_shared/media-url-guard.ts'
+import { loadMediaForEvolution, safeMediaFileName, type LoadedMedia } from '../_shared/media-fetch.ts'
+import { linkPreviewAllowed } from '../_shared/link-preview-guard.ts'
 import { checkWhatsAppSendGuard } from '../_shared/whatsapp-send-guard.ts'
 import { logError } from '../_shared/log-error.ts'
 import { isUnsafeSmtpHost } from '../_shared/smtp-ssrf-guard.ts'
@@ -1219,12 +1220,15 @@ async function actionSendWhatsApp(
   }
 
   const mentionsEveryOne = target === 'group' && payload.mention_all === 'true'
-  // A mídia é baixada pela EVOLUTION, fora do filtro de egress da VPS: sem conferir, um owner/admin apontava
-  // `media_url` para um serviço interno e a Evolution entregava o corpo como documento ao lead. Mídia que não é
-  // pública é descartada e a mensagem sai só com o texto.
+  // A Evolution busca URL fora do filtro de egress da VPS e segue redirecionamento: sem conferir, um owner/admin apontava
+  // `media_url` para um serviço interno e recebia o corpo como documento ao lead. Quem baixa a mídia é o NOSSO processo
+  // (loadMediaForEvolution: cada salto revalidado, teto de tamanho, só o conteúdo vai à Evolution). Mídia que não é
+  // pública é descartada e a mensagem sai só com o texto. A Evolution também SEGUE redirecionamento (provado ao vivo,
+  // 2026-11-08): por isso ela nunca recebe a URL do tenant, e sim o conteúdo em base64 que baixamos aqui (ou a URL do
+  // nosso próprio Storage).
   const mediaType = payload.media_type || ''
   // Sem `media_type` a mídia nunca iria (a mensagem sai só com o texto), então não gasta DNS à toa.
-  const media: AllowedMedia = mediaType ? await allowedMediaUrl(payload.media_url ?? '') : { url: '', blocked: false }
+  const media: LoadedMedia = mediaType ? await loadMediaForEvolution(payload.media_url ?? '', { kind: mediaType }) : { url: '', payload: '', mimetype: '', trusted: false, blocked: false }
   const mediaUrl = media.url
   if (media.blocked) {
     console.warn(`[actionSendWhatsApp] trigger ${trigger.id}: media_url descartada (${media.reason}) — a mensagem segue só com o texto`)
@@ -1232,13 +1236,13 @@ async function actionSendWhatsApp(
 
   let res: Response
   let finalNumber = number
-  if (mediaUrl && mediaType) {
-    const fileName = decodeURIComponent(mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo')
+  if (media.payload && mediaType) {
+    const fileName = safeMediaFileName(mediaUrl)
     const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
-    const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
+    const mimetype = MIME_MAP[ext] ?? (media.mimetype || 'application/octet-stream')
     const buildMediaPayload = (n: string): Record<string, unknown> => {
       const p: Record<string, unknown> = {
-        number: n, mediatype: mediaType, media: mediaUrl,
+        number: n, mediatype: mediaType, media: media.payload,
         delay: composingDelayMs(message),
       }
       if (mediaType === 'document') {
@@ -1247,6 +1251,7 @@ async function actionSendWhatsApp(
         if (message.trim()) p.caption = message
       } else {
         p.caption = message
+        if (media.mimetype) p.mimetype = media.mimetype
       }
       if (mentionsEveryOne) p.mentionsEveryOne = true
       return p
@@ -1262,6 +1267,7 @@ async function actionSendWhatsApp(
     res = fallback.res
     finalNumber = fallback.number
   } else {
+    const linkPreview = await linkPreviewAllowed(message)
     const fallback = await sendEvolutionWithDigitFallback(number, (n) => fetch(`${evoUrl}/message/sendText/${encodeURIComponent(inst.instance_name ?? '')}`, {
       method: 'POST',
       headers: {
@@ -1270,7 +1276,7 @@ async function actionSendWhatsApp(
       },
       body: JSON.stringify({
         number: n, text: message,
-        delay: composingDelayMs(message), linkPreview: true,
+        delay: composingDelayMs(message), linkPreview,
         ...(mentionsEveryOne ? { mentionsEveryOne: true } : {}),
       }),
       signal: AbortSignal.timeout(15_000),
@@ -1300,7 +1306,7 @@ async function actionSendWhatsApp(
     orgId: trigger.org_id,
     recipient: finalNumber,
     status: 'sent',
-    // `media_dropped`: a mensagem saiu SEM a mídia (destino não público, DNS sem resposta ou URL inválida). Sem este
+    // `media_dropped`: a mensagem saiu SEM a mídia (destino não público ou porta fora de 80/443, DNS sem resposta, URL inválida, redirecionamento para rede interna, arquivo grande demais, conteúdo inesperado ou falha ao baixar). Sem este
     // rastro o envio ficava como `sent` e ninguém sabia que "segue o catálogo em anexo" saiu sem o anexo.
     metadata: {
       trigger_id: trigger.id,

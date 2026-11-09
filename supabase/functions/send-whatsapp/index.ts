@@ -35,6 +35,8 @@ import { deliverInteractive } from '../_shared/whatsapp-deliver.ts'
 import { buildFallbackText } from '../_shared/interactive-fallback.ts'
 import { extractWaMessageId } from '../_shared/evolution.ts'
 import { allowedMediaUrl } from '../_shared/media-url-guard.ts'
+import { loadMediaForEvolution, describeMediaFailure, safeMediaFileName, type LoadedMedia } from '../_shared/media-fetch.ts'
+import { linkPreviewAllowed } from '../_shared/link-preview-guard.ts'
 import { normalizeBrazilianPhone } from '../_shared/phone-normalize.ts'
 import { sendEvolutionWithDigitFallback } from '../_shared/whatsapp/evolution-send-with-fallback.ts'
 import { logError } from '../_shared/log-error.ts'
@@ -1196,7 +1198,8 @@ Deno.serve(async (req) => {
   // deno-lint-ignore no-explicit-any
   const mediaType = step_id ? (sequenceStep?.media_type ?? null) : ((campaign as any).media_type as string | null ?? null)
 
-  // SSRF guard: a EVOLUTION baixa a mídia FORA do filtro de egress da VPS e sem validar host nem IP. A versão síncrona
+  // SSRF guard, 1ª barreira (o carregador abaixo a reaplica a cada salto de redirecionamento): a Evolution busca URL FORA do
+  // filtro de egress da VPS e sem validar host nem IP, então quem baixa a mídia é o nosso processo. A versão síncrona
   // (isPublicHttpUrl) não enxerga um domínio que aponta para a rede interna (ex.: 127.0.0.1.nip.io), então usa a que
   // RESOLVE o DNS (allowedMediaUrl: mesma regra do cadastro da API/MCP e dos motores de automação). Roda uma vez por
   // invocação (com batchSize 1 isso é, na prática, uma por destinatário; um "DNS sem resposta" fica lembrado por 30 s no
@@ -1215,13 +1218,34 @@ Deno.serve(async (req) => {
       stepId: step_id ?? undefined,
       eventType: 'media_dropped',
       severity: 'warning',
-      message: media.reason === 'unresolved'
-        ? 'Mídia não enviada: não foi possível verificar o endereço do arquivo (DNS sem resposta). A mensagem seguiu só com o texto.'
-        : 'Mídia não enviada: o endereço do arquivo não é uma URL pública válida. A mensagem seguiu só com o texto.',
+      message: describeMediaFailure(media.reason ?? 'blocked'),
       metadata: { reason: media.reason },
     })
   }
   const mediaUrl: string | null = media.url || null
+  // A Evolution NÃO pode buscar a URL do tenant: ela segue redirecionamento a partir de uma rede fora do filtro de
+  // egress (provado ao vivo, 2026-11-08). O conteúdo vai em base64, ou a URL do NOSSO Storage. Baixado uma vez por
+  // invocação e só quando um ramo Evolution vai de fato mandar mídia (a Meta baixa o link por conta própria).
+  let evoMediaPromise: Promise<LoadedMedia> | null = null
+  const getEvoMedia = (): Promise<LoadedMedia> => {
+    evoMediaPromise ??= (async () => {
+      const carregada = await loadMediaForEvolution(mediaUrl ?? '', { kind: mediaType ?? undefined })
+      if (carregada.blocked) {
+        console.warn(`[send-whatsapp] mídia não entregue à Evolution (${carregada.reason}) — campanha ${campaign_id}${step_id ? ` passo ${step_id}` : ''} segue só com o texto`)
+        await logCampaignEventOnce(supabase, {
+          campaignId: campaign_id,
+          orgId: campaign.org_id,
+          stepId: step_id ?? undefined,
+          eventType: 'media_dropped',
+          severity: 'warning',
+          message: describeMediaFailure(carregada.reason ?? 'blocked'),
+          metadata: { reason: carregada.reason },
+        })
+      }
+      return carregada
+    })()
+    return evoMediaPromise
+  }
   // deno-lint-ignore no-explicit-any
   const bodyVariants = step_id ? null : ((campaign as any).body_variants as { body: string }[] | null)
 
@@ -1936,6 +1960,8 @@ Deno.serve(async (req) => {
             }
           }
 
+          // Mídia para a Evolution: conteúdo (ou URL do nosso Storage) já validado; sem isso o envio segue só com o texto.
+          const evoMediaMulti = (!isMetaOfficialInst && mediaUrl && mediaType) ? await getEvoMedia() : null
           if (isMetaOfficialInst) {
             // WhatsApp API Oficial (Bloco B): um único caminho cobre texto E
             // mídia — dispatchMetaMessage já aceita os dois (ver
@@ -2046,15 +2072,13 @@ Deno.serve(async (req) => {
                 variant: dispatchResultMulti.variant, interactive: interactiveForMetaMulti,
               })
             }
-          } else if (mediaUrl && mediaType) {
-            const fileName = decodeURIComponent(
-              mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo'
-            )
+          } else if (mediaUrl && mediaType && evoMediaMulti?.payload) {
+            const fileName = safeMediaFileName(mediaUrl)
             const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
-            const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
+            const mimetype = MIME_MAP[ext] ?? (evoMediaMulti.mimetype || 'application/octet-stream')
             const buildPayload = (n: string): Record<string, unknown> => {
               const p: Record<string, unknown> = {
-                number: n, mediatype: mediaType, media: mediaUrl,
+                number: n, mediatype: mediaType, media: evoMediaMulti.payload,
                 delay: composingDelayMs(body, personaInst.typingMsPerChar),
               }
               if (mediaType === 'document') {
@@ -2063,6 +2087,8 @@ Deno.serve(async (req) => {
                 if (body.trim()) p.caption = truncateCaption(body)
               } else {
                 p.caption = truncateCaption(body)
+                // Sem isso a Evolution assume o tipo padrão do `mediatype` para base64 (um PNG poderia ir como JPEG).
+                if (evoMediaMulti.mimetype) p.mimetype = evoMediaMulti.mimetype
               }
               if (shouldMentionAllMulti) p.mentionsEveryOne = true
               return p
@@ -2119,12 +2145,13 @@ Deno.serve(async (req) => {
             const textToSendMulti = (campaignInteractive && isGroupMulti)
               ? buildFallbackText(body, interpolateInteractive(campaignInteractive, null, true, now))
               : body
+            const linkPreviewMulti = await linkPreviewAllowed(textToSendMulti)
             const fallback = await sendEvolutionWithDigitFallback(phone, (n) => fetch(`${EVO_URL}/message/sendText/${encodeURIComponent(instName)}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
               body: JSON.stringify({
                 number: n, text: textToSendMulti,
-                delay: composingDelayMs(body, personaInst.typingMsPerChar), linkPreview: true,
+                delay: composingDelayMs(body, personaInst.typingMsPerChar), linkPreview: linkPreviewMulti,
                 ...(shouldMentionAllMulti ? { mentionsEveryOne: true } : {}),
               }),
               signal: AbortSignal.timeout(20_000),
@@ -3032,6 +3059,8 @@ Deno.serve(async (req) => {
         }
       }
 
+      // Mídia para a Evolution: ver o comentário equivalente no modo multi-instância acima.
+      const evoMediaLegacy = (!isMetaOfficialLegacy && mediaUrl && mediaType) ? await getEvoMedia() : null
       if (isMetaOfficialLegacy) {
         // WhatsApp API Oficial (Bloco B): ver comentário equivalente no modo
         // multi-instância acima — um único caminho cobre texto e mídia.
@@ -3105,18 +3134,16 @@ Deno.serve(async (req) => {
             variant: dispatchResultLegacy.variant, interactive: interactiveForMetaLegacy,
           })
         }
-      } else if (mediaUrl && mediaType) {
-        const fileName = decodeURIComponent(
-          mediaUrl.split('/').pop()?.split('?')[0] ?? 'arquivo'
-        )
+      } else if (mediaUrl && mediaType && evoMediaLegacy?.payload) {
+        const fileName = safeMediaFileName(mediaUrl)
         const ext = fileName.split('.').pop()?.toLowerCase() ?? ''
-        const mimetype = MIME_MAP[ext] ?? 'application/octet-stream'
+        const mimetype = MIME_MAP[ext] ?? (evoMediaLegacy.mimetype || 'application/octet-stream')
 
         const buildPayload = (n: string): Record<string, unknown> => {
           const p: Record<string, unknown> = {
             number: n,
             mediatype: mediaType,
-            media: mediaUrl,
+            media: evoMediaLegacy.payload,
             // "digitando..." proporcional à legenda antes de enviar a mídia
             delay: composingDelayMs(body, personaLegacy?.typingMsPerChar),
           }
@@ -3126,6 +3153,7 @@ Deno.serve(async (req) => {
             if (body.trim()) p.caption = truncateCaption(body)
           } else {
             p.caption = truncateCaption(body)
+            if (evoMediaLegacy.mimetype) p.mimetype = evoMediaLegacy.mimetype
           }
           if (shouldMentionAllLegacy) p.mentionsEveryOne = true
           return p
@@ -3182,6 +3210,7 @@ Deno.serve(async (req) => {
         const textToSendLegacy = (campaignInteractive && isGroupLegacy)
           ? buildFallbackText(body, interpolateInteractive(campaignInteractive, null, true, now))
           : body
+        const linkPreviewLegacy = await linkPreviewAllowed(textToSendLegacy)
         const fallback = await sendEvolutionWithDigitFallback(phone, (n) => fetch(`${EVO_URL}/message/sendText/${encodeURIComponent(instanceName)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'apikey': EVO_KEY },
@@ -3190,7 +3219,7 @@ Deno.serve(async (req) => {
             text: textToSendLegacy,
             // "digitando..." proporcional ao tamanho do texto antes de enviar
             delay: composingDelayMs(body, personaLegacy?.typingMsPerChar),
-            linkPreview: true,
+            linkPreview: linkPreviewLegacy,
             ...(shouldMentionAllLegacy ? { mentionsEveryOne: true } : {}),
           }),
           // 20s: a Evolution segura a resposta durante o delay de "digitando" (até 8s)

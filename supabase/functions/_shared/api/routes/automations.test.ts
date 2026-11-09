@@ -1163,6 +1163,74 @@ Deno.test('POST /automations: media_url que não é uma URL http(s) -> 400 de UR
   }
 })
 
+for (const media of ['https://cdn.exemplo.com.br:8443/a.png', 'http://cdn.exemplo.com.br:8000/a.png', 'https://u:p@cdn.exemplo.com.br/a.png', 'https://usuario@cdn.exemplo.com.br/a.png']) {
+  Deno.test(`POST /automations: media_url ${media} (porta fora de 80/443 ou credenciais) -> 400 apontando a mídia, sem tocar no banco`, async () => {
+    await withDns({ 'cdn.exemplo.com.br': ['93.184.216.34'] }, async () => {
+      const { def, ctx, fake } = run('POST', '/automations', {
+        body: createBody({ actions: [whatsappAction(media)] }),
+        script: { tables: { triggers: [{ data: automationRow() }] } },
+      })
+      const e = await expectApiError(def.handler(ctx), 400, 'invalid_request')
+      assertEquals(e.details, { field: 'actions[0].action_payload.media_url' }, media)
+      assert(e.message.includes('porta diferente de 80 ou 443'), e.message)
+      assertEquals(callsOn(fake, 'triggers').length, 0)
+    })
+  })
+}
+
+Deno.test('POST /automations: porta padrão escrita por extenso (:443 em https, :80 em http) continua aceita', async () => {
+  await withDns({ 'cdn.exemplo.com.br': ['93.184.216.34'] }, async () => {
+    for (const media of ['https://cdn.exemplo.com.br:443/a.png', 'http://cdn.exemplo.com.br:80/a.png']) {
+      const actions = [whatsappAction(media)]
+      const { def, ctx } = run('POST', '/automations', {
+        body: createBody({ actions }),
+        script: { tables: { triggers: [{ data: automationRow({ action_type: 'send_whatsapp', action_payload: actions[0].action_payload, actions }) }] } },
+      })
+      assertEquals((await def.handler(ctx)).status, 201, media)
+    }
+  })
+})
+
+Deno.test('POST /automations e PATCH: porta não padrão na 2ª ação aponta o índice dela (e o PATCH só reavalia quando envia actions)', async () => {
+  await withDns({ 'cdn.exemplo.com.br': ['93.184.216.34'] }, async () => {
+    const post = run('POST', '/automations', {
+      body: createBody({ actions: [{ action_type: 'add_tag', action_payload: { tag: 'vip' } }, whatsappAction('https://cdn.exemplo.com.br:3000/a.png')] }),
+      script: { tables: { triggers: [{ data: automationRow() }] } },
+    })
+    const e = await expectApiError(post.def.handler(post.ctx), 400, 'invalid_request')
+    assertEquals(e.details, { field: 'actions[1].action_payload.media_url' })
+
+    const patch = run('PATCH', '/automations/:id', {
+      params: { id: AUTOMATION_ID },
+      body: { actions: [whatsappAction('https://cdn.exemplo.com.br:8443/a.png')] },
+      script: { tables: { triggers: [{ data: automationRow() }] } },
+    })
+    const ep = await expectApiError(patch.def.handler(patch.ctx), 400, 'invalid_request')
+    assertEquals(ep.details, { field: 'actions[0].action_payload.media_url' })
+  })
+})
+
+Deno.test('POST /automations: o MESMO host em duas ações, a 2ª com porta não padrão -> 400 apontando a 2ª (a porta não some no dedupe por host)', async () => {
+  await withDns({ 'cdn.exemplo.com.br': ['93.184.216.34'] }, async () => {
+    const { def, ctx, fake } = run('POST', '/automations', {
+      body: createBody({ actions: [whatsappAction('https://cdn.exemplo.com.br/a.png'), whatsappAction('https://cdn.exemplo.com.br:8443/b.png')] }),
+      script: { tables: { triggers: [{ data: automationRow() }] } },
+    })
+    const e = await expectApiError(def.handler(ctx), 400, 'invalid_request')
+    assertEquals(e.details, { field: 'actions[1].action_payload.media_url' })
+    assertEquals(callsOn(fake, 'triggers').length, 0)
+  })
+})
+
+Deno.test('POST /automations: host interno COM porta recebe a mensagem de rede interna, não a de porta (a classificação vem primeiro)', async () => {
+  const { def, ctx } = run('POST', '/automations', {
+    body: createBody({ actions: [whatsappAction('http://kong:8000/x.png')] }),
+    script: { tables: { triggers: [{ data: automationRow() }] } },
+  })
+  const e = await expectApiError(def.handler(ctx), 400, 'invalid_request')
+  assert(/privado, interno ou reservado/.test(e.message), e.message)
+})
+
 Deno.test('POST /automations: protocolo inválido na 2ª ação com o MESMO host de uma 1ª válida -> 400 apontando a 2ª (o protocolo é conferido antes de deduplicar)', async () => {
   await withDns({ 'a.exemplo.com': ['93.184.216.34'] }, async () => {
     for (const segunda of ['ftp://a.exemplo.com/y.png', 'ws://a.exemplo.com/y.png']) {

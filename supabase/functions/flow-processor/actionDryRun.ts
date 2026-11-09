@@ -13,7 +13,7 @@ export function shouldSkipRealEffect(resource: string, isRealExecution: boolean)
 // envio real, que o anexo seria descartado (e a mensagem sairia só com o texto). Sem isso o teste "passava" e o
 // problema só aparecia em produção. Vazio quando a mídia está liberada ou não existe.
 const MOTIVO_NO_AVISO: Record<MediaDropReason, string> = {
-  blocked: 'o endereço não é uma URL pública',
+  blocked: 'o endereço não é uma URL pública (ou usa uma porta diferente de 80 e 443, ou traz usuário e senha na URL)',
   protocol: 'o endereço não é uma URL http(s) válida',
   unresolved: 'não foi possível verificar o endereço (DNS sem resposta)',
 }

@@ -83,14 +83,47 @@ Deno.test('allowedMediaUrl: valor que NÃO é texto (jsonb com número, objeto o
   }
 })
 
-Deno.test('allowedMediaUrl: URL legítima com query assinada, porta e fragmento sai sem alteração útil', async () => {
-  // Regressão para mídia legítima: o Storage assinado (`?token=<jwt>`), porta explícita e fragmento não podem ser
-  // reescritos de um jeito que quebre o download.
+Deno.test('allowedMediaUrl: URL legítima com query assinada e fragmento sai sem alteração útil; porta padrão por extenso é normalizada', async () => {
+  // Regressão para mídia legítima: o Storage assinado (`?token=<jwt>`) e o fragmento não podem ser reescritos de um jeito que
+  // quebre o download. Só as portas 80 e 443 existem para o guard (o `URL` apaga a padrão do esquema).
   const dns = dnsPara({ 'api.exemplo.com.br': ['93.184.216.34'] })
   const assinada = 'https://api.exemplo.com.br/storage/v1/object/sign/campaign-media/org/arq.pdf?token=eyJhbGci.a-b_c%2Fd+e'
   assertEquals((await allowedMediaUrl(assinada, dns)).url, assinada)
-  assertEquals((await allowedMediaUrl('https://api.exemplo.com.br:8443/a.png#frag', dns)).url, 'https://api.exemplo.com.br:8443/a.png#frag')
+  assertEquals((await allowedMediaUrl('https://api.exemplo.com.br/a.png#frag', dns)).url, 'https://api.exemplo.com.br/a.png#frag')
   assertEquals((await allowedMediaUrl('https://api.exemplo.com.br:443/a.png', dns)).url, 'https://api.exemplo.com.br/a.png')
+  assertEquals((await allowedMediaUrl('http://api.exemplo.com.br:80/a.png', dns)).url, 'http://api.exemplo.com.br/a.png')
+})
+
+Deno.test('allowedMediaUrl: porta explícita fora de 80/443 é recusada SEM consultar DNS (os serviços da stack ouvem em portas não padrão)', async () => {
+  let chamadas = 0
+  const dns: DnsResolver = (_host, tipo) => {
+    chamadas++
+    return Promise.resolve(tipo === 'A' ? ['93.184.216.34'] : [])
+  }
+  for (const url of [
+    'https://api.exemplo.com.br:8443/a.png#frag',
+    'http://api.exemplo.com.br:8000/x', // kong
+    'http://api.exemplo.com.br:8080/x', // meta
+    'http://api.exemplo.com.br:3000/x', // studio / painel do Easypanel
+    'http://api.exemplo.com.br:22/x',
+    'https://api.exemplo.com.br:80/a.png', // 80 em https NÃO é a padrão: continua explícita
+    'http://api.exemplo.com.br:443/a.png',
+  ]) {
+    assertEquals(await allowedMediaUrl(url, dns), { url: '', blocked: true, reason: 'blocked' }, url)
+  }
+  assertEquals(chamadas, 0)
+})
+
+Deno.test('allowedMediaUrl: credenciais na URL (usuário, senha ou os dois) são recusadas como "blocked" (o texto do motivo as cita) sem consultar DNS', async () => {
+  let chamadas = 0
+  const dns: DnsResolver = () => {
+    chamadas++
+    return Promise.resolve(['93.184.216.34'])
+  }
+  for (const url of ['https://u:p@api.exemplo.com.br/a.png', 'https://usuario@api.exemplo.com.br/a.png', 'https://:senha@api.exemplo.com.br/a.png']) {
+    assertEquals(await allowedMediaUrl(url, dns), { url: '', blocked: true, reason: 'blocked' }, url)
+  }
+  assertEquals(chamadas, 0)
 })
 
 Deno.test('allowedMediaUrl: "DNS sem resposta" fica lembrado por um tempo, então o 2º envio da mesma URL não repete a espera', async () => {

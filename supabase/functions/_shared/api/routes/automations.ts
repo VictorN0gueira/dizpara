@@ -203,6 +203,18 @@ export async function assertMediaActionsAllowed(actions: readonly TriggerAction[
     fieldOf: (index) => `actions[${index}].action_payload.media_url`,
     classify,
   })
+  // Mesma regra do envio (allowedMediaUrl): porta fora de 80/443 e credenciais na URL são recusadas, senão a automação
+  // nasceria aceita e o motor descartaria a mídia em silêncio. Vem DEPOIS da classificação do host (um host interno com
+  // porta, como `kong:8000`, merece a mensagem específica de rede interna) e percorre TODAS as ações, não só os hosts
+  // distintos: duas mídias no mesmo host com portas diferentes não podem se esconder no dedupe.
+  for (const { url, index } of todos) {
+    const parsed = new URL(url)
+    if (parsed.port !== '' || parsed.username !== '' || parsed.password !== '') {
+      throw errors.invalid('A URL da mídia da ação send_whatsapp não pode usar porta diferente de 80 ou 443 nem credenciais.', {
+        field: `actions[${index}].action_payload.media_url`,
+      })
+    }
+  }
 }
 
 interface Alvo {

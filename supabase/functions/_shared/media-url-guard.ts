@@ -1,18 +1,21 @@
-// Guard da URL de mídia que a EVOLUTION vai baixar (ações send_whatsapp dos motores de automação, campanhas e
-// cartões de carrossel).
+// Guard da URL de mídia (ações send_whatsapp dos motores de automação, campanhas, cartões de carrossel) e das URLs do
+// texto (via link-preview-guard.ts). É a PRIMEIRA barreira: toda URL de tenant passa por aqui antes de qualquer
+// requisição, e `media-fetch.ts` a reaplica a CADA salto de redirecionamento.
 //
-// A Evolution roda fora do filtro de egress da VPS e devolve o que baixou como mídia/documento ao número do lead.
-// Sem conferir a URL, um owner/admin apontava `media_url` para um serviço interno da stack e recebia o corpo (SSRF
-// com leitura, pelo processo da Evolution). A Evolution baixa a imagem sem validar host nem IP (código público da
-// 2.4.0-rc2), então o ÚNICO guard é este, do nosso lado. Mesma regra do cadastro da API/MCP e do despacho de webhooks
-// (classifyWebhookHost): resolve o DNS e exige IP público.
+// Por que existe: a Evolution roda fora do filtro de egress da VPS e busca a URL que recebe SEM validar host nem IP
+// (provado ao vivo em 2026-11-08: ela segue redirecionamento na mídia e busca a URL do texto para a pré-visualização).
+// Sem conferir, um owner/admin apontava a URL para um serviço interno da stack. Por isso a mídia hoje é baixada pelo
+// NOSSO processo (media-fetch.ts) e a Evolution só recebe o conteúdo; este guard decide se o nosso `fetch` pode ir. Mesma
+// regra do cadastro da API/MCP e do despacho de webhooks (classifyWebhookHost): resolve o DNS e exige IP público.
 //
-// LIMITES conhecidos, não resolvidos aqui: (1) reduz a janela de DNS rebinding, mas NÃO a elimina (a Evolution
-// resolve o nome de novo); (2) a checagem vale para a URL informada: o que a Evolution fizer DEPOIS de recebê-la
-// (por exemplo, seguir redirecionamentos) fica fora do que este módulo enxerga e não foi confirmado ao vivo;
-// (3) a memória do resultado negativo é do PROCESSO e vale para todas as organizações que caem na mesma instância da
+// LIMITES conhecidos, não resolvidos aqui: (1) reduz a janela de DNS rebinding, mas NÃO a elimina (o `fetch` resolve o
+// nome de novo, sem fixar o IP): a barreira de rede que fecha de verdade é o filtro de egress do container de funções
+// (docs/runbooks/filtro-egress-vps.md);
+// (2) a memória do resultado negativo é do PROCESSO e vale para todas as organizações que caem na mesma instância da
 // função: um soluço de DNS faz toda mídia daquele host perder o anexo por 30 s, inclusive a de outra organização que
 // use o mesmo CDN (troca aceita: sem a memória, um host morto custaria ~4 s a cada envio).
+//
+// Só portas 80 e 443 passam: ver o comentário da checagem de porta, mais abaixo.
 //
 // Mídia que não passa é DESCARTADA e a mensagem sai só com o texto. `blocked` + `reason` deixam o chamador registrar
 // por quê. `unresolved` costuma ser falha de DNS, não ataque, e por isso ganha UMA retentativa; mas continua sendo
@@ -82,6 +85,13 @@ export async function allowedMediaUrl(
     return { url: '', blocked: true, reason: 'protocol' }
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { url: '', blocked: true, reason: 'protocol' }
+
+  // Porta explícita fora de 80/443 (o `URL` já apaga a padrão): os serviços internos da stack ouvem em portas não padrão
+  // (kong 8000, meta 8080, studio 3000...), então um rebinding que trocasse o IP por um deles morre aqui, e o mesmo vale para as
+  // portas publicadas do próprio servidor. Credenciais na URL (`https://u:p@host/`) também são recusadas: o `fetch` não as aceita
+  // e elas confundem a leitura de "qual é o host".
+  if (parsed.port !== '') return { url: '', blocked: true, reason: 'blocked' }
+  if (parsed.username !== '' || parsed.password !== '') return { url: '', blocked: true, reason: 'blocked' }
 
   // Envia à Evolution a string NORMALIZADA, a mesma que foi avaliada: o texto cru podia ter tabulação ou barra
   // invertida que outro parser leria como outro host (o WHATWG remove a tabulação e normaliza a barra).
