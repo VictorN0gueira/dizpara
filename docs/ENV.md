@@ -62,7 +62,7 @@ Nenhuma delas vai em `.env.example` — são configuradas direto no ambiente do 
 | `OPENAI_API_KEY` | 7 functions (`collect-leads`, `generate-blog-post`, `whatsapp-webhook`, etc.) |
 | `ANTHROPIC_API_KEY` | `generate-message` |
 | `GOOGLE_MAPS_API_KEY` | `collect-leads`, `resolve-lead-photos` |
-| `SUPABASE_PUBLIC_URL` | `collect-leads`, `resolve-lead-photos` |
+| `SUPABASE_PUBLIC_URL` | `collect-leads`, `resolve-lead-photos`, `send-whatsapp`, `trigger-processor`, `flow-processor` (origem do nosso Storage, de onde a mídia segue direto à Evolution sem baixar; sem ela, só mídia de até 10 MB passa) |
 
 ### SMTP — 4 conjuntos independentes, propositalmente separados
 
