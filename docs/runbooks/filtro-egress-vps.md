@@ -84,3 +84,35 @@ Se o destino for legítimo, acrescente-o como exceção no `dizpara-egress-apply
   não o filtro — todos os 11 destinos liberados abriram e os 5 privados foram recusados em 0,2 s. Teste o filtro com endereço privado que **não** seja de uma rede Docker (`172.20.0.1`, `172.31.255.1`, `10.x`, `192.168.x`).
 - **`iptables -S DOCKER-USER` vazio não é "sem Docker"**: o Docker só cria a cadeia; ele não a limpa ao reiniciar, mas um *reboot* esvazia o kernel — por isso existe a unidade systemd.
 - **Nunca `systemctl restart docker` para testar a persistência**: reinicia todos os containers de produção (`live-restore` desligado). A unidade foi provada com `systemctl restart dizpara-egress.service`.
+
+## PENDENTE, NÃO APLICADO: restringir o container de Edge Functions DENTRO da stack (aguarda decisão do dono)
+
+**Por que existe:** o filtro acima libera de propósito a sub-rede da própria stack. Um DNS que alterna entre um IP público e um IP da stack (DNS rebinding) passa pelos guards de URL, que resolvem o nome uma vez, e o `fetch` resolve de novo. Medido ao vivo em 2026-11-08, de dentro do container de funções: `meta` e `analytics` respondem 200, `kong` 401, `studio` 404; o código de produção do container só conversa com `kong:8000` e `db:5432` (conexões observadas em `/proc`). O código já recusa porta fora de 80/443 e corpo JSON/HTML/XML (mitigação parcial, ver o CLAUDE.md); esta regra é a barreira de rede que fecha de verdade.
+
+**Estado:** a mudança é num firewall de produção e o classificador de permissão **negou** executá-la nesta sessão. Nada foi alterado no servidor. Para aplicar, o dono autoriza (regra de permissão para Bash) ou executa os passos abaixo.
+
+**O bloco** entra em `/usr/local/sbin/dizpara-egress-apply`, imediatamente ANTES da linha `$IPT -A "$CHAIN" -d "$subnet" -j RETURN` (a que libera o resto da sub-rede). `ESTABLISHED,RELATED` vem primeiro: sem ele as RESPOSTAS às conexões que o kong abre para a função (origem = função) seriam recusadas.
+
+```bash
+FUNCS="${DZP_EGRESS_FUNCTIONS_CONTAINER:-dizpara_supabase-functions-1}"
+fn_ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "'"$NET"'").IPAddress}}' "$FUNCS" 2>/dev/null)
+if [[ "$fn_ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+  $IPT -A "$CHAIN" -s "$fn_ip" -d "$subnet" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+  $IPT -A "$CHAIN" -s "$fn_ip" -d "$subnet" -p tcp -m multiport --dports 8000,5432 -j RETURN
+  $IPT -A "$CHAIN" -s "$fn_ip" -d "$subnet" -j "$BLOCK"
+  echo "[egress] origem $FUNCS ($fn_ip): dentro da stack só kong:8000 e db:5432"
+else
+  echo "[egress] container $FUNCS sem IP legível: regras da origem de funções não aplicadas (falha aberta)"
+fi
+```
+
+**Procedimento seguro** (mesma disciplina do filtro: nada "no escuro"):
+
+1. Sondas ANTES, de dentro do container de funções (`bash` + `/dev/tcp`, não há `curl`): `kong:8000` e `db:5432` abertos; `meta:8080`, `studio:3000`, `analytics`, `rest`, `storage`, `auth` e o host pelo gateway devem estar abertos hoje.
+2. Backup do script (`cp -p ... .bak_<data>`) e um rollback AUTOMÁTICO independente da sessão: `systemd-run --on-active=900 --unit=dizpara-egress-revert /bin/bash -c 'cp -p <bak> <script> && systemctl restart dizpara-egress'`.
+3. Instalar o script novo (mesmo dono e modo), `bash -n`, `systemctl restart dizpara-egress`, conferir `iptables -S DIZPARA-EGRESS`.
+4. Sondas DEPOIS: `kong:8000` e `db:5432` continuam abertos; o resto fechado e RÁPIDO (recusa em menos de 3 s, não timeout). Se qualquer sonda falhar, reverter na hora.
+5. DNS e HTTPS externos a partir do container (`api.stripe.com:443`, o host da Evolution, `api.dizpara.com:443`): têm que continuar abrindo.
+6. Boot-health das 74 funções contra um baseline tirado ANTES, e 90 s de tráfego real conferindo `journalctl -k | grep DZP-EGRESS-BLOCK`. Só então cancelar o timer (`systemctl stop dizpara-egress-revert.timer`).
+
+**Reverter:** copiar o `.bak_<data>` de volta e `systemctl restart dizpara-egress`. **Depois de recriar o container de funções** (o IP é lido por NOME na hora de aplicar): `systemctl restart dizpara-egress`.
